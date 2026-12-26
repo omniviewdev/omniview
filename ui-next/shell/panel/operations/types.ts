@@ -54,6 +54,8 @@ export type Operation = {
   readonly pile?: { readonly count: number; readonly isOpen: boolean };
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
+  /** It only reads, no person started it by a press on it or answered a question for it, and its record warns of nothing. */
+  readonly reads?: boolean;
   /** The connection of the work, when the window knows it. */
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
   /** Its question is open: a person has to answer before it begins. */

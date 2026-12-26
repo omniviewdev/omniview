@@ -24,10 +24,10 @@ export function useRelationshipActivity(object: string, result: RelationshipsSta
       read.current?.finish('done', OUTSIDE);
       read.current = undefined;
     } else if (pending) {
-      read.current ??= activity.start('Reading relationships', object);
+      read.current ??= activity.start('Reading relationships', object, { reads: true });
       read.current.update(stage);
     } else if (failure !== undefined) {
-      const task = read.current ?? activity.start('Reading relationships', object);
+      const task = read.current ?? activity.start('Reading relationships', object, { reads: true });
       task.finish('failed', [bound ? 'Graph neighbourhood' : 'Authority', failure || 'Unknown error', readKey].filter(Boolean).join(' · '));
       read.current = undefined;
     } else if (read.current && data) {

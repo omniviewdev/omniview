@@ -15,6 +15,8 @@ export type RunningActivity = {
   /** What the work is on, in which connection. Two runs of one title and key are the same work. */
   readonly key: string;
   readonly title: string;
+  /** It only reads, and no person started it by a press on it. */
+  readonly reads: boolean;
   /** Wall time for correlation with logs; monotonic time for elapsed durations. */
   readonly startedAt: number;
   readonly started: number;
@@ -90,10 +92,10 @@ export function createActivity() {
       : snapshot.recent;
   }
 
-  /** `key` names what the work is on, with its connection: it is compared and never shown. */
-  function start(title: string, key: string): ActivityHandle {
+  /** `key` names what the work is on, with its connection: it is compared and never shown. `reads`: it only reads, and no person started it by a press on it. */
+  function start(title: string, key: string, { reads = false }: { readonly reads?: boolean } = {}): ActivityHandle {
     const id = ++sequence;
-    let row: RunningActivity = { id, key, title: summary(title, 80) || 'Background task', startedAt: Date.now(), started: performance.now(), stage: '' };
+    let row: RunningActivity = { id, key, title: summary(title, 80) || 'Background task', reads, startedAt: Date.now(), started: performance.now(), stage: '' };
     let finished = false;
     publish({ ...snapshot, count: snapshot.count + 1, running: prepend(row, snapshot.running) });
     return {
