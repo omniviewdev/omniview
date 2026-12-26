@@ -1,5 +1,5 @@
 import { isIconName } from '@omniviewdev/kit';
-import { addressKey, parseAppError, type ActionDescriptor, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, type ActionDescriptor, type AppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
@@ -280,6 +280,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     changed();
   }
 
+  /** A delete that was not sent and ran out of time was not answered in time, whichever limit it met. */
+  const unanswered = ({ notDispatched, code }: AppError) => (notDispatched && code === 'TIMEOUT' ? 'No answer. Nothing was sent.' : undefined);
+
   function refuse(detail: string, requestId?: string) {
     const id = line(requestId, 256);
     const correlation = id === '' ? '' : `Request ID: ${id}`;
@@ -310,7 +313,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
             if (LOST.has(error.title)) {
               refuse(targets.length === 1 ? `${targets[0].name}: ${error.detail}` : error.detail);
             } else {
-              refuse(error.detail, error.requestId);
+              refuse(unanswered(error) ?? error.detail, error.requestId);
             }
           }
         } else {
@@ -345,7 +348,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 
           const changed = outcome.error.status === 404 || outcome.error.status === 409;
           if (outcome.status !== 'uncertain') {
-            const why = LOST.get(outcome.error.title) ?? outcome.error.detail;
+            const why = unanswered(outcome.error) ?? LOST.get(outcome.error.title) ?? outcome.error.detail;
             left.set(why, [...left.get(why) ?? [], targets[index].name]);
           }
 

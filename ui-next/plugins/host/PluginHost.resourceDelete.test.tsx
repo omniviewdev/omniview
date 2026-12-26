@@ -825,6 +825,29 @@ describe('host resource deletion', () => {
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
   });
 
+  // Whatever ran out of time on the way, a delete that was not sent was not answered in time: one sentence says it.
+  const timedOut = { type: 'omniview:resource/timeout', title: 'Timed out', status: 408, code: 'TIMEOUT', detail: 'The operation exceeded its deadline.', notDispatched: true } as const;
+
+  it('says that nothing was sent where the delete ran out of time before it was sent', async () => {
+    refuseNext(Object.assign(new Error('timed out'), timedOut));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('No answer. Nothing was sent.')).toBeVisible();
+    expect(screen.queryByText(timedOut.detail)).not.toBeInTheDocument();
+  });
+
+  it('says the same of an object of a batch that ran out of time', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({ target, status: 'skipped', error: timedOut })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('0 of 1 deletion requests accepted. alpha: No answer. Nothing was sent.')).toBeVisible();
+  });
+
   it('says the reason that a server gave for a refusal', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
