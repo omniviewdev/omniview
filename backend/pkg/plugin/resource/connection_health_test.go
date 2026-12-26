@@ -436,12 +436,12 @@ func TestHealthALossKeepsTheClassOfItsFault(t *testing.T) {
 		code   string
 		checks int
 	}{
-		"no answer":                     {status: types.ConnectionStatusTimeout, code: "UNAVAILABLE", checks: 3},
-		"refused":                       {status: types.ConnectionStatusUnavailable, code: "UNAVAILABLE", checks: 3},
-		"the server answered an error":  {status: types.ConnectionStatusError, code: "PROVIDER_ERROR", checks: 3},
+		"no answer":                    {status: types.ConnectionStatusTimeout, code: "UNAVAILABLE", checks: 3},
+		"refused":                      {status: types.ConnectionStatusUnavailable, code: "UNAVAILABLE", checks: 3},
+		"the server answered an error": {status: types.ConnectionStatusError, code: "PROVIDER_ERROR", checks: 3},
 		// A check is asked only of a connection that was started, so its server was found: what says "not found" then is a lookup that failed, as with Wi-Fi or a VPN off
 		// (a plugin from before 0.37 answers it so). A server that answers with an error of its own is an error.
-		"the host is not found": {status: types.ConnectionStatusNotFound, code: "UNAVAILABLE", checks: 3},
+		"the host is not found":         {status: types.ConnectionStatusNotFound, code: "UNAVAILABLE", checks: 3},
 		"a certificate is not verified": {err: resource.NewError("CERTIFICATE_ERROR", ""), code: "CERTIFICATE_ERROR", checks: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
