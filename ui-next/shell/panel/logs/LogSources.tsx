@@ -356,12 +356,13 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
   };
 
   const waits = isOver(snapshot) ? undefined : waitingNoticeOf(own);
+  const notice = emptyNoticeOf(snapshot.stalled, failure, isOver(snapshot) ? undefined : snapshot.retrying, waits);
   return {
     sources,
     hiddenSources,
     // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
-    emptyNotice: emptyNoticeOf(snapshot.stalled, failure, isOver(snapshot) ? undefined : snapshot.retrying) ?? waits ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
-    waiting: waits !== undefined && emptyNoticeOf(snapshot.stalled, failure, snapshot.retrying) === undefined,
+    emptyNotice: notice ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
+    waiting: waits !== undefined && notice === waits,
     // The refusal of a change is the person's news and stands until they ask again; how the session ended is the feed's, and so is that it stopped following its catalog or that every source ended; what became of a reading they asked for comes after those.
     statusNote: statusNoteOf(mine.note, snapshot, news),
     onSourcesChange: present ? choose : undefined,

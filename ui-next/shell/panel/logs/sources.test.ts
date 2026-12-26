@@ -555,11 +555,16 @@ describe('the states of the picker', () => {
 });
 
 describe('waitingNoticeOf', () => {
-  const waits = (id: string, reason: string | undefined, state: 'pending' | 'streaming' = 'pending'): LogSourceListing => ({ id, label: `web/${id}`, state, selected: true, ...(reason === undefined ? {} : { labels: { waiting: reason } }) });
+  const waits = (id: string, reason: string | undefined, state: 'pending' | 'streaming' | 'ended' = 'pending'): LogSourceListing => ({ id, label: `web/${id}`, state, selected: true, ...(reason === undefined ? {} : { labels: { waiting: reason } }) });
 
   it('names the one source and what it waits for, and counts several with each reason once', () => {
     expect(waitingNoticeOf([waits('app', 'ImagePullBackOff')])).toBe('web/app is waiting to start: ImagePullBackOff');
     expect(waitingNoticeOf([waits('a', 'ImagePullBackOff'), waits('b', 'ImagePullBackOff'), waits('c', 'CreateContainerConfigError')])).toBe('3 sources are waiting to start: ImagePullBackOff, CreateContainerConfigError');
+  });
+
+  it('speaks of the sources that wait though others have ended (a finished init container), and of nothing once all have', () => {
+    expect(waitingNoticeOf([waits('setup', undefined, 'ended'), waits('app', 'ImagePullBackOff')])).toBe('web/app is waiting to start: ImagePullBackOff');
+    expect(waitingNoticeOf([waits('setup', undefined, 'ended')])).toBeUndefined();
   });
 
   it('says nothing while a source that is followed has started, or waits for no word of a start', () => {

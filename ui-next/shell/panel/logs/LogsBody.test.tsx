@@ -492,6 +492,19 @@ describe('a log whose container has not started', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open Pod' }));
     expect(open).toHaveBeenCalledTimes(1);
   });
+
+  it('goes on saying it while the source is opened again after a failure, not that the source cannot be reached', () => {
+    const { feed } = mount();
+    act(() => {
+      feed.set({
+        sources: [{ id: 'app', label: 'banner-test/app', state: 'reconnecting', selected: true, labels: { waiting: 'CrashLoopBackOff' } }],
+        retrying: { failureClass: 'UNAVAILABLE', message: 'The source could not be reached' },
+      });
+    });
+    frames();
+    expect(screen.getByText('banner-test/app is waiting to start: CrashLoopBackOff')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be reached/)).toBeNull();
+  });
 });
 
 describe('the keyboard when the logs come on screen (ch16 S116a)', () => {
