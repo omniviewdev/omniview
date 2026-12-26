@@ -1,5 +1,6 @@
 // Package history is the window service of what resolved. It is a service of its own so that a window loads its
-// bindings only where there is something to read.
+// bindings only where there is something to read. It serves as the open list does: alerts and the states of connections
+// stay readable while their connection is off.
 package history
 
 import (
@@ -198,22 +199,20 @@ func (s *Service) gaps(since time.Time) []ConnectionGaps {
 	return latest(out)
 }
 
-// latest keeps the maxPageGaps gaps that began last, over all connections.
+// latest keeps maxPageGaps gaps over all connections: those that still last, then those that began last.
 func latest(all []ConnectionGaps) []ConnectionGaps {
-	var from []time.Time
+	var held []Gap
 	for _, one := range all {
-		for _, g := range one.Gaps {
-			from = append(from, g.From)
-		}
+		held = append(held, one.Gaps...)
 	}
-	if len(from) <= maxPageGaps {
+	if len(held) <= maxPageGaps {
 		return all
 	}
-	slices.SortFunc(from, time.Time.Compare)
-	oldest, out := from[len(from)-maxPageGaps], []ConnectionGaps{}
+	slices.SortFunc(held, before)
+	last, out := held[maxPageGaps-1], []ConnectionGaps{}
 	kept := 0
 	for _, one := range all {
-		one.Gaps = slices.DeleteFunc(one.Gaps, func(g Gap) bool { return g.From.Before(oldest) })
+		one.Gaps = slices.DeleteFunc(one.Gaps, func(g Gap) bool { return before(g, last) > 0 })
 		// Gaps that began at one time may be more than there is room for.
 		one.Gaps = one.Gaps[:min(len(one.Gaps), maxPageGaps-kept)]
 		if len(one.Gaps) != 0 {
@@ -222,4 +221,15 @@ func latest(all []ConnectionGaps) []ConnectionGaps {
 		}
 	}
 	return out
+}
+
+// before orders the gaps by which is kept first.
+func before(a, b Gap) int {
+	if a.To.IsZero() != b.To.IsZero() {
+		if a.To.IsZero() {
+			return -1
+		}
+		return 1
+	}
+	return b.From.Compare(a.From)
 }

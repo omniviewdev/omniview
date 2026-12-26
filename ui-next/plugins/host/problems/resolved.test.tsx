@@ -171,17 +171,19 @@ describe('what resolved, in the Problems tool', () => {
 const PLUGINS: PluginSource = { subscribe: () => () => undefined, getSnapshot: () => NONE };
 const NONE: ReturnType<PluginSource['getSnapshot']> = [];
 
-describe('what resolved, page by page', () => {
-  it('reads every page, and says of a connection that is off since when it is not read', async () => {
+describe('what resolved, when there is more than a page', () => {
+  it('reads the newest alone, says so, and says of a connection that is off since when it is not read', async () => {
     const { service, host } = world();
-    const answer = (ids: readonly string[], cursor: string) => ({ rows: ids.map((id) => resolved(id)), cursor, total: 3, since: at(1, 4), revision: 1, gaps: [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] }] });
-    const api = { ...service.api, resolved: async (encoded: string) => ((JSON.parse(encoded) as { cursor?: string }).cursor === 'more' ? answer(['c'], '') : answer(['a', 'b'], 'more')) };
-    const list = createResolved({ ...host, api });
+    const asked = vi.fn(async () => ({ rows: [resolved('a'), resolved('b')], cursor: 'more', total: 2000, since: at(1, 4), revision: 1, gaps: [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] }] }));
+    const list = createResolved({ ...host, api: { ...service.api, resolved: asked } });
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
-      expect(list.getSnapshot().rows.map((one) => one.label)).toEqual(['Label a', 'Label b', 'Label c']);
+      expect(list.getSnapshot().rows.map((one) => one.label)).toEqual(['Label a', 'Label b']);
     });
+    list.toggle('resolved');
+    expect(list.getSnapshot().listed.map((one) => one.label).slice(1, 5)).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
     expect(list.getSnapshot().gaps[0]?.summary).toBe('Not read since 14:02');
+    expect(asked).toHaveBeenCalledOnce();
     stop();
   });
 });

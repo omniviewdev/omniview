@@ -2,7 +2,7 @@ import { Icon, Status, tip } from '@omniviewdev/kit';
 import { createContext, useContext } from 'react';
 import styles from './Problems.module.css';
 import type { Condition } from './types';
-import { ROLE_OF } from './words';
+import { RESOLVED_LABEL, ROLE_OF } from './words';
 
 /** What a press on the button of a line does. */
 export const LineContext = createContext<((key: string) => void) | null>(null);
@@ -47,6 +47,7 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
         // When it resolved is never cut: how often gives way first, then the word.
         <span className={styles.gone}>
           <span className={styles.word}>{status}</span>
+          <span className={styles.description}>{RESOLVED_LABEL}</span>
           <span className={styles.when}>{resolved}</span>
           {more === undefined ? null : <span className={styles.more}>{more}</span>}
         </span>

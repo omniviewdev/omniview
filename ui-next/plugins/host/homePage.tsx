@@ -1,5 +1,5 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../shell';
 import type { OpenHow } from '../../shell/core/tabs';
 import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
@@ -7,6 +7,7 @@ import type { PluginSource } from './contributions';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
+import type HomeResolved from './problems/HomeResolved';
 import type { HostProblems } from './problems/store';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
 
@@ -36,7 +37,6 @@ export type HomeProblems = {
 };
 
 const unsubscribed = (): (() => void) => () => undefined;
-const HomeResolved = lazy(async () => import('./problems/HomeResolved'));
 
 const PLATFORM = platformOf(navigator);
 
@@ -76,6 +76,16 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
   const host = problems?.host;
   const some = useSyncExternalStore(host?.subscribe ?? unsubscribed, () => host?.getSnapshot().resolved);
+  // The section's code comes when there is something to say. One that does not arrive leaves Home as it is, and is asked for again.
+  const [Card, setCard] = useState<typeof HomeResolved>();
+  useEffect(() => {
+    if (some) {
+      import('./problems/HomeResolved').then((module) => {
+        const { default: card } = module;
+        setCard(() => card);
+      }).catch(() => undefined);
+    }
+  }, [some]);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -151,11 +161,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
       onRetry={retry}
-      resolved={some && (
-        <Suspense>
-          <HomeResolved problems={problems!} />
-        </Suspense>
-      )}
+      resolved={some && Card && <Card problems={problems!} />}
     />
   );
 }

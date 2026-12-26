@@ -1,5 +1,15 @@
 @layer ov.shell {
   /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
+  /* A word for who hears the row and does not see the card's heading. */
+  .heard {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .gone > * > svg {
     color: var(--ov-fg-muted);
   }

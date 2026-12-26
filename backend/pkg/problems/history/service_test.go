@@ -157,12 +157,24 @@ func TestTheGapsOfAPageAreBounded(t *testing.T) {
 			r.registry.Watching("demo", connection, problems.NotConnected, time.Now())
 			time.Sleep(time.Second)
 		}
+		// One that still lasts is kept, however long ago it began.
+		for i := range 600 {
+			if i != 0 {
+				r.registry.Watching("demo", strconv.Itoa(i), problems.Watched, time.Now())
+			}
+		}
 		synctest.Wait()
-		total := 0
+		total, lasting := 0, []string{}
 		for _, one := range r.resolved(t, `{}`).Gaps {
 			total += len(one.Gaps)
-			assert.NotEqual(t, "0", one.Connection, "the oldest go")
+			for _, g := range one.Gaps {
+				if g.To.IsZero() {
+					lasting = append(lasting, one.Connection)
+				}
+			}
+			assert.NotEqual(t, "1", one.Connection, "the oldest that are over go")
 		}
 		assert.Equal(t, 500, total)
+		assert.Equal(t, []string{"0"}, lasting)
 	})
 }

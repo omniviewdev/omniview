@@ -1,4 +1,4 @@
-import { Button, ListRows, SectionCard, Status, Text, tip } from '@omniviewdev/kit';
+import { Button, ListRows, SectionCard, Status, tip } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
 import type { HomeProblems } from '../homePage';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
@@ -30,7 +30,7 @@ export default function HomeResolved({ problems: { host: problems, open, showPro
         meta={`since ${since}`}
         actions={(
           <>
-            {unseen === '' ? null : <span {...tip(gaps.map((gap) => `${gap.connection}: ${gap.unseen}`).join(', '))}><Text variant="caption" tone="muted">{unseen}</Text></span>}
+            {unseen === '' ? null : <Button size="compact" variant="ghost" {...tip(gaps.map((gap) => `${gap.connection}: ${gap.unseen}`).join(', '))} onClick={showAll}>{unseen}</Button>}
             {total === 0 ? null : <Button size="compact" variant="ghost" onClick={showAll}>Show all</Button>}
           </>
         )}
@@ -43,7 +43,12 @@ export default function HomeResolved({ problems: { host: problems, open, showPro
               title: <span className={styles.gone}><Status role={ROLE_OF[row.severity]}>{row.label}</Status></span>,
               // How often is last in the line that is cut, so that the time is not.
               detail: [row.target ?? row.source.name, row.connection, row.times].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
-              meta: row.resolved,
+              meta: (
+                <>
+                  <span className={styles.heard}>Resolved </span>
+                  {row.resolved}
+                </>
+              ),
               onActivate: () => {
                 if (row.subject === undefined) {
                   showAll();

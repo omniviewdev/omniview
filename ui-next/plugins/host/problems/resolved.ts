@@ -19,10 +19,19 @@ const lineRow = (key: string, label: string, text: string, open?: boolean): Cond
 
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const COUNT = new Intl.NumberFormat();
 
-/** A time of today is its clock; another day says which. */
+const midnight = (day: Date, after = 0): number => new Date(day.getFullYear(), day.getMonth(), day.getDate() + after).getTime();
+
+/** A time of today is its clock; another day of the last week says which by its name, and an older one by its date. */
 function clock(at: Date, now: Date): string {
-  return at.toDateString() === now.toDateString() ? CLOCK.format(at) : `${DAY.format(at)} ${CLOCK.format(at)}`;
+  if (at.toDateString() === now.toDateString()) {
+    return CLOCK.format(at);
+  }
+
+  const day = at.getTime() > midnight(now, -6) ? DAY : DATE;
+  return `${day.format(at)} ${CLOCK.format(at)}`;
 }
 
 function span(from: string, to: string | undefined, now: Date): string {
@@ -42,13 +51,20 @@ function length(milliseconds: number): string {
 
 type Span = { readonly from: string; readonly to?: string | undefined };
 
-/** The time in which any of the gaps lasted: what two of them share is counted once, and one that lasts goes until now. */
+const lasts = (gap: Span): boolean => gap.to === undefined || gap.to === '';
+
+/** The time in which any of the gaps lasted, what two of them share counted once. While one lasts its length is not known: since when it does. */
 function unseenOf(gaps: readonly Span[], now: Date): string {
   if (gaps.length === 0) {
     return '';
   }
 
-  const spans = gaps.map((gap) => [Date.parse(gap.from), gap.to === undefined || gap.to === '' ? now.getTime() : Date.parse(gap.to)] as const).sort((a, b) => a[0] - b[0]);
+  const running = gaps.filter(lasts).map((gap) => Date.parse(gap.from));
+  if (running.length > 0) {
+    return `Not seen since ${clock(new Date(Math.min(...running)), now)}`;
+  }
+
+  const spans = gaps.map((gap) => [Date.parse(gap.from), Date.parse(gap.to ?? '')] as const).sort((a, b) => a[0] - b[0]);
   let total = 0;
   let until = -Infinity;
   for (const [from, to] of spans) {
@@ -108,12 +124,14 @@ export function createResolved(host: HostProblems): Resolved {
       return [head];
     }
 
-    return [head, ...rows, ...gaps.flatMap((gap) => {
+    const lines = gaps.flatMap((gap) => {
       const key = `gap:${gap.key}`;
       // One time is said by its line already.
       const more = gap.spans.length > 1;
       return [lineRow(key, gap.connection, gap.summary, more ? open.has(key) : undefined), ...(more && open.has(key) ? gap.spans.map((span) => lineRow(`${key}:${span}`, span, '')) : [])];
-    })];
+    });
+    const last = total > rows.length ? [lineRow(`${HEAD}:newest`, `Newest ${COUNT.format(rows.length)} of ${COUNT.format(total)}`, '')] : [];
+    return [head, ...rows, ...last, ...lines];
   }
 
   function relist(after: Omit<ResolvedSnapshot, 'listed'>): void {
@@ -161,16 +179,8 @@ export function createResolved(host: HostProblems): Resolved {
         return;
       }
 
-      const ask = host.api.resolved ?? fromHost;
-      const found = await ask(JSON.stringify({ limit: PAGE }));
-      let cursor = found?.cursor ?? '';
-      // The list holds a few thousand at most: every page of it is read, and the gaps are those of the first.
-      while (found !== null && cursor !== '' && current()) {
-        const next = await ask(JSON.stringify({ limit: PAGE, cursor }));
-        found.rows = [...(found.rows ?? []), ...(next?.rows ?? [])];
-        cursor = next?.cursor ?? '';
-      }
-
+      // One page: the newest, however many there are.
+      const found = await (host.api.resolved ?? fromHost)(JSON.stringify({ limit: PAGE }));
       if (found === null || !current()) {
         return;
       }
@@ -189,12 +199,30 @@ export function createResolved(host: HostProblems): Resolved {
     return undefined;
   };
 
+  let turns: ReturnType<typeof setTimeout> | undefined;
+  /** The words are of the day they were made on: made again when it turns, and when the window comes back. No clock ticks. */
+  const atMidnight = (): void => {
+    const now = new Date();
+    turns = setTimeout(() => {
+      show();
+      atMidnight();
+    }, midnight(now, 1) - now.getTime() + 1000);
+  };
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener);
       if (unfollow === undefined) {
-        unfollow = host.follow(changed, show);
+        const stop = host.follow(changed, show);
+        window.addEventListener('focus', show);
+        atMidnight();
+        unfollow = () => {
+          stop();
+          window.removeEventListener('focus', show);
+          clearTimeout(turns);
+        };
+
         changed();
       }
 

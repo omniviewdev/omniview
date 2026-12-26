@@ -1,4 +1,4 @@
-import { Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
+import { type IconName, Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
@@ -297,7 +297,10 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
-  const under = query === '' ? (gone?.listed ?? NO_ROWS) : NO_ROWS;
+  // One that is open again, while what resolved was read before that, stands once: as open.
+  const all = query === '' ? (gone?.listed ?? NO_ROWS) : NO_ROWS;
+  const stillOpen = new Set(all.length === 0 ? [] : [...rows, ...unsure].map((row) => row.key));
+  const under = stillOpen.size === 0 ? all : all.filter((row) => !stillOpen.has(row.key));
   // The columns are those of the open rows: they look the same with what resolved under them.
   const named = rows.some((row) => row.connection !== undefined);
   const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
@@ -396,6 +399,14 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     }
   }, [reveal, rows.length, resolved]);
 
+  // All of what resolved is of the whole list: a search that hides it is taken away.
+  const asked = gone?.reveal === true;
+  useLayoutEffect(() => {
+    if (asked && query !== '') {
+      problems.search('');
+    }
+  }, [asked, query, problems]);
+
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
     return frame(null);
@@ -407,9 +418,12 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
       return null;
     }
 
+    // Over what resolved it is one line: the group keeps its room.
+    const say = (icon: IconName, title: string): ReactNode => (under.length === 0 ? <PanelEmpty icon={icon} title={title} /> : <p className={styles.leftOut}>{title}</p>);
+
     // Not known comes first: what could not be evaluated is listed below it.
     if (checking !== undefined && query === '' && !failed) {
-      return <PanelEmpty icon="loader" title={checking} />;
+      return say('loader', checking);
     }
 
     // What could not be evaluated is listed below: neither sentence of emptiness stands beside it.
@@ -418,12 +432,10 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     }
 
     if (query !== '') {
-      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
+      return say(PROBLEMS_EMPTY_ICON, NO_MATCH);
     }
 
-    return failed
-      ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
-      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
+    return say(PROBLEMS_EMPTY_ICON, failed ? READ_FAILED : PROBLEMS_EMPTY);
   };
 
   const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {

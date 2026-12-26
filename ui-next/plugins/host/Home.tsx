@@ -262,7 +262,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
   const shownGroups = narrowed ? narrow(groups, words) : groups;
   // A connections section stands over its rows, or over what it says of reading them: never over nothing.
   const showConnections = state !== 'ready' || shownGroups.length > 0;
-  if (!searchable && recent.length === 0 && !showConnections && resolved === undefined) {
+  if (!searchable && recent.length === 0 && !showConnections && !resolved) {
     return null;
   }
 

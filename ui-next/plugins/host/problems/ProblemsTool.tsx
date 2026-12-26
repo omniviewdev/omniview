@@ -17,9 +17,10 @@ export default function ProblemsTool({ problems, open }: { readonly problems: Ho
   const [resolved, setResolved] = useState<Resolved>();
   useEffect(() => {
     if (some) {
-      void import('./resolved').then(({ resolvedOf }) => {
+      // One that does not arrive leaves the open list as it is, and is asked for again when the tool is drawn again.
+      import('./resolved').then(({ resolvedOf }) => {
         setResolved(resolvedOf(problems));
-      });
+      }).catch(() => undefined);
     }
   }, [problems, some]);
 
