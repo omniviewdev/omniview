@@ -148,7 +148,8 @@ import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette, type ReportCategory, type HostPaletteDeps } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
-import { panelHostsOf } from './panelHost';
+import { usePageLife } from './pageLife';
+import { panelHostsOf, type PanelHosts } from './panelHost';
 import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
@@ -170,8 +171,10 @@ import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitn
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
+import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
+import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
 import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from './detailResource';
@@ -369,7 +372,7 @@ type Host = {
   /** The Ports tool: the store of the forwards the host reports, its body, and the way to show it (`shell/panel/ports`). It asks the host for nothing until its body is on screen. */
   readonly ports: Ports;
   /** What `ctx.panel` is for each plugin and each connection a page of it is read in: the Logs registry and the port-forward start, bound to the plugin that asks and to the page's connection (`panelHost.ts`). */
-  readonly panelHosts: (plugin: string, connection?: string) => PanelHostV1;
+  readonly panelHosts: PanelHosts;
   /** The window's `ctx.graph` handles, and what its own sections read the graph through (`graphHost.ts`). */
   readonly graphs: Graphs;
   /** The plugin the user chose on the rail, as the session saves it. The component's own state is the source; this is what the session listens to. */
@@ -400,6 +403,8 @@ type Host = {
   readonly deletes: ResourceDeletes;
   readonly actions: WindowActionHost;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
+  /** Opens an address outside the app for a page (`externalOpener.ts`). */
+  readonly external: ExternalOpen;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
@@ -762,7 +767,18 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
           running: (id) => plugins.getSnapshot().some((entry) => entry.id === id && entry.phase === 'ready'),
           subscribe: plugins.subscribe,
         },
+        tunnels: {
+          list: networker.list,
+          connected: (plugin, connection) => {
+            const state = known.current?.store.getSnapshot().connections.find((entry) => entry.plugin === plugin && entry.key === connection)?.state;
+            return state === undefined ? undefined : state === 'connected';
+          },
+          onConnections: (listener) => known.current?.store.subscribe(listener) ?? (() => undefined),
+          visible: () => document.visibilityState !== 'hidden',
+        },
       };
+  countPresses();
+  const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
     const owner = ownerOf(route.plugin);
     return owner?.phase === 'ready' && sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined
@@ -942,6 +958,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     verbs,
     deletes,
     actions,
+    external,
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
@@ -1916,6 +1933,11 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
+  const external = useContext(ExternalOpenContext);
+  const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
+    () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
+    [external, standing],
+  );
   // Settings is asked for the page of this page's plugin, which the host names: the page names none.
   const settings = useMemo<NonNullable<CustomPageContextV1['settings']>>(
     () => ({
@@ -1960,8 +1982,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const columns = useMemo(() => layouts === undefined ? undefined : columnsOf(layouts.of(entry.id)), [layouts, entry.id]);
   const graph = graphs.page(entry.id);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
-    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, settings, inspector, extensions, columns, chosen],
+    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
+    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, columns, chosen],
   );
   const { Body } = page;
   return (
@@ -1988,7 +2010,7 @@ type HostPageProps = {
   readonly onRetry: (id: string) => void;
   readonly onRetryInventory: () => void;
   /** What each plugin asks of the bottom panel in the connection the page is read in: its `ctx.panel`. */
-  readonly panelHosts: (plugin: string, connection?: string) => PanelHostV1;
+  readonly panelHosts: PanelHosts;
   /** What each plugin is given as `ctx.graph`, and what the host's own sections read the graph through (`graphHost.ts`). */
   readonly graphs: Graphs;
   /** The window's plugin store, for a page of the host's own (`hostPages.ts`). */
@@ -2199,12 +2221,17 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   useEffect(preloadSchemaList, []);
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
+  const life = usePageLife();
+  // The shared handle is another one when what it holds changed.
+  const shared = panelHosts(route.plugin, panelConnection);
+  const panelHost = useMemo(() => panelHosts.forPage(shared, route.plugin, panelConnection, life), [panelHosts, shared, route.plugin, panelConnection, life]);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
   // The page's links to a RESOURCE find the page that shows it from the plugins the page was drawn with, so the handler is another one when they change, and the links below it are drawn again.
-  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, resources: createResourceLinks({ tabs, plugins: { getSnapshot: () => entries, subscribe: source.subscribe }, platform }), intent: (key, to, source, phase) => {
+  const external = useContext(ExternalOpenContext) ?? undefined;
+  const handler = useMemo(() => createLinkHandler({ external, tabs, platform, plugin: route.plugin, connection, resources: createResourceLinks({ tabs, plugins: { getSnapshot: () => entries, subscribe: source.subscribe }, platform }), intent: (key, to, source, phase) => {
     intent(key, phase === 'on' ? to : undefined, source);
-  } }), [tabs, platform, route.plugin, connection, intent, source, entries]);
+  } }), [external, tabs, platform, route.plugin, connection, intent, source, entries]);
   // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
   const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
@@ -2270,21 +2297,21 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
             <Suspense>
               <SchemaListPart plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName} frames={frames} route={route}>
                 {(list) => (
-                  <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+                  <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHost} graphs={graphs} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
                 )}
               </SchemaListPart>
             </Suspense>
           ) : page === SCHEMA_OBJECT_PAGE ? (
             <SchemaObjectGate entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
           ) : found?.kind === 'detail' ? (
-            <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
+            <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHost} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
           ) : found?.kind === 'overview' ? (
-            <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
+            <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHost} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
           ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
-            <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} graphs={graphs} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
+            <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={readsNoConnection(found) ? panelHosts(entry.id) : panelHost} graphs={graphs} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
           ) : (
-            <ListContribution entry={entry} list={found} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+            <ListContribution entry={entry} list={found} route={route} page={page} frames={frames} panelHost={panelHost} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
           )}
         </PlacementBoundary>
       </HeldPage>
@@ -3322,7 +3349,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ObjectEditorHold>
+                  <ExternalOpenContext.Provider value={host.external}><ObjectEditorHold>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3354,7 +3381,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       intent={host.warmup.intent}
                       findings={host.findings}
                     />
-                  </ObjectEditorHold>
+                  </ObjectEditorHold></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}

@@ -271,11 +271,17 @@ func (e *Engine) unlockAndWake() {
 type Holder struct {
 	engine *Engine
 	owners []string
+	// says is whether the session ever said facts of anything. The format of one that never did has none: an index of names.
+	says bool
+	// labels is the same for labels: a format without metadata has none.
+	labels bool
 }
 
 // NewHolder returns the membership handle of one source session. It routes
 // changes to nobody until SetOwners names the owners that read the session.
-func (e *Engine) NewHolder() *Holder { return &Holder{engine: e, owners: nil} }
+func (e *Engine) NewHolder() *Holder {
+	return &Holder{engine: e, owners: nil, says: false, labels: false}
+}
 
 // SetOwners records the owners that have views open on the session; only they
 // are sent its changes, and a session with no view sends them to nobody. The
@@ -374,6 +380,7 @@ func (e *Engine) touchLocal(n *entity, flags uint8) {
 // held ones (another session's set for the same resource) keep the held set.
 func (t Tx) Upsert(o Observed) {
 	e := t.e
+	t.h.says, t.h.labels = t.h.says || o.Facts != nil, t.h.labels || o.HasLabels
 	n := e.entities[o.Key]
 	if n == nil {
 		n = e.addEntity(o)
@@ -387,6 +394,12 @@ func (t Tx) Upsert(o Observed) {
 	}
 	if !slices.Contains(n.holders, t.h) {
 		n.holders = append(n.holders, t.h)
+	}
+	if !t.h.says && slices.ContainsFunc(n.holders, func(h *Holder) bool { return h.says }) {
+		o.Facts = n.facts // what another session says of it stays
+	}
+	if !t.h.labels && slices.ContainsFunc(n.holders, func(h *Holder) bool { return h.labels }) {
+		o.Labels, o.HasLabels = n.labels, n.hasLabels
 	}
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts

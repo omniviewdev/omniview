@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm as NextActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
+import batchOf20 from '../backend/pkg/actions/testdata/bulk/consent-20.json?raw';
+import batchOf21 from '../backend/pkg/actions/testdata/bulk/consent-21.json?raw';
 
 // jsdom has no modal top layer. Keep its open state so the real controls can receive focus.
 HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
@@ -401,8 +403,6 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
   expect(dialog.getByLabelText('Parameters')).toHaveTextContent(batchInput);
   const user = person();
   await armed();
-  // A destructive question that names no subject asks for a word of the host's own.
-  await user.type(dialog.getByRole('textbox', { name: 'Type delete to confirm' }), 'delete');
   await user.click(dialog.getByRole('button', { name: 'Allow' }));
   await screen.findByText('Decision sent.');
   expectDecision(fetch, true);
@@ -461,12 +461,41 @@ it.each([
   expectDecision(fetch, true);
 });
 
+// What the host sends for a plugin's destructive batch, written by the test of the host that asks it: from twenty-one on both pages take the count.
+describe.each([
+  ['current', CurrentActionConfirm, findLegacyDialog],
+  ['next', NextActionConfirm, findPrompt],
+] as const)('a destructive batch of a plugin as the host asks it, on the %s page', (_, Confirm, find) => {
+  it.each([[20, batchOf20, undefined], [21, batchOf21, '21']] as const)('of %i targets', async (count, sent, word) => {
+    fakeClock();
+    const fetch = privateChannel(Response.json({ challenge, request: JSON.parse(sent) as unknown }));
+    render(<ConsentPage Confirm={Confirm} />);
+    const dialog = within(await find()), user = person();
+    await armed();
+    const allow = dialog.getByRole('button', { name: Confirm === CurrentActionConfirm ? 'Allow' : 'Continue' });
+    if (word === undefined) {
+      expect(dialog.queryByRole('textbox')).toBeNull();
+    } else {
+      await user.click(allow);
+      expect(exchange(fetch)).toHaveLength(1);
+      await user.type(dialog.getByRole('textbox', { name: `Type ${String(count)} to confirm` }), word);
+    }
+
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+});
+
 // The old shell deletes one object by the lane that asks an exact question: a container takes its name there too.
-it('takes the name for an exact deletion on the current page', async () => {
+it.each([
+  ['current', CurrentActionConfirm, findLegacyDialog],
+  ['next', NextActionConfirm, findPrompt],
+] as const)('takes the name for an exact deletion on the %s page', async (_, Confirm, find) => {
   fakeClock();
-  const fetch = privateChannel(Response.json({ challenge, request: { ...request, effect: 'destructive', typedName: 'production' } }));
-  render(<ConsentPage Confirm={CurrentActionConfirm} />);
-  const dialog = within(await findLegacyDialog());
+  const fetch = privateChannel(Response.json({ challenge, request: { ...request, kind: 'window', providerDeclared: false, effect: 'destructive', typedName: 'production' } }));
+  render(<ConsentPage Confirm={Confirm} />);
+  const dialog = within(await find());
   const user = person();
   await armed();
   await user.type(dialog.getByRole('textbox', { name: 'Type production to confirm' }), 'production');
@@ -889,11 +918,25 @@ describe('next consent window', () => {
     ]);
   });
 
-  it('names every parameter that was not sent and has no stated default, apart from the values', async () => {
+  it('leaves what was not sent of a person’s own action to the details, and keeps every value that was', async () => {
+    const parameters = [{ name: 'deletesData', value: 'PersistentVolumeClaim/data' }, { name: 'rights', value: '', unset: true as const }];
+    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(parameterLines(prompt.getByRole('region', { name: 'Parameters' }))).toEqual([['Deletes data', 'PersistentVolumeClaim/data']]);
+    expect(prompt.queryByText('Not set')).toBeNull();
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByRole('region', { name: 'Parameters the action runs with' })).toHaveTextContent('rights (not set)');
+    await leave();
+
+    // Nothing was sent at all: no heading stands over nothing.
+    const nothing = await show({ parameters: parameters.slice(1), argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(nothing.prompt.queryByText('Parameters')).toBeNull();
+  });
+
+  it('names every parameter of an agent’s action that was not sent and has no stated default, apart from the values', async () => {
     const parameters = [
       { name: 'gracePeriodSeconds', value: '', unset: true as const }, { name: 'timeout', value: '', unset: true as const, label: 'Timeout' },
     ];
-    const { prompt } = await show({ parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    const { prompt } = await show({ kind: 'agent', parameters, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     const region = prompt.getByRole('region', { name: 'Parameters' });
     // One row of their own names them: none of them stands as a parameter with a value.
     expect(parameterLines(region).map(([term]) => term)).toEqual(['Not set']);
@@ -1003,9 +1046,9 @@ describe('next consent window', () => {
     }
   });
 
-  it('asks for the word delete before it takes a destructive request that names no subject, as an agent’s names none', async () => {
-    for (const overrides of [{ effect: 'destructive' }, { kind: 'agent', effect: 'destructive' }] as const) {
-      const { fetch, prompt } = await show({ ...overrides, label: 'ok' });
+  it('asks for the word delete before it takes a destructive request of an agent, which names no subject', async () => {
+    for (const overrides of [{}, { typedName: 'production' }]) {
+      const { fetch, prompt } = await show({ ...overrides, kind: 'agent', effect: 'destructive', label: 'ok' });
       const field = prompt.getByRole('textbox', { name: 'Type delete to confirm' });
       await focused(field);
       await userEvent.setup().keyboard('{Enter}');
@@ -1037,6 +1080,32 @@ describe('next consent window', () => {
     await person().click(allow);
     await screen.findByText('Decision sent.');
     expectDecision(fetch, true);
+  });
+
+  it('counts that moment only while the window is seen and has the focus', async () => {
+    fakeClock();
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const { fetch, prompt } = await show();
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' }), waits = async (time: number) => act(async () => {
+      vi.advanceTimersByTime(time);
+    });
+    const turn = async (has: boolean) => act(async () => {
+      focus.mockReturnValue(has);
+      window.dispatchEvent(new Event(has ? 'focus' : 'blur'));
+    });
+    await waits(5000);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await turn(true);
+    await waits(400);
+    await turn(false);
+    await waits(5000);
+    await turn(true);
+    await waits(499);
+    fireEvent.click(allow);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(exchange(fetch)).toHaveLength(1);
+    await waits(1);
+    expect(allow).not.toHaveAttribute('aria-disabled');
   });
 
   it('never keeps Cancel off, nor Escape', async () => {
@@ -1784,6 +1853,9 @@ const removal = {
   ...fixRun, effect: 'destructive', label: 'Delete', title: 'Delete Deployment grafana?', message: 'Deleting it cannot be undone.', origin: undefined, context: undefined,
 };
 
+// The same where the host asks for its name.
+const named = { ...removal, typedName: 'grafana' };
+
 async function showWire(wire: Record<string, unknown>) {
   const fetch = privateChannel(Response.json({ request: wire, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
@@ -1931,8 +2003,35 @@ describe('the next window for a destructive request that names its subject', () 
     expect(prompt.queryByRole('img', { name: 'About this request' })).toBeNull();
   });
 
+  // One press answers a person's own question: nothing is typed unless the host asks for it. The safe answer has the focus, and the plugin's words of what is lost stand.
+  it('asks a person for one press, whoever wrote the action, where the host asks for no word', async () => {
+    const single = { ...singleNativeDelete, label: 'Delete', subject: { name: 'object-1', kind: 'Widget', meta: 'connection-42' }, argumentsJSON: deleteArguments([deleteTarget(1)]) };
+    const few = { ...nativeDelete, label: 'Delete', message: 'They cannot be restored.', subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' }, argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]) };
+    for (const wire of [removal, single, few]) {
+      fakeClock();
+      const { prompt, fetch } = await showWire(wire);
+      await armed();
+      expect(prompt.queryByRole('textbox')).toBeNull();
+      expect(prompt.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      expect(prompt.getByText(wire.message)).toBeVisible();
+      await person().click(prompt.getByRole('button', { name: 'Delete' }));
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, true);
+      await leave();
+    }
+  });
+
+  it('still asks for the name where another plugin’s connection is lent, or an agent asks', async () => {
+    const borrowed = { asks: 'Asking', asksID: 'asking-plugin', owner: 'Owning', ownerID: 'owning-plugin' };
+    for (const wire of [{ ...removal, borrowed }, { ...removal, kind: 'agent' }]) {
+      const { prompt } = await showWire(wire);
+      expect(prompt.getByRole('textbox')).toHaveAccessibleName('Type grafana to confirm');
+      await leave();
+    }
+  });
+
   // The page is up and its command armed, unless the test says it wants to see the moment before.
-  async function typing(wire: Record<string, unknown> = removal, settle = true) {
+  async function typing(wire: Record<string, unknown> = named, settle = true) {
     fakeClock();
     const shown = await showWire(wire);
     if (settle) {
@@ -1943,7 +2042,7 @@ describe('the next window for a destructive request that names its subject', () 
   }
 
   it('keeps the command off until the name is typed, and says why', async () => {
-    const { prompt, field, allow, user, fetch } = await typing(removal, false);
+    const { prompt, field, allow, user, fetch } = await typing(named, false);
     expect(field).toHaveAccessibleName('Type grafana to confirm');
     expect(allow).toHaveAttribute('aria-disabled', 'true');
     // The command is not armed yet, and says so; once it is, it says what is left to do.
@@ -2030,40 +2129,9 @@ describe('the next window for a destructive request that names its subject', () 
     expectDecision(fetch, false);
   });
 
-  it('asks for the verb of a batch, in lower case, and not for a name', async () => {
-    const wire = {
-      ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
-      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
-      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
-    };
-    const { field, allow, user, fetch } = await typing(wire);
-    expect(field).toHaveAccessibleName('Type delete to confirm');
-    for (const miss of ['Delete', 'delet', '2 resources of Widget']) {
-      await user.clear(field);
-      await user.type(field, miss);
-      expect(allow).toHaveAttribute('aria-disabled', 'true');
-    }
-
-    await user.clear(field);
-    await user.type(field, 'delete');
-    await user.click(allow);
-    await screen.findByText('Decision sent.');
-    expectDecision(fetch, true);
-  });
-
-  it('asks for the name of a single deletion', async () => {
-    const wire = {
-      ...singleNativeDelete, label: 'Delete', title: 'Delete resource', message: 'Deleting this resource cannot be undone.',
-      subject: { name: 'object-1', kind: 'Widget', meta: 'connection-42' },
-      argumentsJSON: deleteArguments([deleteTarget(1)]),
-    };
-    const { field } = await typing(wire);
-    expect(field).toHaveAccessibleName('Type object-1 to confirm');
-  });
-
   it('asks for the verb of the command when the name is too long to be read whole', async () => {
     const name = `${'n'.repeat(99)}x${'y'.repeat(10)}`;
-    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name } });
+    const { field, allow, user } = await typing({ ...removal, typedName: name });
     expect(field).toHaveAccessibleName('Type delete to confirm');
     await user.type(field, name);
     expect(allow).toHaveAttribute('aria-disabled', 'true');
@@ -2073,12 +2141,12 @@ describe('the next window for a destructive request that names its subject', () 
   });
 
   it('asks for the verb of the command when the name is blank', async () => {
-    const { field } = await typing({ ...removal, subject: { ...removal.subject, name: '   ' } });
+    const { field } = await typing({ ...removal, typedName: '   ' });
     expect(field).toHaveAccessibleName('Type delete to confirm');
   });
 
   it('asks for the host’s word, and not the name, when the name has a character that the page can only mark', async () => {
-    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'a\u202Eb' } });
+    const { field, allow, user } = await typing({ ...removal, typedName: 'a\u202Eb' });
     expect(field).toHaveAccessibleName('Type delete to confirm');
     await user.type(field, 'a⟦U+202E⟧b');
     expect(allow).toHaveAttribute('aria-disabled', 'true');
@@ -2088,7 +2156,7 @@ describe('the next window for a destructive request that names its subject', () 
   });
 
   it('takes a name typed in another normal form of the same text', async () => {
-    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'cafe\u0301' } });
+    const { field, allow, user } = await typing({ ...removal, typedName: 'cafe\u0301' });
     await user.type(field, 'caf\u00E9');
     expect(allow).not.toHaveAttribute('aria-disabled');
   });
@@ -2100,24 +2168,11 @@ describe('the next window for a destructive request that names its subject', () 
     expect(prompt.getByRole('button', { name: 'Scale up' })).toHaveAccessibleDescription('Wait a moment to enable Scale up');
   });
 
-  it('asks for the host’s word delete when the host names no subject', async () => {
-    const { field, allow, user } = await typing({ ...removal, subject: undefined });
-    expect(field).toHaveAccessibleName('Type delete to confirm');
-    expect(allow).toHaveAttribute('aria-disabled', 'true');
-    await user.type(field, 'delete');
-    expect(allow).not.toHaveAttribute('aria-disabled');
-  });
-
   it('never asks for a word that a plugin wrote, whatever the label of its command', async () => {
-    const batch = {
-      ...nativeDelete, label: 'ok', subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
-      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
-    };
     const wires = [
-      batch,
-      { ...removal, label: 'ok', subject: undefined },
-      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'n'.repeat(101) } },
-      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'a\u202Eb' } },
+      { ...removal, kind: 'agent', label: 'ok', subject: undefined },
+      { ...removal, label: 'ok', typedName: 'n'.repeat(101) },
+      { ...removal, label: 'ok', typedName: 'a\u202Eb' },
     ];
     for (const wire of wires) {
       const { prompt } = await showWire(wire);
@@ -2341,8 +2396,8 @@ describe('the next window for a fix that says why', () => {
     }
   });
 
-  it('starts a destructive fix on the field for its name, and not on a command', async () => {
-    const { prompt } = await showWire({ ...fixRun, effect: 'destructive', label: 'Delete' });
+  it('starts a destructive fix on the field where the host asks for its name, and not on a command', async () => {
+    const { prompt } = await showWire({ ...fixRun, effect: 'destructive', label: 'Delete', typedName: 'grafana' });
     const field = prompt.getByRole('textbox', { name: 'Type grafana to confirm' });
     await focused(field);
     expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
@@ -2449,6 +2504,7 @@ describe('the next window for text from a check, a plugin or a cluster', () => {
     ...fixRun,
     effect: 'destructive',
     label: 'Delete',
+    typedName: strings.name.raw,
     title: strings.title.raw,
     message: strings.message.raw,
     subject: { name: strings.name.raw, kind: strings.kind.raw, meta: strings.meta.raw },
@@ -2633,19 +2689,31 @@ describe('the next window for what depends on the target of a destructive reques
     expect(types).toHaveTextContent('ReplicaSet: 2');
   });
 
-  it('says that the count is unknown, and never that nothing depends on the target', async () => {
-    const { line, details } = await section({ reason: 'notCounted' });
-    expect(line).toHaveTextContent(/^Unknown$/);
+  // A deletion that the host itself asks about says what it could not learn; the old shell's one is an exact question.
+  const deletion = { ...removal, providerDeclared: false };
+
+  it('says of the host’s deletion that the count is not known, and never that nothing depends on the target', async () => {
+    const { line, details } = await section({ reason: 'notCounted' }, deletion);
+    expect(line).toHaveTextContent(/^Not known$/);
     expect(line.querySelector('[data-ov-glyph=circle-help]')).not.toBeNull();
     expect(details).toHaveTextContent(/^Unknown: no count from the graph$/);
+  });
+
+  it('leaves what is not known of a plugin’s action to the details', async () => {
+    const { prompt } = await showWire({ ...removal, dependentCounts: { reason: 'notCounted' }, linkedEvidence: { reason: 'notChecked' } });
+    expect(prompt.queryByText('Dependents')).toBeNull();
+    expect(prompt.queryByText('Linked')).toBeNull();
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(factOf(prompt, 'Counted by the graph')).toHaveTextContent(/^Unknown: no count from the graph$/);
+    expect(factOf(prompt, 'Linked resources')).toHaveTextContent(/^Unknown: not checked$/);
   });
 
   it('says none only for a graph that read everything, and never for one that did not', async () => {
     const exact = await section({ total: { n: 0 } });
     expect(exact.line).toHaveTextContent(/^None$/);
     await leave();
-    const partial = await section({ total: { n: 0 }, partial: true });
-    expect(partial.line).toHaveTextContent(/^Unknown$/);
+    const partial = await section({ total: { n: 0 }, partial: true }, deletion);
+    expect(partial.line).toHaveTextContent(/^Not known$/);
     expect(partial.details).toHaveTextContent('Unknown: none found, not everything was read');
     await leave();
     const some = await section({ total: { n: 1 }, partial: true });
@@ -2724,7 +2792,7 @@ describe('the next window for what depends on the target of a destructive reques
 
     it('says the graph gave no count for a target that has none, and never reads it as none', async () => {
       const { prompt } = await showWire(single({ reason: 'notCounted' }));
-      expect(front(prompt)).toHaveTextContent(/^Unknown$/);
+      expect(front(prompt)).toHaveTextContent(/^Not known$/);
     });
 
     it('keeps the counts of each target of several with the target, in the details', async () => {
@@ -2757,7 +2825,7 @@ describe('the next window for what depends on the target of a destructive reques
         ...nativeDelete,
         argumentsJSON: deleteArguments([evidence({ reason: 'notCounted' }), evidence({ reason: 'notCounted' }, 2)]),
       });
-      expect(front(prompt)).toHaveTextContent(/^Unknown$/);
+      expect(front(prompt)).toHaveTextContent(/^Not known$/);
     });
 
     it('says everything that was counted as it is, without a mark for what was not', async () => {

@@ -152,6 +152,52 @@
     position: relative;
   }
 
+  /* A size container, so that the switch goes to glyphs where the row is narrow. */
+  .tabRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding-inline: var(--ov-spacing-12);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    container-type: inline-size;
+  }
+
+  .tabRow > :first-child {
+    flex: 1 1 auto;
+  }
+
+  /* Room for two figures, and none shown until they are known. */
+  .tabRow [data-ov-part='count-box'] {
+    min-inline-size: 3ch;
+  }
+
+  .tabRow[data-uncounted] [data-ov-part='count-box'] {
+    visibility: hidden;
+  }
+
+  /* The panel of the tabs takes what the header leaves, and its one view fills it. */
+  .tabBody,
+  .tabBody > div {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The view in the panel stands where the frame's own child did, and needs what the frame gave it: it fills, as a column, and what it holds does not shrink. A view's own class says otherwise where it does. */
+  :where(.tabBody > div > *) {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  :where(.tabBody > div > * > *) {
+    flex-shrink: 0;
+  }
+
   .waiting {
     position: absolute;
     inset-block-start: var(--ov-spacing-4);

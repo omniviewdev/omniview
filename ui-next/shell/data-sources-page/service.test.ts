@@ -22,13 +22,13 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
 
 describe('the plugins that serve signals and do not run', () => {
   it('are named', async () => {
-    expect(await datasourcesClient.notRunning()).toEqual(['Asleep']);
+    expect(await datasourcesClient.notRunning()).toEqual([{ plugin: 'asleep', name: 'Asleep' }]);
   });
 });
 
 describe('the signals of a connection', () => {
   it('are asked of the whole connection, not of the connection as one subject', async () => {
-    expect(await datasourcesClient.signals({ plugin: 'beta', connection: 'b-1' })).toEqual([{ id: 'cpu.usage' }]);
+    expect(await datasourcesClient.catalogue({ plugin: 'beta', connection: 'b-1' })).toEqual({ signals: [{ id: 'cpu.usage' }], fills: [], failures: [] });
     expect(host.asked).toEqual(['{"pluginId":"beta","connection":"b-1"}']);
   });
 });

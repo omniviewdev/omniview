@@ -1,18 +1,6 @@
 import type { Element, ElementContent, Root as HtmlRoot } from 'hast';
 import type { Root, RootContent } from 'mdast';
-
-function externalURL(value: string): string {
-  if (!/^https?:\/\//i.test(value)) {
-    return '';
-  }
-
-  try {
-    const url = new URL(value);
-    return url.username || url.password ? '' : url.href;
-  } catch {
-    return '';
-  }
-}
+import { externalURL } from '../../shared/externalURL';
 
 export function webURL(value: string, key: string): string {
   if (key !== 'href') {

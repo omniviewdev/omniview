@@ -29,7 +29,7 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
-// What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
+// What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
 function Cutoff({ hidden }: { readonly hidden: number }) {
@@ -73,6 +73,18 @@ function HostId({ id }: { readonly id: string }) {
 function Known({ fact: { text, isUnknown } }: { readonly fact: Fact }) {
   return isUnknown ? <span className={styles.unknown}><Icon name="circle-help" />{text}</span> : <span className={styles.number}>{text}</span>;
 }
+
+// Of a person's own question, what a plugin's action reaches is a row only where it is known: nothing there was read and failed. The host's own deletion says what it could not learn. The details say both.
+function reachOf(fact: Fact | undefined, isPersonal: boolean, isOfPlugin: boolean): Fact | undefined {
+  if (!isPersonal || fact?.isUnknown !== true) {
+    return fact;
+  }
+
+  return isOfPlugin ? undefined : { ...fact, text: fact.text.replace(/^Unknown/, 'Not known') };
+}
+
+/** A name when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is typed; empty otherwise. */
+const typable = (name = '') => (name.length > NAME_LIMIT || visibleText(name) !== name ? '' : name.trim());
 
 /** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
 function Quote({ text, label }: { readonly text: string; readonly label: string }) {
@@ -248,12 +260,12 @@ function Names({ names, all }: { readonly names: ReadonlyArray<{ readonly text: 
 
 // What depends on the one target the question is about, as the graph counted it. Why a number is not known, and every type, are in the details. A question about several targets
 // carries these with each target, in the details, and says them together here.
-function Dependents({ counts }: { readonly counts: DependentCounts }) {
+function Dependents({ fact, counts }: { readonly fact: Fact; readonly counts: DependentCounts }) {
   const { byType = [], omittedTypes = 0 } = counts;
   // A least number of a type is in the details: beside a name that gives way it could be cut to a smaller one.
   return (
     <Row icon="workflow" label="Dependents">
-      <Known fact={dependentsFact(counts)} />
+      <Known fact={fact} />
       <Names names={byType.map(({ type, n, atLeast }) => ({ text: type, count: atLeast === true ? undefined : n }))} all={byType.length + omittedTypes} />
     </Row>
   );
@@ -499,16 +511,22 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const isArmed = useArmed();
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
+  // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
+  const isPersonal = request.kind === 'window' && borrowed === undefined;
   // The host puts them on one of the two.
-  const parameters = request.parameters ?? borrowed?.given;
+  const allParameters = request.parameters ?? borrowed?.given;
+  // What was not given is in the details of a person's own question, and not among what was.
+  const parameters = isPersonal && allParameters !== undefined && allParameters.length > 0 ? allParameters.filter(parameter => parameter.unset !== true) : allParameters;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
-  const dependentsTogether = batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined;
+  const dependents = reachOf(dependentCounts && dependentsFact(dependentCounts), isPersonal, request.providerDeclared);
+  const dependentsTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined, isPersonal, request.providerDeclared);
   const linkedEvidence = request.linkedEvidence ?? only?.evidence?.linkedEvidence ?? only?.linkedEvidence;
-  const linkedTogether = batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined;
+  const linked = reachOf(linkedEvidence && linkedFact(linkedEvidence), isPersonal, request.providerDeclared);
+  const linkedTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined, isPersonal, request.providerDeclared);
   // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
-  const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
+  const hasReach = dependents !== undefined || dependentsTogether !== undefined || linked !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
   const titled = titleInRoom(request.titleParts);
   const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
@@ -536,12 +554,11 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
-  // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
-  // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
-  const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
-  const name = subject === undefined || subject.name.length > NAME_LIMIT || visibleText(subject.name) !== subject.name ? '' : subject.name.trim();
-  // A deletion of many has the host's count to type.
-  const phrase = !isDestructive ? undefined : isBatch ? request.typedName ?? hostVerb(request.effect) : name !== '' ? name : hostVerb(request.effect);
+  // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
+  // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
+  const isBatch = batch !== undefined && batch.targets.length > 1;
+  const asked = isPersonal || isBatch ? request.typedName : subject?.name;
+  const phrase = isPersonal && asked === undefined ? undefined : isPersonal || isDestructive ? typable(asked) || hostVerb(request.effect) : undefined;
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   // A delete asked again says what changed since the yes: that is read before the facts, in the smallest window too. Every other message follows the facts, so
@@ -605,15 +622,15 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(parameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
         {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
-          {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
+          {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
-          {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
+          {linked !== undefined && <Row icon="link" label="Linked"><Known fact={linked} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
         {!changedFirst && said}

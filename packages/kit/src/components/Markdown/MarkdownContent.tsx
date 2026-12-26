@@ -2,6 +2,8 @@ import { createContext, useContext, useId, useState, type MouseEvent, type React
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Button } from '../Button';
+import { ExternalLink } from '../ExternalLink/ExternalLink';
+import { useLinkHandler } from '../Link/Link';
 import { tip } from '../TooltipHost';
 import type { MarkdownProps } from './Markdown';
 import styles from './Markdown.module.css';
@@ -28,6 +30,7 @@ type DocumentLinkProps = ExtraProps & {
 
 function DocumentLink({ href, children, node, id, title, 'aria-describedby': describedBy, 'aria-label': label }: DocumentLinkProps) {
   const { prefix, onOpenLink } = useContext(LinkContext);
+  const leaves = useLinkHandler()?.external !== undefined;
   if (!href) {
     return <>{children}</>;
   }
@@ -58,6 +61,11 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
   }
 
   const titleTip = tip(title)['data-ov-tip'];
+  if (onOpenLink === undefined && leaves) {
+    // The author's title could name another address: the part shows the true one.
+    return <ExternalLink address={href}>{children}</ExternalLink>;
+  }
+
   if (onOpenLink === undefined) {
     return <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{children}</a>;
   }

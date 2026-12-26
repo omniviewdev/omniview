@@ -177,6 +177,11 @@ export class Record {
      */
     "answeredAt"?: string;
 
+    /**
+     * Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
+     */
+    "count"?: number;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {

@@ -84,7 +84,7 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, notBegun(err)
 	}
 	if lent.owner != "" {
 		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)

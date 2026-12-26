@@ -34,6 +34,7 @@ export * from './components/Donut';
 export * from './components/EditorWorkspace';
 export * from './components/EmptyState';
 export * from './components/EventList';
+export * from './components/ExternalLink';
 export * from './components/FacetLabel';
 export * from './components/Field';
 export * from './components/FileButton';

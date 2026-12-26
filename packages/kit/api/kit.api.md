@@ -1427,6 +1427,23 @@ export type ExpandState = {
 };
 
 // @public
+export function ExternalLink(input: ExternalLinkProps): JSX.Element;
+
+// @public (undocumented)
+export type ExternalLinkProps = {
+    readonly address: string;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type ExternalOpening = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+
+// @public
 export function FacetLabel(input: FacetLabelProps): JSX.Element;
 
 // @public (undocumented)
@@ -2994,6 +3011,7 @@ export type LinkHandler = {
     readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
     readonly resources?: ResourceLinkHandler | undefined;
     readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+    readonly external?: ((address: string) => Promise<ExternalOpening>) | undefined;
     readonly trusts?: ((event: Event) => boolean) | undefined;
     readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
@@ -3959,6 +3977,7 @@ export type PageHeaderCommand = {
     readonly onSelect: () => void;
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
+    readonly tipReason?: boolean | undefined;
     readonly busy?: boolean | undefined;
     readonly gone?: boolean | undefined;
     readonly menu?: readonly MenuItem[] | undefined;
@@ -4012,7 +4031,6 @@ export type PageHeaderProps = {
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
-    readonly layout?: ReactNode;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;

@@ -95,6 +95,14 @@ export type Saved = {
   readonly bindings: ReadonlyArray<Binding & { readonly about: Connection }>;
   readonly preferences: ReadonlyArray<Preference & { readonly about: Connection }>;
 };
+/** What a connection's catalogue says: its signals, the kinds a further source could answer (the recipes of its plugin), and the providers that could not be asked. */
+export type Catalogue = {
+  readonly signals: readonly CatalogSignal[];
+  readonly fills: readonly string[];
+  readonly failures: ReadonlyArray<{ readonly provider: { readonly pluginId: string; readonly connectionId: string } }>;
+};
+/** An installed plugin that serves signals and does not run. */
+export type Idle = { readonly plugin: string; readonly name: string };
 export type DatasourcesClient = {
   readonly saved: () => Promise<Saved>;
   /** What a built-in would refuse of a source as typed, and null for nothing: no person is asked and nothing is sent. */
@@ -104,10 +112,10 @@ export type DatasourcesClient = {
   readonly removeBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
   /** `source` null removes the choice. */
   readonly setPreference: (about: Target, signal: string, source: Target | null, datasource: string) => Promise<void>;
-  readonly signals: (about: Target) => Promise<readonly CatalogSignal[]>;
+  readonly catalogue: (about: Target) => Promise<Catalogue>;
   readonly providers: () => Promise<readonly Provider[]>;
-  /** The names of the installed plugins that serve signals and do not run: `providers` answers only for those that do. */
-  readonly notRunning: () => Promise<readonly string[]>;
+  /** The installed plugins that serve signals and do not run: `providers` answers only for those that do. */
+  readonly notRunning: () => Promise<readonly Idle[]>;
   readonly settings: (target: Target) => Promise<Form>;
   readonly list: (target: Target) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
   readonly save: (target: Target, datasource: Datasource) => Promise<void>;

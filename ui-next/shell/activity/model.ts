@@ -1,8 +1,9 @@
 import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
 import { failureText } from '../core/failure';
-import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
+import { activity, type RecentActivity, type RunningActivity, type WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
+import type { Seeable } from './useSeen';
 import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, UNFOLLOWED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
@@ -25,6 +26,17 @@ export const SUCCESS_SHOWN_MS = 10 * 60_000;
 /** An id of this window's own work, which the activity service does not know. */
 const WINDOW_ID = 'window:';
 export const windowWorkOf = (row: Operation): number | undefined => (row.id.startsWith(WINDOW_ID) ? Number(row.id.slice(WINDOW_ID.length)) : undefined);
+
+/** What failed of this window's own work and nobody has seen. */
+export const OWN_WORK: Seeable = {
+  getSnapshot: () => {
+    const ids = activity.getSnapshot().recent.filter((work) => work.outcome === 'failed' && !work.dealt && !work.seen).map((work) => `${WINDOW_ID}${String(work.id)}`);
+    return { rows: ids.map((id) => ({ id })), unread: { ids } };
+  },
+  markRead: (ids) => {
+    activity.see(new Set(ids.map((id) => Number(id.slice(WINDOW_ID.length)))));
+  },
+};
 
 function stepOf({ stage, completed, total }: RunningActivity): string {
   const count = completed === undefined ? '' : total === undefined ? `${formatUnit(completed, 'count')} completed` : `${formatUnit(completed, 'count')} of ${formatUnit(total, 'count')}`;

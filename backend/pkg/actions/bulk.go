@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -246,6 +247,10 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName 
 	subject.Object = first.Reference.Address.ID
 	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
 	confirmation.ProviderDeclared = true
+	// Many at once take their count, as the host's own deletes do. Declared by a plugin or not, nobody means that many by a slip.
+	if descriptor.Effect == sdkaction.EffectDestructive && len(requests) > manyTargets {
+		confirmation.TypedName = strconv.Itoa(len(requests))
+	}
 	if confirmation.Parameters, err = QuestionParameters(descriptor, first.Input); err != nil {
 		return access.Confirmation{}, err
 	}

@@ -1,7 +1,7 @@
 import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../../plugins/host/connections';
 import { keyOf, nameOf, sourceKey, type Keeper, type Source } from './model';
-import type { Binding, CatalogSignal, DatasourcesClient, Form, Health, Preference, Provider, Saved, Target } from './types';
+import type { Binding, CatalogSignal, DatasourcesClient, Form, Health, Idle, Preference, Provider, Saved, Target } from './types';
 import { sentenceOf } from './words';
 
 // What the page read of the host, kept while it is drawn: the plugins that serve signals, the sources of each of their connections, the connections that read them, and what the host heard of each. Nothing here reads a source.
@@ -18,13 +18,22 @@ export type Kept = {
   readonly unread?: string | undefined;
 };
 
-export type Routes = { readonly bindings: readonly Binding[]; readonly preferences: readonly Preference[]; readonly signals: readonly CatalogSignal[]; readonly unread?: string | undefined };
+export type Routes = {
+  readonly bindings: readonly Binding[];
+  readonly preferences: readonly Preference[];
+  readonly signals: readonly CatalogSignal[];
+  /** The kinds a further source could answer. */
+  readonly fills: readonly string[];
+  /** Whether the catalogue has answered: until then its signals say nothing, not that there are none. */
+  readonly read: boolean;
+  readonly unread?: string | undefined;
+};
 
 export type Snapshot = {
   readonly phase: 'loading' | 'failed' | 'ready';
   readonly providers: readonly Provider[];
-  /** The names of the plugins that serve signals and do not run. */
-  readonly idle: readonly string[];
+  /** The plugins that serve signals and do not run. */
+  readonly idle: readonly Idle[];
   /** By the connection's key, in the order of the providers. */
   readonly kept: ReadonlyMap<string, Kept>;
   readonly health: readonly Health[];
@@ -35,8 +44,11 @@ export type Snapshot = {
 export type Reader = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => Snapshot;
-  /** Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. */
-  readonly load: (connections: readonly HostConnection[]) => Promise<void>;
+  /**
+   * Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. `quietly`, as a second look: a catalogue that was read is not asked again unless something else changed, and a host that does not
+   * answer leaves the page as it is.
+   */
+  readonly load: (connections: readonly HostConnection[], quietly?: boolean) => Promise<void>;
   /** Reads one connection's list again. */
   readonly relist: (target: Target) => Promise<readonly Source[] | undefined>;
   /** Reads again what is saved, and then, not waited for, the catalogue of one connection, or of every one. */
@@ -89,7 +101,20 @@ const passing = (error: unknown): boolean => {
   return status === 429 || status === 503;
 };
 
-type Catalogue = { readonly signals: readonly CatalogSignal[]; readonly unread?: string | undefined };
+type Read = { readonly signals: readonly CatalogSignal[]; readonly fills: readonly string[]; readonly unread?: string | undefined };
+
+/** The first connection of each plugin ahead of the rest: what a plugin's connections give is then known early. */
+function oneOfEachFirst(targets: readonly Target[]): readonly Target[] {
+  const seen = new Set<string>();
+  const first: Target[] = [];
+  const rest: Target[] = [];
+  for (const target of targets) {
+    (seen.has(target.plugin) ? rest : first).push(target);
+    seen.add(target.plugin);
+  }
+
+  return [...first, ...rest];
+}
 
 const about = <T extends { readonly about: { readonly pluginId: string; readonly connection: string } }>(all: readonly T[]): ReadonlyMap<string, readonly T[]> => {
   const by = new Map<string, T[]>();
@@ -165,7 +190,9 @@ export function createReader(client: DatasourcesClient): Reader {
   let unsaved: string | undefined;
   let saves = 0;
   let readers: readonly Target[] = [];
-  const catalogues = new Map<string, Catalogue>();
+  const catalogues = new Map<string, Read>();
+  /** Whether each connection that reads was connected when it was last listed. */
+  const connected = new Map<string, boolean>();
   const asked = new Map<string, number>();
   const queued = inTurn(AT_ONCE);
 
@@ -175,7 +202,7 @@ export function createReader(client: DatasourcesClient): Reader {
     set({ routes: new Map(readers.map((target) => {
       const key = keyOf(target);
       const catalogue = catalogues.get(key);
-      return [key, { bindings: bindings.get(key) ?? [], preferences: preferences.get(key) ?? [], signals: catalogue?.signals ?? [], unread: unsaved ?? catalogue?.unread }];
+      return [key, { bindings: bindings.get(key) ?? [], preferences: preferences.get(key) ?? [], signals: catalogue?.signals ?? [], fills: catalogue?.fills ?? [], read: catalogue !== undefined, unread: unsaved ?? catalogue?.unread }];
     })) });
   };
 
@@ -204,15 +231,18 @@ export function createReader(client: DatasourcesClient): Reader {
     asked.set(key, mine);
     for (let tried = 1; ; tried += 1) {
       // One that was asked for again since is not read twice.
-      const answer = await queued(async (): Promise<(Catalogue & { readonly again?: boolean }) | undefined> => {
+      const answer = await queued(async (): Promise<(Read & { readonly again?: boolean }) | undefined> => {
         if (asked.get(key) !== mine) {
           return undefined;
         }
 
         try {
-          return { signals: await client.signals(target) };
+          const { signals, fills, failures } = await client.catalogue(target);
+          // Where the connection's own plugin could not be asked, what is missing of the answer is not known.
+          const own = failures.some(({ provider }) => provider.pluginId === target.plugin && provider.connectionId === target.connection);
+          return { signals, fills, unread: own ? 'Could not be read.' : undefined };
         } catch (error) {
-          return { signals: [], unread: sentenceOf(error), again: passing(error) };
+          return { signals: [], fills: [], unread: sentenceOf(error), again: passing(error) };
         }
         // What the person just changed is read before what only waits; one that was refused goes to the back.
       }, touched && tried === 1);
@@ -224,7 +254,7 @@ export function createReader(client: DatasourcesClient): Reader {
         catalogues.set(key, answer);
         const held = snapshot.routes.get(key);
         if (held !== undefined) {
-          set({ routes: new Map(snapshot.routes).set(key, { ...held, signals: answer.signals, unread: unsaved ?? answer.unread }) });
+          set({ routes: new Map(snapshot.routes).set(key, { ...held, signals: answer.signals, fills: answer.fills, read: true, unread: unsaved ?? answer.unread }) });
         }
 
         return;
@@ -233,7 +263,7 @@ export function createReader(client: DatasourcesClient): Reader {
   };
 
   const recatalogueAll = (targets: readonly Target[]): void => {
-    void Promise.all(targets.map(async (target) => recatalogue(target)));
+    void Promise.all(oneOfEachFirst(targets).map(async (target) => recatalogue(target)));
   };
 
   return {
@@ -244,11 +274,14 @@ export function createReader(client: DatasourcesClient): Reader {
       };
     },
     getSnapshot: () => snapshot,
-    load: async (connections) => {
+    load: async (connections, quietly = false) => {
       turn += 1;
       const mine = turn;
+      /** What the catalogues answer from. */
+      const made = () => JSON.stringify([snapshot.providers, saved, [...snapshot.kept.values()].map((each) => each.sources.map(({ datasource }) => datasource))]);
+      const before = quietly ? made() : undefined;
       // What does not run only words the page: a list that cannot be read leaves the plain words.
-      const idle = client.notRunning().catch((error: unknown) => {
+      const asleep = client.notRunning().catch((error: unknown) => {
         console.warn('[data-sources] the plugins that do not run could not be read', error);
         return [];
       });
@@ -256,11 +289,14 @@ export function createReader(client: DatasourcesClient): Reader {
       try {
         providers = await client.providers();
       } catch {
-        set({ phase: 'failed' });
+        if (!quietly || snapshot.phase !== 'ready') {
+          set({ phase: 'failed' });
+        }
+
         return;
       }
 
-      const names = (await idle).map(nameOf);
+      const idle = (await asleep).map(({ plugin, name }) => ({ plugin, name: nameOf(name) }));
       if (mine !== turn) {
         return;
       }
@@ -272,14 +308,24 @@ export function createReader(client: DatasourcesClient): Reader {
         const before = snapshot.kept.get(keyOf(keeper.target));
         return [keyOf(keeper.target), before === undefined ? { keeper, kind: 'loading' as const, sources: [], droppedValues: 0 } : { ...before, keeper }];
       }));
-      set({ providers, idle: names, kept });
+      set({ providers, idle, kept });
       // Every connection of a plugin that serves signals can read a source.
-      readers = connections.filter((each) => providers.some((provider) => provider.pluginId === each.plugin)).map((each) => ({ plugin: each.plugin, connection: each.key }));
+      readers = connections.filter((each) => providers.some((provider) => provider.pluginId === each.plugin)).map((each) => {
+        const target = { plugin: each.plugin, connection: each.key };
+        // What was read of a connection before it started or stopped says nothing of it now.
+        if (connected.get(keyOf(target)) !== (each.state === 'connected')) {
+          connected.set(keyOf(target), each.state === 'connected');
+          catalogues.delete(keyOf(target));
+          asked.delete(keyOf(target));
+        }
+
+        return target;
+      });
       // Who reads what is known as the sources are first drawn: no card says "Not used" for a moment.
       await Promise.all([...keepers.map(read), heed(), resave()]);
       if (mine === turn) {
         set({ phase: 'ready' });
-        recatalogueAll(readers);
+        recatalogueAll(before === made() ? readers.filter((target) => catalogues.get(keyOf(target))?.unread !== undefined || !catalogues.has(keyOf(target))) : readers);
       }
     },
     relist: async (target) => {

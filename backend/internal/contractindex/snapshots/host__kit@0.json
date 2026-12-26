@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 39,
+  "revision": 41,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:b98e9fa173b9bea456b8a0e5929e24b5e9212a150ff5c7af58b5072ff2d4b2a2",
+  "digest": "sha256:712abe3441bfcf90e94394ca29c743244c1f9a5c0210c76329a8ebd47caf718d",
   "items": [
     {
       "key": "export:AccessChip",
@@ -307,7 +307,7 @@
     },
     {
       "key": "export:ClosesAfterBlur",
-      "since": 39
+      "since": 41
     },
     {
       "key": "export:CodeEditor",
@@ -748,6 +748,18 @@
     {
       "key": "export:ExpandState",
       "since": 0
+    },
+    {
+      "key": "export:ExternalLink",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalLinkProps",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalOpening",
+      "since": 40
     },
     {
       "key": "export:FIELD_TYPES",
@@ -3491,7 +3503,7 @@
     },
     {
       "key": "export:closeAfterBlur",
-      "since": 39
+      "since": 41
     },
     {
       "key": "export:compactAge",
@@ -4927,15 +4939,15 @@
     },
     {
       "key": "member:ClosesAfterBlur.close",
-      "since": 39
+      "since": 41
     },
     {
       "key": "member:ClosesAfterBlur.holdsFocus",
-      "since": 39
+      "since": 41
     },
     {
       "key": "member:ClosesAfterBlur.isOpen",
-      "since": 39
+      "since": 41
     },
     {
       "key": "member:CodeEditor.preload",
@@ -6584,6 +6596,22 @@
     {
       "key": "member:ExpandState.open",
       "since": 0
+    },
+    {
+      "key": "member:ExternalLinkProps.address",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalLinkProps.children",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.ok",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.reason",
+      "since": 40
     },
     {
       "key": "member:FIELD_TYPES.0",
@@ -9662,6 +9690,10 @@
       "since": 0
     },
     {
+      "key": "member:LinkHandler.external",
+      "since": 40
+    },
+    {
       "key": "member:LinkHandler.hrefOf",
       "since": 0
     },
@@ -11682,6 +11714,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderCommand.tipReason",
+      "since": 39
+    },
+    {
       "key": "member:PageHeaderCommands.danger",
       "since": 0
     },
@@ -11756,10 +11792,6 @@
     {
       "key": "member:PageHeaderProps.label",
       "since": 0
-    },
-    {
-      "key": "member:PageHeaderProps.layout",
-      "since": 22
     },
     {
       "key": "member:PageHeaderProps.level",

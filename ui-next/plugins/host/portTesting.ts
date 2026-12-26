@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import type { TunnelFeed } from './portEnds';
 import type { LedgerDeps } from './portLedger';
 
 // Test support for the forwards a window counts (`portLedger.ts`): the host's word that a forward is closed, and the window's word on which plugins run, as a test controls them, in the order the test chooses. Nothing in the
@@ -17,15 +19,56 @@ export type LedgerWorld = {
   readonly closed: (sessionId: string) => void;
   /** A plugin stops running, and the window's store says so. */
   readonly stopped: (plugin: string) => void;
+  /** What the host's list says of each forward: running, unless the test says a state, or `null` for one it does not list. */
+  readonly states: Map<string, string | null>;
+  /** The connections the window's store says are gone, and its word that something changed. */
+  readonly disconnect: (connection: string) => void;
+  readonly list: ReturnType<typeof vi.fn<TunnelFeed['list']>>;
+  /** How many listen to the connections, and whether the window can be seen. */
+  readonly window: { connections: number; visible: boolean };
+  /** The forwards the host's list names. */
+  readonly listed: Set<string>;
 };
 
 export function ledgerWorld(): LedgerWorld {
   const closedListeners = new Set<(sessionId: string) => void>();
   const pluginListeners = new Set<() => void>();
   const gone = new Set<string>();
+  const states = new Map<string, string | null>();
+  const listed = new Set<string>();
+  const away = new Set<string>();
+  const connectionListeners = new Set<() => void>();
+  const window = { connections: 0, visible: true };
+  const list = vi.fn<TunnelFeed['list']>(async () => [...listed].flatMap((id) => {
+    const state = states.get(id) ?? 'ACTIVE';
+    return states.get(id) === null ? [] : [{ id, state }];
+  }));
   const made = { closed: 0, plugins: 0 };
   return {
+    states,
+    list,
+    window,
+    listed,
+    disconnect: (connection) => {
+      away.add(connection);
+      for (const listener of [...connectionListeners]) {
+        listener();
+      }
+    },
     deps: {
+      tunnels: {
+        list,
+        connected: (_, connection) => !away.has(connection),
+        onConnections: (listener) => {
+          connectionListeners.add(listener);
+          window.connections = connectionListeners.size;
+          return () => {
+            connectionListeners.delete(listener);
+            window.connections = connectionListeners.size;
+          };
+        },
+        visible: () => window.visible,
+      },
       onClosed: (listener) => {
         made.closed += 1;
         closedListeners.add(listener);

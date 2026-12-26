@@ -1669,12 +1669,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 17,
+      "revision": 18,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
+      "digest": "sha256:c2e3866b4930d76ce7982f231e01f9a2c10abc359988c6356a1fa957844d122e",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2025,6 +2025,14 @@
           "since": 0
         },
         {
+          "key": "export:OpenExternalRefusalV1",
+          "since": 18
+        },
+        {
+          "key": "export:OpenExternalResultV1",
+          "since": 18
+        },
+        {
           "key": "export:OpenPageOptionsV1",
           "since": 0
         },
@@ -2143,6 +2151,10 @@
         {
           "key": "export:PanelV1",
           "since": 0
+        },
+        {
+          "key": "export:PortForwardEndReasonV1",
+          "since": 18
         },
         {
           "key": "export:PortForwardErrorCodeV1",
@@ -2466,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 39,
+      "revision": 41,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b98e9fa173b9bea456b8a0e5929e24b5e9212a150ff5c7af58b5072ff2d4b2a2",
+      "digest": "sha256:712abe3441bfcf90e94394ca29c743244c1f9a5c0210c76329a8ebd47caf718d",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2772,7 +2784,7 @@
         },
         {
           "key": "export:ClosesAfterBlur",
-          "since": 39
+          "since": 41
         },
         {
           "key": "export:CodeEditor",
@@ -3213,6 +3225,18 @@
         {
           "key": "export:ExpandState",
           "since": 0
+        },
+        {
+          "key": "export:ExternalLink",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalLinkProps",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalOpening",
+          "since": 40
         },
         {
           "key": "export:FIELD_TYPES",
@@ -5956,7 +5980,7 @@
         },
         {
           "key": "export:closeAfterBlur",
-          "since": 39
+          "since": 41
         },
         {
           "key": "export:compactAge",
