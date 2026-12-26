@@ -329,6 +329,10 @@ func applyProviderError(err error, written applyWritten) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	// Where the plugin says that the outcome is not known, its class says nothing: not that another wrote first, nor that the write was refused.
+	if actions.OutcomeUnknown(err) {
+		return actions.MarkOutcomeUnknown(resourcev2.NewError("PROVIDER_ERROR", "The plugin did not say whether the change was made."))
+	}
 	var reply *resourcev2.ResourceOperationError
 	var fields map[string]string
 	if errors.As(err, &reply) && reply != nil {

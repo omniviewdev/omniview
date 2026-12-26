@@ -379,6 +379,23 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	}
 }
 
+// A plugin that says that the outcome is not known is believed, whatever class its error names.
+func TestAnUnknownOutcomeIsNoRefusalWhateverItsClass(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "INVALID_INPUT", "CONFLICT", "NOT_FOUND"} {
+		marked := MarkRefused(MarkOutcomeUnknown(resourcev2.NewError(code, "namespace default may not be deleted")))
+		require.False(t, refused(apperror.ForResource(marked, "r")), code)
+		require.Empty(t, refusalReason(marked), code)
+		f := newWailsDeleteFixture(t)
+		f.reply = marked
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		reply := receiveConsentTest(t, done)
+		require.NoError(t, reply.err)
+		require.Equal(t, deleteUncertain, reply.result.Delete.Outcomes[0].Status, code)
+	}
+}
+
 // A rail holds a delete: the window that asks is told so, with nothing else asked yet, so that it takes its own early dialog away before the host's window asks.
 func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) {
 	f := newWailsDeleteFixture(t)
