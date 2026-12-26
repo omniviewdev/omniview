@@ -1,5 +1,6 @@
 import { FormActions, Notice, Sheet, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useMaybeNotices } from '../../../shell/notices/context';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import type { ActionDialogProps } from './ActionDialog';
 import { loadDialogPart } from './dialogPart';
@@ -19,7 +20,8 @@ function Unshown({ dialog, names, retry }: PartProps) {
   const name = names === undefined || connection === '' ? undefined : connectionNameOf(undefined, names, descriptor.connectionOwner ?? target.pluginID, connection) ?? 'Connection not known';
   const object = items.length > 1 ? `${String(items.length)} resources` : (dialog.about.subject ?? target.reference?.address.id ?? '');
   const said = <><bdi>{descriptor.label || descriptor.id}</bdi> <bdi>{object}</bdi></>;
-  const asks = dialog.kind === 'parameters';
+  // A form or a question: nothing has run.
+  const asks = dialog.kind === 'parameters' || dialog.kind === 'question';
   const close = () => {
     // The next dialog loads the part again.
     retry();
@@ -69,6 +71,17 @@ export function ActionDialogs({ runner, pluginName, names }: {
   readonly names?: ConnectionNames;
 }) {
   const dialog = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
+  // A result with nothing to show interrupts nobody: it is said in a quiet notice, where the window has notices.
+  const notices = useMaybeNotices();
+  const nothing = notices !== null && dialog?.kind === 'result' && dialog.text === undefined ? dialog : undefined;
+  useEffect(() => {
+    if (nothing) {
+      const [{ descriptor, ref: { target } }] = nothing.about.items;
+      const object = nothing.about.subject ?? target.reference?.address.id;
+      notices?.store.notify({ severity: 'success', title: nothing.message, detail: object === undefined ? descriptor.label : `${descriptor.label} ${object}`, initiator: 'user' });
+      nothing.dismiss();
+    }
+  }, [notices, nothing]);
   // The part that stands is the module's, held in state so that a new one is drawn.
   const [Part, setPart] = useState(() => shared);
   const retry = () => {
@@ -76,7 +89,7 @@ export function ActionDialogs({ runner, pluginName, names }: {
     setPart(() => shared);
   };
 
-  return dialog === null ? null : (
+  return dialog === null || nothing ? null : (
     <Suspense fallback={<Coming dismiss={dialog.dismiss} />}>
       <Part dialog={dialog} pluginName={pluginName} names={names} retry={retry} />
     </Suspense>

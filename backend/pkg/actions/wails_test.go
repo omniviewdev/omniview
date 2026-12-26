@@ -195,6 +195,17 @@ func wailsTestDeleteToken() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 }
 
+// A page reads the flag as a refusal before anything was sent, on whichever of its run lanes the call was not admitted.
+func TestAPageRunThatIsNotAdmittedSaysNothingWasSent(t *testing.T) {
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, lane := range []string{laneRun, laneFront} {
+		_, err := service.RunAsking(ctx, "p1", lane, wailsTestActionJSON)
+		require.True(t, requireActionBindingFailure(t, err).NotDispatched, lane)
+	}
+}
+
 func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
 	origin, marshalErr := json.Marshal(fixtureOrigin())

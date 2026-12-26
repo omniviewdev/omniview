@@ -219,7 +219,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	}
 	owner := nativeActionOwnerPrefix + plugin
 	parent := sdkactivity.Spec{
-		Presentation: resourcev2.ActivityPresentation{Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		Presentation: resourcev2.ActivityPresentation{Title: title, Message: saidYes(ctx), Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil},
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: target.Connection, Resource: nil},
 		Severity:     "",
 		ParentID:     "",

@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -100,6 +101,31 @@ type RunResult struct {
 	Delete *DeleteBatchResult  `json:"delete,omitempty"`
 	// ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
 	ActivityID string `json:"activityId,omitempty"`
+	// Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
+	Question *Question `json:"question,omitempty"`
+}
+
+// Question is what the window asks the person in its own dialog before a change that needs their yes.
+type Question struct {
+	// ID is what [Service.RunApproved] is sent back with: the yes is good for what was asked, once.
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Message is at most one line.
+	Message string `json:"message,omitempty"`
+	// Label is the verb of the button.
+	Label string `json:"label"`
+	// Destructive says that data is lost: the dialog starts on Cancel.
+	Destructive bool `json:"destructive,omitempty"`
+	// TypedName is what the person types before the verb works; empty where nothing is typed.
+	TypedName string `json:"typedName,omitempty"`
+	// Apart says that the question is asked in a window of the host's and there is nothing here to draw: the caller takes away what it drew itself and sends the yes with [Question.ID] at once.
+	Apart bool `json:"apart,omitempty"`
+	// Dependents is one quiet line of what else it takes with it, where the host knows.
+	Dependents string `json:"dependents,omitempty"`
+	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
+	Given []access.Given `json:"given,omitempty"`
+	// Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
+	Warning string `json:"warning,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -109,6 +135,7 @@ type Service struct {
 	commandResolver CommandResolver
 	hostCatalog     *HostCatalog
 	pageRuns        pageRunQuota
+	asked           askedQuestions
 }
 
 func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver, hostCatalog *HostCatalog) *Service {
@@ -289,17 +316,58 @@ func (s *Service) ListHost(ctx context.Context) (string, error) {
 
 // Run decodes the existing request envelope for the selected lane.
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, false, nil)
+}
+
+// RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+// is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+func (s *Service) RunAsking(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, true, nil)
+}
+
+// serve runs a call of a lane. asking says that the caller draws a question; approval is nil for a call with no yes, else the id of the question the person answered, empty for a form's button.
+func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, asking bool, approval *string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost)
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()
+	// The dialog and its yes are a window of the host's: a page served to a browser is asked in the host's own window, as before.
+	if !asking || !s.windows.HostWindow(scope.Principal()) {
+		return s.dispatch(ctx, scope, pluginID, lane, encoded)
+	}
+	if approval != nil {
+		if *approval != "" {
+			ctx = context.WithValue(ctx, resentKey{}, true)
+		}
+		if *approval == "" {
+			ctx = withApproval(ctx)
+		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok && asked.apart {
+			// What the window was told is asked apart is no yes.
+			ctx = context.WithValue(ctx, apartKey{}, true)
+		} else if ok {
+			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
+			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
+			ctx = context.WithValue(ctx, askedStampKey{}, asked.stamp)
+		}
+		// A spent, expired, unknown or changed question is no yes: the run is judged again and asked again.
+	}
+	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: false}
+	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
+	if slot.question != nil {
+		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil
+	}
+	return result, err
+}
+
+func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginID, lane, encoded string) (RunResult, error) {
 	switch lane {
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
-	case laneRun, laneRead:
+	case laneFront, laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
 		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
@@ -322,6 +390,12 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
+}
+
+// RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+// the focused window. Only an authenticated window may call it, as Run.
+func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, question string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, true, &question)
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for

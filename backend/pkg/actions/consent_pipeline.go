@@ -63,26 +63,6 @@ func askedInvocation(ctx context.Context) bool {
 	return ok && askedKind(request.Principal().Kind())
 }
 
-// asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
-// requires it, or for any retry, fix or rollback. An automation is always asked: the approver of its grant is what stands
-// in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
-// a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
-func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
-	request, ok := invocation.FromContext(ctx)
-	if !ok {
-		return false
-	}
-	switch request.Principal().Kind() {
-	case invocation.KindWindow:
-		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
-		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
-	case invocation.KindAutomation:
-		return true
-	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
-	}
-	return false
-}
-
 // automationRefusal is what an automation is told when its run is refused for what the action is, whoever its approver is.
 const automationRefusal = "An automation may run only a finite action that changes its target and is not destructive."
 
@@ -627,7 +607,28 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
 		return nil, err
 	}
-	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	who := h.whoIsAsked(ctx, action.Request.ExpectedDescriptor)
+	// A yes to a question about another connection than the one the action would now run on is asked again.
+	if asked, _ := ctx.Value(askedStampKey{}).(string); who == askNobody && asked != "" {
+		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp) != asked {
+			who = askWindow
+		}
+	}
+	if who == askWindow {
+		if err = h.askInWindow(ctx, plugin, action); err != nil {
+			return nil, err
+		}
+		// What the small dialog cannot list whole is asked apart.
+		who = askApart
+	}
+	ask := who == askApart
+	// The person's yes came with the call: the window takes nothing back after it, as after a yes given to a question.
+	// A call that ended before the yes was read has withdrawn it.
+	if !ask && approvedCall(ctx) {
+		if err = keepWrite(ctx, *action); err != nil {
+			return nil, err
+		}
+	}
 	origin := originOf(ctx)
 	if ask || origin != nil {
 		action.consent, err = h.beginConsent(ctx, lifetime)
@@ -662,6 +663,15 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 				named.Title = title
 				presentation = &named
 			}
+		}
+		// The record of a change that no window apart was asked about says where the yes came from.
+		if said := saidYes(ctx); !ask && said != "" {
+			named := actionRecordPresentation(&action.Request)
+			if presentation != nil {
+				named = *presentation
+			}
+			named.Message = said
+			presentation = &named
 		}
 		recordCtx := ctx
 		if action.consent != nil {
@@ -750,6 +760,42 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		return err
 	}
 	return h.refreshApprovedAction(ctx, plugin, action, stamp)
+}
+
+// askInWindow puts an action's question to the window: what a confirmation apart would say, with nothing run and nothing recorded.
+func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAction) error {
+	stamp, err := sourceStamp(ctx, action.source)
+	if err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	if err != nil {
+		return err
+	}
+	if action.Request.ExpectedDescriptor.Confirmation == nil && request.Target().Object != "" {
+		confirmation.Title += " " + request.Target().Object + "?"
+		confirmation.Label = action.Request.ExpectedDescriptor.Label
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		counting, stop := countingContext(ctx)
+		defer stop()
+		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts = &evidence.Counts
+	}
+	// The catalog names the type of what is changed; a dependent of another type is a resource.
+	if _, whole := showable(&confirmation); !whole {
+		return nil
+	}
+	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+		slot.stamp = stampKey(stamp)
+	}
+	return putToWindow(ctx, &confirmation, func(id string) string {
+		if id == action.Type.Type {
+			return action.Type.DisplayName
+		}
+		return ""
+	})
 }
 
 type batchRecorder interface {
@@ -849,7 +895,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		return nil, nil, nil, err
 	}
 	approval.parent, approval.ctx = parent, askingAbout(wait, parent)
-	if err = h.askApprover(approval.ctx, confirmation); err != nil {
+	// The person's yes to the window's dialog was for this batch: nothing is asked apart. An approval with no yes is the approver's.
+	if !approved(ctx) {
+		err = h.askApprover(approval.ctx, confirmation)
+	}
+	if err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
 		return parent, children, nil, err
@@ -1023,7 +1073,7 @@ func (c *DeleteConsent) Commit() error { return c.pending.commit() }
 
 // ConfirmDelete owns the exact admitted mutation while a native window asks for
 // consent. The caller must finish any returned attempt, including local refusal.
-func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
+func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, deletesContents bool, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 	}
@@ -1050,7 +1100,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, revision); err != nil {
+	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, deletesContents, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
 	}
@@ -1069,7 +1119,7 @@ func ownDelete(input resourcev2.MutationRequest) resourcev2.MutationRequest {
 	return input
 }
 
-func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, revision uint64) error {
+func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, deletesContents bool, revision uint64) error {
 	arguments, err := json.Marshal(input)
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
@@ -1077,6 +1127,10 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
+	// A container takes its name here as on the batch lane.
+	if deletesContents {
+		confirmation.TypedName = confirmation.Subject.Name
+	}
 	titleDelete(&confirmation, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked

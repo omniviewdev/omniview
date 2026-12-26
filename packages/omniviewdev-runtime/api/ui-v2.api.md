@@ -3139,6 +3139,7 @@ export interface ResourceType {
     capabilities: readonly ResourceCapability[];
     // (undocumented)
     defaultRepresentation?: string;
+    deletesContents?: boolean;
     // (undocumented)
     displayName: string;
     history?: {
@@ -3187,7 +3188,9 @@ export function roleOf(type: string): {
 export function runAction(input: RunActionOptions): Promise<ActionOutcome>;
 
 // @public
-export type RunActionOptions = CallActionOptions;
+export type RunActionOptions = CallActionOptions & {
+    readonly reviewed?: boolean | undefined;
+};
 
 // @public
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;

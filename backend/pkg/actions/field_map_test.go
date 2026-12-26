@@ -67,7 +67,7 @@ func TestOnlyPreviewAndRunLanesCarryAProvidersFieldMap(t *testing.T) {
 		want      map[string]string
 	}{
 		{name: "a window's finite run", lane: laneUnary, effect: sdkaction.EffectRead, want: carried},
-		{name: "a page's run", lane: laneRun, effect: sdkaction.EffectWrite, want: carried},
+		{name: "a page's run", lane: laneFront, effect: sdkaction.EffectWrite, want: carried},
 		{name: "a page's apply", lane: laneRun, effect: sdkaction.EffectWrite, encoded: func(*testing.T, resourcev2.ActionRequest) string { return pageApply }},
 		{name: "a page's quiet read", lane: laneRead, effect: sdkaction.EffectRead},
 		{name: "a stream refused before it is ready", lane: laneStream, effect: sdkaction.EffectRead, streaming: true},

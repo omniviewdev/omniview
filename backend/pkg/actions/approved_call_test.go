@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -115,6 +116,9 @@ func leaveDuringAWrite(t *testing.T, lane approvedLane) {
 	}))
 	service := NewService(&controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
 	window := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, first), first.ID())
+	// A destructive action of the host's own lanes is approved by the window's dialog; a page's away from the page, by the question apart.
+	yes := lane.lane == laneTracked && lane.effect == sdkaction.EffectDestructive
+	var activities *hostactivity.Service
 	provider := writingProvider{
 		pipelineGuardProvider: &pipelineGuardProvider{registryTestProvider: &fixture.p},
 		entered:               make(chan context.Context), release: make(chan struct{}),
@@ -127,7 +131,7 @@ func leaveDuringAWrite(t *testing.T, lane approvedLane) {
 	if lane.rechecking {
 		stamp := source.Stamp
 		source.Stamp = func(ctx context.Context) (Stamp, error) {
-			if approved.Load() {
+			if approved.Load() || (yes && len(activities.Snapshot().Records) > 0) {
 				leave()
 			}
 			return stamp(ctx)
@@ -135,7 +139,7 @@ func leaveDuringAWrite(t *testing.T, lane approvedLane) {
 	}
 	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
 	controller.hub = hub
-	activities := usePipelineGuardRecorder(t, hub)
+	activities = usePipelineGuardRecorder(t, hub)
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		approved.Store(true)
 		return true, nil
@@ -153,7 +157,12 @@ func leaveDuringAWrite(t *testing.T, lane approvedLane) {
 	call, leave = context.WithCancel(window)
 	answered := make(chan error, 1)
 	go func() {
-		_, runErr := service.Run(call, pipelineGuardPlugin, lane.lane, string(encoded))
+		var runErr error
+		if yes {
+			_, runErr = service.RunApproved(call, pipelineGuardPlugin, lane.lane, string(encoded), "")
+		} else {
+			_, runErr = service.Run(call, pipelineGuardPlugin, lane.lane, string(encoded))
+		}
 		answered <- runErr
 	}()
 	var write context.Context

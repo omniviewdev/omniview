@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 50,
+  "revision": 51,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ea6702e364ec0f2bd9d0b464a001dee6b49d3549bb21903ecd49fb45c66fdd4c",
+  "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -7726,6 +7726,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourceType.deletesContents",
+      "since": 51
+    },
+    {
       "key": "member:ResourceType.displayName",
       "since": 0
     },
@@ -7840,6 +7844,10 @@
     {
       "key": "member:RunActionOptions.request",
       "since": 10
+    },
+    {
+      "key": "member:RunActionOptions.reviewed",
+      "since": 51
     },
     {
       "key": "member:RunActionOptions.signal",

@@ -13,4 +13,27 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  /* The first targets a batch's question names. */
+  .targets {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  /* What an action is given: each a name and its value on one line, quiet under the question's own. */
+  .given {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .given > div {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+
+  .given dd {
+    margin: 0;
+  }
 }

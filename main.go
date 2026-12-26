@@ -358,6 +358,11 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 // flag nor a channel selected through the environment can turn on hosted delivery.
 var fieldGateway string //nolint:gochecknoglobals // set at link time
 
+// unbackedUI reads the manager when it is asked, and not when it is wired: the manager is made after the resource controller. With no manager yet there is no plugin.
+func unbackedUI(manager *plugin.Manager) func() bool {
+	return func() bool { return *manager != nil && (*manager).HasUnbackedUI() }
+}
+
 // main resolves instance identity, initializes services and runs the host.
 //
 //nolint:funlen // main function is expected to be long
@@ -1046,6 +1051,7 @@ func main() {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	})
+	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each

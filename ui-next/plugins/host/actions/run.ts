@@ -4,7 +4,7 @@ import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
-  type ActionSnapshot, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+  type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
@@ -13,6 +13,8 @@ import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
+import type { Standing } from './asking';
+import { loadAsking } from './dialogPart';
 import type { ActionHost } from './host';
 import { declaredBeside, recordRevisionOf, type ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
@@ -54,7 +56,7 @@ type DeleteOptions = {
   readonly current: () => boolean;
   readonly watch?: Watch;
   readonly execute: (request: DeleteBatchRequest & {
-    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch;
+    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
 };
 type ValidateInput = (input: Value) => void;
@@ -88,6 +90,22 @@ export type ActionDialog = DialogBase & (
   /** `facts`: a result of plain values, by name. Any other shape is `text`. */
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
+  /** What the host asks before the run: nothing has run. */
+  | {
+    readonly kind: 'question'; readonly question: ActionQuestion;
+    /** Why it can no longer be approved: it then stays, saying so, with its button off. */
+    readonly blocked: string | undefined;
+    /** The dialog is drawn before the host has asked: what the window holds says what it is on. */
+    readonly reading?: boolean | undefined;
+    /** The verb was pressed before the host asked: it works until the question is here. */
+    readonly pressed?: boolean | undefined;
+    /** Why a press from before the question did not count. */
+    readonly notice?: string | undefined;
+    /** What keeps one dialog through its question's arrival; else each question has its own. */
+    readonly mount?: string | undefined;
+    /** `typed`: what was typed for the yes, where something had to be. */
+    readonly answer: (yes: boolean, typed?: string) => void; readonly dismiss: () => void;
+  }
 );
 
 /** `version` changes when the object does: an answer from before is dropped and the read is made again. */
@@ -98,6 +116,8 @@ export type ActionRunner = {
   /** Returns the admitted parent; its terminal outcome is reported by the activity feed. */
   readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<ActivityRecord>;
   readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
+  /** Puts the host's question of a run that a page made, and answers the person's word: `false` also where it cannot be put. */
+  readonly askPage: (item: ActionItemV1, question: ActionQuestion, page: { readonly stands: () => boolean; readonly watch: Watch; readonly signal: AbortSignal }) => Promise<boolean>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
   /**
@@ -113,7 +133,8 @@ export type ActionRunner = {
 
 const stale = 'This action is no longer available for the current target.';
 const remade = 'The connection changed. Open the action again.';
-const changedPage = 'This page changed.';
+export const changedPage = 'This page changed.';
+const elsewhereNow = 'This connection now points at another cluster.';
 const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
@@ -137,6 +158,9 @@ function withdrawnCall(why: Withdrawal, asked: boolean): string {
   return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.`
     : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
 }
+
+/** Whether a form of the action has something to fill: only then is its button the person's yes, as the host holds it too. */
+const hasParameters = ({ paramsSchema }: ActionItemV1['descriptor']): boolean => Object.keys(paramsSchema?.properties ?? {}).length > 0;
 
 /** The host's own rule for asking before it runs (`DescriptorRequiresConfirmation`). */
 function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['descriptor']): boolean {
@@ -169,6 +193,18 @@ class BusyIssue extends RunIssue {
     super('Another action is already running in this window.', false);
   }
 }
+
+/** What the dialog of the app's own window withdraws a delete for, before the host has asked: the person left it, or the host did not ask in time. */
+export const WITHDRAWN = {
+  left: {
+    type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', status: 499, title: 'Declined',
+    detail: 'The request was not approved.', recovery: 'none', notDispatched: true,
+  },
+  unanswered: {
+    type: ErrorTypes.RESOURCE_TIMEOUT, code: 'TIMEOUT', status: 408, title: 'No answer',
+    detail: 'No answer. Nothing was sent.', recovery: 'none', notDispatched: true,
+  },
+} as const;
 
 /** The person declined in the native confirmation. That is their choice, not a failure to report. */
 class DeniedIssue extends RunIssue {
@@ -253,6 +289,10 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   }
 
   const { code, providerAccess } = parseAppError(error);
+  if (code === 'DECLINED') {
+    return new DeniedIssue();
+  }
+
   if (code === 'CANCELLED') {
     return new RunIssue(cancelled);
   }
@@ -476,7 +516,7 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
 type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
 
 /** Settles when the window shows, or rejects with the signal's reason. */
-async function shown(signal: AbortSignal): Promise<void> {
+export async function shown(signal: AbortSignal): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const look = () => {
     if (!document.hidden) {
@@ -505,6 +545,7 @@ async function admitMutation(
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
   // The plugin whose connection `route` names: another than `pluginID` for an action that borrows one.
   readyIn = pluginID,
+  approval?: Approval,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
   const work = withHostActionConnectionReady(readyIn, route, async () => {
@@ -535,9 +576,9 @@ async function admitMutation(
 
     dispatch();
     // Hold the native promise itself: an async wrapper would erase its cancellation.
-    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe)
-      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe)
-        : retryAction(pluginID, envelope.request, observe);
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
+        : retryAction(pluginID, envelope.request, observe, approval);
     const observed = call.then(record => {
       if (!settled) {
         observe(record);
@@ -622,11 +663,11 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
 
 async function streamRead(
   pluginID: string, request: HostActionRequest, signal: AbortSignal, dispatch: () => void,
-  beforeDispatch: (() => Promise<void>) | undefined,
+  beforeDispatch: (() => Promise<void>) | undefined, approval: Approval,
 ): Promise<Value | undefined> {
   const work = withHostActionConnectionReady(pluginID, request.route, async () => {
     dispatch();
-    const handle = await nativeUntilSettled(StreamAction(pluginID, request), signal);
+    const handle = await nativeUntilSettled(StreamAction(pluginID, request, false, approval), signal);
     try {
       signal.throwIfAborted();
       return await terminalSnapshot(handle, signal);
@@ -661,7 +702,9 @@ function factsOf(value: Value): ResultFacts | undefined {
 
 function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined; facts?: ResultFacts | undefined } {
   const { outputSchema, hidden, confirmation } = item.descriptor;
-  if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null) {
+  // A null or an empty map is nothing to show.
+  const empty = value?.kind === 'null' || (value?.kind === 'map' && Object.keys(value.value).length === 0);
+  if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null || empty) {
     return { message: 'The action finished.', text: undefined };
   }
 
@@ -690,17 +733,47 @@ type Intent = {
   readonly sent: (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }, readyIn?: string) => void;
   readonly cancel: () => void;
   readonly withdraw: (issue: RunIssue) => void;
+  readonly approval: (ask: Asked) => Approval;
+  /** `approval` whose dialog is drawn at once, before the host asks; `close` takes it off where the host never did. */
+  readonly early: (ask: Asked) => Approval & { readonly close: () => Promise<void> };
+  /** Lets another run begin while this one only waits for the host. */
+  readonly free: () => void;
 };
+/** How the host's question of a run is put to the person. */
+export type Asked = {
+  /** What it is on: every target of a batch. */
+  readonly about: About;
+  /** The person pressed the button of the host's form: that was the yes. */
+  readonly reviewed?: boolean;
+  /** Whether the person is still where the run was started, with what it was started on. */
+  readonly stands: () => boolean;
+  /** Why what it is on can no longer take it. */
+  readonly why?: () => string | undefined;
+  /** A connection to follow while the question is open, for a run that has no readiness watch of its own here. */
+  readonly follows?: { readonly pluginID: string; readonly route: AccessRoute };
+};
+
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
 /** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
 export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
 
-export function createActionRunner(store: ActionStore, moves?: Moves): ActionRunner {
+/** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
+export function createActionRunner(store: ActionStore, moves?: Moves, native = false): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
   let active: Active | undefined;
+  /** Runs that gave the window up and still wait for the host. */
+  const away = new Set<AbortController>();
+  /** Who waits for the window to be free. */
+  const waiting: Array<() => void> = [];
+  const freed = () => {
+    for (const resolve of waiting.splice(0)) {
+      resolve();
+    }
+  };
+
   let pending: ReadonlySet<string> | undefined;
   let disposed = false;
   let nextID = 0;
@@ -804,6 +877,37 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
     const abort = new AbortController();
     const { signal } = abort;
+    const run: Active = {
+      abort,
+      changed: () => {
+        if (showErrors) {
+          changed();
+        } else {
+          recheck?.();
+        }
+      },
+    };
+    /** Gives the window up while the run only waits for the host: the next one is taken at once. */
+    const free = () => {
+      if (active === run) {
+        active = undefined;
+        away.add(abort);
+        freed();
+      }
+    };
+
+    /** Takes the window back for a further question, once no other run has it. */
+    const take = async () => {
+      while (active !== undefined && active !== run) {
+        await new Promise<void>(resolve => {
+          waiting.push(resolve);
+        });
+      }
+
+      active = run;
+      away.delete(abort);
+    };
+
     const isLive = options?.current;
     let ready = true;
     let preflight = currentBeforeSend;
@@ -836,8 +940,12 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     };
 
     let intent: Intent | undefined;
+    /** Looks again at what the question on screen was asked about, while one is. */
+    let recheck: (() => void) | undefined;
     const changed = () => {
-      if (dialog?.kind === 'result' && dialog.id === id) {
+      if (recheck !== undefined) {
+        recheck();
+      } else if (dialog?.kind === 'result' && dialog.id === id) {
         if (!current()) {
           show(null);
         }
@@ -870,8 +978,55 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       });
     };
 
+    const questions = (asked: Asked, early: boolean) => {
+      let standing: Promise<Standing> | undefined;
+      const stand = async () => (standing ??= loadAsking().then(({ standQuestion }) => standQuestion({
+        id, signal, show, shown: () => dialog, ready: () => ready,
+        withdraw: why => {
+          abort.abort(WITHDRAWN[why]);
+        },
+        hold: next => {
+          recheck = next;
+        },
+        lose: () => {
+          ready = false;
+          recheck?.();
+        },
+      }, asked)));
+      if (early) {
+        // A dialog that did not load is said by the question itself.
+        void stand().then(question => {
+          question.open();
+        }, () => undefined);
+      }
+
+      return {
+        reviewed: asked.reviewed,
+        ask: async (question: ActionQuestion) => {
+          const put = await stand();
+          const sentAs = written;
+          // Nothing runs while the person is asked.
+          written = undefined;
+          // A question the host puts itself takes no place here.
+          if (!question.apart) {
+            await take();
+          }
+
+          const yes = await put.ask(question);
+          written = yes && sentAs !== undefined ? { asked: false } : undefined;
+          return yes;
+        },
+        close: async () => {
+          (await standing?.catch(() => undefined))?.close();
+        },
+      };
+    };
+
+    const approval = (asked: Asked): Approval => questions(asked, false);
+    const early = (asked: Asked) => questions(asked, true);
+
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
-    active = { abort, changed: showErrors ? changed : () => undefined };
+    active = run;
     let unwatch: (() => void) | undefined;
     try {
       if (demand?.aborted) {
@@ -885,7 +1040,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -907,8 +1062,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       throw issue;
     } finally {
-      active = undefined;
-      setPending(undefined);
+      away.delete(abort);
+      if (active === run) {
+        active = undefined;
+        setPending(undefined);
+        freed();
+      }
+
       const clean = () => {
         demand?.removeEventListener('abort', retire);
         unwatch?.();
@@ -1007,9 +1167,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     const opened = pinActionReadiness(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route);
     // A connection that comes to reach another system takes its open form with it: what was typed was meant for the other one.
     const move = moves?.(item.descriptor.connectionOwner ?? item.ref.target.pluginID, item.ref.target.route.connection);
+    let looked: (() => void) | undefined;
     const unwatchMove = move?.watch(() => {
-      if (move.moved() && dialog?.kind === 'parameters') {
+      if (!move.moved()) {
+        return;
+      }
+
+      if (dialog?.kind === 'parameters') {
         dialog.dismiss();
+      } else {
+        looked?.();
       }
     });
     const stays = options?.stays;
@@ -1155,6 +1322,18 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
         sentToHost = true;
       };
 
+      // The host's question, where it asks one: a form's button was the yes already.
+      const approval = intent.approval({
+        about: { items: [item], subject: options?.subject }, reviewed: asks && hasParameters(descriptor), stands: current,
+        why: () => {
+          look();
+          return move?.moved() === true ? elsewhereNow : lapse?.message;
+        },
+      });
+      looked = () => {
+        active?.changed();
+      };
+
       // Once, and again for each run that sends the form back with the fields it refused.
       for (;;) {
         let draft: Refused['draft'] = {};
@@ -1181,7 +1360,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
           const { route } = envelope.request.request;
           await admitMutation(pluginID, route, signal, envelope, () => {
             sendWrite(route);
-          }, beforeDispatch, readyIn);
+          }, beforeDispatch, readyIn, approval);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
           show(null);
           return;
@@ -1196,8 +1375,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
               verify();
               sent(pluginID, request.route);
               signal.throwIfAborted();
-            }, beforeDispatch)
-            : await callHostAction({ pluginID, request, signal, authorize, chosen, current: () => {
+            }, beforeDispatch, approval)
+            : await callHostAction({ pluginID, request, signal, authorize, chosen, approval, current: () => {
               if (!current()) {
                 return false;
               }
@@ -1269,11 +1448,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       check();
       show(null);
       setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
+      // A new version of a target is the host's to judge: the question stands while the person and what they selected do.
+      const approval = intent.approval({
+        about: { items: selected, subject: undefined }, reviewed: supplied === undefined && hasParameters(descriptor),
+        stands: () => options?.current?.() ?? true,
+      });
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
         sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
-      });
+      }, undefined, pluginID, approval);
       if (record.task === undefined) {
         throw new RunIssue(unknown);
       }
@@ -1285,7 +1469,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
-    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal }) => {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
@@ -1299,19 +1483,62 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       show(null);
       delegated = true;
-      return execute({
+      // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
+      const stands = () => !signal.aborted && origin();
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined };
+      const asked: Asked = { about, stands, follows: { pluginID, route } };
+      // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
+      let down = false;
+      watchHostActionReadiness(pluginID, route, () => {
+        down = true;
+      })();
+      const question = native && !down ? early(asked) : undefined;
+      const held = question ?? approval(asked);
+      // Without a dialog of its own here, the run only waits; with one, from its answer on.
+      if (question === undefined) {
+        free();
+      }
+
+      const work = execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
+        approval: {
+          ...held,
+          ask: async (one: ActionQuestion) => {
+            const yes = await held.ask(one);
+            free();
+            return yes;
+          },
+        },
         watch: changed => {
-          const unstore = store.subscribe(changed);
-          const unwatch = watch?.(changed);
-          signal.addEventListener('abort', changed, { once: true });
+          const both = () => {
+            changed();
+            active?.changed();
+          };
+
+          const unstore = store.subscribe(both);
+          const unwatch = watch?.(both);
+          signal.addEventListener('abort', both, { once: true });
           return () => {
             unstore();
             unwatch?.();
-            signal.removeEventListener('abort', changed);
+            signal.removeEventListener('abort', both);
           };
         },
       });
+      if (question === undefined) {
+        return work;
+      }
+
+      // Left before the host asked, or not asked in time: nothing was approved, so the run is over at once, whenever the host answers.
+      const over = new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => {
+          const why = Object.values(WITHDRAWN).find(one => one === signal.reason);
+          if (why !== undefined) {
+            reject(Object.assign(new Error(why.detail), why));
+          }
+        }, { once: true });
+      });
+      return Promise.race([over, work]).finally(question.close);
     }, { showErrors: false }).catch((error: unknown) => {
       if (delegated) {
         throw error;
@@ -1327,10 +1554,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
     });
   }
 
+  const askPage: ActionRunner['askPage'] = async (item, question, { stands, watch, signal }) =>
+    invoke(() => true, { current: stands, watch, signal }, async ({ approval }) => approval({ about: { items: [item], subject: undefined }, stands, follows: item.ref.target }).ask(question))
+      // Another run holds the window, or the page is gone already: nobody was asked, and nothing is approved.
+      .catch(() => false);
+
   return {
     runAction,
     runBulk,
     runDelete,
+    askPage,
     subscribe: listener => {
       if (!disposed) {
         listeners.add(listener);
@@ -1351,7 +1584,10 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
       disposed = true;
       stopWatchingStore();
-      active?.abort.abort(new RunIssue(cancelled, false));
+      for (const abort of [...away, active?.abort]) {
+        abort?.abort(new RunIssue(cancelled, false));
+      }
+
       show(null);
       listeners.clear();
     },

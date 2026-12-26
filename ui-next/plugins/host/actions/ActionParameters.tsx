@@ -450,7 +450,17 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         />
       )}
     >
-      <div ref={root} className={styles.body}>
+      <div
+        ref={root}
+        className={styles.body}
+        // An Enter still held from the press that opened the form, or from before its plan was shown, submits nothing.
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Enter' && event.repeat) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
         <Stack gap={12} align="stretch">
           {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
           {blocked !== undefined && (

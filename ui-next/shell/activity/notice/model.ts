@@ -4,7 +4,7 @@ import { faceOf, isOpenFailure, middle, nameOf, workedSince } from '../model';
 // Which runs are worth a notice while a person looks elsewhere, and what the one notice of a window says. Facts in, a decision out.
 
 export const NOTICE_TIMES = {
-  /** Work that failed sooner failed under the eyes of the person who started it. */
+  /** Work that failed sooner failed under the eyes of the person who started it, unless it is an action: nothing on screen says that one's end. */
   failure: 5000,
   /** A question has a window of its own: the notice is for the one that was left. */
   asks: 30_000,
@@ -45,7 +45,7 @@ export function classOf(row: Operation): NoticeClass | undefined {
 
   const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
   if (isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
-    return took >= NOTICE_TIMES.failure ? row.state : undefined;
+    return took >= NOTICE_TIMES.failure || (isPerson(row) && row.ofAction) ? row.state : undefined;
   }
 
   return row.state === 'succeeded' && isPerson(row) && took >= NOTICE_TIMES.success ? 'ended' : undefined;

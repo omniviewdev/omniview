@@ -1305,6 +1305,12 @@ export enum Feature {
     FeatureSearchMetadata = "searchMetadata",
 
     /**
+     * FeatureDeletesContents is announced by a host that reads ResourceType.DeletesContents. A plugin sends it only on
+     * calls that announce it, so a host that predates it never receives a field its strict admission would refuse.
+     */
+    FeatureDeletesContents = "deletesContents",
+
+    /**
      * FeatureTypePresentation is announced by a host that reads type presentation:
      * ResourceType.Presentation, the column hints, status roles, conditions and
      * read-only paths of a type, as data. A plugin sends the block only on calls that

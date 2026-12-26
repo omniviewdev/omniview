@@ -101,7 +101,8 @@ import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../package
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
-import { providePageApplyGate } from '../loader/pageApplyGate';
+import { providePageApplyGate, providePageFront } from '../loader/pageApplyGate';
+import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
@@ -788,7 +789,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const parts = createTabContextStore();
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
-  const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined });
+  const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined, native: windows !== undefined });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: async (plugin, key) => (await import('./connections/reach')).reachOf(tabs, store, windows, connectionsApi.ends)(plugin, key) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -1398,9 +1399,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [bind]);
   const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
   const bulk = useBulkActions({ host, plugins, readIn, scope: chosen, typeTarget, recordOf, activity });
+  const sending = useSyncExternalStore(deletes.subscribeReceipts, () => deletes.running(entry));
   const deletion = useMemo(() => deleteEntry === undefined || rowDeleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
-    entry: deleteEntry, deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready,
-  }), [deleteEntry, deletes, entry, readIn, ask, rowDeleteTarget, ready]);
+    entry: deleteEntry, deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready, running: sending,
+  }), [deleteEntry, deletes, entry, readIn, ask, rowDeleteTarget, ready, sending]);
   const selectable = commands !== undefined || bulk !== undefined || deletion !== undefined;
   const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
   const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
@@ -2608,6 +2610,23 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       },
     };
     return providePageApplyGate((pluginID, ask) => admitPageApply(onScreen, pluginID, ask));
+  }, [host, tabs, plugins]);
+  // The host's question of a run that the page in front made is the window's to draw, as its own runs' questions are.
+  useLayoutEffect(() => {
+    const shown: PageFrontWindow = {
+      facts: () => host.pageContext.facts(),
+      focused: () => document.visibilityState === 'visible' && document.hasFocus(),
+      subscribe: (listener) => {
+        const stops = [tabs.subscribe(listener), plugins.subscribe(listener)];
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      },
+      askPage: async (item, question, page) => host.actions.runner.askPage(item, question, page),
+    };
+    return providePageFront((pluginID, request, signal) => pageFrontOf(shown, pluginID, request, signal));
   }, [host, tabs, plugins]);
   // A page calls its plugin with no connection only while it is one that declares it is read in none.
   useLayoutEffect(() => provideNoConnectionGate((pluginID) => {

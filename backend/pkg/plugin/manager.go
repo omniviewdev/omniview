@@ -140,6 +140,8 @@ type Manager interface {
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
+	// HasUnbackedUI reports whether an enabled plugin runs window code with no backend of its own.
+	HasUnbackedUI() bool
 	// RefusedPluginIDs are the ids of the installed plugins that the ID rule refuses, for the MCP relay's quarantine of saved grants; never a Wails method.
 	RefusedPluginIDs() ([]string, error)
 	// SettleRefusedIDs is the MCP relay saying that the grants these refused IDs could have owned are quarantined in its saved document; never a Wails method.
@@ -324,8 +326,10 @@ type pluginManager struct {
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
-	safeStart           atomic.Bool
-	pluginsRoot         *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	safeStart   atomic.Bool
+	pluginsRoot *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	// unbackedSeen says that a plugin with window code and no backend has been enabled since the app started.
+	unbackedSeen        atomic.Bool
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
 	catalog             *Catalog
@@ -1271,6 +1275,23 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 		plugins[i].RefusedRequirements = pm.refusedRequirements(plugins[i].Metadata)
 	}
 	return plugins
+}
+
+// HasUnbackedUI reports whether an enabled plugin runs code in the window and has no backend of its own. Such code has no access of its own, so the host asks what it asks apart while one is there.
+func (pm *pluginManager) HasUnbackedUI() bool {
+	// Once true it stays so until the app starts again: a plugin that is turned off can leave its script in a window that has not reloaded.
+	if pm.unbackedSeen.Load() {
+		return true
+	}
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	for _, record := range pm.records {
+		if record.Enabled && runsInWindows(record.Metadata) && !record.Metadata.HasBackendCapabilities() {
+			pm.unbackedSeen.Store(true)
+			return true
+		}
+	}
+	return false
 }
 
 // GetPluginMeta returns the metadata for a plugin.

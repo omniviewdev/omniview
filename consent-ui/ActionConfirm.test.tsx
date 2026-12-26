@@ -440,6 +440,41 @@ function deleteArguments(targets: readonly unknown[]) {
   return JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets });
 }
 
+// The host says which word a deletion takes; both shells' pages hold the yes back until it is typed.
+it.each([
+  ['the current page takes the word the host asks for', CurrentActionConfirm, findLegacyDialog],
+  ['the next page takes the count of many', NextActionConfirm, findPrompt],
+] as const)('%s', async (_, Confirm, find) => {
+  fakeClock();
+  const target = { ...nativeDelete.target, ResourceType: 'objects/v1' };
+  const fetch = privateChannel(Response.json({ challenge, request: { ...nativeDelete, effect: 'destructive', target, typedName: '21', argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]) } }));
+  render(<ConsentPage Confirm={Confirm} />);
+  const dialog = within(await find());
+  const user = person();
+  await armed();
+  const allow = dialog.getByRole('button', { name: 'Allow' });
+  await user.click(allow);
+  expect(exchange(fetch).map(([url]) => url)).toEqual([requestURL]);
+  await user.type(dialog.getByRole('textbox', { name: 'Type 21 to confirm' }), '21');
+  await user.click(allow);
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
+// The old shell deletes one object by the lane that asks an exact question: a container takes its name there too.
+it('takes the name for an exact deletion on the current page', async () => {
+  fakeClock();
+  const fetch = privateChannel(Response.json({ challenge, request: { ...request, effect: 'destructive', typedName: 'production' } }));
+  render(<ConsentPage Confirm={CurrentActionConfirm} />);
+  const dialog = within(await findLegacyDialog());
+  const user = person();
+  await armed();
+  await user.type(dialog.getByRole('textbox', { name: 'Type production to confirm' }), 'production');
+  await user.click(dialog.getByRole('button', { name: 'Allow' }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
 it('shows readable exact identities for deletions with the same ID in different scopes', async () => {
   const id = `same-${inert}\u202E`;
   const type = 'objects/v1\u200D';

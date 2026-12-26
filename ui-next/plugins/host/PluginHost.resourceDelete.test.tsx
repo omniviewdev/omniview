@@ -659,7 +659,7 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
       route: { connection: 'north' },
       targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(selected('beta')).toBeChecked();
     expect(refresh).not.toHaveBeenCalled();
@@ -679,7 +679,7 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
       route: { connection: 'north' },
       targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
   });
 
   it('reports partial and unknown outcomes without another prompt or clearing unaccepted rows', async () => {
@@ -696,7 +696,7 @@ describe('host resource deletion', () => {
       targets: [ALPHA, BETA, GAMMA].map(row => ({
         reference: rowTarget(row.name, row.incarnation).reference,
       })),
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
     expect(selected('alpha')).toBeChecked();
     expect(selected('beta')).toBeChecked();
     expect(selected('gamma')).toBeChecked();
@@ -787,7 +787,55 @@ describe('host resource deletion', () => {
     });
 
     expect(withdraw).toHaveBeenCalledOnce();
-    expect(await screen.findByText(MOVED)).toBeVisible();
+    expect(await screen.findByText('Connection lost. Nothing was sent.')).toBeVisible();
+  });
+
+  it('takes a delete of other objects while one waits for its receipt, and says of the same object that it is on its way', async () => {
+    const first = pendingDelete();
+    const second = pendingDelete();
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(bulk()).toHaveAccessibleDescription('Deletion has already been requested for a selected resource.');
+
+    await user.click(selected('alpha'));
+    await user.click(selected('beta'));
+    await user.click(bulk());
+    expect(submit).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      first.finish({ record, outcomes: [{ target: { reference: rowTarget('alpha', 'first-alpha').reference }, status: 'accepted', reference: rowTarget('alpha', 'first-alpha').reference }] });
+      second.finish({ record, outcomes: [{ target: { reference: rowTarget('beta', 'first-beta').reference }, status: 'accepted', reference: rowTarget('beta', 'first-beta').reference }] });
+    });
+  });
+
+  it('shows on the object’s page that its delete is running, until the host answers', async () => {
+    const native = pendingDelete();
+    const { user } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const main = within(screen.getByRole('main'));
+    expect(main.getByText('Deleting')).toBeVisible();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('A selected resource is still being deleted.')).toBeVisible();
+    expect(submit).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
+    });
+    expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+  });
+
+  it('says the reason that a server gave for a refusal', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({
+        target, status: 'failed', error: { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, code: 'FORBIDDEN', detail: 'Widgets are protected by a policy.' },
+      })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('0 of 1 deletion requests accepted. alpha: Widgets are protected by a policy.')).toBeVisible();
   });
 
   it('keeps the question while the window is hidden', async () => {
@@ -1093,7 +1141,7 @@ describe('host resource deletion', () => {
     await user.click(main.getByRole('button', { name: 'Delete' }));
     expect(submit).toHaveBeenLastCalledWith('acme', {
       route: { connection: 'north' }, targets: [{ reference: rowTarget('alpha', 'replacement').reference }],
-    }, expect.any(String));
+    }, expect.any(String), expect.anything());
   });
 
   it('receives a committed receipt after the owning tab leaves without redirecting the new page', async () => {

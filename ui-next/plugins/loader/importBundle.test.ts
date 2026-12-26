@@ -5,11 +5,11 @@ import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } fro
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
 import { provideNoConnectionGate } from './noConnectionGate';
-import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
+import { APPLY_ACTION, providePageApplyGate, providePageFront, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
 
 // The runtime's lane of a page's apply (`runPageApply`, `withdrawPageApply`), as the loader reaches it: what is sent, and nothing else, is observed.
-const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn() }));
-vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run }));
+const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn(), front: vi.fn() }));
+vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run, runFrontAction: pageApply.front }));
 vi.mock('../../../packages/omniviewdev-runtime/src/ui/callAction', async (original) => ({ ...await original<Record<string, unknown>>(), withdrawPageApply: pageApply.withdraw }));
 import { pluginOfScript, sourceTelemetryKind } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
@@ -161,6 +161,35 @@ describe('importBundle', () => {
       // The plugin is the one the loader loaded, and the request is the page's own: no member of the call names a flag, an approval or another plugin.
       expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
     } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('runs a page in front on the lane whose question the window draws, and any other on the host\'s', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    pageApply.front.mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    const ask = vi.fn(async () => true);
+    let inFront = true;
+    const gate = vi.fn(() => (inFront ? ask : undefined));
+    const stop = providePageFront(gate);
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      await page.run(actionOptions);
+      await page.run({ ...actionOptions, reviewed: true });
+      expect(run).not.toHaveBeenCalled();
+      expect(pageApply.front.mock.calls.map(([options, approval]) => [options.request, approval])).toEqual([
+        [actionOptions.request, { ask, reviewed: false }], [actionOptions.request, { ask, reviewed: true }],
+      ]);
+      expect(gate).toHaveBeenCalledWith(pluginID, actionOptions.request, expect.any(AbortSignal));
+      inFront = false;
+      await page.run({ ...actionOptions, reviewed: true });
+      expect(pageApply.front).toHaveBeenCalledTimes(2);
+      expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
+    } finally {
+      stop();
       clearBundle(pluginID);
     }
   });

@@ -540,7 +540,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
   const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
   const name = subject === undefined || subject.name.length > NAME_LIMIT || visibleText(subject.name) !== subject.name ? '' : subject.name.trim();
-  const phrase = !isDestructive ? undefined : !isBatch && name !== '' ? name : hostVerb(request.effect);
+  // A deletion of many has the host's count to type.
+  const phrase = !isDestructive ? undefined : isBatch ? request.typedName ?? hostVerb(request.effect) : name !== '' ? name : hostVerb(request.effect);
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   // A delete asked again says what changed since the yes: that is read before the facts, in the smallest window too. Every other message follows the facts, so

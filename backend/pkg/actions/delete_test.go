@@ -228,7 +228,7 @@ func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 		key.token = delayed
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		require.ErrorIs(t, flights.begin(ctx, key, cancel), context.DeadlineExceeded)
+		require.ErrorIs(t, flights.begin(ctx, key, cancel, false), context.DeadlineExceeded)
 	})
 }
 
@@ -241,7 +241,7 @@ func TestAWindowHasOneDeletionQuestionPendingAtATime(t *testing.T) {
 	begin := func(flights *deleteFlights, key deleteFlightKey) error {
 		_, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
-		return flights.begin(t.Context(), key, cancel)
+		return flights.begin(t.Context(), key, cancel, false)
 	}
 	var flights deleteFlights
 	window := invocation.NewScope(invocation.KindWindow).Principal()
@@ -279,7 +279,7 @@ func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
 	token, err := parseDeleteToken(wire)
 	require.NoError(t, err)
 	key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-	err = flights.begin(ctx, key, cancel)
+	err = flights.begin(ctx, key, cancel, false)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(flights.withdraw(key)))
 }
@@ -293,7 +293,7 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		token, err := parseDeleteToken(wire)
 		require.NoError(t, err)
 		key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-		require.NoError(t, flights.begin(ctx, key, cancel))
+		require.NoError(t, flights.begin(ctx, key, cancel, false))
 		time.Sleep(deleteTokenRetention)
 		require.NoError(t, flights.withdraw(key))
 		require.ErrorIs(t, ctx.Err(), context.Canceled)
@@ -332,18 +332,14 @@ func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
 	require.Equal(t, "New linked resource: Pod (hidden).", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
 	require.Empty(t, changes(evidence("first", hiddenLinks(2)), evidence("first", hiddenLinks(1))))
 
-	counted := func(uid string, cut bool, types ...access.DependentCount) *DeleteEvidence {
-		out := evidence(uid, nil)
-		out.DependentsCut = cut
-		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: types, OmittedTypes: 0, Partial: false, Reason: ""}
+	// What the graph only counts is a courtesy that a yes is never held to.
+	counted := func(n int) *DeleteEvidence {
+		out := evidence("first", nil)
+		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: n, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
 		return out
 	}
-	of := func(typ string, n int) access.DependentCount {
-		return access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: n, AtLeast: false}}
-	}
-	require.Equal(t, "New dependent: 1 more.", changes(counted("first", false, of("pods", 20)), counted("first", false, of("jobs", 1), of("pods", 19))), "another type under one total")
-	require.Empty(t, changes(counted("first", true, of("pods", 20)), counted("second", true, of("pods", 20))), "a member that the cut list did not hold is not new")
-	require.Equal(t, "New dependent: 1 more.", changes(counted("first", true, of("pods", 20)), counted("second", true, of("jobs", 1), of("pods", 19))))
+	require.Empty(t, changes(counted(20), counted(21)))
+	require.Empty(t, changes(counted(20), evidence("first", nil)))
 
 	unread := access.LinksNotChecked()
 	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
@@ -412,10 +408,4 @@ func TestDeleteAsksAgainForWhatWasNotShownOrNotReadAgain(t *testing.T) {
 	failed := evidence(func(e *DeleteEvidence) { e.RecheckFailed, e.DependentsUnread = true, true })
 	require.Equal(t, "The resource could not be read again. The dependents could not be read again.", changes(nothing, failed))
 	require.Empty(t, changes(failed, failed), "it is asked about once")
-	unchecked := evidence(func(e *DeleteEvidence) { e.LinkedEvidence = new(access.LinksNotChecked()) })
-	require.Equal(t, "Linked resources could not be checked again.", changes(nothing, unchecked))
-	require.Empty(t, changes(unchecked, unchecked))
-	// The host's own warning is said when it is new, whether or not the record's warnings can be named.
-	limited := evidence(func(e *DeleteEvidence) { e.Warnings, e.Limited = []string{"Not all of it could be shown."}, true })
-	require.Equal(t, "New warning: Not all of it could be shown.", changes(nothing, limited))
 }

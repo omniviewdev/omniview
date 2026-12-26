@@ -27,6 +27,9 @@ import (
 // host's own namespace), asked and recorded as a row menu's run is, with a bound on what a page can put in front of the person.
 const laneRun = "run"
 
+// laneFront is [laneRun] from the page the person is at: on screen in the focused window. A change that needs their yes is asked by the window's own dialog ([Question]) and not in a window apart.
+const laneFront = "front"
+
 // laneRead is the lane of a plugin page's `callAction`, the quiet read. It is the same window's unary run, narrowed the same way (no connection as its target, no id of the
 // host), and the host holds its meaning too: it runs an action whose descriptor, as the host holds it, says that it reads, and no other.
 const laneRead = "read"
@@ -62,11 +65,18 @@ type pageLaneKey struct{}
 type pageLaneMark struct {
 	lane   string
 	window invocation.Principal
+	// front says that the page is the one the person is at ([laneFront]).
+	front bool
 }
 
 // withPageLane marks a call as made through a page lane. Only the Wails service sets it, with the lane the window named and the window it admitted.
 func withPageLane(ctx context.Context, lane string, window invocation.Principal) context.Context {
-	return context.WithValue(ctx, pageLaneKey{}, pageLaneMark{lane: lane, window: window})
+	// [laneFront] is the run lane from the page the person is at, and is the run lane to everything but the rails.
+	mark := pageLaneMark{lane: lane, window: window, front: lane == laneFront}
+	if mark.front {
+		mark.lane = laneRun
+	}
+	return context.WithValue(ctx, pageLaneKey{}, mark)
 }
 
 // pageLaneOf is the lane that a call was made through: laneRun, laneRead, or "" for a call that no page made.
@@ -154,6 +164,11 @@ func (q *pageRunQuota) leave(principal invocation.Principal) {
 
 // runPageLane runs a page's call through the unary run of the hub as the window that holds the page.
 func (s *Service) runPageLane(ctx context.Context, principal invocation.Principal, pluginID, lane, encoded string) (RunResult, error) {
+	// What the request is held to is the run lane's, from whichever page.
+	from := lane
+	if lane == laneFront {
+		lane = laneRun
+	}
 	var request resourcev2.ActionRequest
 	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
 		return RunResult{}, err
@@ -170,9 +185,9 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		defer release()
 	}
 	if request.Action == ApplyActionID {
-		return s.runPageApply(withPageLane(ctx, lane, principal), principal, pluginID, request)
+		return s.runPageApply(withPageLane(ctx, from, principal), principal, pluginID, request)
 	}
-	value, activityID, err := s.controller.RunPageAction(withPageLane(ctx, lane, principal), pluginID, request)
+	value, activityID, err := s.controller.RunPageAction(withPageLane(ctx, from, principal), pluginID, request)
 	if err != nil {
 		var refused readLaneRefusalError
 		if errors.As(err, &refused) {

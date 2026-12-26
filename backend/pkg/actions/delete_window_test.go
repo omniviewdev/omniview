@@ -34,12 +34,27 @@ type wailsDeleteFixture struct {
 	replaceOther  func() context.Context
 	activity      *hostactivity.Service
 	prompt        chan struct{}
-	decision      chan bool
-	rechecks      atomic.Int32
-	dispatched    atomic.Int32
-	recheck       func(context.Context) error
+	hub           *Hub
+	// last is the question last asked apart.
+	last       atomic.Pointer[access.Confirmation]
+	decision   chan bool
+	rechecks   atomic.Int32
+	dispatched atomic.Int32
+	recheck    func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
-	now            *DeleteEvidence
+	now *DeleteEvidence
+	// reply is what the provider answers a delete with, once it was sent.
+	reply error
+	// reading runs while the targets are read for a question.
+	reading func(context.Context) error
+	// reads counts those reads.
+	reads atomic.Int32
+	// digest is the declaration of the type deleted.
+	digest string
+	// holds says that the type deleted is a container.
+	holds bool
+	// shows is what the question shows of each target; nil is nothing.
+	shows          *DeleteEvidence
 	beforeDispatch func(context.Context) error
 	// onTheWire runs once a delete is past its last gate, as the plugin makes it.
 	onTheWire func(context.Context) error
@@ -55,9 +70,10 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
 	})
-	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity}
+	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity, hub: hub, digest: "descriptor"}
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
-	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, asked access.Confirmation) (bool, error) {
+		f.last.Store(&asked)
 		f.prompt <- struct{}{}
 		select {
 		case approved := <-f.decision:
@@ -70,9 +86,15 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 		Hub: hub, withdrawDelete: hub.WithdrawDelete,
 		delete: func(ctx context.Context, plugin string, input DeleteBatchRequest) (DeleteBatchResult, error) {
 			return hub.RunNativeDeleteBatch(ctx, plugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+				f.reads.Add(1)
+				if f.reading != nil {
+					if err := f.reading(ctx); err != nil {
+						return NativeDeletePlan{}, err
+					}
+				}
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
-					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
+					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: f.digest, Revision: 1, DeletesContents: f.holds, TypeName: func(typ string) string { return typ },
 					Evidence: f.evidence(len(requests)), Release: release,
 					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)
@@ -121,6 +143,12 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 // evidence is what the question shows of each target: nothing, but where a recheck is to find more than that.
 func (f *wailsDeleteFixture) evidence(targets int) []*DeleteEvidence {
 	evidence := make([]*DeleteEvidence, targets)
+	if f.shows != nil {
+		for i := range evidence {
+			shown := *f.shows
+			evidence[i] = &shown
+		}
+	}
 	if f.now != nil {
 		for i := range evidence {
 			evidence[i] = new(DeleteEvidence)
@@ -149,6 +177,9 @@ func (f *wailsDeleteFixture) dispatch(ctx context.Context, host diagnosticHost, 
 	if err == nil {
 		f.dispatched.Add(1)
 		reference = request.Reference
+		if f.reply != nil {
+			reference, err = resourcev2.ResourceReference{}, f.reply
+		}
 	}
 	host.Finish(child, &err)
 	return reference, err

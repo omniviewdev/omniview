@@ -85,7 +85,25 @@ export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead
 
   const hasLead = lead !== undefined && lead !== null && typeof lead !== 'boolean';
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} role="group" data-ov-part="actions">
+    <div
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      role="group"
+      data-ov-part="actions"
+      // A press that began before the command was there is no answer to it: the second click of a double click, and an Enter that is still held down.
+      onClickCapture={(event) => {
+        if (event.detail > 1) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
+        }
+      }}
+    >
       {hasLead ? (
         <div className={styles.lead} data-ov-part="lead">
           {lead}
