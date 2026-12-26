@@ -33,14 +33,6 @@ func (s *Service) lastOnScreenLocked(name string) bool {
 	return true
 }
 
-// ComeBack brings a window of the app back: the one that had the focus last, or the main window where that one was closed. It is no method
-// of the service: no page calls it.
-func ComeBack(s *Service) error {
-	s.mu.Lock()
-	name := s.registry.focusedName()
-	if entry, ok := s.registry.get(name); !ok || entry.shut {
-		name = MainWindowName
-	}
-	s.mu.Unlock()
-	return s.Focus(name)
-}
+// ComeBack brings the main window, shown again where it was closed, for a second start of the app. It is no method of the service: no page
+// calls it.
+func ComeBack(s *Service) error { return s.Focus(MainWindowName) }

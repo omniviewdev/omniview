@@ -9,7 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// secondStart takes the word of a second start of the app: it brings a window back, or, where the app is quitting, has it start again once
+// secondStart takes the word of a second start of the app: it brings the main window back, or, where the app is quitting, has it start again once
 // this one has ended.
 type secondStart struct {
 	// leaving says that a quit is under way that will not be taken back.

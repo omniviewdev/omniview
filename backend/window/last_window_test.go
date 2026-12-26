@@ -53,23 +53,20 @@ func TestNoCloseQuitsWhereAHiddenWindowCanComeBack(t *testing.T) {
 	assert.False(t, h.service.closeQuits(MainWindowName))
 }
 
-// A second start of the app brings a window back: the one that had the focus, or the main window where that one was closed to hidden.
-func TestASecondStartBringsAWindowBack(t *testing.T) {
+// A second start of the app brings the main window, whatever had the focus: a person who closed it over Settings asked for the app.
+func TestASecondStartBringsTheMainWindow(t *testing.T) {
 	t.Parallel()
 	h := newTestHarness(t, "", time.Second)
-	panel, err := h.service.Open(OpenRequest{Kind: KindPanel})
+	settings, err := h.service.OpenSettings("")
 	require.NoError(t, err)
-	h.service.windowFocused(panel)
-	before := h.host.windows[panel].activated()
-
-	require.NoError(t, ComeBack(h.service))
-	assert.Equal(t, before+1, h.host.windows[panel].activated())
-
-	h.service.windowFocused(MainWindowName)
+	h.service.windowFocused(settings)
 	h.service.closeQuits(MainWindowName)
-	h.service.windowClosed(panel)
+	settingsBefore := h.host.windows[settings].activated()
+
 	require.NoError(t, ComeBack(h.service))
+
 	assert.Equal(t, 1, h.mainWindow.activated())
+	assert.Equal(t, settingsBefore, h.host.windows[settings].activated(), "Settings stays behind")
 }
 
 // "Close all windows" clicks the crosses at once: the one that goes ahead is gone for the other, which is then the last.
