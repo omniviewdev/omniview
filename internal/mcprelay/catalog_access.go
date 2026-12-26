@@ -108,7 +108,7 @@ func (a *catalogAccess) discovery(entry *toolcatalog.Entry) (*ToolInfo, bool) {
 // published and the policy of now allows it.
 func (a *catalogAccess) listed(plugin string) bool {
 	tool := a.lists[plugin]
-	return tool != nil && a.cfg.GlobalEnabled(*tool)
+	return tool != nil && a.cfg.offered(*tool)
 }
 
 // access is the rule as the catalog asks it.
@@ -128,7 +128,7 @@ func (a *catalogAccess) access() toolcatalog.Access {
 				return false
 			}
 			// A tool of no connection is judged here alone: the policy may have moved since it was published.
-			return tool.Scope == ScopeConnection || a.cfg.GlobalEnabled(*tool)
+			return tool.Scope == ScopeConnection || a.cfg.offered(*tool)
 		},
 		Runs: func(entry *toolcatalog.Entry, connection string) bool {
 			tool := a.subject(entry)

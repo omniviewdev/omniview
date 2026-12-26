@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -160,7 +161,7 @@ func accessRows(t *testing.T) map[string]Config {
 	for _, name := range []string{"resource_write", "resource_read", "resource_action", "ping"} {
 		off[ident.MCPName(accessPlugin, name)] = ToolOverride{Enabled: new(false)}
 	}
-	return map[string]Config{
+	rows := map[string]Config{
 		"all":        accessConfig(nil),
 		"read-only":  accessConfig(func(c *Config) { c.Global.Preset = actions.PresetReadOnly }),
 		"none":       accessConfig(func(c *Config) { c.Global.Preset = actions.PresetNone }),
@@ -193,6 +194,40 @@ func accessRows(t *testing.T) map[string]Config {
 			c.Global.Preset = actions.PresetNone
 			c.BorrowedConnections[accessPlugin][accessOwner]["l1"] = ConnectionPolicy{Access: actions.AccessAllowed, Policy: Policy{Preset: actions.PresetAll}}
 		}),
+	}
+	maps.Copy(rows, reachRows(t))
+	return rows
+}
+
+// reachRows are the one choice of a person: for a connection, and for the tools of a plugin that run on none.
+func reachRows(t *testing.T) map[string]Config {
+	t.Helper()
+	mine := func(connection string) Scope { return Scope{PluginID: accessPlugin, ConnectionID: connection} }
+	chosen := func(scope Scope, word Reach, edit func(*Config)) Config {
+		return accessConfig(func(c *Config) {
+			if edit != nil {
+				edit(c)
+			}
+			require.NoError(t, c.setReach(scope, word))
+		})
+	}
+	none := func(c *Config) { c.Global.Preset = actions.PresetNone }
+	wide := func(word Reach, edit func(*Config)) Config {
+		return accessConfig(func(c *Config) {
+			if edit != nil {
+				edit(c)
+			}
+			c.PluginReach = map[string]Reach{accessPlugin: word}
+		})
+	}
+	return map[string]Config{
+		"one connection at never":        chosen(mine("c1"), ReachNever, nil),
+		"one connection at read":         chosen(mine("c1"), ReachRead, nil),
+		"change on one of none":          chosen(mine("c2"), ReachChange, none),
+		"a lent one at change":           chosen(Scope{PluginID: accessPlugin, OwnerID: accessOwner, ConnectionID: "l1"}, ReachChange, none),
+		"plugin tools at never":          wide(ReachNever, nil),
+		"plugin tools at read":           wide(ReachRead, nil),
+		"plugin tools at change of none": wide(ReachChange, none),
 	}
 }
 
@@ -322,6 +357,21 @@ func TestAnAnswerKeepsItsPolicy(t *testing.T) {
 	entry := rig.entries[0]
 	assert.True(t, before.Runs(entry, "c1"))
 	assert.False(t, rig.relay.catalogAccess().access().Runs(entry, "c1"))
+}
+
+// A choice for the tools of a plugin that run on no connection is obeyed before they are published anew.
+func TestThePluginsChoiceIsObeyedBeforeThePublish(t *testing.T) {
+	rig := newAccessRig(t)
+	rig.publish(accessConfig(nil))
+	rig.relay.mu.Lock()
+	rig.relay.cfg = reachRows(t)["plugin tools at never"]
+	rig.relay.mu.Unlock()
+	access := rig.relay.catalogAccess().access()
+	for _, entry := range rig.entries {
+		if entry.Lane == toolcatalog.LanePluginAction {
+			assert.False(t, access.Entry(entry), entry.ID)
+		}
+	}
 }
 
 // A tool of no connection that the policy took since it was published is not told of.
