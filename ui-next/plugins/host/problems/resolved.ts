@@ -43,7 +43,14 @@ function span(from: string, to: string | undefined, now: Date): string {
   }
 
   const end = new Date(to);
-  return `${clock(start, now)} \u2013 ${end.toDateString() === start.toDateString() ? CLOCK.format(end) : clock(end, now)}`;
+  const first = clock(start, now);
+  if (end.toDateString() !== start.toDateString()) {
+    return `${first} \u2013 ${clock(end, now)}`;
+  }
+
+  // One that begins and ends in one minute says it once.
+  const last = CLOCK.format(end);
+  return last === CLOCK.format(start) ? first : `${first} \u2013 ${last}`;
 }
 
 function length(milliseconds: number): string {

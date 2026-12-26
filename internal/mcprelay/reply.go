@@ -16,7 +16,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -434,13 +436,16 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 	var plan cutPlan[json.RawMessage]
 	switch v := value.(type) {
 	case ResourceCollection:
-		plan = collectionPlan(v, kept.has)
+		plan = collectionPlan(frame, v, kept.has)
 	case ResourceLogsResult:
 		plan = logsPlan(v)
 	case ResourceEventsResult:
 		plan = listPlan(v.Events, false, askSmallerLimit, nil, func(kept []json.RawMessage, cut *cutNotice) any {
 			out := eventsDoc{ResourceEventsResult: v, Events: kept}
 			out.Cut = cut
+			if cut != nil {
+				out.More = "" // A reply that was cut asks for a smaller limit, and for nothing else.
+			}
 			return out
 		})
 	case ResourceMetricsResult:
@@ -458,16 +463,55 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 	if err != nil {
 		return nil, err
 	}
-	if collection, ok := value.(ResourceCollection); ok && !answer.whole && collection.Continuation != nil {
-		// The page was not shown whole, so its continuation would skip records. Nothing can use it now.
-		forgetResourceCursor(*collection.Continuation)
+	if collection, ok := value.(ResourceCollection); ok && !answer.whole {
+		// The page was not shown whole, so its continuation would skip records. Nothing can use it now; the one that the
+		// page was read by is good again, for a smaller limit.
+		if collection.Continuation != nil {
+			forgetResourceCursor(*collection.Continuation)
+		}
+		if collection.giveBack != nil {
+			collection.giveBack()
+		}
 	}
 	return answer.result, nil
 }
 
+// What a list says of a record that it names and does not give.
+const (
+	leftOutForNow = "Left out: too large for a reply of this size. Get it by this reference once the person has raised the reply size in Omniview."
+	leftOutAlways = "Left out: larger than any reply may be, so it cannot be read here."
+)
+
 // collectionPlan keeps whole records from the start. A collection that was cut has no continuation, and says how many records it shows.
-func collectionPlan(v ResourceCollection, ruled func(body []byte) bool) cutPlan[json.RawMessage] {
-	entry := func(record *ResourceRecord) any { return ruledRecord{value: record, ruled: ruled} }
+// A record that no reply of this size holds, even alone, would end the list where it stands: it is named and left out, so
+// that the list goes on.
+func collectionPlan(f replyFrame, v ResourceCollection, ruled func(body []byte) bool) cutPlan[json.RawMessage] {
+	alone := func(entry json.RawMessage, size int) bool {
+		out := collectionDoc{ResourceCollection: v, Records: []json.RawMessage{entry}}
+		out.ResourceCollection.Records = nil
+		_, encoded, err := f.assemble(out)
+		return err != nil || encoded <= size
+	}
+	entry := func(record *ResourceRecord) any {
+		full := ruledRecord{value: record, ruled: ruled}
+		encoded, err := encodeEntry(full)
+		// A reply holds a record twice and more: one far under the size is not tried.
+		if err != nil || len(encoded) < f.size/8 || alone(encoded, f.size) {
+			return full
+		}
+		note := leftOutForNow
+		if !alone(encoded, agentout.MaxResponseBytes) {
+			note = leftOutAlways
+		}
+		// The reference names the object. Nothing else of it is here: names and entries alone can be more than a reply holds.
+		only := record.Record
+		var none resourcev2.Value
+		none.Kind = jsonNull
+		only.Body, only.Derived = none, nil
+		only.Coverage = resourcev2.Coverage{Kind: only.Coverage.Kind, Paths: []string{}, Reason: only.Coverage.Reason}
+		named := viewdata.NewHostRecord(record.Key, record.AddressKey, record.TargetID, only, record.Route, nil)
+		return ruledRecord{value: &ResourceRecord{HostRecord: named, Derived: nil, LeftOut: note}, ruled: ruled}
+	}
 	return listPlan(v.Records, false, askSmallerLimit, entry, func(kept []json.RawMessage, cut *cutNotice) any {
 		out := collectionDoc{ResourceCollection: v, Records: kept}
 		out.ResourceCollection.Records = nil

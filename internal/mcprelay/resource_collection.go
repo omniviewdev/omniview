@@ -30,6 +30,8 @@ type ResourceCollection struct {
 	Continuation *string                       `json:"continuation,omitempty"`
 	// Cut says that the reply left records out because they did not fit the size of a reply. Such a reply has no continuation.
 	Cut *cutNotice `json:"cut,omitempty"`
+	// giveBack makes the continuation that this page was read by good again; nil for a first page.
+	giveBack func()
 }
 type resourceContinuation struct {
 	expires     time.Time
@@ -92,12 +94,22 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 	}
 	token := hex.EncodeToString(random[:])
 	state.expires = time.Now().Add(5 * time.Minute)
+	if !keepResourceCursor(token, state) {
+		// Nothing follows it: the records of this page are given, with no continuation.
+		return nil, nil //nolint:nilnil // No continuation is no failure: the records that were read are given.
+	}
+	return &token, nil
+}
+
+// keepResourceCursor holds state under token, and says whether it does: not for a session that ended, nor for a rest that
+// is more than all that may be kept.
+func keepResourceCursor(token string, state resourceContinuation) bool {
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()
 	// The pages of a session go when it ends (dropSessionCursors). A read that outlives it keeps none: the context is ended
 	// before the pages are dropped, so one of the two sees this one.
 	if state.lifetime != nil && state.lifetime.Err() != nil {
-		return nil, nil //nolint:nilnil // Nobody is left to follow it.
+		return false
 	}
 	for key, value := range resourceCursors.entries {
 		if time.Now().After(value.expires) {
@@ -105,15 +117,14 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 		}
 	}
 	if state.size > maxResourceCursorBytes {
-		// The records of this page are given; the rest is too much to keep, so there is no continuation.
-		return nil, nil //nolint:nilnil // No continuation is no failure: the records that were read are given.
+		return false
 	}
 	for len(resourceCursors.entries) >= maxResourceCursors || resourceCursors.bytes+state.size > maxResourceCursorBytes {
 		dropResourceCursorLocked(resourceCursorToDropLocked(state.owner, state.size))
 	}
 	resourceCursors.entries[token] = state
 	resourceCursors.bytes += state.size
-	return &token, nil
+	return true
 }
 
 // resourceCursorToDropLocked is the continuation that makes room for one of size bytes of owner: the oldest of the session
@@ -182,8 +193,7 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
 	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
-		Returned: 0, Truncated: false, Continuation: nil}
-	var records []viewdata.HostRecord
+		Returned: 0, Truncated: false, Continuation: nil, Cut: nil, giveBack: nil}
 	limit := args.Limit
 	if limit == 0 {
 		limit = agentout.ListDefault
@@ -192,7 +202,34 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		return result, fmt.Errorf("resource limit exceeds %d", agentout.ListMax)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
-	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation, owner: AuthorityCursorOwner(ctx), lifetime: sessionLifetimeOf(ctx)} //nolint:exhaustruct // The pages fill the rest.
+	if args.Cursor == nil {
+		state := resourceContinuation{binding: binding, observation: tool.Resource.Observation, owner: AuthorityCursorOwner(ctx), lifetime: sessionLifetimeOf(ctx)} //nolint:exhaustruct // The pages fill the rest.
+		return collectPages(ctx, service, tool, args, target, result, int(limit), state)
+	}
+	held, err := loadResourceCursor(*args.Cursor, binding, tool.Resource.Observation)
+	if err != nil {
+		return result, err
+	}
+	collected, err := collectPages(ctx, service, tool, args, target, result, int(limit), held)
+	// A read that fails gave out nothing: its place is kept for another try, as it is where the reply cannot show the page
+	// whole. One whose source cannot go on keeps none.
+	giveBack := func() { keepResourceCursor(*args.Cursor, held) }
+	if err == nil {
+		collected.giveBack = giveBack
+	} else if !errors.Is(err, errContinuationGone) {
+		giveBack()
+	}
+	return collected, err
+}
+
+// collectPages fills result with up to limit records, from what state holds and then from the source.
+//
+//nolint:gocognit // One pass over the pages of a source, with what is left over kept at its end.
+func collectPages(
+	ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget,
+	result ResourceCollection, limit int, state resourceContinuation,
+) (ResourceCollection, error) {
+	var records []viewdata.HostRecord
 	// expired says that the rest of a list is gone at its source too, where this read followed it: the catalog moved, or the
 	// source's own token ran out.
 	expired := func(err error) error {
@@ -200,13 +237,6 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 			return errContinuationGone
 		}
 		return err
-	}
-	if args.Cursor != nil {
-		var err error
-		state, err = loadResourceCursor(*args.Cursor, binding, tool.Resource.Observation)
-		if err != nil {
-			return result, err
-		}
 	}
 	// Even buffered records require fresh native admission against retained discovery.
 	if len(state.pending) != 0 {
@@ -223,7 +253,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 	}
 	pages := 0
 	for {
-		remaining := int(limit) - len(records)
+		remaining := limit - len(records)
 		if len(state.pending) > remaining {
 			records = append(records, state.pending[:remaining]...)
 			state.pending = state.pending[remaining:]
@@ -231,7 +261,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		}
 		records = append(records, state.pending...)
 		state.pending = nil
-		if len(records) == int(limit) || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
+		if len(records) == limit || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
 			break
 		}
 		if pages == 256 {

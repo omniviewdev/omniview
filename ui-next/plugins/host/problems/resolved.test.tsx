@@ -189,6 +189,19 @@ describe('what resolved, when there is more than a page', () => {
   });
 });
 
+describe('a time that begins and ends in one minute', () => {
+  it('is said once', async () => {
+    const { service, host } = world();
+    service.resolves({ rows: [resolved('a', { row: row('a', { firstSeen: at(14, 51) }), at: at(14, 51) })] });
+    const list = createResolved(host);
+    const stop = list.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(list.getSnapshot().rows[0]?.resolved).toBe('14:51');
+    });
+    stop();
+  });
+});
+
 describe('what resolved, on Home', () => {
   const draw = () => {
     const { service, host, open } = world();
