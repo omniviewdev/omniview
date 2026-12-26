@@ -164,6 +164,7 @@ func (r *Relay) describeCatalog(ctx context.Context, req *mcp.CallToolRequest) (
 		failed := r.connectFor(ctx, agent, req, view, args.IDs, args.ConnectionID)
 		reply, reads := describeFound(r.builder.Snapshot(), view, &args)
 		explainMissing(r.builder.Snapshot().Inventory, view, &args, failed, reply.Entries)
+		reads = unstarted(reads, failed, args.ConnectionID, reply.Entries)
 		// Every question comes before every read, so that nothing is started or read without the yes that it needs.
 		reads = r.approvedReads(ctx, req, view, reads, reply.Entries)
 		r.describeReads(agent, read, view, reads, args.ConnectionID != "", reply.Entries)
@@ -328,6 +329,21 @@ func explainMissing(
 			out[i].Note += " " + unconnectedNote(named, more)
 		}
 	}
+}
+
+// unstarted leaves out the reads of the connection that was named where it could not be started, and says so of their
+// entries: it is not tried again, and every tool of the catalog says the same of it.
+func unstarted(reads []liveRead, failed map[string]describedEntry, connection string, out []describedEntry) []liveRead {
+	return slices.DeleteFunc(reads, func(live liveRead) bool {
+		why, ok := failed[live.key.plugin]
+		if !ok || why.Error != codeNotConnected || live.key.connection != connection {
+			return false
+		}
+		for _, described := range live.entries {
+			out[described.at].refuse(why.Error, why.Note)
+		}
+		return true
+	})
 }
 
 // notAllowed says whether connection is one of entry's that the agent sees in the list of connections, and on which entry

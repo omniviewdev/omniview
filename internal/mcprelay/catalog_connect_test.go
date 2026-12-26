@@ -1,7 +1,9 @@
 package mcprelay
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -39,6 +42,9 @@ func TestASearchThatNamesNoConnectionConnectsNone(t *testing.T) {
 	for _, args := range []map[string]any{{}, {"query": "enumerate"}, {argPlugin: "alpha"}} {
 		answer, text, _ := search(t, session, args)
 		assert.False(t, answer.Complete, text)
+		if answer.Overview != nil {
+			assert.False(t, answer.Overview.Complete, "the overview says no more than the reply")
+		}
 		assert.Equal(t, noteUnconnected+"route-a, route-b. "+noteNameToConnect, answer.Note)
 		assert.Empty(t, answer.Rows)
 	}
@@ -157,11 +163,10 @@ func TestASearchAsksNothingOfAPluginThatItRulesOut(t *testing.T) {
 // A person who asks to be asked about a second connection while the question about a first is open is not passed over: a
 // search does not connect it.
 func TestAChoiceThatMovesWhileASearchAsksConnectsNothingUnasked(t *testing.T) {
-	h, provider := coldRig(t)
+	h, _ := coldRig(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-a"}, "alpha_resource_discover",
 		ToolOverride{Confirm: new(true)}))
 	session := h.connect(t, nil)
-	starts := provider.starts.Load()
 	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: searchToolName, Arguments: map[string]any{"query": "conn:route-a conn:route-b"}})
 	shown := h.presenter.next(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, "alpha_resource_discover",
@@ -170,7 +175,121 @@ func TestAChoiceThatMovesWhileASearchAsksConnectsNothingUnasked(t *testing.T) {
 	receiveRelay(t, done)
 	h.relay.resync()
 	h.relay.Catalog().Wait()
-	t.Log("starts", provider.starts.Load()-starts)
 	require.NotContains(t, h.relay.Catalog().Snapshot().Inventory.Connected["alpha"], "route-b")
 	silent(t, h)
+}
+
+func onRouteB(args map[string]any) map[string]any {
+	args[actions.MCPConnectionID] = "route-b"
+	return args
+}
+
+// unreachableB is the two routes of which the second cannot be reached.
+type unreachableB struct{ twoRoutes }
+
+func (p unreachableB) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusError}, nil
+	}
+	return p.twoRoutes.StartConnection(ctx, id)
+}
+
+// Every tool of the catalog says the same of a connection that cannot be started.
+func TestAnUnreachableConnectionIsSaidByEveryTool(t *testing.T) {
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true}, nil,
+		func(p *lazyCatalogProvider) any { return unreachableB{twoRoutes{p}} })
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
+	})
+	// The other connection is up, so that the entries are there to be described and called.
+	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+	require.NoError(t, err)
+	h.relay.resync()
+	t.Cleanup(h.relay.Catalog().HoldResources())
+	h.relay.Catalog().Wait()
+	session := h.connect(t, nil)
+
+	answer, text, _ := search(t, session, onRouteB(map[string]any{"query": "enumerate"}))
+	assert.Equal(t, noteStartFailed, answer.Note, text)
+	entries, described := describeEntries(t, session, onRouteB(map[string]any{argIDs: []string{enumerateEntry}}))
+	assert.Equal(t, noteStartFailed, entries[0].Note, described)
+	reply, failed := callNow(t, session, &mcp.CallToolParams{Name: callReadToolName, Arguments: onRouteB(map[string]any{
+		argEntryID: enumerateEntry, argDigest: entries[0].Digest, argArguments: map[string]any{},
+	})})
+	require.True(t, failed)
+	assert.Equal(t, codeNotConnected+": "+noteStartFailed, reply)
+}
+
+func (p unreachableB) GetConnectionStatus(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusDisconnected}, nil
+	}
+	return p.twoRoutes.GetConnectionStatus(ctx, id)
+}
+
+func (p unreachableB) CheckConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	return p.GetConnectionStatus(ctx, id)
+}
+
+// answering is the two routes of which the second answers a start as told.
+type answering struct {
+	twoRoutes
+	start func(context.Context) (sdktypes.ConnectionStatus, error)
+}
+
+func (p answering) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return p.start(ctx)
+	}
+	return p.twoRoutes.StartConnection(ctx, id)
+}
+
+func (p answering) GetConnectionStatus(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	if id == "route-b" {
+		return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusDisconnected}, nil
+	}
+	return p.twoRoutes.GetConnectionStatus(ctx, id)
+}
+
+func (p answering) CheckConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	return p.GetConnectionStatus(ctx, id)
+}
+
+// What a connection that is not up waits for is said, and a policy that moved while it started is no failure to start it.
+func TestAStartThatEndsOtherwiseSaysWhy(t *testing.T) {
+	status := func(code sdktypes.ConnectionStatusCode, waits sdktypes.ConnectionWait) func(context.Context, *harness) (sdktypes.ConnectionStatus, error) {
+		return func(context.Context, *harness) (sdktypes.ConnectionStatus, error) {
+			return sdktypes.ConnectionStatus{Status: code, WaitsFor: waits}, nil
+		}
+	}
+	for name, tc := range map[string]struct {
+		start func(context.Context, *harness) (sdktypes.ConnectionStatus, error)
+		reply string
+	}{
+		"pending":      {status(sdktypes.ConnectionStatusPending, ""), codeNotConnected + ": " + noteStillStarting},
+		"a login":      {status(sdktypes.ConnectionStatusPending, sdktypes.ConnectionWaitsForLogin), codeNotConnected + ": " + noteAwaitsSignIn},
+		"unauthorized": {status(sdktypes.ConnectionStatusUnauthorized, ""), codeNotConnected + ": " + noteNeedsSignIn},
+		"too slow":     {status(sdktypes.ConnectionStatusTimeout, ""), codeNotConnected + ": " + noteStartSlow},
+		"an error":     {status(sdktypes.ConnectionStatusError, ""), codeNotConnected + ": " + noteStartFailed},
+		"the policy moved": {func(_ context.Context, h *harness) (sdktypes.ConnectionStatus, error) {
+			err := h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_write", ToolOverride{Enabled: new(true), Confirm: new(true)})
+			return sdktypes.ConnectionStatus{Status: sdktypes.ConnectionStatusConnected}, err
+		}, codeUnavailable + ": " + notePolicyMoved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var h *harness
+			h, _, _ = newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true}, nil, func(p *lazyCatalogProvider) any {
+				return answering{twoRoutes{p}, func(ctx context.Context) (sdktypes.ConnectionStatus, error) { return tc.start(ctx, h) }}
+			})
+			publishPolicy(h.relay, func(c *Config) {
+				c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
+			})
+			session := h.connect(t, nil)
+			reply, failed := callNow(t, session, &mcp.CallToolParams{Name: callReadToolName, Arguments: onRouteB(map[string]any{
+				argEntryID: enumerateEntry, argDigest: strings.Repeat("0", digestBytes), argArguments: map[string]any{},
+			})})
+			require.True(t, failed)
+			assert.Equal(t, tc.reply, reply)
+		})
+	}
 }

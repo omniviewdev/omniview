@@ -270,6 +270,11 @@ func searchPage(
 		case !reply.Complete:
 			reply.Note = noteNotListed
 		}
+		// The overview says no more of what is listed than the reply does.
+		if reply.Overview != nil && !reply.Complete {
+			overview := *reply.Overview
+			overview.Complete, reply.Overview = false, &overview
+		}
 		result, size, err := frame.assemble(reply)
 		switch {
 		case err != nil:

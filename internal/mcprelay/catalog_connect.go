@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The catalog holds what the resources of a connection are only while it is connected. A tool of the catalog that names a
@@ -18,12 +20,43 @@ import (
 
 const (
 	noteStartFailed     = "The connection could not be started."
+	noteStillStarting   = "The connection is still starting. Ask again."
+	noteAwaitsSignIn    = "The connection waits for a person to sign in. Ask again once they have."
+	noteNeedsSignIn     = "The connection needs a sign-in. Ask the person to sign in, then ask again."
+	noteStartSlow       = "The connection did not start in time. It may be waiting for a person to sign in."
+	notePolicyMoved     = "The permission changed. Call again."
 	noteNameToConnect   = "Name one as connection_id to connect it."
 	noteUnconnected     = "Resources of connections that are not connected are not listed: "
 	noteSomeUnconnected = "Some connections are not connected, so their resources are not listed. " + noteNameToConnect
 	// maxNamedUnconnected is how many connections a note names.
 	maxNamedUnconnected = 5
 )
+
+// notUp says why a connection that was started is not up, or nothing where it is. A plugin answers for one that it cannot
+// reach with its status, and the host refuses an agent a start that would sign in.
+func notUp(status sdktypes.ConnectionStatus, err error) string {
+	switch code := resourcev2.ErrorCode(err); {
+	case code == codeUnauthorized:
+		return noteNeedsSignIn
+	case code == codeTimeout || errors.Is(err, context.DeadlineExceeded):
+		return noteStartSlow
+	case err != nil:
+		return noteStartFailed
+	}
+	switch {
+	case status.Status == "" || status.Status == sdktypes.ConnectionStatusConnected:
+		return ""
+	case status.Status == sdktypes.ConnectionStatusPending && status.WaitsFor == sdktypes.ConnectionWaitsForLogin:
+		return noteAwaitsSignIn
+	case status.Status == sdktypes.ConnectionStatusPending:
+		return noteStillStarting
+	case status.Status == sdktypes.ConnectionStatusUnauthorized:
+		return noteNeedsSignIn
+	case status.Status == sdktypes.ConnectionStatusTimeout:
+		return noteStartSlow
+	}
+	return noteStartFailed
+}
 
 // pluginOf is the plugin that the id of an entry is of.
 func pluginOf(entryID string) string {
@@ -61,12 +94,15 @@ func (r *Relay) connect(
 	// As long as a direct call may take: a login that is left open ends with it.
 	limited, end := context.WithTimeout(bound, toolCallTimeout)
 	defer end()
-	_, err = r.connections.StartConnection(limited, plugin, connection)
+	status, err := r.connections.StartConnection(limited, plugin, connection)
 	if resourcev2.ErrorCode(err) == codeUnsupported {
-		err = nil
+		status, err = sdktypes.ConnectionStatus{}, nil //nolint:exhaustruct // A plugin of no start says nothing of one.
 	}
-	if r.authority.EndRead(bound, err) != nil {
-		return codeNotConnected, noteStartFailed
+	if errors.Is(r.authority.EndRead(bound, err), errResultRetired) {
+		return codeUnavailable, notePolicyMoved
+	}
+	if note := notUp(status, err); note != "" {
+		return codeNotConnected, note
 	}
 	r.builder.Request()
 	wait, cancel := context.WithTimeout(ctx, r.readTimeout)
