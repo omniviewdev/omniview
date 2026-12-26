@@ -411,7 +411,7 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	slot.shown = plan.Evidence
 	asked := putToWindow(ctx, &confirmation, plan.TypeName)
 	slot.question.Warning = deleteWarning(plan.Evidence)
-	slot.question.UsedBy, slot.question.UsedByNames = usedBy(plan.Evidence)
+	slot.question.UsedBy, slot.question.UsedByNames = usedBy(plan.Evidence, plan.TypeName)
 	// The yes that came with this call was not to this: the delete waits for another.
 	if actsOnYes(ctx) {
 		if err := h.deletions.reopen(key); err != nil {
@@ -421,11 +421,23 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	return asked
 }
 
-// usedByListed is the most users a delete's question names.
-const usedByListed = 20
+// userSaid is a user by its kind, where typeName has one, and its name.
+func userSaid(user User, typeName func(string) string) string {
+	if typeName != nil {
+		// A type with no name of its own answers its own text, which says nothing to a person.
+		if kind := typeName(user.Type); kind != "" && kind != user.Type {
+			return kind + " " + user.Name
+		}
+	}
+	return user.Name
+}
 
-// usedBy is how many use what a delete's targets are, each counted once, and their names; empty where none was read to, which is said neither as none nor as unknown.
-func usedBy(evidence []*DeleteEvidence) (string, []string) {
+// usedByListed is the most users a delete's question names.
+const usedByListed = 10
+
+// usedBy is how many use what a delete's targets are, each counted once, and who they are, each by its kind where typeName has one and its name; empty where none was read to, which is said neither
+// as none nor as unknown.
+func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, []string) {
 	counted := make(map[User]bool)
 	var names []string
 	more := false
@@ -438,7 +450,7 @@ func usedBy(evidence []*DeleteEvidence) (string, []string) {
 		for _, user := range target.Users.Read {
 			if !counted[user] {
 				counted[user] = true
-				names = append(names, user.Name)
+				names = append(names, userSaid(user, typeName))
 			}
 		}
 	}

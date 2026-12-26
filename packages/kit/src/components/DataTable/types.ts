@@ -104,6 +104,11 @@ export type DataTableSelection<TRow> = {
    * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
    */
   readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
+  /**
+   * What chooses and groups the rows (a search, a filter, a scope), as one comparable text: another one forgets where a range started, as another sort does. Shift then takes the one row, which
+   * becomes the start. So does a start that is no longer checked, is not shown, or stands between neither of the two rows it stood between.
+   */
+  readonly view?: string | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */

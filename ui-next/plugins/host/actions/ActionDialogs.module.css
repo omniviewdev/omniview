@@ -22,15 +22,24 @@
     overflow-wrap: anywhere;
   }
 
-  /* What goes with a delete and who uses what it deletes, on one line where there is room. */
+  /* What goes with a delete and who uses what it deletes. One line that is kept from the start: what arrives late moves no button. */
   .consequences {
     display: flex;
-    flex-wrap: wrap;
+    align-items: baseline;
     column-gap: var(--ov-spacing-8);
+    white-space: nowrap;
+  }
+
+  .quiet {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .usedBy {
     display: inline-flex;
+    flex: none;
+    line-height: inherit;
     margin: 0;
     padding: 0;
     border: 0;

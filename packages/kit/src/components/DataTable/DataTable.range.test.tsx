@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
-import type { DataTableColumn, DataTableProps, DataTableSort } from './types';
+import type { DataTableColumn, DataTableProps } from './types';
 
 afterEach(cleanup);
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -17,11 +17,10 @@ const ROWS = items('delta', 'alpha', 'echo', 'charlie', 'bravo');
 const columns: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'name', header: 'Name', fit: 'id', cell: (row) => <a href={`#${row.name}`}>{row.name}</a>, text: (row) => row.name, sortKey: (row) => row.name }];
 const getRowKey = (row: Item) => row.name;
 
-type Extra = Partial<Pick<DataTableProps<Item>, 'nest' | 'onRowActivate'>> & { readonly rows?: readonly Item[]; readonly range?: boolean; readonly disabled?: string };
+type Extra = Partial<Pick<DataTableProps<Item>, 'nest' | 'onRowActivate' | 'sort'>> & { readonly rows?: readonly Item[]; readonly range?: boolean; readonly disabled?: string; readonly view?: string; readonly unsorted?: boolean };
 
-function Harness({ rows = ROWS, range = true, disabled, ...extra }: Extra) {
+function Harness({ rows = ROWS, range = true, disabled, view, sort = { column: 'name', direction: 'ascending' }, unsorted, ...extra }: Extra) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [sort] = useState<DataTableSort>({ column: 'name', direction: 'ascending' });
   const put = (names: readonly string[], on: boolean) => {
     setSelected((before) => {
       const next = new Set(before);
@@ -34,17 +33,23 @@ function Harness({ rows = ROWS, range = true, disabled, ...extra }: Extra) {
   };
 
   return (
-    <DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={() => undefined} {...extra} selection={{
-      selected,
-      disabledReason: disabled,
-      label: (row) => `Select ${row.name}`,
-      onToggle: (row) => {
-        put([row.name], !selected.has(row.name));
-      },
-      onRange: range ? (some, on) => {
-        put(some.map(getRowKey), on);
-      } : undefined,
-    }} />
+    <>
+      <button type="button" onClick={() => {
+        put(['bravo'], false);
+      }}>Untick bravo elsewhere</button>
+      <DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} sort={unsorted === true ? undefined : sort} onSortChange={() => undefined} {...extra} selection={{
+        selected,
+        disabledReason: disabled,
+        view,
+        label: (row) => `Select ${row.name}`,
+        onToggle: (row) => {
+          put([row.name], !selected.has(row.name));
+        },
+        onRange: range ? (some, on) => {
+          put(some.map(getRowKey), on);
+        } : undefined,
+      }} />
+    </>
   );
 }
 
@@ -147,5 +152,73 @@ describe('a range of rows', () => {
     box('alpha').focus();
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
     expect(checked()).toEqual([]);
+  });
+});
+
+// In doubt one row, never a range: rows that the person did not see between the two presses are not theirs.
+describe('where a range starts', () => {
+  const press = (name: string) => {
+    shiftClick(box(name));
+    return checked();
+  };
+
+  it('is forgotten when its row has moved from between its neighbours, as a live update moves it', () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd', 'e', 'f')} />);
+    fireEvent.click(box('a'));
+    view.rerender(<Harness unsorted rows={items('b', 'c', 'd', 'e', 'a', 'f')} />);
+    expect(press('c')).toEqual(['c', 'a']);
+    // The row pressed is where the next range starts.
+    expect(press('e')).toEqual(['c', 'd', 'e', 'a']);
+  });
+
+  it('is kept while one of its neighbours is still beside it', () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd')} />);
+    fireEvent.click(box('b'));
+    view.rerender(<Harness unsorted rows={items('new', 'b', 'c', 'd')} />);
+    expect(press('d')).toEqual(['b', 'c', 'd']);
+  });
+
+  it.each([
+    ['another column', { column: 'age', direction: 'ascending' }],
+    ['the same column the other way, which keeps both neighbours', { column: 'name', direction: 'descending' }],
+  ] as const)('is forgotten when the rows are sorted by %s, also when the sort comes back', (_name, sort) => {
+    const view = render(<Harness />);
+    fireEvent.click(box('bravo'));
+    view.rerender(<Harness sort={sort} />);
+    view.rerender(<Harness />);
+    expect(press('delta')).toEqual(['bravo', 'delta']);
+  });
+
+  it('is forgotten when what chooses the rows changes', () => {
+    const view = render(<Harness view="all" />);
+    fireEvent.click(box('alpha'));
+    view.rerender(<Harness view="search" />);
+    view.rerender(<Harness view="all" />);
+    expect(press('charlie')).toEqual(['alpha', 'charlie']);
+  });
+
+  it('is forgotten once it is no longer checked, also when it is checked again', () => {
+    render(<Harness />);
+    fireEvent.click(box('alpha'));
+    fireEvent.click(box('bravo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Untick bravo elsewhere' }));
+    expect(press('delta')).toEqual(['alpha', 'delta']);
+  });
+
+  it('is forgotten when the person unchecks it', () => {
+    render(<Harness />);
+    fireEvent.click(box('echo'));
+    fireEvent.click(box('alpha'));
+    fireEvent.click(box('alpha'));
+    expect(press('charlie')).toEqual(['charlie', 'echo']);
+  });
+
+  it('is the row in hand for the arrows once it has moved', async () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd', 'e')} />);
+    fireEvent.click(box('a'));
+    view.rerender(<Harness unsorted rows={items('b', 'c', 'd', 'a', 'e')} />);
+    box('c').focus();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(checked()).toEqual(['c', 'd', 'a']);
   });
 });

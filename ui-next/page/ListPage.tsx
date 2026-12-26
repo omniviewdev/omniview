@@ -807,6 +807,7 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
+    view,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {

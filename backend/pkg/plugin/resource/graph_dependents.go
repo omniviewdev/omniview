@@ -91,11 +91,11 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 	unread := new(access.LinksNotChecked())
 	target := graphquery.Target{PluginID: plugin, Route: route, Reference: &reference}
 	if err := graphquery.ValidateTarget(target, graphquery.TargetResource); err != nil || g.hub == nil || g.reads == nil {
-		return unread, actions.Users{Read: nil, More: false}
+		return unread, actions.Users{Read: nil, More: true}
 	}
 	admitted, err := g.boundary.Admit(ctx, graphquery.OperationNeighbourhood, referenceTarget(plugin, route, reference))
 	if err != nil {
-		return unread, actions.Users{Read: nil, More: false}
+		return unread, actions.Users{Read: nil, More: true}
 	}
 	var answer graphquery.Neighbourhood
 	err = g.reads.Run(admitted, func(ctx context.Context) error {
@@ -107,7 +107,7 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 		return readErr
 	})
 	if err != nil {
-		return unread, actions.Users{Read: nil, More: false}
+		return unread, actions.Users{Read: nil, More: true}
 	}
 	return linkedOf(plugin, &answer), usersOf(&answer)
 }
@@ -131,7 +131,8 @@ func usersOf(answer *graphquery.Neighbourhood) actions.Users {
 		case edge.Target == 0 && node.Resource.Reference != nil && !read[far]:
 			read[far] = true
 			users.Read = append(users.Read, actions.User{
-				Plugin: node.Resource.PluginID, Type: node.Resource.Reference.Address.Type, Connection: node.Resource.Route.Connection, Name: node.Resource.Reference.Address.ID,
+				Plugin: node.Resource.PluginID, Type: node.Resource.Reference.Address.Type, Connection: node.Resource.Route.Connection,
+				Scope: access.ScopeKey(node.Resource.Reference.Address.Scope), Name: node.Resource.Reference.Address.ID,
 			})
 		}
 	}

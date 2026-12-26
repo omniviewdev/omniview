@@ -481,7 +481,13 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     setSaved(before => {
       const pins = new Map(before?.pins);
       let matched = before?.matched ?? 0;
-      const observe = capture !== undefined && pins.size + wanted.size <= capture.max ? capture : undefined;
+      // A row that is held and taken again is one row.
+      let fresh = 0;
+      for (const row of wanted) {
+        fresh += Number(checked && pins.get(pinKey(row, live, pins))?.state !== 'matched');
+      }
+
+      const observe = capture !== undefined && pins.size + fresh <= capture.max ? capture : undefined;
       live.rows.forEach((row, index) => {
         if (!wanted.has(row)) {
           return;

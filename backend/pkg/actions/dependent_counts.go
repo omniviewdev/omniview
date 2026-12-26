@@ -81,7 +81,7 @@ type DependentCounter interface {
 }
 
 // User is a resource that uses another: the far end of a link of the relationship "uses" that points at it, however the link was made.
-type User struct{ Plugin, Type, Connection, Name string }
+type User struct{ Plugin, Type, Connection, Scope, Name string }
 
 // Users is who was read to use one resource. More says that there may be others: not every link was read, or one of them is out of the person's reach.
 type Users struct {
@@ -125,7 +125,8 @@ func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []Depende
 	evidence := make([]TargetEvidence, len(targets))
 	links, _ := h.dependents.(LinkReader)
 	for i := range evidence {
-		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil}
+		// Until a target's links are read, who uses it is not known.
+		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil, Users: Users{Read: nil, More: true}}
 		if links != nil {
 			evidence[i].Linked = new(access.LinksNotChecked())
 		}

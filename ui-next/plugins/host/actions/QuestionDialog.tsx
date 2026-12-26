@@ -43,6 +43,9 @@ function useHeldWords({ about: { items, many }, reading, question }: Question) {
   return { title: count > 1 ? declared : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
 }
 
+/** A name cut in the middle to fit one line of a tip: what tells two apart is at its end as at its start. */
+const oneLine = (name: string) => (name.length <= 36 ? name : `${name.slice(0, 20)}…${name.slice(-15)}`);
+
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
   const { question, about: { items }, notice, mount } = dialog;
@@ -77,10 +80,12 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
         <Stack gap={8} align="stretch">
           {quiet === undefined && usedBy === undefined && !early ? null : (
             <div data-ov-dependents="" className={styles.consequences}>
-              {quiet === undefined && usedBy !== undefined ? null : <Text tone="muted">{quiet === undefined ? '\u00a0' : drawnText(quiet)}</Text>}
+              {quiet === undefined && usedBy !== undefined ? null : (
+                <span className={styles.quiet} data-ov-clip=""><Text tone="muted">{quiet === undefined ? '\u00a0' : drawnText(quiet)}</Text></span>
+              )}
               {/* Who it names is in the tip and the name: a press does nothing. */}
               {usedBy === undefined ? null : (
-                <button type="button" tabIndex={0} className={styles.usedBy} aria-label={`${drawnText(usedBy)}: ${users.join(', ')}`} {...tip(users.join('\n'))}>
+                <button type="button" tabIndex={0} className={styles.usedBy} aria-label={`${drawnText(usedBy)}: ${users.join(', ')}`} {...tip(users.map(oneLine).join('\n'), { side: 'top' })}>
                   <Text tone="muted">{drawnText(usedBy)}</Text>
                 </button>
               )}

@@ -301,7 +301,7 @@ export function DataTable<TRow>({
     region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
   };
 
-  const range = useRowRange(regionRef, sorted, selection, selectReason === undefined);
+  const range = useRowRange(regionRef, sorted, selection, selectReason === undefined, sort);
   const pick = range.pick;
 
   const open = nest?.open;
