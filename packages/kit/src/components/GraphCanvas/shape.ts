@@ -487,10 +487,10 @@ function dock(items: readonly Item[], links: Uint32Array, refold: Refold | undef
   return reopenable;
 }
 
-/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there. A docked leaf has its place already. */
+/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there, also when its line leads the ranks to that node. A docked leaf has its place already. */
 function adopt(items: readonly Item[], links: Uint32Array): void {
   for (const leaf of items) {
-    if (leaf.parent !== NO_PARENT || leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
+    if (leaf.parent >= 0 || leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
       continue;
     }
 
@@ -500,7 +500,8 @@ function adopt(items: readonly Item[], links: Uint32Array): void {
       i += 1;
     }
 
-    if (i === leaf.end) {
+    // A loop on one card is a connection to no other.
+    if (i === leaf.end && neighbour !== leaf.slot) {
       leaf.parent = neighbour * 2 + roleOrder.flow;
     }
   }

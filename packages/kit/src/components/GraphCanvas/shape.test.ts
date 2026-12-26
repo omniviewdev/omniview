@@ -248,6 +248,13 @@ describe('flow shaping', () => {
       expect(few.nodes.filter(({ form }) => form === 'stack')).toEqual([]);
     });
 
+    it.each(['hierarchy', 'flow', 'placement'] as const)('stacks four with a line of %s to it too, and leaves out one that is connected to itself alone', (role) => {
+      const loops = ['l', 'm', 'n', 'o'].map((id) => user(id));
+      const shaped = shapeGraph({ nodes: [node('object'), ...users, ...loops], edges: [...users.map(({ id }) => edge(id, id, 'object', { role })), ...loops.map(({ id }) => edge(id, id, id, { role }))] });
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(shaped.nodes).toHaveLength(6);
+    });
+
     it('still docks what the neighbour refers to', () => {
       const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: users.map(({ id }) => uses('object', id)) });
       expect(shaped.reductions.docked).toBe(4);
