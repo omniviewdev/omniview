@@ -60,7 +60,7 @@ async function saysNoPlugins() {
   const page = await openWindow(browser, baseURL);
   try {
     await page.getByRole('heading', { level: 1, name: 'Plugins', exact: true }).waitFor({ timeout: 15_000 });
-    await page.getByText('No plugins yet', { exact: true }).waitFor({ timeout: 15_000 });
+    await page.getByText('Add a plugin', { exact: true }).waitFor({ timeout: 15_000 });
   } finally {
     await page.close();
   }

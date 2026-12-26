@@ -56,6 +56,8 @@ type DeleteOrigin = {
   readonly stillReady: (targets: readonly SnapshotTarget[]) => boolean;
   readonly watch: (notify: () => void) => () => void;
   readonly refresh: () => void;
+  /** The plural of the targets' type, as the page names it. */
+  readonly many?: string | undefined;
   readonly selection?: DeleteSelection | undefined;
 };
 
@@ -300,7 +302,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
         targets: targets.map(({ reference }) => ({ reference })),
-      }, origin.current, origin.watch).catch(cause => {
+      }, origin.current, origin.watch, origin.many).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
           if ((error.status === 404 || error.status === 409) && origin.current()) {
@@ -487,7 +489,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 }
 
 /** Bind a native request to the tab, visit, load, and connection that supplied committed delete evidence. */
-export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean) {
+export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean, many?: string) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
   // Whether the host lists a delete now. A plugin that kept `ask` from when it did is answered, not ignored.
@@ -554,7 +556,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     };
 
     deletes.ask({
-      owner: entry, connection, current, stillReady, selection,
+      many, owner: entry, connection, current, stillReady, selection,
       watch(notify) {
         onEvidence.current = notify;
         const offPlace = place.watch(notify);
@@ -576,7 +578,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         });
       },
     }, targets);
-  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
+  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes, many]);
   return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 

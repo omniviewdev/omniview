@@ -946,7 +946,8 @@ async function matrixWindowTracks(page, list, where) {
     const faces = await varied.evaluate((tr) => {
       const [sampled, free] = tr.querySelectorAll('[data-ov-part="window-face"]');
       free.scrollLeft = free.scrollWidth;
-      return { sampledFits: sampled.scrollWidth <= sampled.clientWidth + 1, reachable: free.scrollLeft > 0 && free.tabIndex === 0
+      // The marks of a Matrix are one Tab stop and the arrows move between them (#2160), so a face that scrolls is focusable, not a stop of its own.
+      return { sampledFits: sampled.scrollWidth <= sampled.clientWidth + 1, reachable: free.scrollLeft > 0 && free.hasAttribute('tabindex')
         && free.querySelector('[aria-label="Retryable"]').getBoundingClientRect().right <= free.getBoundingClientRect().right + 1 };
     });
     if (!faces.sampledFits || !faces.reachable) fail(where, `Matrix: representative marks must fit; wider unhinted marks must remain reachable (${JSON.stringify(faces)})`);
@@ -1258,6 +1259,7 @@ async function containerPartsV2(page, where) {
         table: rect(table),
         scrolls: region.scrollWidth > region.clientWidth + 1,
         upright: table.getAttribute('data-ov-vertical') === 'true',
+        startAligned: region.closest('[data-ov-mark-align="start"]') !== null || region.querySelector('[data-ov-mark-align="start"]') !== null,
         scope: scope === null ? null : { box: rect(scope), corner: rect(scope.closest('th')), options: [...scope.querySelectorAll('[role="radio"]')].map(rect) },
         distinguishesUnavailable: unavailable !== null && dash !== undefined && paint(unavailable) !== paint(dash),
         rows: [...table.querySelectorAll('tr[data-ov-part="row"]:has(th[scope="row"])')].map((tr) => {
@@ -1397,8 +1399,14 @@ async function containerPartsV2(page, where) {
       if (!cellsLined || (targetLine === 0) !== withinGroup) fail(where, `${matrix.example}: missing grid divider or incorrect divider within a group`);
       if (group !== null && (!near(group.box.height, group.span * 24, 1) || group.line === 0)) fail(where, `${matrix.example}: a group cell doesn't span its rows with a final divider`);
     }
-    for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
-    if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
+    // With `markAlign="start"` marks and names begin at one side of their column: near its start, past a gutter of 16 px at most.
+    const atStart = (inner, cell) => inner.left - cell.left >= -0.5 && inner.left - cell.left <= 16;
+    if (matrix.startAligned) {
+      for (const { cell, content } of matrix.cells) if (content !== null && !atStart(content, cell)) fail(where, `${matrix.example}: a mark starts ${content.left - cell.left} px into its cell, expected it at the start`);
+      if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !atStart(heading, cell)) fail(where, `${matrix.example}: a column name starts ${heading.left - cell.left} px into its column, expected it at the start`);
+    }
+    for (const { cell, content } of matrix.startAligned ? [] : matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
+    if (!matrix.upright && !matrix.startAligned) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
     if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
       if (heading === null || text === null) continue;
       if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);

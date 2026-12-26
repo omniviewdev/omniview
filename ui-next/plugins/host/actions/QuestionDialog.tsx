@@ -4,6 +4,7 @@ import { drawnText } from '../../../consent/words';
 import type { ConnectionNames } from '../connectionName';
 import { ActionPlace, useHeldType } from './ActionPlace';
 import type { ActionDialog } from './run';
+import { counted } from './counted';
 import styles from './ActionDialogs.module.css';
 
 /** The most targets of a batch that the question names; the rest are counted. */
@@ -22,27 +23,33 @@ const isHidden = () => document.visibilityState === 'hidden';
 
 type Question = Extract<ActionDialog, { readonly kind: 'question' }>;
 
-/** What a delete's dialog says before the host has asked, from what the window holds: its title, and the text to type where the type's delete takes its contents, or where there are many. */
-function useReading({ about: { items }, reading }: Question) {
+/**
+ * What a delete's dialog says from what the window holds. Before the host has asked: its title, and the text to type where the type's delete takes its contents, or where there are many. After: the count of many in
+ * the plural that the page declares, where the host's title only counts them, as it is told no plural.
+ */
+function useHeldWords({ about: { items, many }, reading, question }: Question) {
   const [{ descriptor, ref: { target } }] = items;
-  const type = useHeldType(descriptor.connectionOwner ?? target.pluginID, target.route, reading === true ? target.reference?.address.type : undefined);
-  if (reading !== true) {
-    return undefined;
+  const count = items.length;
+  const early = reading === true;
+  const type = useHeldType(descriptor.connectionOwner ?? target.pluginID, target.route, early || count > 1 ? target.reference?.address.type : undefined);
+  const plain = `Delete ${type === undefined ? `${String(count)} resources` : counted(count, type.displayName)}?`;
+  const declared = many === undefined ? plain : `Delete ${String(count)} ${many}?`;
+  if (!early) {
+    return count > 1 && question.title === plain ? { title: declared, typedName: question.typedName } : undefined;
   }
 
-  const count = items.length;
   const name = target.reference?.address.id ?? '';
   const typed = count > MANY || type?.deletesContents === true ? (count > 1 ? String(count) : name) : undefined;
-  return { title: count > 1 ? `Delete ${String(count)} resources?` : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
+  return { title: count > 1 ? declared : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
 }
 
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
   const { question, about: { items }, notice, mount } = dialog;
   const { message, dependents, label, destructive, given, warning } = question;
-  const reading = useReading(dialog);
-  const title = reading?.title ?? question.title;
-  const typedName = reading === undefined ? question.typedName : reading.typedName;
+  const held = useHeldWords(dialog);
+  const title = held?.title ?? question.title;
+  const typedName = held === undefined ? question.typedName : held.typedName;
   // A delete whose dialog is drawn before its question keeps a line for what goes with it, so that it arrives without a jump.
   const early = mount !== undefined;
   // One line of what goes with it; a second is kept quiet under it.

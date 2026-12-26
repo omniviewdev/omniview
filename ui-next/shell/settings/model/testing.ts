@@ -46,7 +46,7 @@ export const GENERAL = category('general', 'General', '', 'LuSettings2', [
   setting('restoreSession', 'toggle', 'Reopen tabs on launch', '', true, { group: 'startup', order: 2 }),
   setting('update_mode', 'text', 'Update mode', '', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 4, display: 'radio' }),
   setting('check_interval_hours', 'integer', 'Check every', '', 6, { group: 'updates', order: 5, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
-  setting('live_metrics', 'text', 'Live metrics', 'Slower reads once a minute.', 'normal', { options: opts(['normal', 'Normal'], ['slower', 'Slower'], ['off', 'Off']), group: 'metrics', order: 3, display: 'radio' }),
+  setting('live_metrics', 'text', 'Live metrics', '', 'normal', { options: opts(['normal', 'Every 15 s'], ['slower', 'Every minute'], ['off', 'Off']), group: 'metrics', order: 3, display: 'radio' }),
 ], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }, { id: 'metrics', label: 'Metrics', order: 4 }] });
 
 
