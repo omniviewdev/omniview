@@ -89,6 +89,9 @@ type RunObserver interface {
 	Finish(outcome sdkaction.Outcome)
 }
 
+// runDispatchObserver is told once that its run reached the provider, before the outcome. It does no I/O.
+type runDispatchObserver interface{ Dispatched() }
+
 type runFinishReserver interface {
 	ReserveFinish(sdkaction.Outcome)
 }
@@ -288,6 +291,14 @@ func (j *joinedRunObserver) Finish(outcome sdkaction.Outcome) {
 	})
 }
 
+func (j *joinedRunObserver) Dispatched() {
+	for _, observer := range j.observers {
+		if told, ok := observer.RunObserver.(runDispatchObserver); ok {
+			told.Dispatched()
+		}
+	}
+}
+
 func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {
 	for _, observer := range j.observers {
 		if reserver, ok := observer.RunObserver.(runFinishReserver); ok {
@@ -313,7 +324,15 @@ func markDispatched(recording Recording) {
 }
 
 func (r *ownedRecording) markDispatched() {
-	r.dispatched.Store(true)
+	if r.dispatched.Swap(true) {
+		return
+	}
+	r.mu.Lock()
+	observer := r.observer
+	r.mu.Unlock()
+	if told, ok := observer.(runDispatchObserver); ok {
+		told.Dispatched()
+	}
 }
 
 func deleteRecording(ctx context.Context, consent *DeleteConsent) Recording {
@@ -351,8 +370,10 @@ func (r *ownedRecording) bindResultReference(reference resourcev2.ResourceRefere
 // RunStart identifies one activity attempt and its exact admitted target.
 // Request carries routing and descriptor evidence, not argument values.
 type RunStart struct {
-	RunID            string
-	PluginID         string
+	RunID    string
+	PluginID string
+	// ConnectionOwner is the plugin whose connection a run borrowed, empty for a run on its own.
+	ConnectionOwner  string
 	ActorKind        string
 	SessionLabel     string
 	Origin           *access.Origin
@@ -430,5 +451,10 @@ func bindRun(ctx context.Context, history RunHistory, activity sdkactivity.Recor
 	var noInput resourcev2.Value
 	start.Request.Input = noInput
 	start.RevokedOutcome = revokedRunOutcome(ctx, start.RunID)
+	if lent := loanOf(ctx); lent != nil {
+		start.ConnectionOwner = lent.record.owner
+	} else if recorded, ok := ctx.Value(recordedOwnerKey{}).(recordedOwner); ok {
+		start.ConnectionOwner = recorded.owner
+	}
 	return history.BindActionRun(ctx, start)
 }

@@ -265,6 +265,23 @@ func descriptorKey(key registryType, catalog *catalogSnapshot) registryEntry {
 	return registryEntry{registryCatalog: registryCatalog{registryRoute: key.registryRoute, stamp: catalog.value.Stamp}, typ: key.typ, version: catalog.version}
 }
 
+// Declared is an action of a type of a plugin's connection as it was last listed, however long ago. It asks no plugin.
+func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found sdkaction.Descriptor
+	var newest uint64
+	for key, snapshot := range r.descriptors {
+		if key.plugin != plugin || key.route != route || key.typ != typ || key.version < newest {
+			continue
+		}
+		if i, ok := snapshot.byID[id]; ok {
+			found, newest = snapshot.list[i].Clone(), key.version
+		}
+	}
+	return found, found.ID != ""
+}
+
 func (r *Registry) List(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	list, _, err := r.list(ctx, source, plugin, route, typ)
 	return list, err
