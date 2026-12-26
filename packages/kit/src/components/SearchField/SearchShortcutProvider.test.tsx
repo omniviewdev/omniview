@@ -167,13 +167,15 @@ describe('SearchShortcutProvider', () => {
 
     expect(box.getAttribute('aria-keyshortcuts')).toBe('Control+K');
     expect(hints()[0]?.querySelectorAll('[data-ov-key-cap]')).toHaveLength(2);
-    expect(box.style.getPropertyValue('--_hint')).toBe('52px');
+    expect(box.parentElement!.style.getPropertyValue('--_hint')).toBe('52px');
 
     const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.css'), 'utf8');
     const hintedRoot = '.root:not([data-ov-modes], :focus-within):has(> .hint)';
     const declared = (selector: string) => cssRules(css).find((rule) => rule.selector === selector)?.declarations;
-    expect(declared(`${hintedRoot} .input`)?.['padding-inline-end']).toBe('var(--_end)');
-    expect(declared(`${hintedRoot} .lane`)?.['inset-inline-end']).toBe('var(--_end)');
+    // The field alone is asked about the focus; its text and its count lane take the room it hands down.
+    expect(declared(hintedRoot)?.['--_hint-room']).toBe('max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)))');
+    expect(declared('.input')?.['padding-inline-end']).toBe('var(--_hint-room, 28px)');
+    expect(declared('.lane')?.['inset-inline-end']).toBe('var(--_hint-room, 28px)');
   });
 });
 

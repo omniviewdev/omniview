@@ -124,13 +124,12 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined} data-ov-modes={switched ? '' : undefined}> 
+    <div className={styles.root} style={{ '--_hint': reserved }} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined} data-ov-modes={switched ? '' : undefined}>
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}
         ref={input}
         className={styles.input}
-        style={{ '--_hint': reserved }}
         type="search"
         data-ov-search=""
         aria-label={label}
@@ -164,7 +163,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         </span>
       )}
       {counted ? (
-        <span className={styles.lane} style={{ '--_hint': reserved }} id={laneId} data-ov-lane="" aria-live="polite">
+        <span className={styles.lane} id={laneId} data-ov-lane="" aria-live="polite">
           {count}
         </span>
       ) : null}
