@@ -344,7 +344,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
     || (data.label !== undefined && typeof data.label !== 'string')
-    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete'))
+    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete' && stage !== 'exact'))
     || !requestFields.every(field => typeof data[field] === 'string')
     || !data.id || !data.sessionID || !data.effect
     || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {

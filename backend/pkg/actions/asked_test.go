@@ -375,25 +375,6 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	}
 }
 
-// What keeps an object from going is said on the delete's question, so that a yes given before the question was read does not stand.
-func TestADeleteQuestionWarnsOfAFinalizerThatHoldsIt(t *testing.T) {
-	for _, held := range []struct {
-		finalizers []string
-		want       string
-	}{
-		{nil, ""},
-		{[]string{"example.io/protect"}, "It stays until a finalizer has run: example.io/protect"},
-		{[]string{"a/one", "b/two"}, "It stays until finalizers have run: a/one, b/two"},
-	} {
-		f := newWailsDeleteFixture(t)
-		f.shows = &DeleteEvidence{Finalizers: held.finalizers}
-		encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
-		asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
-		require.NoError(t, err)
-		require.Equal(t, held.want, asked.Question.Warning)
-	}
-}
-
 // A rail holds a delete: the window that asks is told so, with nothing else asked yet, so that it takes its own early dialog away before the host's window asks.
 func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) {
 	f := newWailsDeleteFixture(t)
@@ -475,6 +456,97 @@ func TestADeleteQuestionWarnsWhereTheRecordWasNotRead(t *testing.T) {
 	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
 	require.NoError(t, err)
 	require.Equal(t, "Its record could not be read, so what may keep it is not known.", asked.Question.Warning)
+}
+
+// Finalizers are on every claim and every container of a kind: no warning, so that a quick yes is one yes.
+func TestADeleteQuestionDoesNotWarnOfFinalizers(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{Finalizers: []string{"example.io/protect"}}
+	encoded := deleteOfOne()
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+	require.NoError(t, err)
+	require.Empty(t, asked.Question.Warning)
+}
+
+func deleteOfOne() string {
+	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
+}
+
+// The read after the yes is the one before the DELETE: the object is not read a third time, and leaving while it is read takes nothing back.
+func TestAYesInTheWindowReadsOnceAndIsNotTakenBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		token := wailsTestDeleteToken()
+		encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + token + `"}`
+		asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+		require.NoError(t, err)
+		read := make(chan struct{})
+		f.reading = func(context.Context) error {
+			<-read
+			return nil
+		}
+		done := make(chan RunResult, 1)
+		go func() {
+			result, runErr := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
+			assert.NoError(t, runErr)
+			done <- result
+		}()
+		synctest.Wait()
+		f.withdraw(t, token)
+		synctest.Wait()
+		close(read)
+		result := <-done
+		require.NotNil(t, result.Delete, "the delete was dropped")
+		require.Equal(t, deleteAccepted, result.Delete.Outcomes[0].Status)
+		require.EqualValues(t, 2, f.reads.Load(), "one read for the question and one after its yes")
+		require.Zero(t, f.rechecks.Load())
+	})
+}
+
+// Nothing is sent long after its yes, whichever window took it.
+func TestNothingIsSentLongAfterItsYes(t *testing.T) {
+	for _, apart := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newWailsDeleteFixture(t)
+			late := func(context.Context) error {
+				time.Sleep(3 * time.Minute)
+				return nil
+			}
+			var err error
+			if apart {
+				f.recheck = late
+				done := f.start(wailsTestDeleteToken())
+				receiveConsentTest(t, f.prompt)
+				f.decision <- true
+				err = (<-done).err
+			} else {
+				encoded := deleteOfOne()
+				asked, askErr := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+				require.NoError(t, askErr)
+				f.reading = late
+				_, err = f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
+			}
+			var refused *apperror.AppError
+			require.ErrorAs(t, err, &refused)
+			require.Equal(t, "No answer. Nothing was sent.", refused.Detail)
+			require.True(t, refused.NotDispatched)
+			require.Zero(t, f.dispatched.Load())
+			// The read that did not answer ends by itself.
+			time.Sleep(time.Hour)
+		})
+	}
+}
+
+// What the run's record says of a refused delete is the server's reason, not only that one was denied.
+func TestARefusedDeleteSaysWhyInItsRecord(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	f.reply = MarkRefused(resourcev2.NewError("FORBIDDEN", "namespace default may not be deleted"))
+	done := f.start(wailsTestDeleteToken())
+	receiveConsentTest(t, f.prompt)
+	f.decision <- true
+	reply := receiveConsentTest(t, done)
+	require.NoError(t, reply.err)
+	require.Contains(t, reply.result.Delete.Record.Presentation.Message, wailsTestDeletePlugin+" says: namespace default may not be deleted")
 }
 
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.

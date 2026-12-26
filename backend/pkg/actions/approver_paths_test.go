@@ -498,7 +498,7 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return outcomeOf(admitErr) })
 		}
 		return goOutcome(func() string {
-			_, attempt, confirmErr := hub.ConfirmDelete(admitted, t.Context(), "generation", "digest", "Object", 1, input)
+			_, attempt, confirmErr := hub.ConfirmDelete(admitted, t.Context(), "generation", "digest", "Object", false, 1, input)
 			if confirmErr != nil {
 				return outcomeOf(confirmErr)
 			}

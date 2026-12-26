@@ -461,6 +461,20 @@ it.each([
   expectDecision(fetch, true);
 });
 
+// The old shell deletes one object by the lane that asks an exact question: a container takes its name there too.
+it('takes the name for an exact deletion on the current page', async () => {
+  fakeClock();
+  const fetch = privateChannel(Response.json({ challenge, request: { ...request, effect: 'destructive', typedName: 'production' } }));
+  render(<ConsentPage Confirm={CurrentActionConfirm} />);
+  const dialog = within(await findLegacyDialog());
+  const user = person();
+  await armed();
+  await user.type(dialog.getByRole('textbox', { name: 'Type production to confirm' }), 'production');
+  await user.click(dialog.getByRole('button', { name: 'Allow' }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
 it('shows readable exact identities for deletions with the same ID in different scopes', async () => {
   const id = `same-${inert}\u202E`;
   const type = 'objects/v1\u200D';

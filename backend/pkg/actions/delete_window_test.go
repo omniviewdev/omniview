@@ -45,6 +45,10 @@ type wailsDeleteFixture struct {
 	now *DeleteEvidence
 	// reply is what the provider answers a delete with, once it was sent.
 	reply error
+	// reading runs while the targets are read for a question.
+	reading func(context.Context) error
+	// reads counts those reads.
+	reads atomic.Int32
 	// holds says that the type deleted is a container.
 	holds bool
 	// shows is what the question shows of each target; nil is nothing.
@@ -80,6 +84,12 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 		Hub: hub, withdrawDelete: hub.WithdrawDelete,
 		delete: func(ctx context.Context, plugin string, input DeleteBatchRequest) (DeleteBatchResult, error) {
 			return hub.RunNativeDeleteBatch(ctx, plugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+				f.reads.Add(1)
+				if f.reading != nil {
+					if err := f.reading(ctx); err != nil {
+						return NativeDeletePlan{}, err
+					}
+				}
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
 					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1, DeletesContents: f.holds,

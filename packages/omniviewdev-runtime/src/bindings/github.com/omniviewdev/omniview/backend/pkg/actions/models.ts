@@ -269,7 +269,7 @@ export class Question {
     "given"?: access$0.Given[];
 
     /**
-     * Warning is one line on what a yes would not do as it reads: what keeps a deleted object from going. A yes given before it was shown does not stand.
+     * Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
      */
     "warning"?: string;
 

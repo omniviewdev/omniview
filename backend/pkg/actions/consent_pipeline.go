@@ -909,11 +909,6 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return parent, children, nil, err
 	}
-	if err = KeepRunning(approval.ctx); err != nil {
-		finishBatchRefusal(wait, parent, children, err)
-		approval.end()
-		return parent, children, nil, err
-	}
 	return parent, children, approval, nil
 }
 
@@ -1078,7 +1073,7 @@ func (c *DeleteConsent) Commit() error { return c.pending.commit() }
 
 // ConfirmDelete owns the exact admitted mutation while a native window asks for
 // consent. The caller must finish any returned attempt, including local refusal.
-func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
+func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, deletesContents bool, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 	}
@@ -1105,7 +1100,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, revision); err != nil {
+	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, deletesContents, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
 	}
@@ -1124,7 +1119,7 @@ func ownDelete(input resourcev2.MutationRequest) resourcev2.MutationRequest {
 	return input
 }
 
-func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, revision uint64) error {
+func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, deletesContents bool, revision uint64) error {
 	arguments, err := json.Marshal(input)
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
@@ -1132,6 +1127,10 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
+	// A container takes its name here as on the batch lane.
+	if deletesContents {
+		confirmation.TypedName = confirmation.Subject.Name
+	}
 	titleDelete(&confirmation, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked

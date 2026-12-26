@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -230,48 +229,23 @@ func windowQuestion(confirmation *access.Confirmation, targets int, typeName fun
 	return question
 }
 
-// keptBy is one line on what may keep the targets from going: the finalizers their records name, else that a record was not read, so that nothing is known of it.
-func keptBy(evidence []*DeleteEvidence) string {
-	held, unread := 0, 0
-	var names []string
+// unreadRecords is one line where a record was not read, so that nothing is known of what may keep its object from going; empty where all were read. The finalizers a record names are no warning: claims
+// and containers of a kind always have some.
+func unreadRecords(evidence []*DeleteEvidence) string {
+	unread := 0
 	for _, target := range evidence {
 		if target != nil && target.Unrecorded {
 			unread++
 		}
-		if target == nil || len(target.Finalizers) == 0 {
-			continue
-		}
-		held++
-		for _, name := range target.Finalizers {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
 	}
-	if held == 0 {
-		switch {
-		case unread == 0:
-			return ""
-		case len(evidence) == 1:
-			return "Its record could not be read, so what may keep it is not known."
-		}
-		return strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
-	}
-	line := "It stays until a finalizer has run: "
 	switch {
-	case len(evidence) > 1:
-		line = strconv.Itoa(held) + " of " + strconv.Itoa(len(evidence)) + " stay until finalizers have run: "
-	case len(names) > 1:
-		line = "It stays until finalizers have run: "
+	case unread == 0:
+		return ""
+	case len(evidence) == 1:
+		return "Its record could not be read, so what may keep it is not known."
 	}
-	said, shown := apperror.PublicText(line+strings.Join(names, ", "), warningRunes)
-	if !shown {
-		return "Finalizers keep it until they have run."
-	}
-	return said
+	return strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
 }
-
-const warningRunes = 160
 
 // dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where it gave no count or counted none. "Not known" is never said as none.
 func dependentsLine(counts *access.DependentCounts, typeName func(string) string) string {

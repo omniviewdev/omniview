@@ -625,6 +625,8 @@ type batchTally struct {
 	cancelled int
 	unknown   int
 	skipped   int
+	// reason is why the first of them that failed did, where the run's record says it.
+	reason string
 }
 
 func (t *batchTally) add(outcome sdkaction.Outcome) {
@@ -645,9 +647,12 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
+	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.", t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped)
+	if t.reason != "" {
+		message += " " + t.reason
+	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.",
-			t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped),
+		Title: title, Message: message,
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }
@@ -682,7 +687,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children)}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())
