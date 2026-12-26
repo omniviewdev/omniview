@@ -24,10 +24,11 @@ export function pageFrontOf(window: PageFrontWindow, pluginID: string, request: 
     return undefined;
   }
 
-  const { tabId, visit } = made.active;
+  const { tabId, visit, location } = made.active;
+  // A tab keeps its visit through a move to another page in it, so where it is counts too.
   const stands = () => {
     const now = window.facts()?.active;
-    return now?.tabId === tabId && now.visit === visit;
+    return now?.tabId === tabId && now.visit === visit && now.location === location;
   };
 
   return async question => {

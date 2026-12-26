@@ -205,3 +205,12 @@ it('shows a verb that is at work with a spinner in it, at once', () => {
   expect(button.getAttribute('aria-busy')).toBe('true');
   expect(button.querySelector('svg')).not.toBeNull();
 });
+
+it('takes a phrase that has spaces at its ends as it takes what is typed: without them', () => {
+  const onConfirm = vi.fn();
+  render(<ConfirmDialog title="Delete payments?" confirmLabel="Delete" typedName="payments " onConfirm={onConfirm} onCancel={() => undefined} />);
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field, { target: { value: 'payments' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('aria-disabled')).toBeNull();
+});

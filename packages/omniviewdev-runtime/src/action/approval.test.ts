@@ -77,4 +77,21 @@ describe('a run the person is asked about in the window', () => {
     await Promise.resolve();
     expect(sent()).toEqual([['RunAsking', 'e']]);
   });
+
+  // The dialog of a cancelled run answers no as it leaves: that is no decline of anyone's, and a rejection after the cancel would be nobody's to handle.
+  it('reads the no of a dialog that a cancel took away as the cancel, not as a decline', async () => {
+    native.invoke.mockReturnValueOnce(new CancellablePromise<unknown>((resolve) => { resolve({ question }); }));
+    const yes = held<boolean>();
+    const late = vi.fn();
+    const ask = vi.fn(async () => yes.promise);
+    const run = runAction('p', 'unary', 'e', { ask });
+    await vi.waitFor(() => { expect(ask).toHaveBeenCalled(); });
+    void run.cancel();
+    await expect(run).rejects.toBeDefined();
+    process.on('unhandledRejection', late);
+    yes.resolve(false);
+    await new Promise((resolve) => { setImmediate(resolve); });
+    process.off('unhandledRejection', late);
+    expect(late).not.toHaveBeenCalled();
+  });
 });

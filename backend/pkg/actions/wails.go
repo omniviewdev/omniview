@@ -330,7 +330,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost)
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()

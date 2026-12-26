@@ -1555,7 +1555,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
   }
 
   const askPage: ActionRunner['askPage'] = async (item, question, { stands, watch, signal }) =>
-    invoke(() => true, { current: stands, watch, signal }, async ({ approval }) => approval({ about: { items: [item], subject: undefined }, stands }).ask(question))
+    invoke(() => true, { current: stands, watch, signal }, async ({ approval }) => approval({ about: { items: [item], subject: undefined }, stands, follows: item.ref.target }).ask(question))
       // Another run holds the window, or the page is gone already: nobody was asked, and nothing is approved.
       .catch(() => false);
 

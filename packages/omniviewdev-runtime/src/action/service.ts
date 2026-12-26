@@ -74,12 +74,14 @@ function approvedRun<T>(
   const settle = async (): Promise<T> => {
     let answer = await first;
     while (answer.question) {
-      if (!await ask(answer.question)) {
-        throw declined();
-      }
-
+      const yes = await ask(answer.question);
+      // A cancel takes the dialog away, which answers no: nobody declined, and the caller has its rejection already.
       if (cancelled) {
         break;
+      }
+
+      if (!yes) {
+        throw declined();
       }
 
       answer = await send(answer.question.id);

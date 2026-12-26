@@ -6,7 +6,9 @@ const question = { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive
 const reference = { address: { provider: 'acme', authority: 'a', type: 'gadgets', scope: [], id: 'web' }, incarnation: '1' };
 const request = { route: { connection: 'north' }, action: 'delete', input: { kind: 'null' }, reference } as const;
 
-const facts = (plugin: string, tabId: string, visit = 1, connection = 'north') => ({ route: { plugin }, active: { tabId, visit }, connection: { verified: connection } }) as unknown as PageFacts;
+const locations = { list: { page: 'list' }, other: { page: 'other' } };
+const facts = (plugin: string, tabId: string, visit = 1, connection = 'north', location: keyof typeof locations = 'list') =>
+  ({ route: { plugin }, active: { tabId, visit, location: locations[location] }, connection: { verified: connection } }) as unknown as PageFacts;
 
 function setup() {
   let now = facts('acme', 'one');
@@ -46,6 +48,11 @@ describe('a page in front', () => {
     go(facts('acme', 'two'));
     expect(stands()).toBe(false);
     go(facts('acme', 'one', 2));
+    expect(stands()).toBe(false);
+    go(facts('acme', 'one'));
+    expect(stands()).toBe(true);
+    // The tab and its visit stay through a move to another page in it.
+    go(facts('acme', 'one', 1, 'north', 'other'));
     expect(stands()).toBe(false);
   });
 });

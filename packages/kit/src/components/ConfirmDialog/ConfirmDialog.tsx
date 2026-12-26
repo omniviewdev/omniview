@@ -79,7 +79,8 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
   const [typed, setTyped] = useState('');
   const awaiting = phase === 'pending';
   const finished = phase === 'result';
-  const phrase = phase === undefined ? (typedName ?? (tier === 'destructive' ? subject?.name : undefined)) : undefined;
+  // Spaces at the ends are no part of a phrase, as they are none of what is typed.
+  const phrase = phase === undefined ? (typedName ?? (tier === 'destructive' ? subject?.name : undefined))?.trim() : undefined;
   const isMismatch = phrase !== undefined && typed.trim() !== phrase;
   const isBusy = busy === true || awaiting;
   const disabledReason = off ?? (isBusy ? 'Working' : isMismatch ? `Type ${phrase} to enable ${confirmLabel}` : undefined);

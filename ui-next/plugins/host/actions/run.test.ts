@@ -1591,6 +1591,28 @@ describe('the question of a run that a page made', () => {
     runner.dispose();
   });
 
+  it('cannot be approved once the connection that it is about is lost', async () => {
+    let lost = (): void => undefined;
+    native.watchHostActionReadiness.mockImplementation((_plugin, _route, invalidated: () => void) => {
+      lost = invalidated;
+      return () => undefined;
+    });
+    const { runner } = setup();
+    const answer = runner.askPage(asked, question, at());
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
+    });
+    lost();
+    expect(runner.getSnapshot()).toMatchObject({ blocked: 'Connection lost. Nothing was sent.' });
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind === 'question') {
+      dialog.dismiss();
+    }
+
+    await expect(answer).resolves.toBe(false);
+    runner.dispose();
+  });
+
   it('is a no where the page\'s call ends first, and is not put at all for a page that is gone', async () => {
     const { runner } = setup();
     const call = new AbortController();
