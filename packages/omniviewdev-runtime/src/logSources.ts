@@ -2,7 +2,7 @@
 
 import type { CancellablePromise } from '@wailsio/runtime';
 import { sameLabels } from './logSessionWire';
-import type { LogSessionSource, LogSessionSourceState, LogSessionStalled, LogSessionSummary, LogSourceVisual, LogSourceVisualInput } from './logSessionTypes';
+import type { LogSessionSource, LogSessionRetrying, LogSessionSourceState, LogSessionStalled, LogSessionSummary, LogSourceVisual, LogSourceVisualInput } from './logSessionTypes';
 
 /** A source that holds a slot or is about to: it is opening, streaming, or reconnecting. */
 export const isOpening = (state: LogSessionSourceState): boolean => state === 'connecting' || state === 'streaming' || state === 'reconnecting';
@@ -130,4 +130,42 @@ export function stalledOf(sources: Iterable<Pick<LogSessionSource, 'selected' | 
   const failureClass = summary?.failureClass !== undefined && summary.failureClass !== '' ? summary.failureClass : first?.code;
   const message = first?.message ?? (failed === 1 ? 'The log source failed.' : 'The log sources failed.');
   return previous !== undefined && previous.failureClass === failureClass && previous.failed === failed && previous.message === message ? previous : { failureClass, failed, message };
+}
+
+/** A failure that may pass, in words: the class is the plugin's, and its own words for it are the plugin's author's and not a reader's. */
+function passingFailure(failureClass: string): string {
+  switch (failureClass.toLowerCase()) {
+    case 'unavailable':
+      return 'The source could not be reached';
+    case 'deadline':
+      return 'The source did not answer in time';
+    case 'too_large':
+      return 'The answer was too large';
+    default:
+      return 'The log could not be read';
+  }
+}
+
+/**
+ * See `LogSessionRetrying`. The counts name the class only while every source that holds a slot waits to be opened again, and name none while one of them is being opened: what was said holds through that attempt, and until a source streams or
+ * none is left to try. The same object stands for the same class (`previous`).
+ */
+export function retryingOf(sources: Iterable<Pick<LogSessionSource, 'selected' | 'state'>>, summary: LogSessionSummary | undefined, previous: LogSessionRetrying | undefined): LogSessionRetrying | undefined {
+  let connecting = false;
+  let reconnecting = false;
+  for (const source of sources) {
+    if (!source.selected) {
+      continue;
+    }
+    if (source.state === 'streaming') {
+      return undefined;
+    }
+    connecting ||= source.state === 'connecting';
+    reconnecting ||= source.state === 'reconnecting';
+  }
+  const failureClass = reconnecting && !connecting ? summary?.failureClass : undefined;
+  if (failureClass === undefined || failureClass === '') {
+    return connecting || reconnecting ? previous : undefined;
+  }
+  return previous?.failureClass === failureClass ? previous : { failureClass, message: passingFailure(failureClass) };
 }

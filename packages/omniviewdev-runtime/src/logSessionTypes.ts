@@ -270,6 +270,17 @@ export interface LogSessionStalled {
 }
 
 /**
+ * Why nothing streams yet, or any more, while the session goes on trying: no source streams, and the sources that hold a slot failed for a reason that may pass and are opened again after a wait. It holds through each new attempt, and is
+ * gone as soon as a source streams or none is tried any more.
+ */
+export interface LogSessionRetrying {
+  /** The class of the failure, as the plugin gives it (`unavailable`, `deadline`, `internal`, ...). */
+  readonly failureClass: string;
+  /** One sentence to show: the class in words. */
+  readonly message: string;
+}
+
+/**
  * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the end message, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
  * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
@@ -290,6 +301,8 @@ export interface LogSessionSnapshot {
   readonly endMessage?: string | undefined;
   /** Why nothing streams while the session stays open, when every selected source failed; undefined otherwise. */
   readonly stalled?: LogSessionStalled | undefined;
+  /** Why nothing streams while the session opens its sources again after failures; undefined otherwise. */
+  readonly retrying?: LogSessionRetrying | undefined;
   /**
    * The sources the host listed, in the order the session heard of them: the whole catalog while it is small (50 sources), and otherwise the selected ones, which are those that hold a slot and then the rest in streaming order. A source
    * a line names that the host did not list is listed as streaming. To read the rest of a large catalog, page it with `sources.list`.

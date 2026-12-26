@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 51,
+      "revision": 52,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
+      "digest": "sha256:8d0d3f4020547dfdbd0de8a84f03e55adffc99e6fb92ffc98e05569af2097ff2",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -759,6 +759,10 @@
         {
           "key": "export:LogSessionOrigin",
           "since": 0
+        },
+        {
+          "key": "export:LogSessionRetrying",
+          "since": 52
         },
         {
           "key": "export:LogSessionSnapshot",
@@ -1669,12 +1673,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 18,
+      "revision": 19,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:c2e3866b4930d76ce7982f231e01f9a2c10abc359988c6356a1fa957844d122e",
+      "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1951,6 +1955,10 @@
         {
           "key": "export:LogFeedOptionsV1",
           "since": 0
+        },
+        {
+          "key": "export:LogFeedRetryingV1",
+          "since": 19
         },
         {
           "key": "export:LogFeedSnapshotV1",
