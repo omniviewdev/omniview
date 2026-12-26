@@ -26,6 +26,9 @@ func credentials() map[string]string {
 		"token that was cut": "it said ghp_" + hiddenValue[:6] + "…",
 		"escaped JSON":       `answer {\"password\":\"` + hiddenValue + `\"}`,
 		"short key":          "private_key=" + hiddenValue[:15],
+		"flag":               "ran login --password " + hiddenValue[:12],
+		"PGP key":            "-----BEGIN PGP PRIVATE KEY BLOCK----- " + hiddenValue,
+		"temporary key id":   "for ASIA" + strings.ToUpper(hiddenValue)[:16],
 	}
 }
 
@@ -63,7 +66,7 @@ func noSecret(t *testing.T, path string) {
 	t.Helper()
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.NotContains(t, string(content), hiddenValue[:6])
+	require.NotContains(t, strings.ToUpper(string(content)), strings.ToUpper(hiddenValue[:6]))
 }
 
 func TestASavedNoticeHoldsNoCredential(t *testing.T) {
@@ -110,7 +113,9 @@ func TestASavedNoticeHoldsNoCredential(t *testing.T) {
 
 func TestANoticeWithoutACredentialIsSavedAsItIs(t *testing.T) {
 	doc := noticesDoc(t, noticeWith(notice{
-		"title": "Couldn't read kubeconfig: no such file", "doneTitle": "Loading…", "startedAt": 1.5e12, "raised": "warning",
+		"title": "Couldn't read kubeconfig: no such file", "doneTitle": "Loading…", "detail": "checkout-7f9c5…x2k9p is not ready",
+		"fields":    []any{notice{"label": "Secret", "value": "checkout-tls"}, notice{"label": "Signature", "value": "verified by two people"}},
+		"startedAt": 1.5e12, "raised": "warning",
 		"actions": []any{
 			notice{"id": "retry", "kind": "retry", "label": "Retry", "disabled": "Not here", "primary": true},
 			notice{"id": "open", "kind": "custom", "label": "Data sources", "route": notice{"plugin": "host", "contribution": "data-sources", "params": notice{}}},
@@ -205,14 +210,21 @@ func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 		whole, err := os.ReadFile(path)
 		require.NoError(t, err)
 		for name, content := range map[string]string{
+			"stray quote":      strings.Replace(string(whole), "ghp_", `"ghp_`, 1),
+			"zeros":            strings.Repeat("\x00", strings.Index(string(whole), "notices")+9) + string(whole[strings.Index(string(whole), "notices")+9:]),
 			"cut in a notice":  string(whole[:strings.Index(string(whole), hiddenValue)+len(hiddenValue)]),
 			"window not valid": strings.Replace(string(whole), `"windows": []`, `"windows": [{"name":"main","kind":"workspace"}]`, 1),
 		} {
 			t.Run(name, func(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, []byte(content), sessionFileMode))
 				require.NoError(t, os.WriteFile(path+".123.tmp", whole, sessionFileMode))
+				require.NoError(t, os.MkdirAll(path+".456.tmp", 0o700))
 				newTestHarness(t, path, time.Second)
-				noSecret(t, path+corruptSessionSuffix)
+				if name == "window not valid" {
+					noSecret(t, path+corruptSessionSuffix)
+				} else {
+					require.NoFileExists(t, path+corruptSessionSuffix, "what cannot be read cannot be cleaned")
+				}
 				require.NoFileExists(t, path+".123.tmp")
 			})
 		}

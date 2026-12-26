@@ -1,0 +1,82 @@
+package devdiag
+
+import "strings"
+
+// underKey is what the lines before say of the next one.
+type underKey struct {
+	// inKey: a private key began and did not end.
+	inKey bool
+	// named: the line before held only the name of a credential. Its value is indented by more than indent, and with block it can have more lines than one.
+	named, block bool
+	indent       int
+}
+
+// redact is [Redact] for a line that follows the ones before.
+func (u *underKey) redact(line string) string {
+	body := strings.TrimSpace(line)
+	if u.inKey && isKeyLine(body) {
+		u.inKey = !strings.Contains(body, "-----END ")
+		return hidden(line, body)
+	}
+	u.inKey = false
+	if u.named && indentOf(line) > u.indent && (u.block || !isMember(body)) {
+		u.named = u.block
+		return hidden(line, body)
+	}
+	if body != "" || !u.block {
+		u.named = false
+	}
+	if at := strings.LastIndex(body, "-----BEGIN "); at >= 0 && strings.Contains(body[at:], "PRIVATE KEY") && !strings.Contains(body[at:], "-----END ") {
+		u.inKey = true
+	} else if name, block, ok := onlyName(body); ok && SensitiveKey(name) {
+		u.named, u.block, u.indent = true, block, indentOf(line)
+	}
+	return Redact(line)
+}
+
+// hidden is line with its indentation and its ending and nothing else.
+func hidden(line, body string) string {
+	if body == "" {
+		return line
+	}
+	at := strings.Index(line, body)
+	return line[:at] + redacted + line[at+len(body):]
+}
+
+// isKeyLine says whether a line can be of a private key: a run of characters, a header such as "Proc-Type: 4,ENCRYPTED", or nothing.
+func isKeyLine(body string) bool {
+	first, _, isSpaced := strings.Cut(body, " ")
+	return !isSpaced || strings.HasSuffix(first, ":") || strings.HasPrefix(body, "-----END ")
+}
+
+// isMember says whether a line is a member or an item of its own, and not the value of the key above it.
+func isMember(body string) bool {
+	return body == "" || strings.HasSuffix(body, ":") || strings.Contains(body, ": ") || strings.HasPrefix(body, "- ") || body[0] == '{' || body[0] == '['
+}
+
+// onlyName reads a line that holds a key and no value: its name, and whether a block follows, as after "key: |".
+func onlyName(body string) (string, bool, bool) {
+	if body == "" || strings.IndexByte(":|>-+123456789", body[len(body)-1]) < 0 {
+		return "", false, false
+	}
+	key := strings.TrimRight(body, "-+123456789")
+	block := strings.HasSuffix(key, "|") || strings.HasSuffix(key, ">")
+	if block {
+		key = strings.TrimRight(key[:len(key)-1], " \t")
+	} else {
+		key = body
+	}
+	name, isKey := strings.CutSuffix(key, ":")
+	name = strings.Trim(strings.TrimPrefix(name, "- "), `"' `)
+	if !isKey || name == "" {
+		return "", false, false
+	}
+	for i := range len(name) {
+		if !inName(name[i]) {
+			return "", false, false
+		}
+	}
+	return name, block, true
+}
+
+func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }

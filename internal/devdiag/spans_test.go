@@ -40,6 +40,10 @@ func TestEveryPatternOfRedactIsInSpans(t *testing.T) {
 		"double-quoted value": `password: "first opaque"`,
 		"single-quoted value": `password: 'first opaque'`,
 		"key and value":       "password=opaque",
+		"escaped JSON":        `{\"password\":\"opaque\"}`,
+		"flag":                "--password opaque",
+		"quoted flag":         `--password "first opaque"`,
+		"private key":         "-----BEGIN PRIVATE KEY----- opaque",
 		"token shape":         "ghp_0123456789abcdefghijopaque",
 	} {
 		t.Run(name, func(t *testing.T) {

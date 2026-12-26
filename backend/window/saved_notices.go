@@ -22,13 +22,13 @@ const (
 	noticesSlot        = "notices"
 	noticesAsidePrefix = "notices.invalid."
 	noticesVersion     = 1
-	// leastWordValue is the shortest value that is hidden after a name that is also a plain word. "kubeconfig: no such file" is a sentence.
-	leastWordValue = 16
-	ellipsis       = "…"
+	// leastFieldValue is the shortest value that is hidden for the label of its field alone. The name of a secret is no secret.
+	leastFieldValue = 16
+	ellipsis        = "…"
 )
 
-// savedNoticesPattern finds the notices in the text of a session file, whole or cut.
-var savedNoticesPattern = regexp.MustCompile(`"(notices(?:\.invalid\.[^"\\]*)?)"\s*:\s*"(?:[^"\\]|\\.)*"?`)
+// savedNoticesPattern finds the notices in the text of a session file.
+var savedNoticesPattern = regexp.MustCompile(`"(notices(?:\.invalid\.[^"\\]*)?)"\s*:\s*"(?:[^"\\]|\\.)*"`)
 
 // savedNotices is the slot as the window writes it (ui-next/shell/core/notices/persist.ts). A record that does not fit is dropped alone.
 type savedNotices struct {
@@ -203,7 +203,7 @@ func (n *savedNotice) clean() {
 	}
 	for i := range n.Fields {
 		field := &n.Fields[i]
-		if field.Value != "" && agentout.SecretKey(strings.ReplaceAll(field.Label, " ", "-")) {
+		if len(field.Value) >= leastFieldValue && !strings.Contains(field.Value, " ") && agentout.SecretKey(strings.ReplaceAll(field.Label, " ", "-")) {
 			field.Value, field.Unit = agentout.Redacted, ""
 		}
 		field.Label, field.Value, field.Unit = cleanNoticeText(field.Label), cleanNoticeText(field.Value), cleanNoticeText(field.Unit)
@@ -228,59 +228,17 @@ func (n *savedNotice) clean() {
 
 // cleanNoticeText is a text of a notice, which is one line, without the credentials that the host can tell.
 func cleanNoticeText(text string) string {
-	if strings.Contains(text, "PRIVATE KEY") {
-		return agentout.Redacted // A key has no shape of its own.
-	}
-	return withoutNamedValues(agentout.Redact(withoutCutWords(text)))
+	return agentout.Redact(withoutCutWord(text))
 }
 
-// withoutCutWords drops each word that the window cut, unless it has letters only: a part of a credential has no shape to tell it by.
-func withoutCutWords(text string) string {
-	parts := strings.Split(text, ellipsis)
-	for i, part := range parts[:len(parts)-1] {
-		start := strings.LastIndexAny(part, " \t\n") + 1
-		if strings.ContainsFunc(part[start:], func(r rune) bool { return !unicode.IsLetter(r) }) {
-			parts[i] = part[:start]
-		}
-	}
-	return strings.Join(parts, ellipsis)
-}
-
-// withoutNamedValues hides the value after each name that the host takes for the name of a credential, as in a piece of a kubeconfig. [agentout.Redact]
-// looks for fewer names, since a log has them in sentences: here a short value stays after one that is a plain word.
-func withoutNamedValues(text string) string {
-	var out strings.Builder
-	copied := 0
-	for i := range len(text) {
-		if i < copied || text[i] != ':' && text[i] != '=' {
-			continue
-		}
-		before := strings.TrimRight(text[:i], " \t\"'\\")
-		name := before[strings.LastIndexFunc(before, func(r rune) bool { return !isNameRune(r) })+1:]
-		if name == "" || !agentout.SecretKey(name) {
-			continue
-		}
-		from := len(text) - len(strings.TrimLeft(text[i+1:], " \t\"'\\"))
-		to := len(text)
-		if end := strings.IndexAny(text[from:], " \t\r\n\"',;\\"); end >= 0 {
-			to = from + end
-		}
-		isWord := !strings.ContainsFunc(name, func(r rune) bool { return r < 'a' || r > 'z' })
-		if to == from || text[from:to] == agentout.Redacted || isWord && to-from < leastWordValue {
-			continue
-		}
-		out.WriteString(text[copied:from])
-		out.WriteString(agentout.Redacted)
-		copied = to
-	}
-	if copied == 0 {
+// withoutCutWord drops the last word of a text that the window cut, unless it has letters only: a part of a credential has no shape to tell it by.
+func withoutCutWord(text string) string {
+	kept, isCut := strings.CutSuffix(text, ellipsis)
+	start := strings.LastIndexAny(kept, " \t") + 1
+	if !isCut || !strings.ContainsFunc(kept[start:], func(r rune) bool { return !unicode.IsLetter(r) }) {
 		return text
 	}
-	return out.String() + text[copied:]
-}
-
-func isNameRune(r rune) bool {
-	return r == '_' || r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+	return kept[:start] + ellipsis
 }
 
 // cleanSessionFiles cleans what earlier builds left of the notices: the session, which is written back when that changed it, the copy of
@@ -300,14 +258,14 @@ func cleanSessionFiles(path string, session persistedSession) error {
 		failures = append(failures, err)
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), filepath.Base(path)+".") && strings.HasSuffix(entry.Name(), ".tmp") {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(path)+".") && strings.HasSuffix(entry.Name(), ".tmp") {
 			failures = append(failures, os.Remove(filepath.Join(filepath.Dir(path), entry.Name())))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-// cleanBackup takes the notices out of a session file that was put aside. Nothing reads one again, and one that is cut cannot be cleaned.
+// cleanBackup takes the notices out of a session file that was put aside. One that is no JSON cannot be cleaned and is not kept.
 func cleanBackup(path string) error {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -315,6 +273,9 @@ func cleanBackup(path string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("read window session copy: %w", err)
+	}
+	if !json.Valid(content) {
+		return os.Remove(path)
 	}
 	cleaned := savedNoticesPattern.ReplaceAll(content, []byte(`"$1": ""`))
 	if bytes.Equal(cleaned, content) {

@@ -32,19 +32,22 @@ const optionalSeparator = `[_-]?`
 // A word added here is found by both; it also has to be added to startsCredential
 // (prefilter.go), which only tells the two when to bother looking.
 const keyWords = `token|password|passwd|secret|authorization|api` + optionalSeparator + `key|access` +
-	optionalSeparator + `key|credential|signature`
+	optionalSeparator + `key|credential|signature|private` + optionalSeparator + `key|client` +
+	optionalSeparator + `key` + optionalSeparator + `data|client` + optionalSeparator + `certificate` + optionalSeparator + `data`
+
+// textWords are the words that the patterns look for before a value. A name in camel case, secretKey, is found by SensitiveKey
+// for the word it begins with, and in text it has to be written out.
+const textWords = keyWords + `|secret` + optionalSeparator + `key`
 
 // nameWords are the words that mark the NAME of a field as holding a credential and
 // that the key=value pattern does not look for. They are in the same form as keyWords.
-// In a name they say what the field holds: a private key, the key or the certificate of
-// a kubeconfig user, a whole kubeconfig, a cookie. In text they are ordinary words
+// In a name they say what the field holds: a whole kubeconfig, a cookie. In text they are ordinary words
 // ("loading kubeconfig: stat ...", "setting a cookie: ..."), and Redact, which
 // apperror.PublicText shares, would blank the sentence after them. A word added here is
 // found by SensitiveKey only; it also has to be added to startsNameWord (prefilter.go).
 //
 // The public half of a kubeconfig, certificate-authority-data, is not in the list.
-const nameWords = `private` + optionalSeparator + `key|client` + optionalSeparator + `key` + optionalSeparator +
-	`data|client` + optionalSeparator + `certificate` + optionalSeparator + `data|cookie|kube` + optionalSeparator + `config`
+const nameWords = `cookie|kube` + optionalSeparator + `config`
 
 // The patterns Redact applies. Each is also described, as the least it needs in
 // order to match, in couldCarryCredential (prefilter.go): a new pattern, or a new
@@ -61,16 +64,24 @@ var (
 	bearer   = regexp.MustCompile(`(?i)\b(bearer\s+)[^\s"',;]+`)
 	// A secret-looking key, optionally quoted (JSON), with its value. The key may
 	// carry a prefix (access_token, GITHUB_TOKEN, x-api-key). The words are keyWords.
-	keyValue = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?[^\s,;"']+`)
+	// YAML can write the value under the key, after a mark for a block.
+	keyValue = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)["']?\s*[:=]\s*(?:[|>][+0-9-]*\s*\n\s*)?["']?)(?:(?:bearer|basic)\s+)?[^\s,;"']+`)
 	// The same key with a value that a quote opens: all of the value, up to the quote that ends it, whatever it holds. A value of
 	// several words is one secret. A value that is not closed ends with the line.
-	keyQuotedDouble = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*")(?:[^"\\\n]|\\.)*`)
-	keyQuotedSingle = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*')(?:[^'\\\n]|\\.)*`)
+	keyQuotedDouble = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)["']?\s*[:=]\s*")(?:[^"\\\n]|\\.)*`)
+	keyQuotedSingle = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)["']?\s*[:=]\s*')(?:[^'\\\n]|\\.)*`)
+	// The same key in JSON that is written within a string, once or more often: its quotes are escaped.
+	keyEscaped = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)\\+"\s*:\s*\\+")(?:[^"\\\n]|\\[^"\\\n])*`)
+	// A flag of a command that is named for a credential, with its value as the next word. What begins with a hyphen is another flag.
+	flagQuoted = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+")(?:[^"\\\n]|\\.)*`)
+	flagValue  = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+["']?)[^\s"',;-][^\s"',;]*`)
+	// A private key, to its end or to the end of the text: its lines have no shape of their own.
+	keyBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)
 	// Credentials with a recognizable shape wherever they appear, including URL
 	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs.
 	// An AWS access key id is found after a letter or a digit too: the escape sequence of a terminal ends in a letter, and once it is
 	// removed the key stands next to it, with no word boundary in the text as it was given or as it is shown.
-	tokenShape = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|AKIA[0-9A-Z]{16})\b`)
+	tokenShape = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|(?:AKIA|ASIA)[0-9A-Z]{16})\b`)
 )
 
 // Redact removes credentials from text without bounding it. Truncate only after
@@ -92,17 +103,21 @@ func Redact(text string) string {
 // word of the next line for the value of a key at the end of this one, and that line
 // would stop being a line of its own.
 //
+// A value that YAML or JSON writes on the lines under its key is found by the key: a line that holds only the name of a
+// credential says that of the lines under it that are indented more. So are the lines of a private key.
+//
 // Every line keeps the ending it had, and the last one, which has none when the text does
 // not end in a newline, keeps none: text can be a chunk that ends in the middle of a line.
 // It returns text itself, uncopied, when no line changes. The text can be a string or a
 // byte slice, and the result is of the same kind.
 func RedactLines[T ~string | ~[]byte](text T) T {
 	var out []byte // set at the first line that changes
+	var under underKey
 	for start := 0; start < len(text); {
 		end := lineEnd(text, start)
 		next := min(end+1, len(text))
 		line := string(text[start:end])
-		clean := Redact(line)
+		clean := under.redact(line)
 		if out == nil && clean != line {
 			out = make([]byte, 0, len(text)+len(clean)-len(line))
 			out = append(out, text[:start]...)

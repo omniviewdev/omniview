@@ -15,14 +15,18 @@ type rule struct {
 
 // rules are the patterns that Redact applies, in this order, and Spans looks for. A pattern with a group keeps what the
 // group matched, which precedes the credential.
-func rules() [7]rule {
+func rules() [11]rule {
 	const kept = "${1}" + redacted
 	return [...]rule{
+		{pattern: keyBlock, with: redacted, after: 0},
 		{pattern: urlUserinfo, with: kept + "@", after: len("@")},
 		{pattern: urlQuery, with: kept, after: 0},
 		{pattern: bearer, with: kept, after: 0},
 		{pattern: keyQuotedDouble, with: kept, after: 0},
 		{pattern: keyQuotedSingle, with: kept, after: 0},
+		{pattern: keyEscaped, with: kept, after: 0},
+		{pattern: flagQuoted, with: kept, after: 0},
+		{pattern: flagValue, with: kept, after: 0},
 		{pattern: keyValue, with: kept, after: 0},
 		{pattern: tokenShape, with: redacted, after: 0},
 	}
