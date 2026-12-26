@@ -242,6 +242,7 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     title: cleanText(title, LINE),
     actorLabel,
     own: (plugin !== undefined || record.via !== 'host') && actor === undefined && record.action === undefined,
+    ...(record.action?.effect === 'read' && (actor?.kind === 'agent' || actor?.kind === 'automation') && record.answeredAt === undefined && record.severity !== 'warning' && record.severity !== 'error' ? { reads: true } : {}),
     state,
     active,
     progress: state === 'succeeded' ? undefined : progressOf(record.presentation.progress),

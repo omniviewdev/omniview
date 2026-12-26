@@ -8,7 +8,7 @@ import { names, stamp, T0, task, units, type TaskOptions } from '../panel/operat
 import { classOf, listedAs } from './notice/model';
 import { countOf, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, reachedOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, whyOf, type ActivityClass } from './model';
 import { rankOf } from './order';
-import { rowsOf } from './rows';
+import { countKind, rowsOf } from './rows';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -51,6 +51,66 @@ describe('the class of an activity', () => {
 
   it('is without contact for what ran when the service could last be read; what ended stays as it ended', () => {
     expect(counts(read([run('a'), run('b', { state: 'failed' })], IDLE, 'No answer.'))).toEqual({ lost: 1, failed: 1 });
+  });
+});
+
+describe('a run that only reads and that no person started', () => {
+  const byAgent = (record: ActivityRecordLike, effect: 'read' | 'write' = 'read'): ActivityRecordLike => ({ ...record, actor: { kind: 'agent' }, action: { id: 'look', label: 'Look', scope: 'instance', effect, digest: '' } });
+  const shown = (all: ReturnType<typeof read>) => hold(all).rows.map((row) => row.id);
+
+  it('is not in the list or in the bar once it went well, and is in the tool, under Background too', () => {
+    const records = [byAgent(run('read', { state: 'succeeded', ended: 9 })), run('mine', { object: 'b', state: 'succeeded', ended: 5 })];
+    const all = read(records);
+    expect(shown(all)).toEqual(['mine']);
+    expect(segmentsOf(all).map(({ text }) => text)).toEqual(segmentsOf(read(records.slice(1))).map(({ text }) => text));
+    const runs = listed(all);
+    expect([countKind(runs, 'all'), countKind(runs, 'ended'), countKind(runs, 'background')]).toEqual([2, 2, 1]);
+  });
+
+  it('stays in the list where a person answered its question, and where it ended with a warning, seen or not', () => {
+    const well = byAgent(run('a', { state: 'succeeded', ended: 9 }));
+    for (const record of [{ ...well, answeredAt: stamp(5) }, ...(['warning', 'error'] as const).flatMap((severity) => [false, true].map((seen) => ({ ...well, severity, visibility: { read: seen } })))]) {
+      const all = read([record]);
+      expect(shown(all), JSON.stringify([record.answeredAt, record.severity, record.visibility])).toEqual(['a']);
+      expect(countKind(listed(all), 'background')).toBe(0);
+    }
+  });
+
+  it('is in the list while it runs, and when it did not go well', () => {
+    for (const state of ['running', 'failed', 'unknown', 'cancelled'] as const) {
+      const all = read([byAgent(run('a', { state }))]);
+      expect(shown(all), state).toEqual(['a']);
+      expect(countKind(listed(all), 'background'), state).toBe(0);
+    }
+  });
+
+  it('is told from a write, from a read that a person started, and from one that nobody is named for', () => {
+    const { actor: _actor, ...nameless } = byAgent(run('nameless', { object: 'c', state: 'succeeded' }));
+    const all = read([byAgent(run('write', { state: 'succeeded' }), 'write'), { ...byAgent(run('mine', { object: 'b', state: 'succeeded' })), actor: { kind: 'you' } }, nameless]);
+    expect(shown(all).toSorted()).toEqual(['mine', 'nameless', 'write']);
+  });
+
+  it('is this window\'s own too: gone from the list when it went well or was left, there while it runs and when it failed', () => {
+    const work = createActivity();
+    const begin = () => work.start('Reading relationships', 'a', { reads: true });
+    const now = () => shown(read([], work.getSnapshot())).length;
+    const first = begin();
+    expect(now()).toBe(1);
+    first.finish('done');
+    begin().finish('cancelled');
+    expect(now()).toBe(0);
+    begin().finish('failed');
+    expect(now()).toBe(1);
+    work.start('Starting graph recording', 'b').finish('done');
+    expect(now()).toBe(2);
+  });
+
+  it('says how it ended in the place it has in an open list', () => {
+    const work = createActivity();
+    const reading = work.start('Reading relationships', 'a', { reads: true });
+    const open = hold(read([], work.getSnapshot()));
+    reading.finish('done');
+    expect(hold(read([], work.getSnapshot()), open).rows.map((row) => faceOf(row).word)).toEqual(['Succeeded']);
   });
 });
 

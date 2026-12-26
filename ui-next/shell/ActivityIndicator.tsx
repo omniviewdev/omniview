@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, isQuietRead, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { stateOf } from './activity/OperationState';
 import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { useSeen, type Seeable } from './activity/useSeen';
@@ -256,7 +256,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
   const segments = segmentsOf(all, told);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
-  if (!open && stopping === undefined && service.rows.length === 0 && work.count === 0 && work.recent.length === 0) {
+  if (!open && stopping === undefined && segments.length === 0 && [all.failed, all.unknown, all.ended].every((rows) => rows.every(isQuietRead))) {
     return null;
   }
 

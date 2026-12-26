@@ -68,6 +68,17 @@ function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.
   return { push: control.push, open, clearFailed, panel, cancel };
 }
 
+it('shows nothing where all that ended is a read that nobody asked for', () => {
+  mount([record('a', 'succeeded', { actor: { kind: 'agent' }, action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' } })]);
+  expect(bar().queryByRole('button', { name: NAME })).toBeNull();
+});
+
+it('counts what Show all has more, with the reads that the list leaves out', async () => {
+  mount([record('mine', 'succeeded'), record('a', 'succeeded', { actor: { kind: 'agent' }, action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' } })]);
+  await userEvent.click(bar().getByRole('button', { name: NAME }));
+  expect(await screen.findByRole('button', { name: 'Show all · 1 more' })).toBeVisible();
+});
+
 it('shows nothing when nothing was ever done', () => {
   mount([]);
   expect(bar().queryByRole('button', { name: NAME })).toBeNull();

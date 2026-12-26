@@ -61,7 +61,7 @@ function rowOfWork(work: RunningActivity): Operation {
   const text = stepOf(work);
   return {
     id: `${WINDOW_ID}${String(work.id)}`, title: work.title, actorLabel: undefined, own: false, state: 'running', active: true, source: { id: HOST_SOURCE, name: '', isHost: true }, target: undefined, startedAt: work.startedAt, endedAt: undefined,
-    dealt: false, cancel: 'none', unread: undefined, subject: undefined, message: undefined,
+    dealt: false, cancel: 'none', unread: undefined, subject: undefined, message: undefined, ...(work.reads ? { reads: true } : {}),
     progress: text === '' ? undefined : { text, fraction: work.completed === undefined || work.total === undefined ? undefined : work.completed / work.total },
   };
 }
@@ -140,6 +140,9 @@ export const listed = (all: Tally, messages: readonly Operation[] = []): readonl
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
 
+/** It only read, nobody asked for it, and it went well, or the window left what it read for: no news to anyone. */
+export const isQuietRead = (row: Operation): boolean => row.reads === true && (row.state === 'succeeded' || (row.state === 'cancelled' && windowWorkOf(row) !== undefined));
+
 /** How many rows a list opens with, and how many of what begins later come into it. */
 const SHOWN = 8;
 /** How many later failures come into it. */
@@ -172,13 +175,14 @@ export function goneRow(row: Operation): Operation {
 
 /** Every failure of the window's own work is listed, because no other place has them. `wanted` are rows to list whatever their class. */
 export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = new Set()): Held {
-  const now = listed(all);
+  const every = listed(all);
+  const now = every.filter((row) => !isQuietRead(row));
   if (before === undefined) {
     const rows = now.filter((row, index) => index < SHOWN || wanted.has(row.id) || (windowWorkOf(row) !== undefined && isOpenFailure(row)));
     return { rows, opened: rows.length, known: new Set(now.map((row) => row.id)), failed: new Set(now.filter(isOpenFailure).map((row) => row.id)) };
   }
 
-  const current = new Map(now.map((row) => [row.id, row]));
+  const current = new Map(every.map((row) => [row.id, row]));
   const rows = before.rows.map((row) => current.get(row.id) ?? gone(row));
   const there = new Set(rows.map((row) => row.id));
   for (const row of now) {
@@ -262,13 +266,13 @@ function leftOf(row: Operation): string | undefined {
 }
 
 /**
- * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. A run that the person said no to never began, and is left out. So is this window's own work: no
+ * The run that ended last, however it ended: an older success in its place would say what is not so. A failure that was seen or cleared is not named again, and neither is anything before it. A run that the person said no to never began, and is left out. So is a read that nobody asked for, and this window's own work: no
  * other window has it, nor this one after a restart.
  */
 function lastOf(all: Tally): Operation | undefined {
   let last: Operation | undefined;
   for (const row of [...all.failed, ...all.unknown, ...all.ended]) {
-    if (!row.own && row.declined !== true && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
+    if (!row.own && row.declined !== true && !isQuietRead(row) && windowWorkOf(row) === undefined && (last === undefined || timeOf(row) > timeOf(last))) {
       last = row;
     }
   }
