@@ -498,7 +498,7 @@ const PORTS_CONTROLS = {
   'pid-own': /the process the host names is the ports plugin's own/,
   'killed-row': /a forward whose plugin stopped says Ended and why/,
   'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
-  'killed-others': /Open in browser and Copy address of a forward whose plugin stopped are disabled/,
+  'killed-others': /a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
   'route-quiet': /no route of the check failed/,
   'page-clean': /the whole scenario wrote no page error/,
@@ -3555,6 +3555,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
     await target.keyboard.type('Plugins', { delay: 20 });
     const command = palette.getByRole('option', { name: 'Command: Plugins, Window' });
     await command.waitFor();
+    // Rows arrive as their sources answer, and the active one is only settled with the last.
+    await waitForPaletteResponse(palette);
     assert.equal(await command.getAttribute('aria-selected'), 'true', `${engine}: the command Plugins is the active row of the palette`);
     await target.keyboard.press('Enter');
     await palette.waitFor({ state: 'detached' });
@@ -13660,7 +13662,7 @@ function takeOut(list, item) {
  * error, the plugin's process still runs, the page answers a press within two seconds and one more forward is refused with the cap's words; Stop all of them returns the host's list to what it was, every local port of the burst refuses a connection and a new forward starts again. With the panel hidden the tool holds no handler of the
  * host's events, and a forward started then shows it again. Then the plugin's process is killed by the pid the host names (its binary loses its execute bit, so that the host's recovery cannot start it again; the signal is a precondition that no control perturbs and no SEAM_REMOVE leaves out: after the binary lost its execute bit (the
  * reading does not depend on it) the host names the pid again, with the start identity it had and the binary this run installed, and nothing is awaited between that reading and the signal): the host finds it on its next health check (up to 30 s) and the row says Stopped and `Its plugin stopped.`, its Stop is disabled with that reason and a
- * press asks the host nothing, Open in browser and Copy address are disabled (the forward must be running), and its local port refuses a connection. After the host has gone every local port the scenario saw a forward on refuses a connection (`listener-left`).
+ * press asks the host nothing, there is no Open in browser, Start again and Copy address are disabled, and its local port refuses a connection. After the host has gone every local port the scenario saw a forward on refuses a connection (`listener-left`).
  * Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`withControls`; PORTS_CONTROLS). No assertion waits for a time but one: each waits for the state it reads (a call the check holds, an event of the host, a row, a count of frames drawn), and `forward-gesture` waits for the time that an activation lapses in, which is what it asserts. What the check itself fails at is the
  * scenario's: no request fails in the phase (the phase's own guard, whose control is `runtime-4xx`), no route of the check fails (`route-quiet`: a held call that cannot be let go is kept with the engine's own error, and its wait and its release say it), and the page raises no error but the one a reload makes of
  * a call it cuts (`page-clean`: from the call of the reload to the commit of the new document, and only a message that says a call was cut; an error at any other time is the scenario's, whatever it says).
@@ -14957,16 +14959,16 @@ async function checkPorts(browser, engine, binary, work) {
         assert.deepEqual(said, [{ disabled: true, reason: 'Its plugin stopped.' }, 0], `${engine}: the Stop of a forward whose plugin stopped is disabled with its reason, and a press asks the host nothing (${JSON.stringify(said)})`);
       },
     );
-    const openEnabled = attributeFault(rowButton(id3, 'open'), 'aria-disabled', null);
+    const againEnabled = attributeFault(rowButton(id3, 'again'), 'aria-disabled', null);
     await asserting(
       'killed-others',
-      openEnabled.perturb,
-      openEnabled.undo,
+      againEnabled.perturb,
+      againEnabled.undo,
       async () => {
         const [row] = await rowsNow();
-        const said = [row?.open, row?.copy];
-        const disabled = { disabled: true, reason: 'The forward must be running.' };
-        assert.deepEqual(said, [disabled, disabled], `${engine}: Open in browser and Copy address of a forward whose plugin stopped are disabled: the forward must be running (${JSON.stringify(said)})`);
+        // An ended forward has nothing to open (#2150): Start again stands where Open in browser stood.
+        const said = [row?.open, await rowButton(id3, 'again').getAttribute('aria-disabled'), row?.copy];
+        assert.deepEqual(said, [null, 'true', { disabled: true, reason: 'The forward must be running.' }], `${engine}: a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed (${JSON.stringify(said)})`);
       },
     );
     await asserting(
@@ -17108,7 +17110,8 @@ async function checkRename(browser, engine, binary, work) {
     await page.keyboard.press('Enter');
     const picker = page.locator('[data-ov-scope-picker="popup"]');
     await picker.getByRole('combobox', { name: 'Connections' }).waitFor();
-    assert.deepEqual(await picker.getByRole('option').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
+    assert.deepEqual(await picker.locator('[role="option"]:not([data-ov-scope-picker="action"])').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
+    assert.deepEqual((await picker.locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) => words.trim()), [`Disconnect ${PERSON}`], `${engine}: and its Disconnect row says the name`);
     await page.keyboard.press('Escape');
     await openPalette(page);
     await palette(page).getByRole('option').first().waitFor({ timeout: 15_000 });
