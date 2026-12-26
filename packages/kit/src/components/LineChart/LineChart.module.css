@@ -249,6 +249,11 @@
     stroke-width: 2;
   }
 
+  .annotations .halo {
+    stroke: var(--ov-bg-inline);
+    stroke-width: 4;
+  }
+
   .annotations rect {
     fill: var(--_tone);
     fill-opacity: 0.12;
@@ -273,6 +278,14 @@
     text-align: start;
     overflow-wrap: anywhere;
     cursor: default;
+  }
+
+  .words {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   /* The event's own dashes, painted: engines draw a short dashed border differently. The mark keeps its tone under forced colours, as the plot does. */
