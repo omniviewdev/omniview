@@ -248,6 +248,8 @@ type Item = {
   parent: number;
   quotedId?: string;
   into?: Item;
+  /** For a card that stacks on its one neighbour: which way its connections go and how they look, each once. Their number and roles are left out. */
+  side?: string;
   pills?: string[];
   pinned: boolean;
   opened: boolean;
@@ -487,10 +489,10 @@ function dock(items: readonly Item[], links: Uint32Array, refold: Refold | undef
   return reopenable;
 }
 
-/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there, also when its line leads the ranks to that node. A docked leaf has its place already. */
+/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there, also when it has a parent or its line leads the ranks to that node. A docked leaf has its place already. */
 function adopt(items: readonly Item[], links: Uint32Array): void {
   for (const leaf of items) {
-    if (leaf.parent >= 0 || leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
+    if (leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
       continue;
     }
 
@@ -502,7 +504,13 @@ function adopt(items: readonly Item[], links: Uint32Array): void {
 
     // A loop on one card is a connection to no other.
     if (i === leaf.end && neighbour !== leaf.slot) {
+      const ways = new Set<number>();
+      for (let at = leaf.start; at < leaf.end; at += 1) {
+        ways.add(Math.floor((links[at]! % EQUIVALENT) / 4));
+      }
+
       leaf.parent = neighbour * 2 + roleOrder.flow;
+      leaf.side = [...ways].sort((a, b) => a - b).join();
     }
   }
 }
@@ -588,6 +596,10 @@ function byFamily(a: Item, b: Item): number {
 }
 
 function byLinks(a: Item, b: Item, links: Uint32Array): number {
+  if (a.side !== undefined || b.side !== undefined) {
+    return compare(a.side ?? '', b.side ?? '');
+  }
+
   const difference = (a.end - a.start) - (b.end - b.start);
   if (difference !== 0) {
     return difference;
@@ -663,6 +675,10 @@ function siblings(items: readonly Item[], links: Uint32Array): Item[] {
 /** Reconstruct the stable, slot-independent name only when a card needs one.
  * Numeric order groups duplicates; the name orders distinct ids lexically. */
 function signature(items: readonly Item[], leaf: Item, links: Uint32Array): string {
+  if (leaf.side !== undefined) {
+    return `side:${leaf.side}`;
+  }
+
   const parts: Array<{ id: string; count: number }> = [];
   for (let i = leaf.start; i < leaf.end;) {
     const link = links[i]!;

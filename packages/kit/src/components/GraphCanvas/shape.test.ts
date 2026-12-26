@@ -255,6 +255,23 @@ describe('flow shaping', () => {
       expect(shaped.nodes).toHaveLength(6);
     });
 
+    it('puts one with a second connection to it on the same stack, and one line for them all', () => {
+      const run = users.map(({ id }) => edge(`run>${id}`, 'object', id, { role: 'placement' }));
+      const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: [...run, owns('object', 'a'), owns('object', 'b')] });
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(shaped.edges).toHaveLength(1);
+    });
+
+    it('keeps apart the ones before it and after it, and the ones whose connection looks different', () => {
+      const after = ['e', 'f', 'g', 'h'].map((id) => user(id, { fold: { stackOnNeighbour: true, dock: false } }));
+      const weak = ['i', 'j', 'k', 'l'].map((id) => user(id));
+      const shaped = shapeGraph({
+        nodes: [node('object'), ...users, ...after, ...weak],
+        edges: [...users.map(({ id }) => uses(id)), ...after.map(({ id }) => uses('object', id)), ...weak.map(({ id }) => edge(id, id, 'object', { strength: 'weak' }))],
+      });
+      expect([...shaped.members.values()].map((members) => members.join('')).sort()).toEqual(['abcd', 'efgh', 'ijkl']);
+    });
+
     it('still docks what the neighbour refers to', () => {
       const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: users.map(({ id }) => uses('object', id)) });
       expect(shaped.reductions.docked).toBe(4);
