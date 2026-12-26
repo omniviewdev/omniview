@@ -135,6 +135,9 @@ export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flat
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
 
+/** Whether something of it was run. A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened. */
+export const hasRun = ({ batch }: Operation): boolean => batch?.kind !== 'parent' || batch.states.skipped + batch.states.cancelled < batch.total;
+
 /** How many rows a list opens with, and how many of what begins later come into it. */
 const SHOWN = 8;
 /** How many later failures come into it. */
@@ -188,7 +191,7 @@ export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = ne
 }
 
 /** The rows of a class that the bar counts: a failure is counted until a person has seen it, and stays in the list until it is dealt with. */
-export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] => (kind === 'failed' || kind === 'unknown' ? all[kind].filter((row) => row.unread !== undefined) : all[kind]);
+export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] => (kind === 'failed' || kind === 'unknown' ? all[kind].filter((row) => row.unread !== undefined && hasRun(row)) : all[kind]);
 
 export const countOf = (all: Tally, kind: ActivityClass): number => counted(all, kind).length + (kind === 'running' ? all.unlisted : 0);
 
@@ -380,10 +383,18 @@ export function reachedOf(row: Operation): string | undefined {
   }
 
   const { total, states } = row.batch;
-  const told = (['succeeded', 'failed', 'unknown'] as const).filter((state) => states[state] > 0);
+  if (row.state === 'cancelled') {
+    const active = states.running + states.starting + states.paused;
+    return `${String(states.succeeded)} of ${String(total)} done${active > 0 ? `, ${String(active)} running` : ''}`;
+  }
+
+  const told = (['failed', 'unknown', 'succeeded'] as const).filter((state) => states[state] > 0);
   const rest = total - told.reduce((sum, state) => sum + states[state], 0);
   return [...told.map((state) => `${String(states[state])} ${state}`), ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
 }
+
+/** What a row says of how its run stands or ended. */
+export const whyOf = (row: Operation): string | undefined => (row.state === 'cancelled' && isParent(row.batch) ? reachedOf(row) : row.message);
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const two = (value: number): string => String(value).padStart(2, '0');

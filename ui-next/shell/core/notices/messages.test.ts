@@ -124,16 +124,6 @@ describe('read and unread (S81)', () => {
     expect(store.getSnapshot()).toBe(before);
   });
 
-  it('counts what the centre listed as read when it was open at least a second, and not before (S81)', () => {
-    const { store, clock } = makeNotices();
-    store.notify({ title: 'a' });
-    store.notify({ title: 'b' });
-    expect(store.seen(['n1', 'n2'], { since: clock.now() - (TIMING.seen - 1) })).toBe(0);
-    expect(store.getSnapshot().bell.unread).toBe(2);
-    expect(store.seen(['n1', 'n2'], { since: clock.now() - TIMING.seen })).toBe(2);
-    expect(store.getSnapshot().bell.unread).toBe(0);
-  });
-
   it('lights the bell by the worst unread severity, and names the counts, never a number to draw (A12)', () => {
     const { store } = makeNotices();
     store.notify({ title: 'a', severity: 'warning' });

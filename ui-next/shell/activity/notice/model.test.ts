@@ -3,7 +3,7 @@ import type { ActivityRecordLike } from '../../panel/activity';
 import { createActivityFeed } from '../../panel/activity';
 import { createOperations } from '../../panel/operations';
 import { names, stamp, task, type TaskOptions } from '../../panel/operations/testing';
-import { lineOf, noticeOf } from './model';
+import { classOf, listedAs, said } from './model';
 
 type Run = Omit<TaskOptions, 'at'> & { readonly took?: number; readonly by?: 'you' | 'agent' | 'automation' | 'plugin'; readonly more?: Partial<ActivityRecordLike> };
 
@@ -13,21 +13,18 @@ function run(id: string, { took = 60, by = 'you', more, ...options }: Run = {}):
   return { ...task(id, { source: { pluginID: 'alpha', connectionID: 'c-1' }, ...options, at: -took }), ...(by === 'plugin' ? {} : { actor: { kind: by } }), ...(ended ? { finishedAt: stamp(0) } : {}), ...more };
 }
 
-function told(...records: readonly ActivityRecordLike[]) {
+function rows(...records: readonly ActivityRecordLike[]) {
   const nothing = async () => undefined;
   const control = createActivityFeed({ cancel: nothing, markRead: nothing, clear: nothing, restore: nothing });
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   const detach = operations.attach();
   control.push(records);
-  const notice = noticeOf(operations.getSnapshot().rows);
+  const { rows: made } = operations.getSnapshot();
   detach();
-  return notice;
+  return made;
 }
 
-const line = (...records: readonly ActivityRecordLike[]): string | undefined => {
-  const notice = told(...records);
-  return notice === undefined ? undefined : lineOf(notice);
-};
+const told = (record: ActivityRecordLike) => rows(record).map(classOf)[0];
 
 const asks = { state: 'starting', more: { asking: true } } as const;
 
@@ -64,40 +61,42 @@ describe('which runs are told', () => {
     expect(told(run('a', { state: 'succeeded', took: 200, more: answered(100) }))).toBeUndefined();
   });
 
+  it('tells of a batch that a person ran and that failed at once, and says nothing of one that nothing of ran', () => {
+    const batch = run('b', { title: 'Restart 2 items', state: 'failed', took: 1, more: { batchSize: 2 } });
+    const of = (state: 'failed' | 'cancelled', batchSkipped?: boolean) => {
+      const [parent, ...members] = rows(batch, ...[0, 1].map((index) => run(`m${String(index)}`, { state, took: 1, more: { parentId: 'b', batchChild: true, batchSkipped } })));
+      return [classOf(parent), listedAs(parent), ...members.map(classOf)];
+    };
+
+    expect(of('failed')).toEqual(['failed', 'failed', undefined, undefined]);
+    expect(of('cancelled', true)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it('tells nothing of a failure that was dealt with', () => {
     expect(told(run('a', { state: 'failed', more: { visibility: { read: false, toastDismissed: true } } }))).toBeUndefined();
   });
 });
 
-describe('what the one notice says', () => {
-  it('names a run alone, with how it ended and the cause as its producer gave it', () => {
-    expect(line(run('a', { title: 'Update checkout', state: 'failed', message: 'exit status 1' }))).toBe('Update checkout north failed: exit status 1');
+describe('what is said of a run', () => {
+  const words = (...records: readonly ActivityRecordLike[]) => {
+    const [row] = rows(...records);
+    const { title, detail, severity, source, asks } = said(row, classOf(row)!);
+    return [title, detail, severity, source, asks];
+  };
+
+  it('names what a person started, with the plugin, the connection and the cause, as the host\'s', () => {
+    expect(words(run('a', { title: 'Update checkout', state: 'failed', message: 'exit status 1' }))).toEqual(['Update checkout', 'Failed · Alpha Cloud · north: exit status 1', 'error', 'host', false]);
+    expect(words(run('a', { title: 'Update checkout', by: 'agent', ...asks }))).toEqual(['Update checkout', 'Needs an answer · Alpha Cloud · north', 'warning', 'host', true]);
+    expect(words(run('a', { title: 'Update checkout', state: 'succeeded', took: 600 }))).toEqual(['Update checkout', 'Succeeded · Alpha Cloud · north', 'success', 'host', false]);
   });
 
-  it('counts several, what failed first, and leaves a success to the bar', () => {
-    const notice = told(run('a', { title: 'One', ...asks }), run('b', { title: 'Two', state: 'succeeded', took: 600 }), run('c', { title: 'Three', state: 'failed' }), run('d', { title: 'Four', state: 'failed' }));
-    expect(notice?.title).toBe('2 failed, 1 needs an answer');
-    expect(notice?.rows.map(({ title }) => title)).toEqual(['Three', 'Four', 'One']);
-    expect(notice?.stays).toBe(true);
+  it('is the plugin\'s own for work that nobody started', () => {
+    expect(words(run('a', { title: 'Index', state: 'unknown', by: 'plugin', message: 'Contact lost' }))).toEqual(['Index', 'Outcome unknown · Alpha Cloud · north: Contact lost', 'warning', 'alpha', false]);
   });
 
-  it('counts the failures of a batch, once', () => {
-    const batch = run('b', { title: 'Restart 3 items', state: 'failed', more: { batchSize: 3 } });
-    const members = (['failed', 'succeeded', 'failed'] as const).map((state, index) => run(`m${String(index)}`, { state, more: { parentId: 'b', batchChild: true } }));
-    expect(line(batch, ...members)).toBe('Restart 3 items north 2 of 3 failed');
-  });
-
-  it('tells of a batch that a person ran and that failed at once, and not of one that nothing of ran', () => {
-    const batch = run('b', { title: 'Restart 2 items', state: 'failed', took: 1, more: { batchSize: 2 } });
-    const members = (state: 'failed' | 'cancelled', batchSkipped?: boolean) => [0, 1].map((index) => run(`m${String(index)}`, { state, took: 1, more: { parentId: 'b', batchChild: true, batchSkipped } }));
-    expect(line(batch, ...members('failed'))).toBe('Restart 2 items north 2 of 2 failed');
-    expect(line(batch, ...members('cancelled', true))).toBeUndefined();
-  });
-
-  it('says once a reason that several share, and each name once', () => {
-    const failed = (id: string, title: string) => run(id, { title, state: 'failed', message: 'The budget allows no disruption.' });
-    const notice = told(failed('a', 'Run nightly'), failed('b', 'Run nightly'), failed('c', 'Run hourly'));
-    expect(notice?.cause).toBe('The budget allows no disruption · Run nightly, Run hourly');
+  it('says that it stalled, and is a toast alone', () => {
+    const [row] = rows(run('a', { title: 'Roll out checkout', state: 'running', message: '2 of 3 ready', more: { run: { revision: 1, stalled: true } } }));
+    expect(said(row, 'look')).toMatchObject({ detail: 'Stalled · Alpha Cloud · north: 2 of 3 ready', severity: 'warning', read: false, toastOnly: true });
   });
 
   // The host kept, as the message of a change, where its yes came from: that is a fact of the run, and never why it failed.
@@ -105,18 +104,21 @@ describe('what the one notice says', () => {
     ['as an older host kept it', { title: 'Restart web', message: 'Confirmed in the window', details: 'The webhook denied it.' }],
     ['as the host keeps it', { title: 'Restart web', message: 'The webhook denied it.', details: 'Confirmed in the window' }],
   ])('gives the cause of a failure, and the yes as a fact beside it, %s', (_name, presentation) => {
-    const notice = told(run('a', { state: 'failed', more: { presentation } }));
-    expect([notice?.cause, notice?.rows[0].note, notice?.raw]).toEqual(['The webhook denied it.', 'Confirmed in the window', undefined]);
+    const [row] = rows(run('a', { state: 'failed', more: { presentation } }));
+    const { detail, details } = said(row, 'failed');
+    expect([detail, details, row.note]).toEqual(['Failed · Alpha Cloud · north: The webhook denied it.', undefined, 'Confirmed in the window']);
   });
 
   it('gives no cause where only the yes was kept, and keeps the yes as the word of a success', () => {
-    const failed = told(run('a', { state: 'failed', message: 'Started from a form' }));
-    expect([failed?.cause, failed?.rows[0].note]).toEqual([undefined, 'Started from a form']);
-    const done = told(run('a', { state: 'succeeded', took: 600, message: 'Started from a form' }));
-    expect([done?.cause, done?.rows[0].note]).toEqual(['Started from a form', undefined]);
+    const failed = rows(run('a', { state: 'failed', message: 'Started from a form' }))[0];
+    expect([said(failed, 'failed').detail, failed.note]).toEqual(['Failed · Alpha Cloud · north', 'Started from a form']);
+    const done = rows(run('a', { state: 'succeeded', took: 600, message: 'Started from a form' }))[0];
+    expect([said(done, 'ended').detail, done.note]).toEqual(['Succeeded · Alpha Cloud · north: Started from a form', undefined]);
   });
 
-  it('lets a success go by itself', () => {
-    expect(told(run('a', { state: 'succeeded', took: 600 }))?.stays).toBe(false);
+  it('counts the failures of a batch, once', () => {
+    const batch = run('b', { title: 'Restart 3 items', state: 'failed', more: { batchSize: 3 } });
+    const members = (['failed', 'succeeded', 'failed'] as const).map((state, index) => run(`m${String(index)}`, { state, more: { parentId: 'b', batchChild: true } }));
+    expect(words(batch, ...members).slice(0, 2)).toEqual(['Restart 3 items', '2 of 3 failed · Alpha Cloud · north']);
   });
 });

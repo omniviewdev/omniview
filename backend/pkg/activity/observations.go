@@ -399,6 +399,18 @@ func (s *Service) stoppable(id string, principal invocation.Principal, current f
 	return s.viewRecordLocked(v, principal, asReply), by, nil
 }
 
+// ended is the record of a run that has ended, for a window that asked to stop it.
+func (s *Service) ended(id string, principal invocation.Principal) (Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.state.Records[id]
+	if !ok || v.Record.Task == nil || active(v.Record) {
+		var none Record
+		return none, false
+	}
+	return s.viewRecordLocked(v, principal, asReply), true
+}
+
 // whileStoppable is ctx until the run has ended or was asked to stop, by whichever window.
 func (s *Service) whileStoppable(ctx context.Context, id string) (context.Context, func()) {
 	ctx, end := context.WithCancel(ctx)

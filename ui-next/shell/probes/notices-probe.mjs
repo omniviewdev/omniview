@@ -45,7 +45,7 @@
 //                         closes it and leaves the focus on what was pressed; the list is one tab stop (the current row's title and Dismiss, and no other row's), the arrows, Home and End move between rows, Tab goes through the row's own
 //                         buttons and leaves the list, Delete removes the row; the Filter menu: Enter opens it on its first item, the arrows, Home and End move in it, Escape closes only the menu and the focus is back on Filter.
 //               open      production build, 500 records: the page's work from a real click on the bell to the layout of the popover (the click is timed at the window, capture to bubble; a microtask lets React render, then the popover's
-//                         box is read) is under `OPEN_BOUND_MS` at its median of nine opens (a constant for each engine, taken from the runner's record: the rule above it), and the first 50 rows are drawn and "Show 450 older" offered.
+//                         box is read) is under `OPEN_BOUND_MS` at its median of nine opens (a constant for each engine, taken from the runner's record: the rule above it), and it draws the first rows alone; the rest of the 500, all unread, follow by themselves.
 //                         Every sample and the machine's load are printed.
 //               closed    production build: a closed centre holds nothing: the registrations on the window and the document, the observers and the timers and frames outstanding are what they were before the first open, after it was opened,
 //                         used and closed three times and after a notice arrived while it was closed (a source that is muted, so that no toast stands: the tooltip host's own observer is the host's, so the pointer and the focus are off the bell), and
@@ -1902,9 +1902,12 @@ const partsOf = (parts, name) => parts[name] ?? [];
 /**
  * What the mock's scene says once the person has opened a row, which the mock's scene does not do but sets (S81: opening a row, or closing it, is acting on it, so the record is read): the first row has no unread mark, the
  * bell counts one record less and its dot is the colour of what is left. The mock's own words and paint for each of those are used (its read row, the scene `muted` whose error is muted, the scene `bell-warning`).
+ * The mock lists by time alone: the shell has what is unread above the rest, under a heading of its own.
  */
 function centreExpected(rows, scene) {
-  const { facts } = rows[scene];
+  const { facts: mock } = rows[scene];
+  const [unread, read] = [true, false].map((mark) => (mock.rows ?? []).filter((row) => row.unread === mark));
+  const facts = unread.length === 0 ? mock : { ...mock, rows: [...unread, ...read], labels: ['Unread', ...(read.length === 0 ? [] : mock.labels)] };
   if (scene !== 'expanded') return facts;
   return { ...facts, bell: rows.muted.facts.bell, rows: facts.rows.map((row, index) => (index === 0 ? { ...row, unread: false } : row)) };
 }
@@ -2227,12 +2230,12 @@ async function centreOpenCost(browser, engine, viewportName, viewport, productio
   if (budget === undefined) return fail(`centre open ${where}`, `OPEN_BOUND_MS has no bound for ${engine}: it has ${Object.keys(OPEN_BOUND_MS).join(' and ')}`);
   await centrePart(where, 'open', browser, production.origin, viewport, 'case=real&centre=1&seed=many', { init: [script(openClock)] }, async (page) => {
     await sleep(600);
-    let more = null;
+    let whole = null;
     for (let index = 0; index < CENTRE_OPENS; index += 1) {
       await page.click(BELL);
       await centreOpen(page);
       await sleep(150);
-      more ??= await page.evaluate(() => document.querySelector('[data-notices-part="centreMore"]')?.textContent.trim() ?? null);
+      whole ??= await page.waitForFunction(() => document.querySelectorAll('[data-notices-part="row"]').length === 500, undefined, { timeout: WAIT }).then(() => true, () => false);
       await page.keyboard.press('Escape');
       await page.waitForSelector(CENTRE, { state: 'detached', timeout: WAIT });
       await sleep(150);
@@ -2245,8 +2248,8 @@ async function centreOpenCost(browser, engine, viewportName, viewport, productio
     console.log(`centre open ${where}: ${JSON.stringify(times)} ms, median ${middle} ms of ${budget}, ${opens[0]?.rows} rows (load average ${round(load)})`);
     if (opens.length !== CENTRE_OPENS) return fail(`centre open ${where}`, `${opens.length} opens were timed, wanted ${CENTRE_OPENS}`);
     if (opens.some((open) => !open.found)) fail(`centre open ${where}`, 'the popover was not in the document, with a box, when the click\'s work was done: the clock did not see the open');
-    if (opens.some((open) => open.rows !== 50)) fail(`centre open ${where}`, `the centre drew ${[...new Set(opens.map((open) => open.rows))].join(', ')} rows of 500 records, wanted the first 50 and no more`);
-    if (more !== 'Show 450 older') fail(`centre open ${where}`, `the rest of the history is offered as ${JSON.stringify(more)}, wanted "Show 450 older"`);
+    if (opens.some((open) => open.rows === 0 || open.rows > 50)) fail(`centre open ${where}`, `the centre drew ${[...new Set(opens.map((open) => open.rows))].join(', ')} rows of 500 records, wanted the first 50 at most`);
+    if (whole !== true) fail(`centre open ${where}`, 'the 500 unread records were not all drawn once the centre was open');
     if (middle >= budget) {
       fail(`centre open ${where}`, `the centre took ${middle} ms at its median to open (samples ${JSON.stringify(times)}), over the ${budget} ms it may take in ${engine}: 1.5 times the worst median of the runner's record (OPEN_BOUND_MS)`);
     }
@@ -2355,7 +2358,8 @@ async function centreCommits(browser, engine, viewportName, viewport, developmen
     await sleep(500);
     await page.evaluate(() => window.__centreControl.open());
     await centreOpen(page);
-    await sleep(500);
+    // What is in sight is read after a second, which is a commit of its own.
+    await sleep(1500);
     await page.evaluate(() => {
       window.__flushes = 0;
       window.__notices.subscribe(() => {

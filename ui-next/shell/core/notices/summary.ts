@@ -1,5 +1,5 @@
 import { maxSeverity } from './policy';
-import { line } from './text';
+import { name } from './text';
 import type { Activity, ActivityBar, Bell, Counts, RecordView, Severity } from './types';
 
 // What the bell and the status area show (ch16 S81, S90, S94; ch05 167, 177; the mock's `summary` and `opsFace` and `trackOf`). The bell is a dot and a name that carries the counts, never a number
@@ -137,7 +137,7 @@ export function activityOf(active: readonly RecordView[]): Activity {
     queued,
     paused,
     worst,
-    text: one ? line(only.title, 24) : `${String(active.length)} operations`,
+    text: one ? name(only.title, 24) : `${String(active.length)} operations`,
     tooltip: one ? `${only.title}${only.text === '' ? '' : `\n${only.text}`}` : active.map((record) => record.title).join('\n'),
     bar: barOf(active),
     cancel: cancel === undefined ? undefined : Object.freeze({ id: only.id, label: cancel.label, disabled: cancel.disabled }),

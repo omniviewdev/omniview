@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { stateOf } from './activity/OperationState';
 import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { useSeen, type Seeable } from './activity/useSeen';
@@ -19,7 +19,7 @@ export type ActivityBinding = {
   readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'>;
   readonly open: OpenSubject;
   /** Told how many records the host did not clear, or did not bring back. */
-  readonly clearFailed: (count: number) => void;
+  readonly clearFailed: (count: number, what: 'clear' | 'undo') => void;
 };
 
 const NO_CONTACT = 'No contact';
@@ -59,7 +59,7 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
   const took = Math.max(0, Math.floor(((row.endedAt ?? now) - workedSince(row)) / 1000));
   const length = took < 1 ? '<1 s' : formatUnit(took, 'seconds');
   const when = row.active ? length : ended;
-  const why = track === undefined ? row.message : track.text;
+  const why = track === undefined ? whyOf(row) : track.text;
   // The spaces are not drawn: they keep the visible text, read as one string, in the words of the name.
   const words = (
     <>
@@ -313,7 +313,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
       const ids = refused.flatMap((id) => records.get(id) ?? []);
       setAsked((before) => new Map([...before].filter(([id]) => !ids.includes(id))));
       mark(ids, !dealt);
-      clearFailed(refused.length);
+      clearFailed(refused.length, dealt ? 'clear' : 'undo');
     });
   };
 

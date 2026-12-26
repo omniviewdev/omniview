@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -589,7 +590,8 @@ func (h *Hub) runNativeDeleteChildren(
 	sends.Wait()
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
-	held := 0
+	held, byPerson := 0, stoppedByPerson(parent)
+	left := deleteReasons{total: len(requests), names: nil, order: nil}
 	for i, one := range results {
 		outcomes[i] = one.outcome
 		if one.held != nil {
@@ -609,13 +611,17 @@ func (h *Hub) runNativeDeleteChildren(
 				tally.failed++
 			}
 		}
-		if tally.reason == "" && one.outcome.Error != nil && one.outcome.Status != deleteUncertain {
-			tally.reason = requests[i].Reference.Address.ID + ": " + one.outcome.Error.Detail
+		if one.outcome.Error != nil && (one.outcome.Status != deleteSkipped || !byPerson) {
+			left.add(requests[i].Reference.Address.ID, one.outcome.Error.Detail)
 		}
 	}
+	tally.reason = left.String()
+	if tally.unknown > 0 {
+		tally.reason += " Verify unconfirmed outcomes before trying again."
+	}
 	title := parent.Current().Presentation.Title
-	// Where each was left for what was read of it, the delete as a whole was refused, and says why.
-	if held == len(requests) {
+	// Where each was left for what was read of it, the delete as a whole was refused, and says why. One that a person stopped ends as any batch does.
+	if held == len(requests) && !byPerson {
 		request, _ := invocation.FromContext(approval.ctx)
 		snapshot := predispatchSnapshot(results[0].held, request.ID())
 		presentation := tally.presentation(title)
@@ -625,6 +631,58 @@ func (h *Hub) runNativeDeleteChildren(
 	}
 	tally.finish(parent, title)
 	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, nil
+}
+
+// deleteReasons is why objects of a delete were left: each reason once, with the names it holds for.
+type deleteReasons struct {
+	total int
+	names map[string][]string
+	order []string
+}
+
+func (r *deleteReasons) add(name, reason string) {
+	if r.names == nil {
+		r.names = make(map[string][]string)
+	}
+	reason = strings.TrimSuffix(agentout.Redact(reason), ".") + "."
+	if r.names[reason] == nil {
+		r.order = append(r.order, reason)
+	}
+	r.names[reason] = append(r.names[reason], agentout.Redact(apperror.CleanDisplayText(name)))
+}
+
+// String names the first reasons and counts the objects of the rest. A record refuses a text that is too long, so each part has a bound.
+func (r *deleteReasons) String() string {
+	const maxOnly, maxNames, maxReason = 3000, 500, 600
+	if r.total == 1 {
+		return cutText(strings.Join(r.order, " "), maxOnly)
+	}
+	var said []string
+	rest := 0
+	for i, reason := range r.order {
+		names := r.names[reason]
+		if i >= deleteChangesNamed {
+			rest += len(names)
+			continue
+		}
+		more := ""
+		if len(names) > deleteChangesNamed {
+			names, more = names[:deleteChangesNamed], fmt.Sprintf(" and %d more", len(names)-deleteChangesNamed)
+		}
+		said = append(said, cutText(strings.Join(names, ", "), maxNames)+more+": "+cutText(reason, maxReason))
+	}
+	if rest > 0 {
+		said = append(said, fmt.Sprintf("and %d more.", rest))
+	}
+	return strings.Join(said, " ")
+}
+
+// cutText is text in at most limit bytes, with a mark where it was cut.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return strings.ToValidUTF8(text[:limit-len("…")], "") + "…"
 }
 
 func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot ActionSnapshot) {

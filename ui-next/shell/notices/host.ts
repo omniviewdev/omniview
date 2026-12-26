@@ -1,5 +1,3 @@
-import type { RunNotice } from '../activity/notice/model';
-import type { RunNoticeActions } from '../activity/notice/RunNoticeView';
 import type { NoticesStore } from '../core/notices';
 import { createAnnouncer, type Announcer } from '../palette/host';
 import type { Centre } from './centreControl';
@@ -32,17 +30,16 @@ export function createNoticesAnnouncer(): NoticesAnnouncer {
   };
 }
 
-/** The one notice of runs that ended, or wait, while the person looks elsewhere (`../activity/notice`). */
-export type RunNotices = RunNoticeActions & {
-  readonly getSnapshot: () => RunNotice | undefined;
-  /** The ids of the runs that it names, or is about to: the status bar only counts them. The same set while they are the same. */
+/** The runs that a toast of this window tells of (`../activity/notice`). */
+export type ToldRuns = {
+  /** The ids of the runs that have a toast, or are about to: the status bar only counts them. The same set while they are the same. */
   readonly told: () => ReadonlySet<string>;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
 export type NoticesBindings = {
   /** Absent: the window tells of runs in its status bar alone. */
-  readonly runs?: RunNotices | undefined;
+  readonly runs?: ToldRuns | undefined;
   readonly store: NoticesStore;
   readonly announcer: NoticesAnnouncer;
   /**
