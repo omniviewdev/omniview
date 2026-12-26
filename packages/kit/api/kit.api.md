@@ -3310,6 +3310,10 @@ export type LogViewProps = {
     readonly readOptions?: ReactNode | undefined;
     readonly sources?: ReactElement<SourceChipsProps, typeof SourceChips> | undefined;
     readonly emptyNotice?: string | undefined;
+    readonly noticeAction?: {
+        readonly label: string;
+        readonly onSelect: () => void;
+    } | undefined;
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
     readonly excerpt?: number | undefined;

@@ -38,7 +38,7 @@ func TestTheListLeavesOutAConnectionThatThePolicyHasNotRead(t *testing.T) {
 	require.NoError(t, err)
 	var listed []string
 	for _, view := range views {
-		if view.PluginID == "widgets" && view.OwnerID == "" {
+		if view.PluginID == "widgets" && view.OwnerID == "" && view.ConnectionID != "" {
 			listed = append(listed, view.ConnectionID)
 		}
 	}

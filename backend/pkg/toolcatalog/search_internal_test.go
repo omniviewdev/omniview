@@ -20,7 +20,7 @@ func snapshotOf(entries ...*Entry) Snapshot {
 
 // open is the access of a caller that sees everything.
 func open() Access {
-	return Access{Entry: func(*Entry) bool { return true }, Connection: func(string, string, string) bool { return true }}
+	return Access{Entry: func(*Entry) bool { return true }, Runs: func(*Entry, string) bool { return true }, Connection: func(string, string, string) bool { return true }}
 }
 
 // search is a search that must succeed, with a view that hides nothing.
@@ -160,7 +160,8 @@ func TestRefusedQueries(t *testing.T) {
 			assert.Zero(t, result)
 		})
 	}
-	for _, access := range []Access{{}, {Entry: open().Entry}, {Connection: open().Connection}} {
+	for _, access := range []Access{{}, {Entry: open().Entry, Runs: open().Runs}, {Connection: open().Connection, Runs: open().Runs},
+		{Entry: open().Entry, Connection: open().Connection}} {
 		_, err := Search(snapshot, access, Query{Text: "widget"})
 		require.ErrorIs(t, err, ErrNoView)
 	}
@@ -305,6 +306,7 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	snapshot.Gaps = map[Gap]Missing{{Plugin: "other"}: MissingEntries}
 	access := Access{
 		Entry:      func(e *Entry) bool { return e != hidden },
+		Runs:       func(_ *Entry, connection string) bool { return connection != "blocked" },
 		Connection: func(_, _, connection string) bool { return connection != "blocked" },
 	}
 	result, err := Search(snapshot, access, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
@@ -438,6 +440,7 @@ func TestCompletenessIsOfTheConnectionsTheCallerSees(t *testing.T) {
 	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2")
 	access := Access{
 		Entry:      func(e *Entry) bool { return e.Plugin == "fixture-plugin" },
+		Runs:       func(e *Entry, connection string) bool { return e.Plugin == "fixture-plugin" && connection != "c2" },
 		Connection: func(plugin, _, connection string) bool { return plugin == "fixture-plugin" && connection != "c2" },
 	}
 	hidden, other, mine, ours := ConnectionRef{"fixture-plugin", "c2"}, ConnectionRef{"other", "c1"},
@@ -485,7 +488,7 @@ func TestActionsUnlistedIsOfTheConnectionsOfTheRow(t *testing.T) {
 	snapshot.Gaps = map[Gap]Missing{{Plugin: "fixture-plugin", Connection: "c2", Type: "t:apps/widgets"}: MissingActions}
 	for connection, want := range map[string]bool{"c1": false, "c2": true} {
 		access := open()
-		access.Connection = func(_, _, of string) bool { return of == connection }
+		access.Runs = func(_ *Entry, of string) bool { return of == connection }
 		result, err := Search(snapshot, access, Query{Text: "widget"})
 		require.NoError(t, err)
 		require.Len(t, result.Rows, 1)
@@ -654,8 +657,8 @@ func TestAccessFiltersTheConnectionsOfAnEntry(t *testing.T) {
 	entry.Owner = "lender"
 	for seen, want := range map[string][]string{"lender/c2": {"c2"}, "/c2": nil} {
 		access := open()
-		access.Connection = func(plugin, owner, connection string) bool {
-			return plugin == "fixture-plugin" && owner+"/"+connection == seen
+		access.Runs = func(e *Entry, connection string) bool {
+			return e.Plugin == "fixture-plugin" && e.Owner+"/"+connection == seen
 		}
 		result, err := Search(snapshotOf(entry), access, Query{Text: "widget"})
 		require.NoError(t, err)

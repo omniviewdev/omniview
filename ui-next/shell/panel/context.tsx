@@ -15,6 +15,11 @@ export function PanelProvider({ panel, children }: { readonly panel: PanelBindin
   );
 }
 
+/** The panel of the shell this component is in, for a part that is also drawn outside one. */
+export function useOptionalPanel(): PanelBindings | null {
+  return useContext(PanelContext);
+}
+
 /** The panel of the shell this component is in. */
 export function usePanel(): PanelBindings {
   const panel = useContext(PanelContext);

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -163,7 +164,65 @@ func TestASecondReadInTheLineIsAnsweredByTheFirstsYes(t *testing.T) {
 				require.Equal(t, tc.asked, asked)
 				require.Equal(t, tc.first, first == nil && second == nil)
 				require.Len(t, rig.records.Snapshot().Records, 1, "one yes, one record")
+				if tc.first {
+					require.Empty(t, rig.hub.pageDeclines.refusals, "the question that the earlier yes answered is no no of the pause's")
+					require.Empty(t, rig.hub.pageDeclines.held)
+				}
 			})
 		})
 	}
+}
+
+// An agent has no part in a kept yes. Its relay asks its question itself: one waiting in the line behind the page's is put to the person after their yes to the
+// page's, and an agent's run leaves no yes for a page.
+func TestAnAgentHasNoPartInAKeptYes(t *testing.T) {
+	t.Run("its question takes none", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rig := newReadRig(t)
+			answers, asked := make(chan bool), []string(nil)
+			broker := NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
+				asked = append(asked, question.Kind)
+				return <-answers, nil
+			}))
+			rig.hub.SetBroker(broker)
+			done := make(chan struct{}, 2)
+			rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: "first-name"}}}
+			encoded := rig.encoded(t)
+			go func() {
+				_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+				assert.NoError(t, err)
+				done <- struct{}{}
+			}()
+			synctest.Wait()
+			go func() {
+				allowed, _ := broker.Ask(t.Context(), access.Confirmation{Kind: string(invocation.KindAgent), PluginID: pipelineGuardPlugin, SessionID: agentTestSession})
+				assert.True(t, allowed)
+				done <- struct{}{}
+			}()
+			synctest.Wait()
+
+			answers <- true
+			synctest.Wait()
+			answers <- true
+			<-done
+			<-done
+
+			require.Equal(t, []string{string(invocation.KindWindow), string(invocation.KindAgent)}, asked)
+		})
+	})
+	t.Run("its run gives none", func(t *testing.T) {
+		rig := newReadRig(t)
+		// The rig's action is closed to agents, and its host admits the window alone.
+		rig.fixture.list[0].Presentation = nil
+		host, ok := rig.hub.host.(diagnosticHost)
+		require.True(t, ok)
+		host.boundary = invocation.NewBoundary(allowEverything())
+		rig.hub.host = host
+		rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: "first-name"}}}
+
+		_, err := rig.hub.Action(invocation.NewScope(invocation.KindAgent).Context(t.Context()), pipelineGuardPlugin, rig.request)
+		require.NoError(t, err)
+
+		require.Equal(t, 1, rig.read(t, "second-name"), "the page asks for itself")
+	})
 }

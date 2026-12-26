@@ -224,6 +224,20 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       }
     });
 
+    it('says how long ago an agent asked, where that is more than two minutes', async () => {
+      const at = (ago: number) => ({ requestedAt: new Date(Date.now() - ago).toISOString() });
+      privateChannel(Response.json({ challenge, request: { ...request, ...at(14 * 60_000 + 5000) } }));
+      render(<ConsentPage Confirm={Confirm} />);
+      expect(factOf(within(await find()), 'Asked')).toHaveTextContent('14 min ago');
+      await leave();
+      for (const soon of [at(60_000), { ...at(14 * 60_000), kind: 'window' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...soon } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect(within(await find()).queryAllByText('Asked')).toHaveLength(0);
+        await leave();
+      }
+    });
+
     it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
       const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
       const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';

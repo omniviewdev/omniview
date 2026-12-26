@@ -233,7 +233,7 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.connection != "" {
 		return a.cfg.ConnectionEnabled(c.tool.PluginID, c.connection, c.tool)
 	}
-	return a.cfg.GlobalEnabled(c.tool)
+	return a.cfg.offered(c.tool)
 }
 
 // startsLocked says whether what the call asks for may begin: it is still allowed, and its agent still waits for the answer. A yes to a question of an agent that has gone

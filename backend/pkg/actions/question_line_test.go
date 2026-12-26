@@ -443,3 +443,45 @@ func TestTheTimeOfAQuestionGoesOnWhileTheMachineSleeps(t *testing.T) {
 		require.Empty(t, f.approver.shown)
 	})
 }
+
+func TestOnlyAnAgentThatStaysHasTheLongTime(t *testing.T) {
+	const long = 15 * time.Minute
+	for name, tc := range map[string]struct {
+		agent bool
+		stays bool
+		life  time.Duration
+	}{
+		"an agent that stays":    {agent: true, stays: true, life: long},
+		"an agent that does not": {agent: true, stays: false, life: confirmationTimeout},
+		"a press":                {agent: false, stays: true, life: confirmationTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ask := func(t *testing.T, f *lineFixture) <-chan brokerTestDecision {
+				scope, kind := f.window, invocation.KindWindow
+				if tc.agent {
+					scope, kind = invocation.ForAgent("one"), invocation.KindAgent
+				}
+				ctx := admittedAs(t, scope)
+				if tc.stays {
+					ctx = WithLongQuestion(ctx)
+				}
+				return f.ask(ctx, kind, "asked")
+			}
+			inLine(t, func(t *testing.T, f *lineFixture) {
+				reply := ask(t, f)
+				f.next()
+				time.Sleep(tc.life - time.Minute)
+				require.True(t, waits(t, reply))
+				f.approver.answer <- true
+				require.True(t, (<-reply).approved, "a minute before its end")
+			})
+			inLine(t, func(t *testing.T, f *lineFixture) {
+				began := time.Now()
+				reply := ask(t, f)
+				f.next()
+				require.Equal(t, confirmationTimedOut, (<-reply).reason)
+				require.InDelta(t, tc.life.Seconds(), time.Since(began).Seconds(), 1)
+			})
+		})
+	}
+}

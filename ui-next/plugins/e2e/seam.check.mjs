@@ -3858,6 +3858,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
       },
     );
     assert.deepEqual(calls.slice(onCalls), [['SetPluginEnabled', DUP, true], ['ReloadPlugin', DUP]], `${engine}: Enable is two calls of the host: turn it on, then start it`);
+    // The rail is drawn apart from the row, and may follow it.
+    await waitUntil('the rail to list what the rows say', async () => JSON.stringify((await railOf(page)).map((entry) => entry.name)) === JSON.stringify(railFor(await rowsOf(page))), 15_000).catch(() => undefined);
     assert.deepEqual((await railOf(page)).map((entry) => entry.name), railFor(await rowsOf(page)), `${engine}: after Enable the rail lists the plugin again, as its row says`);
     assert.deepEqual((await railOf(second)).map((entry) => entry.name), ['Seam Fixture', 'Seam Fixture Copy'], `${engine}: and so does the second window's`);
 

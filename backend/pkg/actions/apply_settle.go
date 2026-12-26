@@ -153,7 +153,7 @@ func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyW
 	defer cancel()
 	for settled := 0; ; settled++ {
 		_, err := plan.Dispatch(ctx, write.sent)
-		if resourcev2.ErrorCode(err) != applyConflictCode || settled == applyResettles {
+		if refusalClass(err) != applyConflictCode || settled == applyResettles {
 			return true, err
 		}
 		again, settleErr := settleApply(ctx, plan, asked, draft, review)

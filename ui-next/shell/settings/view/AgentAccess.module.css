@@ -14,10 +14,41 @@
     gap: var(--ov-spacing-4);
   }
 
-  .notes {
+  .reach {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .control {
+    display: inline-flex;
+  }
+
+  .rule {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .tools {
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
+    margin: 0;
+    flex-basis: 100%;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tool {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 16rem) auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    font-size: var(--ov-fs-12);
   }
 
   .note {
