@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1724,21 +1725,33 @@ func main() {
 		if themeBootEnabled {
 			desktopQuit.drain = func() {
 				desktopQuit.at("stopping the MCP server")
+				// The terminals end beside the plugins, each in its own bound.
+				var terminals sync.WaitGroup
+				defer terminals.Wait()
 				bootstrap.DrainPlugins(bootstrapSvc, func() error {
 					stopped := relayService.ServiceShutdown()
-					desktopQuit.at("stopping the plugins")
+					desktopQuit.at("stopping the plugins and the terminals")
+					terminals.Go(func() {
+						if failed := execController.ServiceShutdown(); failed != nil {
+							log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+						}
+					})
 					return stopped
 				})
 			}
 		}
 		desktopQuit.abandon = func(during string) {
-			log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
-				"heldBy", during, "limit", signalQuitLimit.String())
-			pluginManager.KillProcesses()
-			os.Exit(1)
+			endNow(func() {
+				log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
+					"heldBy", during, "limit", signalQuitLimit.String())
+				// The line above is what is true of this end. The marker would have the next start tell of a crash.
+				if failed := hostCrash.Close(); failed != nil {
+					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+				}
+			}, pluginManager.KillProcesses, func() { os.Exit(1) })
 		}
 		desktopQuit.resume = app.Quit
-		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.listen() })
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.running() })
 	}
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their
@@ -2046,6 +2059,15 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
+	if desktopQuit != nil {
+		desktopQuit.save = func() {
+			if failed := window.FlushSession(windowService); failed != nil {
+				log.Warnw(context.Background(), "the session file was not written at the signal", "errorClass", telemetryutil.ErrorClass(failed))
+			}
+		}
+		// Before app.Run: a signal while the plugins load is heard, and quits once the application runs.
+		go desktopQuit.hear()
+	}
 	if runErr := app.Run(); runErr != nil {
 		if closeInventory != nil {
 			closeInventory()

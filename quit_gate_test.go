@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -151,6 +152,15 @@ func TestASignalQuitThatIsHeldEndsTheProcess(t *testing.T) {
 			ask:  true,
 			want: "asking about the running operations",
 		},
+		"a signal to an application that never starts": {
+			hold: func(q *quitGate, release <-chan struct{}) {
+				started := make(chan struct{})
+				q.started = started
+				go func() { <-release; close(started) }()
+			},
+			ask:  false,
+			want: "waiting for the application to start",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -181,6 +191,62 @@ func TestASignalQuitThatIsHeldEndsTheProcess(t *testing.T) {
 				close(release)
 				<-resumed
 				close(q.signals)
+			})
+		})
+	}
+}
+
+// A signal that comes while the application still starts is not lost: the ordered quit runs once it has started, and the session file is
+// written at the signal.
+func TestASignalBeforeTheApplicationRunsQuitsWhenItDoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q, _, _, stops, resumed := endingGate()
+		q.started = make(chan struct{})
+		var saves atomic.Int32
+		q.save = func() { saves.Add(1) }
+		go q.hear()
+
+		q.signals <- syscall.SIGTERM
+		q.signals <- syscall.SIGTERM
+		synctest.Wait()
+		require.EqualValues(t, 1, saves.Load())
+		require.Zero(t, stops.Load())
+		require.Empty(t, resumed)
+
+		q.running()
+		require.True(t, <-resumed)
+		require.EqualValues(t, 1, stops.Load())
+		close(q.signals)
+	})
+}
+
+// The last words of an abandoned quit have their own limit: a disk that hangs keeps neither the processes alive nor the app.
+func TestAnAbandonedQuitExitsWhateverHangs(t *testing.T) {
+	for _, hung := range []string{"the log line", "ending the processes"} {
+		t.Run(hung, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				var done []string
+				var mu sync.Mutex
+				step := func(name string) func() {
+					return func() {
+						if name == hung {
+							<-release
+						}
+						mu.Lock()
+						defer mu.Unlock()
+						done = append(done, name)
+					}
+				}
+				began := time.Now()
+
+				endNow(step("the log line"), step("ending the processes"), step("exit"))
+
+				require.Equal(t, abandonLimit, time.Since(began))
+				require.Len(t, done, 2)
+				require.Equal(t, "exit", done[1])
+				require.NotEqual(t, hung, done[0])
+				close(release)
 			})
 		})
 	}

@@ -714,9 +714,11 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 	}
 }
 
-// Shutdown stops all plugins and persists state.
+// KillProcesses ends the processes without a word to them.
 func (pm *pluginManager) KillProcesses() { pm.pidTracker.KillOwn() }
 
+// Shutdown stops all plugins and persists state. The plugins are stopped side by side, so that each has all of the quit's one bound on
+// remote work (remoteQuitBudget).
 func (pm *pluginManager) Shutdown() {
 	pm.quit.begin()
 	defer pm.quit.finish()
@@ -753,26 +755,30 @@ func (pm *pluginManager) Shutdown() {
 
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",
 		trace.WithAttributes(attribute.Int("plugin_count", len(snapshot))))
-	shutdownFailures := 0
+	var shutdownFailures atomic.Int32
+	var stopping sync.WaitGroup
 	for id := range snapshot {
-		lock := pm.pluginOpsLock(id)
-		lock.Lock()
-		pm.recordsMu.RLock()
-		record := pm.records[id]
-		pm.recordsMu.RUnlock()
-		if record != nil {
+		stopping.Go(func() {
+			lock := pm.pluginOpsLock(id)
+			lock.Lock()
+			defer lock.Unlock()
+			pm.recordsMu.RLock()
+			record := pm.records[id]
+			pm.recordsMu.RUnlock()
+			if record == nil {
+				return
+			}
 			unbind := pm.lifecycleBind(shutdownCtx, id)
-			err := pm.shutdownPlugin(id, record)
-			unbind()
-			if err != nil {
-				shutdownFailures++
+			defer unbind()
+			if err := pm.shutdownPlugin(id, record); err != nil {
+				shutdownFailures.Add(1)
 				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to shut down plugin", err, "pluginID", id)
 			}
-		}
-		lock.Unlock()
+		})
 	}
-	shutdownSpan.SetAttributes(attribute.Int("failed_count", shutdownFailures))
-	if shutdownFailures > 0 {
+	stopping.Wait()
+	shutdownSpan.SetAttributes(attribute.Int("failed_count", int(shutdownFailures.Load())))
+	if shutdownFailures.Load() > 0 {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "failure"))
 	} else {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "success"))

@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
@@ -37,6 +39,10 @@ type quitGate struct {
 	state quitState
 	// doing is what the quit is at, for the line of a quit that is abandoned.
 	doing string
+	// started is closed once the application runs. A signal that comes before waits for it: nothing can quit the application yet.
+	started chan struct{}
+	// save writes, at a signal, what the ordered way would write at its end.
+	save func()
 	// hurry ends the question or the wait that is open: the system will not wait for a person.
 	hurry context.CancelFunc
 }
@@ -50,9 +56,42 @@ const (
 	quitReady
 )
 
-// signalQuitLimit is how long the quit that a signal asks for may take in all. What that quit runs has bounds of its own below this one,
-// and the process ends here when one of them did not hold.
+// signalQuitLimit is how long the quit that a signal asks for may take in all, and the process ends here when it has not. What that quit
+// runs has bounds of its own, which in a row come to 15 s: the running operations 4 s (systemQuitLimit), the MCP server 5 s, then the
+// plugins (5 s for all their remote work, the ending of credential leases in it) and the terminals (5 s) side by side, and 1 s for
+// telemetry. Not bounded by themselves: the controllers' own steps of a plugin's stop and the plugins' lifecycle locks.
 const signalQuitLimit = 20 * time.Second
+
+// abandonLimit is how long the last words of an abandoned quit may take.
+const abandonLimit = 2 * time.Second
+
+// running says that the application runs.
+func (q *quitGate) running() { close(q.started) }
+
+// takeSignals has the gate, and not Wails, hear SIGTERM and SIGINT: the quit that Wails makes of one looks like a person's. What comes
+// before hear runs is kept for it.
+func (q *quitGate) takeSignals(options *application.Options) {
+	options.DisableDefaultSignalHandler = true
+	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
+}
+
+// endNow says what held a quit, ends what would outlive it and exits, in abandonLimit whether or not the first two came to an end: a disk
+// that hangs holds a log line, and the records that the ending of processes is locked behind.
+func endNow(report, kill, exit func()) {
+	var last sync.WaitGroup
+	last.Go(report)
+	last.Go(kill)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		last.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(abandonLimit):
+	}
+	exit()
+}
 
 // at says what the quit is doing now.
 func (q *quitGate) at(doing string) {
@@ -65,6 +104,7 @@ func newQuitGate(approve func() bool) *quitGate {
 	q := new(quitGate)
 	q.approve = approve
 	q.again = make(chan struct{})
+	q.started = make(chan struct{})
 	q.signals = make(chan os.Signal, 1)
 	return q
 }
@@ -130,6 +170,10 @@ func (q *quitGate) begin(urgent bool) {
 }
 
 func (q *quitGate) quit(ctx context.Context) {
+	if ctx.Err() != nil && q.started != nil {
+		q.at("waiting for the application to start")
+		<-q.started
+	}
 	q.at("asking about the running operations")
 	allowed := q.prepare == nil || ctx.Err() == nil && q.prepare(ctx, q.again)
 	q.mu.Lock()
@@ -186,17 +230,14 @@ func (q *quitGate) guard(endings *actions.Endings) {
 	}
 }
 
-// listen takes the signals once the application runs. Before that nothing can quit it, and a signal ends the process as it does any other.
-func (q *quitGate) listen() {
-	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
-	go q.hear()
-}
-
 func (q *quitGate) hear() {
 	var bound sync.Once
 	for range q.signals {
 		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
 		bound.Do(func() {
+			if q.save != nil {
+				go q.save()
+			}
 			time.AfterFunc(signalQuitLimit, func() {
 				if q.abandon == nil {
 					return
