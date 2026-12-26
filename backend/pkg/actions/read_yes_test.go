@@ -1,0 +1,111 @@
+package actions
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+type readRig struct {
+	*askedRig
+	now     time.Time
+	focused bool
+}
+
+// newReadRig is a confirmed read of one object, asked for by its plugin's page in the focused window.
+func newReadRig(t *testing.T) *readRig {
+	t.Helper()
+	rig := &readRig{askedRig: newAskedRig(t, sdkaction.EffectRead, true), now: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC), focused: true}
+	rig.fixture.list[0].Scope, rig.fixture.list[0].ParamsSchema, rig.fixture.list[0].Group = sdkaction.ScopeInstance, nil, "access"
+	target := rig.request.TypeTarget
+	rig.request.Reference = resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+		Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "orders", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
+	}, Incarnation: new("uid-1")}
+	rig.request.TypeTarget = nil
+	rig.request.ExpectedDescriptor = &rig.fixture.list[0]
+	rig.hub.registry.now = func() time.Time { return rig.now }
+	rig.hub.SetWindowFocused(func(context.Context) bool { return rig.focused })
+	return rig
+}
+
+// read is one call of the page for one thing of the object.
+func (r *readRig) read(t *testing.T, name string) int {
+	t.Helper()
+	r.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+	_, err := r.service.RunAsking(r.window, pipelineGuardPlugin, laneRead, r.encoded(t))
+	require.NoError(t, err)
+	return r.apart
+}
+
+// One yes to a read of one object stands for the object's other reads, says so before it is given, and is recorded once, with nothing of what was read.
+func TestOneYesToAReadStandsForThatObject(t *testing.T) {
+	rig := newReadRig(t)
+
+	require.Equal(t, 1, rig.read(t, "first-name"))
+	require.Equal(t, 1, rig.read(t, "second-name"))
+	require.Equal(t, []access.Fact{
+		{Label: "Covers", Values: []access.FactValue{{Text: "Every read like this", Note: "of orders"}}},
+		{Label: "Until", Values: []access.FactValue{{Text: "10 minutes", Note: "or a page closes, or the screen locks"}}},
+	}, rig.last.Facts)
+
+	records := rig.records.Snapshot().Records
+	require.Len(t, records, 1)
+	assert.Equal(t, "Opened orders", records[0].Presentation.Title)
+	assert.NotContains(t, records[0].Presentation.Message+records[0].Presentation.Title, "first-name")
+}
+
+// The yes is for that object, that incarnation and that window while the person is at it: and it ends.
+func TestAKeptYesEndsAndCoversNothingElse(t *testing.T) {
+	rig := newReadRig(t)
+	require.Equal(t, 1, rig.read(t, "a"))
+
+	rig.request.Reference.Incarnation = new("uid-2")
+	require.Equal(t, 2, rig.read(t, "a"), "an object made again is another object")
+
+	rig.focused = false
+	require.Equal(t, 3, rig.read(t, "a"), "a window the person is not at is asked")
+	rig.focused = true
+	require.Equal(t, 3, rig.read(t, "a"))
+
+	require.NoError(t, rig.service.ForgetPageReads(rig.window))
+	require.Equal(t, 4, rig.read(t, "a"), "a page that closed takes the yes")
+
+	rig.now = rig.now.Add(readYesLife - time.Second)
+	require.Equal(t, 4, rig.read(t, "a"))
+	rig.now = rig.now.Add(time.Second)
+	require.Equal(t, 5, rig.read(t, "a"), "ten minutes after the yes, however often it was used")
+
+	rig.hub.ForgetAllReads()
+	require.Equal(t, 6, rig.read(t, "a"), "a screen that locked takes every yes")
+}
+
+// The rails of a change that runs unasked hold for a read under a kept yes.
+func TestAKeptYesHoldsNotPastTheRails(t *testing.T) {
+	rig := newReadRig(t)
+	require.Equal(t, 1, rig.read(t, "a"))
+	for range pageBurstLimit {
+		require.Equal(t, 1, rig.read(t, "a"))
+	}
+	require.Equal(t, 2, rig.read(t, "a"), "a burst is a script's")
+
+	rig = newReadRig(t)
+	rig.hub.SetUnbackedUI(func() bool { return true })
+	require.Equal(t, 1, rig.read(t, "a"))
+	require.Equal(t, 2, rig.read(t, "a"), "a plugin with no process of its own runs code in the window")
+	assert.Empty(t, rig.last.Facts, "nothing is said to stand")
+
+	// A call that no page of the plugin made keeps nothing.
+	rig = newReadRig(t)
+	for range 2 {
+		_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneUnary, rig.encoded(t))
+		require.NoError(t, err)
+	}
+	require.Empty(t, rig.records.Snapshot().Records)
+}

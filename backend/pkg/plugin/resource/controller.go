@@ -123,6 +123,11 @@ type Controller interface {
 	SetPluginNames(func(pluginID string) string)
 	// SetUnbackedUI installs how to know that an enabled plugin runs window code with no backend ([actions.Hub.SetUnbackedUI]).
 	SetUnbackedUI(func() bool)
+	// SetWindowFocused installs how to know that the person is at a call's window, and ForgetAllReads drops every yes to a read that stands for more
+	// ([actions.Hub.SetWindowFocused]).
+	SetWindowFocused(func(context.Context) bool)
+	ForgetReads(invocation.Principal)
+	ForgetAllReads()
 	// FormStands says whether a press on a form of the host's own may be taken as the person's yes ([actions.Hub.FormStands]).
 	FormStands(invocation.Principal) bool
 	// Stops asks the person at a window before a run is stopped ([actions.Hub.Stops]).

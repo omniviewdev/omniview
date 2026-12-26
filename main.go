@@ -1066,6 +1066,7 @@ func main() {
 		return name
 	})
 	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
+	resourceController.SetWindowFocused(windowFocused)
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1874,6 +1875,10 @@ func main() {
 	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
+	// A yes to a read that stands for more ends when the person leaves the machine.
+	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
+		app.Event.OnApplicationEvent(away, func(_ *application.ApplicationEvent) { resourceController.ForgetAllReads() })
+	}
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
 	// What came due while the machine slept is settled now.
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { problemList.Wake() })
