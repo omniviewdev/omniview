@@ -128,6 +128,8 @@ export type ListSelectionState<TRow> = {
   readonly all: boolean | 'mixed' | undefined;
   readonly clear: () => void;
   readonly toggle: (row: TRow) => void;
+  /** Some rows of the list, all checked or all not. */
+  readonly set: (rows: readonly TRow[], checked: boolean) => void;
   readonly toggleAll: () => void;
   readonly hasBlocked: (actionId: string, includes: (identity: unknown, rowKey: string) => boolean) => boolean;
   /** The checked rows of the list, in the list's order, read lazily: a new function when the selection or the rows change. */
@@ -469,6 +471,35 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     });
   }
 
+  function set(rows: readonly TRow[], checked: boolean) {
+    if (live === undefined) {
+      return;
+    }
+
+    // Walked in the list's order, so each pin knows its place.
+    const wanted = new Set(rows);
+    setSaved(before => {
+      const pins = new Map(before?.pins);
+      let matched = before?.matched ?? 0;
+      const observe = capture !== undefined && pins.size + wanted.size <= capture.max ? capture : undefined;
+      live.rows.forEach((row, index) => {
+        if (!wanted.has(row)) {
+          return;
+        }
+
+        const key = pinKey(row, live, pins);
+        const held = pins.get(key)?.state === 'matched';
+        if (checked && !held) {
+          pins.set(key, pinRow(row, live, index, observe));
+          matched++;
+        } else if (!checked && pins.delete(key)) {
+          matched -= Number(held);
+        }
+      });
+      return pins.size === 0 ? undefined : snapshot(live, pins, matched);
+    });
+  }
+
   function toggleAll() {
     if (live === undefined) {
       return;
@@ -599,5 +630,5 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     });
   }
 
-  return { checked, count, hidden, unavailable: checked.size !== count, captureReason, all: hasAll ? allState : undefined, clear, toggle, toggleAll, hasBlocked, checkedRows, batch, rowBatch };
+  return { checked, count, hidden, unavailable: checked.size !== count, captureReason, all: hasAll ? allState : undefined, clear, toggle, set, toggleAll, hasBlocked, checkedRows, batch, rowBatch };
 }

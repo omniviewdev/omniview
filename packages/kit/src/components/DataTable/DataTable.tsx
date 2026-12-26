@@ -15,6 +15,7 @@ import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useRowRange } from './useRowRange';
 import { useRowArrows } from './useRowArrows';
 import { useRowFocusKept } from './useRowFocusKept';
 import { useRowTabStop } from './useRowTabStop';
@@ -273,6 +274,11 @@ export function DataTable<TRow>({
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
+    // A Shift press takes rows, not the text between the two presses.
+    if (event.shiftKey && (event.target as Element).closest('td[data-ov-kind="select"]') !== null) {
+      event.preventDefault();
+    }
+
     pressedRef.current = true;
     setTimeout(() => {
       pressedRef.current = false;
@@ -294,6 +300,9 @@ export function DataTable<TRow>({
     const end = left + region.clientWidth - coverEnd;
     region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
   };
+
+  const range = useRowRange(regionRef, sorted, selection, selectReason === undefined);
+  const pick = range.pick;
 
   const open = nest?.open;
   const onOpenChange = nest?.onOpenChange;
@@ -318,6 +327,13 @@ export function DataTable<TRow>({
     }
 
     const control = target.closest(INTERACTIVE);
+    const index = Number(element.getAttribute('data-ov-index'));
+    // The row's own checkbox is the one control the table handles: one handler for every row's. With Shift its cell is the box too, and opens nothing.
+    if (control?.hasAttribute('data-ov-select') === true || (event.shiftKey && target.closest('td[data-ov-kind="select"]') !== null)) {
+      pick(index, event.shiftKey);
+      return;
+    }
+
     // The row of a nested table is focusable itself: that is not a control of it.
     if (control !== null && control !== element && element.contains(control)) {
       // One handler for every row's buttons, as for every row's checkbox.
@@ -326,16 +342,11 @@ export function DataTable<TRow>({
         buttons?.onPress(original, pressed, control);
       }
 
-      // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
-      if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
-        selection?.onToggle(original);
-      }
-
       return;
     }
 
     onRowActivate?.(original, event);
-  }, [sorted, selectReason, selection, onRowActivate, buttons, open, onOpenChange]);
+  }, [sorted, pick, onRowActivate, buttons, open, onOpenChange]);
 
   const { totalSize } = windowed;
   const body = useMemo(() => (
@@ -414,6 +425,7 @@ export function DataTable<TRow>({
       }}
       onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
       onFocus={onFocus}
+      onKeyDown={range.onKeyDown}
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />

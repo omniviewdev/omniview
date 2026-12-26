@@ -108,6 +108,23 @@ describe('ListPage: selected rows', () => {
     expect(within(footer()).queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('takes the rows from one box to another with Shift, as they are sorted and shown, and gives them to the command in the list\'s order', () => {
+    const rows = [GAMMA, ALPHA, BETA];
+    const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);
+    render(page({ actions: [inspectAction(inspectRows)], getRowIdentity }, { rows }));
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('gamma'), { shiftKey: true });
+    expect(screen.getByText('3 selected')).toBeVisible();
+    fireEvent.click(inspect());
+    expect(inspectRows.mock.results[0]?.value).toEqual(rows);
+
+    // The box that ends a range says what it takes: a checked one gives back.
+    fireEvent.click(checkbox('beta'), { shiftKey: true });
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(checkbox('alpha')).toBeChecked();
+  });
+
   it('includes offscreen matches, but not later arrivals, for either neutral action', () => {
     const rows = Array.from({ length: 64 }, (_, i): Item => ({ key: `r${i}`, incarnation: `first-r${i}`, name: `item-${i}`, open: i % 2 === 0 }));
     const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);

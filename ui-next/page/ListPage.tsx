@@ -813,6 +813,11 @@ function ListCollection<TRow>({
         selected.toggle(row);
       }
     },
+    onRange: (some: readonly TRow[], checked: boolean) => {
+      if (canSelect()) {
+        selected.set(some, checked);
+      }
+    },
     all: allState === undefined ? undefined : {
       state: allState,
       label: 'Select all loaded rows',
