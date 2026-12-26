@@ -156,11 +156,14 @@ func TestAScrollThroughACatalogLeavesPlacesForReleases(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		mu.Lock()
-		mine, others := asked["mine.dev"], len(asked)
+		mine, others, most := asked["mine.dev"], len(asked), 0
+		for _, times := range asked {
+			most = max(most, times)
+		}
 		mu.Unlock()
 		if mine == 1 {
-			if others < 2 || others > 1025 {
-				t.Fatalf("asked %d hosts", others)
+			if others < 2 || most > 1 {
+				t.Fatalf("asked %d hosts, one of them %d times", others, most)
 			}
 			return
 		}
