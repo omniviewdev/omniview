@@ -81,22 +81,6 @@ func KeepRunning(ctx context.Context) error {
 	return nil
 }
 
-// whileCalling is ctx for a question asked again of a run that was approved before: until it is answered, it ends with the window's
-// call, and its yes is held to that call as the first one was. It fails where the call has already ended.
-func whileCalling(ctx context.Context) (context.Context, context.CancelFunc, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	caller, ok := ctx.Value(callKey{}).(*followed)
-	if !ok {
-		return ctx, cancel, nil
-	}
-	// The run is kept from the first yes; this question is not.
-	again := &followed{call: caller.call, cancel: cancel, leave: context.AfterFunc(caller.call, cancel), mu: sync.Mutex{}, kept: false}
-	if err := again.heed(false); err != nil {
-		return nil, nil, err
-	}
-	return context.WithValue(ctx, callKey{}, again), func() { again.leave(); cancel() }, nil
-}
-
 // keepWrite is KeepRunning for an action that writes. A page's stream stays the page's call: ending it is how a page stops it.
 func keepWrite(ctx context.Context, action preparedAction) error {
 	switch {

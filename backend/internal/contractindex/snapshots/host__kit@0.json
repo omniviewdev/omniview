@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 39,
+  "revision": 42,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c421295c55f274caacbdc30027d7202f35b6563b2dc1c89c0a701b8219e397c0",
+  "digest": "sha256:ee6a0b2fecbeffdcbff2e4b39d65eb558db354fb29d9fda1b35cce0d8de133fa",
   "items": [
     {
       "key": "export:AccessChip",
@@ -306,6 +306,10 @@
       "since": 0
     },
     {
+      "key": "export:ClosesAfterBlur",
+      "since": 41
+    },
+    {
       "key": "export:CodeEditor",
       "since": 0
     },
@@ -488,6 +492,10 @@
     {
       "key": "export:DataTableLayout",
       "since": 0
+    },
+    {
+      "key": "export:DataTableNest",
+      "since": 42
     },
     {
       "key": "export:DataTableProps",
@@ -744,6 +752,18 @@
     {
       "key": "export:ExpandState",
       "since": 0
+    },
+    {
+      "key": "export:ExternalLink",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalLinkProps",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalOpening",
+      "since": 40
     },
     {
       "key": "export:FIELD_TYPES",
@@ -3486,6 +3506,10 @@
       "since": 0
     },
     {
+      "key": "export:closeAfterBlur",
+      "since": 41
+    },
+    {
       "key": "export:compactAge",
       "since": 0
     },
@@ -4918,6 +4942,18 @@
       "since": 0
     },
     {
+      "key": "member:ClosesAfterBlur.close",
+      "since": 41
+    },
+    {
+      "key": "member:ClosesAfterBlur.holdsFocus",
+      "since": 41
+    },
+    {
+      "key": "member:ClosesAfterBlur.isOpen",
+      "since": 41
+    },
+    {
       "key": "member:CodeEditor.preload",
       "since": 0
     },
@@ -5566,6 +5602,18 @@
       "since": 0
     },
     {
+      "key": "member:DataTableNest.children",
+      "since": 42
+    },
+    {
+      "key": "member:DataTableNest.onOpenChange",
+      "since": 42
+    },
+    {
+      "key": "member:DataTableNest.open",
+      "since": 42
+    },
+    {
       "key": "member:DataTableProps.columns",
       "since": 0
     },
@@ -5608,6 +5656,10 @@
     {
       "key": "member:DataTableProps.maxHeight",
       "since": 0
+    },
+    {
+      "key": "member:DataTableProps.nest",
+      "since": 42
     },
     {
       "key": "member:DataTableProps.onLayoutChange",
@@ -5832,6 +5884,10 @@
     {
       "key": "member:DataViewProps.table.maxHeight",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.nest",
+      "since": 42
     },
     {
       "key": "member:DataViewProps.table.onLayoutChange",
@@ -6564,6 +6620,22 @@
     {
       "key": "member:ExpandState.open",
       "since": 0
+    },
+    {
+      "key": "member:ExternalLinkProps.address",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalLinkProps.children",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.ok",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.reason",
+      "since": 40
     },
     {
       "key": "member:FIELD_TYPES.0",
@@ -9640,6 +9712,10 @@
     {
       "key": "member:LinkActivation.type",
       "since": 0
+    },
+    {
+      "key": "member:LinkHandler.external",
+      "since": 40
     },
     {
       "key": "member:LinkHandler.hrefOf",

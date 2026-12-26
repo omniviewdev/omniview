@@ -231,22 +231,21 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	require.ErrorIs(t, <-failures, ErrActionRetryUnavailable)
 	second := <-accepted
 
-	// A wall-clock correction or a presentation edit can make the first attempt
-	// newer in history order than its successor. Trimming must not revive it.
+	// A presentation edit makes the first attempt newer in history order than
+	// its successor. Trimming must not revive it.
+	finishNativeAttempt(t, s, second, stateCancelled)
+	_, err = s.SetPresentation(sdk.SetPresentationRequest{ID: first.ID, Read: new(true)})
+	require.NoError(t, err)
 	firstStored := s.state.Records[first.ID]
-	firstStored.Record.UpdatedAt = "9999-01-01T00:00:00Z"
-	s.state.Records[first.ID] = firstStored
-	for i := range historyLimit - 1 {
+	for i := range historyLimit - 2 {
 		id := fmt.Sprintf("%032x", i)
 		s.state.Revision++
-		var message sdk.Record
-		message.ID, message.Revision = id, s.state.Revision
-		message.Kind, message.Severity = kindMessage, "info"
-		message.CreatedAt, message.UpdatedAt = "9999-01-01T00:00:00Z", "9999-01-01T00:00:00Z"
-		message.Presentation = taskSpec("Retained history").Presentation
-		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: message}
+		run := firstStored.Record
+		run.ID, run.Revision, run.Task = id, s.state.Revision, &sdk.Task{State: stateSucceeded, Cancellation: cancellationUnsupported}
+		run.Action, run.Presentation = nil, taskSpec("Retained history").Presentation
+		s.state.Records[id] = storedRecord{Owner: nativeAttemptOwner, Actor: nil, NativeAction: nil, Record: run}
 	}
-	finishNativeAttempt(t, s, second, stateCancelled)
+	endedTask(t, s, nativeAttemptOwner, "later", stateSucceeded)
 	_, err = s.CurrentOwnedTask(nativeAttemptOwner, second.ID)
 	require.Error(t, err)
 	reopened, err := NewService(root, nil)

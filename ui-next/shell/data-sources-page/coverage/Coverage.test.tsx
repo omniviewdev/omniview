@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connection, createTwin, fakeConnections, filled } from '../../credentials-page/testing';
 import { createDataSourcesPage } from '../DataSourcesPage';
 import { FIXED, source, tabStrip, world, type World } from '../testing';
@@ -30,14 +30,30 @@ const EAST = connection('beta', 'b-1', 'East');
 const WEST = connection('beta', 'b-2', 'West');
 const BOUND = { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] };
 
-async function open(over: World = {}, listed = [EAST, WEST], plugins?: unknown) {
+async function open(over: World = {}, listed = [EAST, WEST]) {
   // The fake reads `over` at each call, so that a test can change what the host answers.
   const made = world(Object.assign(over, { saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over }));
   const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
   const connections = fakeConnections(listed);
-  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs, plugins } as unknown as Parameters<typeof page.Page>[0])} />);
+  // The window can be asked to load one plugin's connections. A test answers it, and may say that the load failed.
+  const loads: Array<{ readonly plugin: string; readonly answer: (failed?: boolean) => Promise<void> }> = [];
+  const read = connections.source.getSnapshot;
+  let broken: ReturnType<typeof read> | undefined;
+  Object.assign(connections.source, {
+    getSnapshot: () => broken ?? read(),
+    reload: async (plugin: string) => new Promise<void>((done) => {
+      loads.push({ plugin, answer: async (failed = false) => {
+        broken = failed ? { ...read(), failed: true } : undefined;
+        await act(async () => {
+          done();
+        });
+        await flush();
+      } });
+    }),
+  });
+  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
-  return { ...made, connections };
+  return { ...made, connections, loads };
 }
 
 const press = async (element: HTMLElement) => {
@@ -205,26 +221,109 @@ describe('the Coverage tab', () => {
     expect(said()[0]).toBe('Metrics for East: Nothing yet');
   });
 
-  it('follows a plugin that is switched off, though its connections are still listed', async () => {
-    let entries = [{ id: 'beta', phase: 'ready' }];
-    const listening = new Set<() => void>();
-    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
-      listening.add(listener);
-      return () => {
-        listening.delete(listener);
-      };
-    } };
-    const over: World = {};
-    await open(over, [EAST], plugins);
-    await toCoverage();
-    Object.assign(over, { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
+  /** The host says that a plugin changed phase, its answers being `answer` by then. */
+  const hostSays = async (made: Awaited<ReturnType<typeof open>>, over: World, answer: World) => {
+    Object.assign(over, answer);
     await act(async () => {
-      entries = [];
-      for (const listener of listening) {
-        listener();
-      }
+      made.says();
     });
     await flush();
+  };
+
+  const listedAs = async (made: Awaited<ReturnType<typeof open>>, listed: Array<typeof EAST>) => {
+    await act(async () => {
+      made.connections.set(listed);
+    });
+    await flush();
+  };
+
+  const GONE: World = { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] };
+  const BACK: World = { providers: undefined, notRunning: [] };
+
+  it('follows a plugin that is switched off, though its connections are still listed', async () => {
+    const over: World = {};
+    const made = await open(over, [EAST]);
+    await toCoverage();
+    await hostSays(made, over, GONE);
     expect(said()).toEqual(['Metrics for East: Not known']);
+  });
+
+  it('keeps the rows when the window drops them before the host says the plugin stopped, and says then that it is not running', async () => {
+    const over: World = {};
+    const made = await open(over, [connection('beta', 'b-1', 'East', 'disconnected'), connection('beta', 'b-2', 'West', 'disconnected')]);
+    await toCoverage();
+    // Switched off, not stopped yet: the host still answers that it runs, and nothing else would ask it again.
+    await listedAs(made, []);
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toHaveLength(2);
+    await hostSays(made, over, GONE);
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toEqual(['Metrics for East: Not known', 'Metrics for West: Not known']);
+    expect(screen.getAllByText('Not running')).toHaveLength(2);
+  });
+
+  it('keeps the table while a plugin goes and comes back, and never says there is no connection before the window lists them again', async () => {
+    const over: World = {};
+    const made = await open(over);
+    await toCoverage();
+    await listedAs(made, []);
+    await hostSays(made, over, GONE);
+    expect(said()).toEqual(['Metrics for East: Not known', 'Metrics for West: Not known']);
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    // It runs again, and the window has not listed them yet.
+    await hostSays(made, over, BACK);
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toEqual(['Metrics for East: Checking', 'Metrics for West: Checking']);
+    await listedAs(made, [EAST]);
+    // What was listed again is what there is.
+    expect(said()).toEqual(['Metrics for East: Main']);
+  });
+
+  /** Beta goes, its connections with it, and runs again with none listed yet. */
+  const returned = async () => {
+    const over: World = {};
+    const made = await open(over, [EAST]);
+    await toCoverage();
+    await hostSays(made, over, GONE);
+    await listedAs(made, []);
+    await hostSays(made, over, BACK);
+    expect(said()).toEqual(['Metrics for East: Checking']);
+    expect(made.loads.map(({ plugin }) => plugin)).toEqual(['beta']);
+    return made;
+  };
+
+  it('asks a plugin that is back for its connections once, and drops the kept rows when it answers that it has none', async () => {
+    const { loads } = await returned();
+    await loads[0].answer();
+    expect(screen.queryAllByRole('button', { name: /^Metrics for / })).toHaveLength(0);
+    expect(screen.getByText('No connections')).toBeTruthy();
+    expect(loads).toHaveLength(1);
+  });
+
+  it('says that the connections of a plugin that is back could not be read, and asks again when told to', async () => {
+    const { loads } = await returned();
+    await loads[0].answer(true);
+    expect(screen.getByText('connections could not be read')).toBeTruthy();
+    expect(said()).toEqual(['Metrics for East: Not known']);
+    expect(screen.queryByText('No connections')).toBeNull();
+    await press(screen.getByRole('button', { name: 'Try again' }));
+    expect(loads).toHaveLength(2);
+    expect(said()).toEqual(['Metrics for East: Checking']);
+    await loads[1].answer();
+    expect(screen.getByText('No connections')).toBeTruthy();
+  });
+
+  it('asks nothing again of a connection that is not connected, or that takes no source, when the window is looked at', async () => {
+    const { client } = await open({}, [EAST, connection('beta', 'b-2', 'West', 'disconnected')]);
+    const settings = vi.spyOn(client, 'settings');
+    const catalogue = vi.spyOn(client, 'catalogue');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await flush();
+    const asked = [...settings.mock.calls, ...catalogue.mock.calls].map(([target]) => target.connection);
+    expect(asked).not.toContain('b-2');
+    expect(asked).not.toContain('b-1');
   });
 });

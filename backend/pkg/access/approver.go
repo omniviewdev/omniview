@@ -214,8 +214,6 @@ type LinkedEvidence struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
 	Reason string `json:"reason,omitempty"`
-	// Every is not part of a question. It holds a fingerprint of each linked resource, the ones Items leaves out included, for the host to compare two readings by.
-	Every []uint64 `json:"-"`
 }
 
 // LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.

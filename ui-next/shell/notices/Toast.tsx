@@ -36,7 +36,8 @@ type FrameProps = {
   /** It came while the pointer was in the stack (`useStill`). */
   readonly late: boolean;
   readonly summary: boolean;
-  readonly onDismiss: () => void;
+  /** Absent: it cannot be dismissed. */
+  readonly onDismiss: (() => void) | undefined;
   readonly children: ReactNode;
 };
 
@@ -56,7 +57,7 @@ function Frame({ item, severity, glyph, title, first, late, summary, onDismiss, 
       data-sticky={item.sticky ? '' : undefined}
       data-shell-focus={first ? '' : undefined}
       onKeyDown={(event) => {
-        if (closesOn(event)) {
+        if (onDismiss !== undefined && closesOn(event)) {
           // Handled here, so the shell's own Escape (back to the page) leaves it alone: the focus goes back to where it was, never to the page by default.
           event.preventDefault();
           onDismiss();
@@ -69,9 +70,11 @@ function Frame({ item, severity, glyph, title, first, late, summary, onDismiss, 
       <div className={styles.main} data-notices-part="main">
         {children}
       </div>
-      <span className={styles.dismiss}>
-        <IconButton data-notices-part="dismiss" icon="close" variant="ghost" size="row" label={dismissLabel(title)} {...tip('Dismiss')} onClick={onDismiss} />
-      </span>
+      {onDismiss === undefined ? null : (
+        <span className={styles.dismiss}>
+          <IconButton data-notices-part="dismiss" icon="close" variant="ghost" size="row" label={dismissLabel(title)} {...tip('Dismiss')} onClick={onDismiss} />
+        </span>
+      )}
     </div>
   );
 }
@@ -169,7 +172,7 @@ function SummaryToast({ item, first, late }: { readonly item: ToastItem; readonl
     return null;
   }
 
-  const title = summaryTitle(count);
+  const title = summaryTitle(summary);
   return (
     <Frame
       item={item}
@@ -179,7 +182,7 @@ function SummaryToast({ item, first, late }: { readonly item: ToastItem; readonl
       first={first}
       late={late}
       summary
-      onDismiss={() => {
+      onDismiss={summary.asks ? undefined : () => {
         store.dismissSummary();
       }}
     >

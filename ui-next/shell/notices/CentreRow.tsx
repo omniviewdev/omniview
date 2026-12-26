@@ -39,6 +39,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
       className={styles.row}
       data-notices-part="row"
       data-notices-id={record.id}
+      data-run={record.id}
       data-severity={record.severity}
       data-kind={record.kind}
       data-unread={record.unread ? '' : undefined}
@@ -104,7 +105,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
         {expanded && record.severity === 'error' && onReport !== undefined ? (
           <Button tone="neutral" onClick={onReport}>Report…</Button>
         ) : null}
-        <IconButton
+        {record.asks === true ? null : <IconButton
           data-notices-part="rowDismiss"
           icon="close"
           variant="ghost"
@@ -114,7 +115,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           onClick={() => {
             onRemove(record.id);
           }}
-        />
+        />}
       </div>
     </article>
   );

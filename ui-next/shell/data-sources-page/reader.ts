@@ -45,8 +45,8 @@ export type Reader = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => Snapshot;
   /**
-   * Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. `quietly`, as a second look: a catalogue that was read is not asked again unless something else changed, and a host that does not
-   * answer leaves the page as it is.
+   * Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. `quietly`, as a second look: a connection that is still not connected, or still takes no source, is not asked again, a catalogue
+   * that was read is not either unless something else changed, and a host that does not answer leaves the page as it is.
    */
   readonly load: (connections: readonly HostConnection[], quietly?: boolean) => Promise<void>;
   /** Reads one connection's list again. */
@@ -285,9 +285,9 @@ export function createReader(client: DatasourcesClient): Reader {
         console.warn('[data-sources] the plugins that do not run could not be read', error);
         return [];
       });
-      let providers: readonly Provider[];
+      let providing: readonly Provider[];
       try {
-        providers = await client.providers();
+        providing = await client.providers();
       } catch {
         if (!quietly || snapshot.phase !== 'ready') {
           set({ phase: 'failed' });
@@ -297,6 +297,8 @@ export function createReader(client: DatasourcesClient): Reader {
       }
 
       const idle = (await asleep).map(({ plugin, name }) => ({ plugin, name: nameOf(name) }));
+      // One that is being stopped still provides for a moment, and does not run.
+      const providers = providing.filter((provider) => !idle.some(({ plugin }) => plugin === provider.pluginId));
       if (mine !== turn) {
         return;
       }
@@ -304,6 +306,12 @@ export function createReader(client: DatasourcesClient): Reader {
       const keepers = providers.flatMap((provider): Keeper[] => (provider.connections.length > 0
         ? provider.connections.map(({ connection, name }) => ({ target: { plugin: provider.pluginId, connection }, name: nameOf(name), provider, fixed: true, connected: false }))
         : connections.filter((each) => each.plugin === provider.pluginId).map((each) => ({ target: { plugin: each.plugin, connection: each.key }, name: nameOf(each.name), provider, fixed: false, connected: each.state === 'connected' }))));
+      const unchanged = (keeper: Keeper): boolean => {
+        const was = snapshot.kept.get(keyOf(keeper.target));
+        return quietly && !keeper.fixed && was !== undefined && was.keeper.connected === keeper.connected && (was.kind === 'none' || !keeper.connected && was.kind !== 'loading');
+      };
+
+      const asking = keepers.filter((keeper) => !unchanged(keeper));
       const kept = new Map(keepers.map((keeper) => {
         const before = snapshot.kept.get(keyOf(keeper.target));
         return [keyOf(keeper.target), before === undefined ? { keeper, kind: 'loading' as const, sources: [], droppedValues: 0 } : { ...before, keeper }];
@@ -322,10 +330,11 @@ export function createReader(client: DatasourcesClient): Reader {
         return target;
       });
       // Who reads what is known as the sources are first drawn: no card says "Not used" for a moment.
-      await Promise.all([...keepers.map(read), heed(), resave()]);
+      await Promise.all([...asking.map(read), heed(), resave()]);
       if (mine === turn) {
         set({ phase: 'ready' });
-        recatalogueAll(before === made() ? readers.filter((target) => catalogues.get(keyOf(target))?.unread !== undefined || !catalogues.has(keyOf(target))) : readers);
+        // Nothing else changed: only what was never answered is asked, and what failed of a connection that could answer now.
+        recatalogueAll(before === made() ? readers.filter((target) => !catalogues.has(keyOf(target)) || catalogues.get(keyOf(target))?.unread !== undefined && connected.get(keyOf(target)) === true) : readers);
       }
     },
     relist: async (target) => {

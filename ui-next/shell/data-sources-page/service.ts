@@ -1,6 +1,7 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { PluginCapability } from '@omniviewdev/runtime/models';
+import { STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import * as SignalService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import type { Datasource, DatasourcesClient, Target, TestResult } from './types';
 
@@ -23,6 +24,13 @@ async function givenUp<T>(call: Promise<T>, signal: AbortSignal | undefined): Pr
 
 export const datasourcesClient: DatasourcesClient = {
   saved: async () => await SignalService.ListSaved() ?? { bindings: [], preferences: [] },
+  found: async (target) => await SignalService.FoundSources(request(target)) ?? { sources: [], more: false, hidden: 0 },
+  hideFound: async (target, found) => {
+    await SignalService.HideFound(request(target, { found }));
+  },
+  showFound: async (target) => {
+    await SignalService.ShowFound(request(target));
+  },
   refusal: async (target, datasource) => SignalService.Refusal(request(target, { datasource })),
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
   addBinding: async (target, provider, datasource, values) => {
@@ -39,8 +47,9 @@ export const datasourcesClient: DatasourcesClient = {
     return { signals: answer?.signals ?? [], fills: answer?.fills ?? [], failures: answer?.failures ?? [] };
   },
   providers: async () => (await SignalService.Providers())?.providers ?? [],
+  // One that is switched off is announced before it is stopped, while its phase still says that it runs.
   notRunning: async () => ((await PluginManager.ListPlugins()) ?? [])
-    .filter(({ phase, metadata }) => phase !== 'Running' && (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Signals) === true)
+    .filter(({ phase, enabled, metadata }) => (phase !== 'Running' || !enabled) && (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Signals) === true)
     .map(({ id, metadata }) => ({ plugin: id, name: metadata.name })),
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },
   list: async (target) => await SignalService.ListDatasources(request(target)) ?? { datasources: [], droppedValues: 0 },
@@ -57,6 +66,9 @@ export const datasourcesClient: DatasourcesClient = {
     return made?.datasource ?? datasource;
   },
   health: async () => (await SignalService.SourceHealth())?.sources ?? [],
+  onPlugins: (listener) => Events.On(STATE_CHANGE_EVENT, () => {
+    listener();
+  }),
   onHealth: (listener) => Events.On('signals/health', () => {
     listener();
   }),

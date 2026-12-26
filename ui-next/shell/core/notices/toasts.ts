@@ -6,43 +6,56 @@ import { LIMITS, type RecordView, type Severity, type ToastItem } from './types'
 
 /** The id of the summary toast: not a record. */
 export const SUMMARY = '__summary';
+/** The id of the toast that stands for questions. */
+const QUESTIONS = '__questions';
 
 /** A toast the model holds: a record, and whether it stays until the user acts. Entries come in arrival order. */
 export type StackEntry = { readonly id: string; readonly sticky: boolean };
 
 const keyOf = (id: string): string => `notice:toast:${id}`;
 
-/** The toasts to show, top first: the summary toast (when records are hidden), then the newest records in arrival order. A toast whose record is gone is skipped. */
-export function composeStack(entries: readonly StackEntry[], view: (id: string) => RecordView | undefined, limit: number = LIMITS.toasts): readonly ToastItem[] {
-  const live: Array<{ readonly entry: StackEntry; readonly record: RecordView }> = [];
-  for (const entry of entries) {
-    const record = view(entry.id);
-    if (record !== undefined) {
-      live.push({ entry, record });
-    }
+type Live = { readonly entry: StackEntry; readonly record: RecordView };
+
+const itemOf = ({ entry, record }: Live): ToastItem =>
+  Object.freeze({ key: keyOf(entry.id), id: entry.id, record, summary: undefined, sticky: entry.sticky, urgent: record.urgent });
+
+/** The newest that there are places for, under a summary of the rest. */
+function folded(live: readonly Live[], places: number, id: string, asks: boolean): readonly ToastItem[] {
+  if (live.length <= places) {
+    return live.map(itemOf);
   }
 
-  const item = ({ entry, record }: { readonly entry: StackEntry; readonly record: RecordView }): ToastItem =>
-    Object.freeze({ key: keyOf(entry.id), id: entry.id, record, summary: undefined, sticky: entry.sticky, urgent: record.urgent });
-
-  if (live.length <= limit) {
-    return Object.freeze(live.map(item));
-  }
-
-  const shown = live.slice(live.length - (limit - 1));
-  const hidden = live.slice(0, live.length - shown.length);
+  const hidden = live.slice(0, live.length - (places - 1));
   let worst: Severity = 'info';
   for (const { record } of hidden) {
     worst = maxSeverity(worst, record.severity);
   }
 
   const summary: ToastItem = Object.freeze({
-    key: keyOf(SUMMARY),
-    id: SUMMARY,
+    key: keyOf(id),
+    id,
     record: undefined,
-    summary: Object.freeze({ count: hidden.length, severity: worst, ids: Object.freeze(hidden.map(({ entry }) => entry.id)) }),
+    summary: Object.freeze({ count: hidden.length, severity: worst, ids: Object.freeze(hidden.map(({ entry }) => entry.id)), asks }),
     sticky: true,
     urgent: false,
   });
-  return Object.freeze([summary, ...shown.map(item)]);
+  return [summary, ...live.slice(hidden.length).map(itemOf)];
+}
+
+/**
+ * The toasts to show, top first: the newest records in arrival order, under a summary toast when records are hidden. A toast whose record is gone is skipped.
+ * Questions stand below the rest, where nothing pushes them away, and are folded only with each other. Of the places, the rest has always one.
+ */
+export function composeStack(entries: readonly StackEntry[], view: (id: string) => RecordView | undefined, limit: number = LIMITS.toasts): readonly ToastItem[] {
+  const questions: Live[] = [];
+  const others: Live[] = [];
+  for (const entry of entries) {
+    const record = view(entry.id);
+    if (record !== undefined) {
+      (record.asks === true ? questions : others).push({ entry, record });
+    }
+  }
+
+  const places = others.length === 0 ? limit : Math.min(questions.length, limit - 1);
+  return Object.freeze([...folded(others, limit - places, SUMMARY, false), ...folded(questions, places, QUESTIONS, true)]);
 }

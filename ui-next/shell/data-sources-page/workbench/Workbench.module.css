@@ -97,6 +97,12 @@
     font-size: var(--ov-fs-12);
   }
 
+  /* What a thing is told from others by is never cut: it takes the lines it needs. */
+  .words > .whole {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .row[aria-current] small {
     color: var(--ov-fg);
   }

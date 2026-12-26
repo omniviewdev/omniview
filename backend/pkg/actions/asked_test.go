@@ -236,16 +236,13 @@ func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
 	require.NotNil(t, form.Question, "a delete has no form")
 	require.Equal(t, "3 resources depend on it.", form.Question.Dependents)
 
-	f.shows = &DeleteEvidence{Dependents: []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{Provider: "native", Authority: "bound", Type: "members", ID: "member"}, Incarnation: new("uid-member")}}}
-	changed, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
-	require.NoError(t, err)
-	require.NotNil(t, changed.Question, "what the delete takes with it changed")
+	f.now = &DeleteEvidence{Finalizers: []string{"example.org/wait"}}
+	f.now.FinalizersDigest.Add("example.org/wait")
+	_, err = f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
+	var refused *apperror.AppError
+	require.ErrorAs(t, err, &refused, "the object holds what the question did not show")
+	require.Equal(t, "Changed since you were asked: New finalizer: example.org/wait. It was not deleted.", refused.Detail)
 	require.Zero(t, f.dispatched.Load())
-
-	done, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, changed.Question.ID)
-	require.NoError(t, err)
-	require.Nil(t, done.Question)
-	require.EqualValues(t, 1, f.dispatched.Load())
 }
 
 // The shell that draws no question calls Run as it always did: it is asked in the host's own window, and never answered with a question it would drop.
@@ -359,7 +356,7 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	require.True(t, refused(apperror.ForResource(MarkRefused(resourcev2.NewError("FORBIDDEN", "no")), "r")))
 	require.False(t, refused(resourcev2.NewError("FORBIDDEN", "the host's own")))
 	for code, status := range map[string]string{
-		"FORBIDDEN": deleteFailed, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
+		"FORBIDDEN": deleteFailed, "RESOURCE_LIMIT": deleteUncertain, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
 		// The host's own reading of a reply says these too, of a delete that may have been made.
 		"UNSUPPORTED": deleteUncertain, "INVALID_REQUEST": deleteUncertain,
 	} {
@@ -550,8 +547,7 @@ func TestAYesInTheWindowReadsOnceAndIsNotTakenBack(t *testing.T) {
 		result := <-done
 		require.NotNil(t, result.Delete, "the delete was dropped")
 		require.Equal(t, deleteAccepted, result.Delete.Outcomes[0].Status)
-		require.EqualValues(t, 2, f.reads.Load(), "one read for the question and one after its yes")
-		require.Zero(t, f.rechecks.Load())
+		require.EqualValues(t, 1, f.rechecks.Load(), "the object is read once after the yes, before its DELETE")
 	})
 }
 
@@ -589,6 +585,31 @@ func TestNothingIsSentLongAfterItsYes(t *testing.T) {
 	}
 }
 
+// The two minutes pass by the wall clock too, which runs while a computer sleeps and the runtime's own clock does not: nothing is sent on a yes from before.
+func TestAYesDoesNotOutliveASleep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		var slept atomic.Bool
+		f.hub.registry.now = func() time.Time {
+			if slept.Load() {
+				return time.Now().Add(3 * time.Minute)
+			}
+			return time.Now()
+		}
+		f.recheck = func(context.Context) error {
+			slept.Store(true)
+			return nil
+		}
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		var refused *apperror.AppError
+		require.ErrorAs(t, (<-done).err, &refused)
+		require.Equal(t, "No answer. Nothing was sent.", refused.Detail)
+		require.Zero(t, f.dispatched.Load())
+	})
+}
+
 // What the run's record says of a refused delete is the server's reason, not only that one was denied.
 func TestARefusedDeleteSaysWhyInItsRecord(t *testing.T) {
 	f := newWailsDeleteFixture(t)
@@ -609,7 +630,7 @@ func TestWindowQuestion(t *testing.T) {
 	require.Empty(t, windowQuestion(&confirmation, nil).Dependents)
 
 	none := access.NotCounted()
-	require.Empty(t, dependentsLine(&none, nil), "not known is not said as none")
+	require.Equal(t, "Dependents not known.", dependentsLine(&none, nil), "not known is not said as none")
 	named := func(string) string { return "Entry" }
 	three := &access.DependentCounts{Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{{Type: "a::v1::Entry", DependentNumber: access.DependentNumber{N: 3}}}}
 	require.Equal(t, "3 Entries depend on it.", dependentsLine(three, named))
@@ -704,7 +725,7 @@ func TestTheHostsOwnLimitIsNoWarning(t *testing.T) {
 	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
 	require.NoError(t, err)
 	require.Empty(t, asked.Question.Warning)
-	require.Empty(t, deleteChanges([]*DeleteEvidence{{}}, DeleteRecheck{Evidence: []*DeleteEvidence{{Warnings: []string{limit}, Limited: true}}}, nil))
+	require.Empty(t, deleteChanges([]*DeleteEvidence{{}}, DeleteRecheck{Evidence: []*DeleteEvidence{{Warnings: []string{limit}, Limited: true}}}))
 }
 
 // A delete that has its yes holds no second question back: it may take long, and the other is about other objects.
@@ -746,4 +767,56 @@ func TestAWarningThatCannotBeShownIsSaidToBeThere(t *testing.T) {
 	require.Contains(t, said, "a long warning")
 	require.Contains(t, said, hidden)
 	require.LessOrEqual(t, len([]rune(said)), warningRunes)
+}
+
+// The count of what depends on a target is a courtesy of a question: it waits a moment in the window's dialog, and a yes waits for none.
+func TestAnActionsCountNeverHoldsItsYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneBulk} {
+		t.Run(lane, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newBulkAskedRig(t)
+				rig.request.Input = resourcev2.Value{Kind: "null"}
+				var counts atomic.Int32
+				rig.hub.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) access.DependentCounts {
+					counts.Add(1)
+					<-ctx.Done()
+					return access.NotCounted()
+				}))
+				encoded := rig.encoded(t)
+				if lane == laneBulk {
+					encoded = `{"requests":[` + encoded + `]}`
+				}
+				began := time.Now()
+				asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, lane, encoded)
+				require.NoError(t, err)
+				require.NotNil(t, asked.Question)
+				require.Equal(t, CountWait, time.Since(began))
+				require.EqualValues(t, 1, counts.Load())
+				began = time.Now()
+				ran, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, encoded, asked.Question.ID)
+				require.NoError(t, err)
+				require.Nil(t, ran.Question)
+				require.Zero(t, time.Since(began))
+				require.EqualValues(t, 1, counts.Load(), "nothing is counted for a yes")
+				synctest.Wait()
+				rig.hub.Runs().StopAll()
+			})
+		})
+	}
+}
+
+// A count that was tried and did not come is said not to be known; where none was tried, or none depends, nothing is said.
+func TestACountThatDidNotComeIsSaidNotToBeKnown(t *testing.T) {
+	none := access.NotCounted()
+	require.Equal(t, "Dependents not known.", dependentsLine(totalDependents([]*access.DependentCounts{&none, &none}), nil))
+	require.Empty(t, dependentsLine(totalDependents([]*access.DependentCounts{nil}), nil))
+	require.Empty(t, dependentsLine(&access.DependentCounts{Total: &access.DependentNumber{N: 0}}, nil))
+	require.Equal(t, "Dependents not known.", dependentsLine(&access.DependentCounts{Total: &access.DependentNumber{N: 0}, Partial: true}, nil))
+
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{DependentCounts: &none}
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
+	require.NoError(t, err)
+	require.Equal(t, "Dependents not known.", asked.Question.Dependents)
+	require.Empty(t, asked.Question.Warning, "it is no warning")
 }

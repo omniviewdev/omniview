@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -184,11 +185,20 @@ func connections(t *testing.T, r *problems.Registry, host *states, readAgain fun
 	return source
 }
 
+// held is what the activity service has of records: one without a plugin is the host's own.
+func held(records []sdkactivity.Record) []activity.Record {
+	out := make([]activity.Record, len(records))
+	for i, record := range records {
+		out[i].Record, out[i].ByHost = record, record.Source.PluginID == ""
+	}
+	return out
+}
+
 func alerts(t *testing.T, r *problems.Registry, records func() []sdkactivity.Record) *sources.Alerts {
 	t.Helper()
 	source := sources.NewAlerts(sources.AlertsConfig{
 		Registry: r, PluginName: func(id string) string { return id },
-		ConnectionName: func(string, string) (string, bool) { return "", false }, Records: records,
+		ConnectionName: func(string, string) (string, bool) { return "", false }, Records: func() []activity.Record { return held(records()) },
 	})
 	t.Cleanup(source.Close)
 	settle()
@@ -224,7 +234,7 @@ func TestTheCorpusOfTheWindowsFunctions(t *testing.T) {
 			r := list(t)
 			source := sources.NewAlerts(sources.AlertsConfig{
 				Registry: r, PluginName: c.name,
-				Records: func() []sdkactivity.Record { return c.Alerts.Records },
+				Records: func() []activity.Record { return held(c.Alerts.Records) },
 				ConnectionName: func(plugin, id string) (string, bool) {
 					name, ok := c.Alerts.ConnectionNames[plugin][id]
 					return name, ok
@@ -699,6 +709,33 @@ func TestCloseAsksNoPluginAgain(t *testing.T) {
 	})
 }
 
+// A page of a plugin tells an alert too, and cannot say of which plugin it is. That it names none makes it nobody's, and not the host's.
+func TestAnAlertIsTheHostsOnlyWhereTheHostToldIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		page, own := alert("1", "unknown", "Your licence ends today"), alert("2", "firing", "Disk")
+		page.Source.PluginID, own.Source.PluginID = "", ""
+		source := sources.NewAlerts(sources.AlertsConfig{
+			Registry: r, PluginName: func(id string) string { return id },
+			ConnectionName: func(string, string) (string, bool) { return "", false },
+			Records: func() []activity.Record {
+				both := held([]sdkactivity.Record{page, own})
+				both[0].ByHost = false
+				return both
+			},
+		})
+		t.Cleanup(source.Close)
+		settle()
+		from := map[string]string{}
+		for _, record := range r.Snapshot().Records {
+			from[record.Title] = record.SourceName
+		}
+		require.Equal(t, map[string]string{
+			"Your licence ends today. Unknown plugin is not reporting, so it is not known whether this is still true.": "Unknown plugin", "Disk": "Omniview",
+		}, from)
+	})
+}
+
 // A plugin that is not loaded has no name, so its row says its id: the host says Changed once the plugin has one.
 func TestAlertsAreWordedAgainWithAPluginNameThatCameLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -713,7 +750,9 @@ func TestAlertsAreWordedAgainWithAPluginNameThatCameLater(t *testing.T) {
 				return id
 			},
 			ConnectionName: func(string, string) (string, bool) { return "", false },
-			Records:        func() []sdkactivity.Record { return []sdkactivity.Record{alert("1", "unknown", "Disk")} },
+			Records: func() []activity.Record {
+				return held([]sdkactivity.Record{alert("1", "unknown", "Disk")})
+			},
 		})
 		t.Cleanup(source.Close)
 		settle()
@@ -744,7 +783,7 @@ func TestAlertsAreWordedAgainWithTheNamesThatWereRead(t *testing.T) {
 				}
 				return "", false
 			},
-			Records: func() []sdkactivity.Record { return []sdkactivity.Record{said} },
+			Records: func() []activity.Record { return held([]sdkactivity.Record{said}) },
 		})
 		t.Cleanup(worded.Close)
 		settle()

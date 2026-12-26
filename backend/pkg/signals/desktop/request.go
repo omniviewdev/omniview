@@ -382,6 +382,8 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		limit = signals.MaxRecipeParams
 	case "share":
 		limit = hub.MaxBindings
+	case "found":
+		limit = signals.MaxFoundSources
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {
@@ -416,7 +418,7 @@ func isMember(name string) bool {
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
 		memberInclude, memberExclude, memberStates, memberTransport,
 		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source",
-		"signIn", "credential", "material", "share":
+		"signIn", "credential", "material", "share", "found":
 		return true
 	}
 	return false

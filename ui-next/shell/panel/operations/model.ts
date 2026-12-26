@@ -120,14 +120,15 @@ function repairsOf(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, 
   return repairs;
 }
 
-/** A batch that was cleared was cleared with its members. The old interface sets `toastDismissed` too, when a person closes the toast of a record. */
+/** A batch that was cleared was cleared with its members, but for one that ended after it: nobody had seen how. The old interface sets `toastDismissed` too, when a person closes the toast of a record. */
 function isDealt(record: TaskRecord, tasks: ReadonlyMap<string, TaskRecord>, repairs: ReadonlyMap<string, number>): boolean {
   const { state } = record.task;
   if (state !== 'failed' && state !== 'unknown' && state !== 'denied') {
     return false;
   }
 
-  if (record.visibility.toastDismissed === true || (record.batchChild === true && record.parentId !== undefined && tasks.get(record.parentId)?.visibility.toastDismissed === true)) {
+  if (record.visibility.toastDismissed === true ||
+    (record.batchChild === true && record.parentId !== undefined && tasks.get(record.parentId)?.visibility.toastDismissed === true && !hasOutlived(record, tasks))) {
     return true;
   }
 
@@ -538,12 +539,11 @@ export function createOperations(deps: OperationsDeps): Operations {
   }
 
   async function markRead(ids: readonly string[]): Promise<void> {
-    const answers = await Promise.allSettled(ids.map(async (id) => asked(async () => feed.markRead(id))));
-    answers.forEach((answer, index) => {
-      if (answer.status === 'rejected') {
-        console.warn(`Could not mark the operation ${String(ids[index])} read`, answer.reason);
-      }
-    });
+    if (ids.length > 0) {
+      await asked(async () => feed.markRead(ids)).catch((error: unknown) => {
+        console.warn(`Could not mark ${String(ids.length)} operations read`, error);
+      });
+    }
   }
 
   async function readRun(id: string): Promise<RunAnswer | undefined> {

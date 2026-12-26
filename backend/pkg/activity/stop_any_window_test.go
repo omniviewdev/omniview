@@ -112,8 +112,9 @@ func TestAnyWindowOfTheHostStopsARunOnce(t *testing.T) {
 	require.Equal(t, cancellationRequested, f.cancellation(f.starter, t, attempt.ID))
 
 	finishNativeAttempt(t, f.service, attempt, stateSucceeded)
-	_, err := f.stop(f.other, attempt.ID)
-	require.Error(t, err, "a run that has ended has nothing to stop")
+	record, err := f.stop(f.other, attempt.ID)
+	require.NoError(t, err)
+	require.Equal(t, stateSucceeded, record.Task.State, "a run that has ended has nothing to stop")
 	require.Equal(t, 1, calls)
 }
 
@@ -351,7 +352,12 @@ func TestAnOpenQuestionEndsWithItsRunAndWithAnotherStop(t *testing.T) {
 			<-open
 			if how == "ended" {
 				finishNativeAttempt(t, f.service, attempt, stateSucceeded)
-				require.Error(t, (<-done).err)
+				out := <-done
+				require.NoError(t, out.err, "nothing went wrong")
+				require.Equal(t, stateSucceeded, out.answer.Record.Task.State)
+				late, err := asking.StopRun(f.other, attempt.ID, saidYes)
+				require.NoError(t, err)
+				require.Equal(t, stateSucceeded, late.Record.Task.State)
 				return
 			}
 			_, err := f.stop(f.starter, attempt.ID)

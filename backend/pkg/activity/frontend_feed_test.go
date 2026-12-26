@@ -64,6 +64,25 @@ func newFeedFrontend(t *testing.T) *FrontendService {
 	return &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow), Feeds: feeds}
 }
 
+// What comes from a page or a process is not the host's, whatever it leaves out.
+func TestOnlyWhatTheHostToldIsByTheHost(t *testing.T) {
+	f := newFeedFrontend(t)
+	_, page := newFeedWindow(1)
+	sub, err := f.Subscribe(page)
+	require.NoError(t, err)
+	fromPage, err := f.UpsertAlert(page, sub.ID, `{"key":"k","severity":"error","observedAt":"2026-01-01T00:00:00Z","presentation":{"title":"Your licence ends today"}}`)
+	require.NoError(t, err)
+	require.Empty(t, fromPage.Source.PluginID)
+	fromProcess, err := f.Service.Reporter("alpha", "1").BeginTask(t.Context(), sdk.BeginTaskRequest{Spec: taskSpec("of a process")})
+	require.NoError(t, err)
+	own := beginWork(t, f.Service, "of the host")
+	got := map[string]bool{}
+	for _, record := range f.Service.Snapshot().Records {
+		got[record.ID] = record.ByHost
+	}
+	require.Equal(t, map[string]bool{fromPage.ID: false, fromProcess.ID: false, own.ID: true}, got)
+}
+
 func openFeed(ctx context.Context, t *testing.T, f *FrontendService) (string, Snapshot) {
 	t.Helper()
 	sub, err := f.Subscribe(ctx)

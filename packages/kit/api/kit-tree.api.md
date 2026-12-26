@@ -34,7 +34,7 @@ export type KeyResult = {
 };
 
 // @public
-export function press<Node extends TreeShape<Node>>(rows: ReadonlyArray<TreeRow<Node>>, open: ReadonlySet<string>, stop: string | undefined, key: string): KeyResult;
+export function press<Node extends TreeShape<Node> = TreeLike>(rows: ReadonlyArray<Pick<TreeRow<Node>, 'id' | 'parent' | 'expandable' | 'expanded'>>, open: ReadonlySet<string>, stop: string | undefined, key: string): KeyResult;
 
 // @public
 export function revealed<Node extends TreeShape<Node>>(nodes: readonly Node[], open: Iterable<string>, current: string | undefined): ReadonlySet<string>;

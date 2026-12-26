@@ -83,6 +83,9 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		},
 	}
+	if err = s.fitOpenLocked(owner, &current); err != nil {
+		return sdk.Record{}, err
+	}
 	if retryOf == "" {
 		return s.commitLocked(current)
 	}
@@ -320,6 +323,9 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, err
 		}
 		pending[i] = entry
+	}
+	if err = s.fitOpenLocked(owner, pending[:count]...); err != nil {
+		return sdk.Record{}, nil, err
 	}
 	// The owner-specific view is projected during publication, after the
 	// durable commit. Stage its callback under this same lock.

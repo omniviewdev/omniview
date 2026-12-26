@@ -98,7 +98,11 @@ func (s *Service) flushActionProgress(id string, p *pendingActionProgress) {
 	}
 	p.timer = nil
 	v := s.state.Records[id]
-	_, err := s.commitProgressLocked(applyTaskReport(v, p.report))
+	next := applyTaskReport(v, p.report)
+	err := s.fitReportLocked(&next)
+	if err == nil {
+		_, err = s.commitProgressLocked(next)
+	}
 	if err == nil {
 		delete(s.actionProgress, id)
 	}
@@ -119,12 +123,20 @@ func (s *Service) dropActionProgressLocked(id string) {
 // commitObservationEndLocked folds pending progress into the terminal commit.
 // A report that cannot fit the replay budget must not consume space reserved
 // for recording the outcome. Only that pre-I/O failure allows a fallback.
-func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool, why string) (sdk.Record, error, error) {
+func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentation bool, why string, at time.Time) (sdk.Record, error, error) {
 	id := v.Record.ID
 	v.Record.Presentation = endedPresentation(v.Record.Presentation, explicitPresentation, why)
 	pending := s.actionProgress[id]
+	end := func(v storedRecord, hasNewText bool) (sdk.Record, error) {
+		if hasNewText {
+			if err := s.fitEndLocked(&v); err != nil {
+				return sdk.Record{}, err
+			}
+		}
+		return s.persistAndPublishAtLocked(v, at)
+	}
 	if pending == nil {
-		committed, err := s.persistAndPublishLocked(v)
+		committed, err := end(v, explicitPresentation)
 		return committed, nil, err
 	}
 
@@ -137,11 +149,11 @@ func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentatio
 		next.Record.Presentation = pending.report.Presentation
 		next.Record.Presentation = endedPresentation(next.Record.Presentation, false, why)
 	}
-	committed, err := s.persistAndPublishLocked(next)
+	committed, err := end(next, true)
 	var omitted error
 	if errors.Is(err, errStorageLimit) && (!explicitPresentation || next.Record.ObservedAt != v.Record.ObservedAt) {
 		omitted = err
-		committed, err = s.persistAndPublishLocked(v)
+		committed, err = end(v, explicitPresentation)
 		if err != nil {
 			return sdk.Record{}, nil, err
 		}

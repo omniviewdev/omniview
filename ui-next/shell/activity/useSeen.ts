@@ -1,8 +1,14 @@
 import { useEffect, useRef } from 'react';
-import type { Operations } from '../panel/operations/types';
+import type { Operation } from '../panel/operations/types';
 
 /** A failure is read when a person could see it for this long. */
 const READ_AFTER_MS = 1000;
+
+/** What has rows that a person has not seen, and is told which ones were in sight. */
+export type Seeable = {
+  readonly getSnapshot: () => { readonly rows: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly unread: { readonly ids: readonly string[] } };
+  readonly markRead: (ids: readonly string[]) => unknown;
+};
 
 /** The runs in sight: the rows of a list that its region shows under its header, and what says of itself that it shows one. */
 function inSight(root: HTMLElement): ReadonlySet<string> {
@@ -15,11 +21,11 @@ function inSight(root: HTMLElement): ReadonlySet<string> {
     seen.add(shown.dataset.runShown ?? '');
   }
 
-  const region = root.querySelector('[data-ov-scroll-region]');
+  const region = root.matches('[data-run-list]') ? root : root.querySelector('[data-ov-scroll-region]');
   // Beside a run in a narrow view the list is there and is not drawn.
   if (region?.closest('[data-narrow]') === null) {
-    const { bottom } = region.getBoundingClientRect();
-    const top = region.querySelector('thead th')?.getBoundingClientRect().bottom ?? 0;
+    const { top: start, bottom } = region.getBoundingClientRect();
+    const top = region.querySelector('thead th')?.getBoundingClientRect().bottom ?? start;
     for (const row of region.querySelectorAll<HTMLElement>('[data-run]')) {
       const box = row.getBoundingClientRect();
       const middle = (box.top + box.bottom) / 2;
@@ -39,17 +45,20 @@ const drawing = new Set<HTMLElement>();
 export const isInSight = (id: string): boolean => [...drawing].some((root) => root.getClientRects().length > 0 && inSight(root).has(id));
 
 /**
- * Marks read what was in sight for a second: each failure has its own, which ends when it leaves the screen. It is asked for once while it stays there; a mark that failed leaves it unread for the next time it is shown. A member of a
- * batch is read with its batch, whose row counts it.
+ * Marks read what was in sight for a second, in the window in front: each failure has its own, which ends when it leaves the screen. It is asked for once while it stays there; a mark that failed leaves it unread for the next time it is shown. A member of a
+ * batch is read with its batch, whose row counts it. A glance is no place where a run is open: `isInSight` does not count it.
  */
-export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' | 'subscribe'>, element: HTMLElement | null): void {
+export function useSeen(operations: Seeable, element: HTMLElement | null, isGlance = false): void {
   const look = useRef<() => void>(undefined);
   useEffect(() => {
     if (element === null) {
       return undefined;
     }
 
-    drawing.add(element);
+    if (!isGlance) {
+      drawing.add(element);
+    }
+
     /** When each unread id came in sight; `Infinity` once it was asked for. */
     const since = new Map<string, number>();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,7 +71,7 @@ export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' 
         return;
       }
 
-      const shown = inSight(element);
+      const shown = document.hasFocus() ? inSight(element) : new Set<string>();
       const wanted = new Set(unread.ids);
       const visible = new Set<string>();
       for (const row of rows) {
@@ -110,6 +119,8 @@ export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' 
     drawn.observe(element, { childList: true, subtree: true });
     element.addEventListener('scroll', run, { capture: true, passive: true });
     document.addEventListener('visibilitychange', run);
+    window.addEventListener('focus', run);
+    window.addEventListener('blur', run);
     return () => {
       drawing.delete(element);
       clearTimeout(timer);
@@ -118,8 +129,10 @@ export function useSeen(operations: Pick<Operations, 'getSnapshot' | 'markRead' 
       drawn.disconnect();
       element.removeEventListener('scroll', run, { capture: true });
       document.removeEventListener('visibilitychange', run);
+      window.removeEventListener('focus', run);
+      window.removeEventListener('blur', run);
     };
-  }, [operations, element]);
+  }, [operations, element, isGlance]);
   // What is in sight may be another after any draw.
   useEffect(() => {
     look.current?.();

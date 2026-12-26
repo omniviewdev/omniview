@@ -3,7 +3,8 @@ import type { VirtualRow } from '../../table/useVirtualRows';
 import reveal from '../../shared/reveal.module.css';
 import bars from '../../shared/placeholder.module.css';
 import styles from './DataTable.module.css';
-import { Row, type Pins } from './Row';
+import { LoadingRow, Row, type Pins } from './Row';
+import type { NestEntry } from './useNestRows';
 import type { DataTableColumn, DataTableRowButtons, DataTableSelection } from './types';
 import type { SortedRow } from './useRowModel';
 
@@ -39,6 +40,10 @@ type BodyProps<TRow> = {
   readonly span: number;
   /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
   readonly placeholder: boolean;
+  /** The lines of a nested table, those of `rows`, with what each says of its place. */
+  readonly nest: ReadonlyArray<NestEntry<TRow>> | undefined;
+  /** The column that draws a nested table's chevron and indent; -1 in a flat one. */
+  readonly identity: number;
   /** The table's one click handler. */
   readonly onClick: MouseEventHandler<HTMLTableSectionElement>;
 };
@@ -47,7 +52,7 @@ type BodyProps<TRow> = {
  * The rows in the window, in normal flow between two spacer rows that stand for the rows above and below it (plan 3.3 item 2; the
  * layout the measurement chose, `docs/ui-next/baseline/`). The body has one click handler for all rows.
  */
-export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, menuLabel, sharesMenu, buttons, groupStart, span, placeholder, onClick }: BodyProps<TRow>) {
+export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, menuLabel, sharesMenu, buttons, groupStart, span, placeholder, nest, identity, onClick }: BodyProps<TRow>) {
   const first = items?.[0];
   const last = items?.at(-1);
   const above = first === undefined ? 0 : first.start;
@@ -70,6 +75,9 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
     );
   }
 
+  // Keys are unique in a tree by contract; two that are not, under different parents, must still be two rows.
+  const taken = nest === undefined ? undefined : new Set<string>();
+
   return (
     <tbody onClick={onClick}>
       {above > 0 ? <Spacer height={above} span={span} /> : null}
@@ -80,9 +88,30 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
           return null;
         }
 
+        const line = nest?.[index];
+        let key = row.id;
+        if (taken !== undefined) {
+          while (taken.has(key)) {
+            key += '\u0000';
+          }
+
+          taken.add(key);
+        }
+
+        if (line?.loading === true) {
+          return (
+            <LoadingRow key={key} index={index} level={line.level} identity={identity} columns={columns} pins={pins} selects={selection !== undefined} menu={menuLabel !== undefined && !sharesMenu} />
+          );
+        }
+
         return (
           <Row
-            key={row.id}
+            key={key}
+            level={line?.level}
+            setSize={line?.setSize}
+            position={line?.position}
+            expanded={line?.expandable === true ? line.expanded : undefined}
+            identity={identity}
             row={row.original}
             index={index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}

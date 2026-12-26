@@ -778,7 +778,7 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		confirmation.Label = action.Request.ExpectedDescriptor.Label
 	}
 	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
-		counting, stop := countingContext(ctx)
+		counting, stop := dialogCountingContext(ctx)
 		defer stop()
 		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
 		confirmation.DependentCounts = &evidence.Counts
@@ -961,16 +961,6 @@ func (a *batchApproval) check(ctx context.Context) error {
 		return err
 	}
 	return recheckActionPolicy(ctx)
-}
-
-// renew gives a question that is asked again the time of a fresh one, for its answer and the read after it: it is not charged what the person took before.
-func (a *batchApproval) renew() {
-	ctx, stop := context.WithTimeout(a.pending.ctx, confirmationTimeout)
-	cleanup := a.cleanup
-	a.ctx, a.cleanup = askingAbout(ctx, a.parent), func() {
-		stop()
-		cleanup()
-	}
 }
 
 // commit must follow a recheck of the whole set. Parent task cancellation

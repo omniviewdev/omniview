@@ -1,6 +1,4 @@
 import { useRef, useSyncExternalStore } from 'react';
-import { isWide } from '../activity/notice/model';
-import { RunNoticeView } from '../activity/notice/RunNoticeView';
 import { useNotices } from './context';
 import { LiveRegions } from './LiveRegions';
 import { Toast } from './Toast';
@@ -8,11 +6,6 @@ import styles from './Toasts.module.css';
 import { usePlacement } from './usePlacement';
 import { useStack } from './useStack';
 import { useStill } from './useStill';
-
-const never = () => () => undefined;
-const nothing = () => undefined;
-/** The notice of runs, among the toasts of the store. */
-const RUNS = 'runs';
 
 /**
  * The toast layer of a window (ch16 S76 to S79, O6; the mock's `#feedback` and `.notify-host`): the stack the model composed (at most three, the summary toast on top when records do not fit, newest at the bottom), drawn
@@ -27,20 +20,18 @@ const RUNS = 'runs';
  * a box of its own (`--_right`, `--_bottom` and `--_w`, physical pixels from the window's right and bottom edges, and its width), or `yield` while it has no room anywhere, when it is hidden and inert and is not a stop of F6. Home has no `data-place`.
  */
 export function Toasts() {
-  const { store, announcer, runs } = useNotices();
-  const { items, suspended } = useSyncExternalStore(store.subscribe, store.selectors.toasts);
-  const told = useSyncExternalStore(runs?.subscribe ?? never, runs?.getSnapshot ?? nothing);
-  const notice = suspended ? undefined : told;
-  const count = items.length + (notice === undefined ? 0 : 1);
+  const { store, announcer } = useNotices();
+  const { items } = useSyncExternalStore(store.subscribe, store.selectors.toasts);
+  const count = items.length;
   const layer = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const events = useStack(layer, store, count);
-  const still = useStill(layer, [...items.map(({ key }) => key), ...(notice === undefined ? [] : [RUNS])]);
-  const place = usePlacement(layer, host, items, notice, announcer.announce, store, events.giveBack);
+  const still = useStill(layer, items.map(({ key }) => key));
+  const place = usePlacement(layer, host, items, announcer.announce, store, events.giveBack);
   const moved = place.mode === 'moved' ? place : undefined;
   return (
     <>
-      <div ref={layer} className={styles.layer} data-notices-part="layer" data-wide={notice !== undefined && isWide(notice) ? '' : undefined} aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={(event) => {
+      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={(event) => {
         events.onPointerOut(event);
         still.onPointerOut(event);
       }} onPointerDownCapture={still.onPointerDown} onClickCapture={still.onClick} onFocus={events.onFocus} onBlur={events.onBlur}>
@@ -59,7 +50,6 @@ export function Toasts() {
             {items.map((item, index) => (
               <Toast key={item.key} item={item} first={index === 0} late={still.late.has(item.key)} />
             ))}
-            {notice === undefined || runs === undefined ? null : <RunNoticeView notice={notice} first={items.length === 0} late={still.late.has(RUNS)} actions={runs} />}
           </div>
         )}
       </div>

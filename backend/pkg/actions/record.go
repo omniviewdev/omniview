@@ -116,9 +116,6 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		// The runs of a grant leave the last of the plugin's active tasks to the person, and are refused with the limit class, not as a failure of the provider.
 		grantID, _, _ = caller.Principal().Grant()
 		started, err = r.service.BeginAutomationTask(owner, spec, grantID, origin)
-		if errors.Is(err, hostactivity.ErrLimit) {
-			err = tooManyActions()
-		}
 	case origin != nil:
 		return nil, unattributedOrigin()
 	default:
@@ -128,7 +125,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, retryUnavailable()
 	}
 	if err != nil {
-		return nil, err
+		return nil, notBegun(err)
 	}
 	if lent != nil {
 		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
@@ -240,7 +237,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	}
 	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, notBegun(err)
 	}
 	r.service.StartedIn(started.ID, caller.Principal())
 	if d := requests[0].ExpectedDescriptor; d != nil && d.Cancellation == sdkaction.CancellationDetach {

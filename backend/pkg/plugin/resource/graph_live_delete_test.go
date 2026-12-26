@@ -317,30 +317,6 @@ func TestDeleteReviewListsNothingOfAHolderThatWasReplacedWhileTheGraphWasRead(t 
 	assert.Empty(t, evidence.Dependents, "the members of the replacement are not listed as the dependents of the resource that was selected")
 }
 
-// The review lists sixteen dependents. A dependent past them that was not there before must still make the next review differ.
-func TestDeleteReviewKnowsWhatItDoesNotList(t *testing.T) {
-	members := func(last string) actions.DeleteEvidence {
-		provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
-		provider.GetRelationshipsFunc = ownedByName
-		evidence, err := reviewOf(t, provider, nil, func(open scriptedSourceOpen) {
-			names := append(numbered("member-", deleteEvidenceItems+3), last)
-			observations := make([]resourcev2.SourceObservation, len(names))
-			for i, name := range names {
-				observations[i] = resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, name, "holder"))}
-			}
-			polledSnapshot(open, resourcev2.EnumerationExhausted, observations...)
-		})
-		require.NoError(t, err)
-		require.Len(t, evidence.Dependents, deleteEvidenceItems)
-		return evidence
-	}
-
-	before, after := members("zz-first"), members("zz-second")
-
-	before.Dependents, after.Dependents = nil, nil
-	require.NotEqual(t, before, after)
-}
-
 // The root is read again once the dependents are listed. What that read says of the object replaces what the first one said.
 func TestDeleteReviewTakesTheObjectFromItsLastRead(t *testing.T) {
 	facts := func(present bool) *resourcev2.DerivedFacts {
@@ -399,7 +375,7 @@ func TestDeleteReviewSaysThatItsSecondReadFailed(t *testing.T) {
 	}, threeOwned(t))
 
 	require.NoError(t, err)
-	require.True(t, evidence.RecheckFailed)
-	require.True(t, evidence.DependentsUnread)
+	require.True(t, evidence.Limited)
+	require.Empty(t, evidence.Dependents)
 	require.False(t, evidence.Unrecorded, "the first read gave the record")
 }

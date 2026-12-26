@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityBinding } from './ActivityIndicator';
 import { activity } from './activity';
 import { installPopover, teardown } from './notices/testing';
@@ -42,8 +42,10 @@ function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.
   const control = createActivityFeed({
     askStop,
     cancel,
-    markRead: async (id) => {
-      change(id, { read: true });
+    markRead: async (ids) => {
+      ids.forEach((id) => {
+        change(id, { read: true });
+      });
     },
     clear: async (id) => {
       if (!keep) {
@@ -181,13 +183,12 @@ describe('Stop', () => {
 });
 
 describe('a failed operation', () => {
-  it('is counted until the list was opened, stays in it, and opens its object', async () => {
+  it('is counted until its object was opened, and stays in the list', async () => {
     const user = userEvent.setup();
     const { open } = mount([record('web', 'failed'), record('api', 'running')]);
     expect(trigger()).toHaveAccessibleName(/^Operations: Restart web north failed \d\d:\d\d, 1 running$/);
     expect(trigger()).toHaveAccessibleDescription('Image not found');
     await user.click(trigger());
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
     expect(list().getAllByRole('listitem').map((row) => row.getAttribute('data-activity'))).toEqual(['api', 'web']);
     expect(list().getByRole('button', { name: /^Restart web, north \/ z,/ })).toHaveTextContent('north / z');
     await user.click(list().getByRole('button', { name: /^Restart web/ }));
@@ -196,19 +197,6 @@ describe('a failed operation', () => {
     expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
     await user.click(trigger());
     expect(list().getByRole('button', { name: 'Clear Restart web' })).toBeInTheDocument();
-  });
-
-  it('that comes while the list is open is counted until the list closes', async () => {
-    const user = userEvent.setup();
-    const { push } = mount([record('web', 'failed')]);
-    await user.click(trigger());
-    expect(trigger()).toHaveAccessibleName('Operations');
-    act(() => {
-      push([record('api', 'failed'), record('web', 'failed', { visibility: { read: true } })]);
-    });
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api north failed/);
-    await user.keyboard('{Escape}');
-    expect(trigger()).toHaveAccessibleName('Operations');
   });
 
   it('leaves the bar when it is cleared, stays in the open list, and comes back with Undo on the button that has the focus', async () => {
@@ -275,7 +263,7 @@ describe('a failed operation', () => {
     const { clearFailed } = mount([record('web', 'failed'), record('api', 'failed')], false);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
-    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2);
+    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2, 'clear');
     expect(list().getByRole('button', { name: 'Clear 2' })).toBeInTheDocument();
   });
 });
@@ -332,6 +320,108 @@ it('lists eight of 300 and leads to the tool for the rest', async () => {
 });
 
 // Last: the window keeps what its own work came to for as long as it lives.
+const ROW = 40;
+/** The list is `rows` rows high, as its style makes it five. jsdom measures nothing. */
+const measure = (rows = 5) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+  const region = this.closest('ul');
+  return this.tagName === 'LI' && region !== null
+    ? new DOMRect(0, 300 + ([...region.children].indexOf(this) * ROW) - region.scrollTop, 100, ROW)
+    : new DOMRect(0, 300, 100, rows * ROW);
+});
+const failed = (count: number) => Array.from({ length: count }, (_, index) => record(`r${String(index)}`, 'failed', { finishedAt: new Date(Date.now() - (index * 1000)).toISOString() }));
+const wait = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+const front = (isInFront: boolean) => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(isInFront);
+  fireEvent(window, new Event(isInFront ? 'focus' : 'blur'));
+};
+
+describe('what the list has shown', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    measure();
+    front(true);
+  });
+
+  it('is read after a second in sight, and no row below it is', () => {
+    mount(failed(40));
+    fireEvent.click(trigger());
+    expect(list().getAllByRole('listitem')).toHaveLength(8);
+    wait(999);
+    expect(trigger()).toHaveTextContent('40 failed');
+    wait(1);
+    expect(trigger()).toHaveTextContent('35 failed');
+    wait(10_000);
+    expect(trigger()).toHaveTextContent('35 failed');
+
+    const region = list().getByRole('list');
+    region.scrollTop = 3 * ROW;
+    fireEvent.scroll(region);
+    wait(1000);
+    expect(trigger()).toHaveTextContent('32 failed');
+  });
+
+  it('leaves a stalled run in the bar, however long it was in sight, and its end unread', () => {
+    const stalled = { ...record('web', 'running'), run: { revision: 1, blocked: true, stalled: true } };
+    const { push } = mount([stalled]);
+    fireEvent.click(trigger());
+    wait(10_000);
+    expect(trigger()).toHaveTextContent('stalled');
+    fireEvent.click(trigger());
+    act(() => {
+      push([record('web', 'failed', { finishedAt: new Date().toISOString() })]);
+    });
+    expect(trigger()).toHaveAccessibleName(/failed/u);
+  });
+
+  it('is not read by a look of less than a second, nor by several of them', () => {
+    mount(failed(1));
+    for (let look = 0; look < 3; look += 1) {
+      fireEvent.click(trigger());
+      wait(600);
+      fireEvent.click(trigger());
+      wait(600);
+    }
+
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart r0 north failed/);
+  });
+
+  it('is not read in a window that is not in front', () => {
+    mount(failed(1));
+    fireEvent.click(trigger());
+    wait(600);
+    front(false);
+    wait(10_000);
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart r0 north failed/);
+    front(true);
+    wait(999);
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart r0 north failed/);
+    wait(1);
+    expect(trigger()).toHaveAccessibleName('Operations');
+  });
+
+  it('counts one that came while it was open, until that was in sight for its own second', () => {
+    const before = failed(5);
+    const { push } = mount(before);
+    fireEvent.click(trigger());
+    wait(1000);
+    act(() => {
+      push([record('late', 'failed'), ...before.map((row) => ({ ...row, visibility: { read: true } }))]);
+    });
+    wait(5000);
+    expect(trigger()).toHaveAccessibleName(/^Operations: Restart late north failed/);
+    const region = list().getByRole('list');
+    region.scrollTop = ROW;
+    fireEvent.scroll(region);
+    wait(1000);
+    expect(trigger()).toHaveAccessibleName('Operations');
+  });
+});
+
 it('keeps this window\'s work visible through its end, ticking only while running details are on screen', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance', 'Date'] });
   installPopover();
@@ -359,4 +449,23 @@ it('keeps this window\'s work visible through its end, ticking only while runnin
   expect(list().getByRole('listitem')).toHaveTextContent(/Failed.*Scanning · 2 of 8 · Connection timed out/);
   fireEvent.click(list().getByRole('button', { name: 'Clear Read records' }));
   expect(trigger()).toHaveAccessibleName('Operations');
+});
+
+// This window's own work outlives a test, so this one is the last of the file.
+it('reads the failures of this window\'s own work by the same rule', () => {
+  vi.useFakeTimers();
+  measure();
+  front(true);
+  mount([]);
+  act(() => {
+    for (let index = 0; index < 7; index += 1) {
+      activity.start(`Read ${String(index)}`, `key-${String(index)}`).finish('failed');
+    }
+  });
+  fireEvent.click(trigger());
+  const below = list().getAllByRole('listitem').slice(5);
+  expect(trigger()).toHaveTextContent('7 failed');
+  wait(1000);
+  expect(trigger()).toHaveTextContent(`${String(below.length)} failed`);
+  expect(below.length).toBeLessThan(7);
 });

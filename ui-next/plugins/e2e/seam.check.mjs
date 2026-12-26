@@ -5515,7 +5515,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const told = () => frames.filter((frame) => frame.name === 'plugin/unloaded').map((frame) => frame.data);
   // The calls the page makes of the host that this scenario counts, with the status the host answered each: a call is `POST /wails/runtime` with the id of the method (a binding) or its name (the runtime's own client).
   const counted = new Map();
-  for (const [service, method] of [[RESOURCE_SERVICE, 'ConnectConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'SetPresentation']]) {
+  for (const [service, method] of [[RESOURCE_SERVICE, 'ConnectConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'MarkRead']]) {
     counted.set(methodIdOf(service, method), method);
     counted.set(`${service}.${method}`, method);
   }
@@ -5812,7 +5812,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread failure', text: 'Operations', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
           assert.equal((await recordOf('Rolling out the release'))?.visibility.read, false, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the host holds the record unread)`);
-          assert.equal(called('SetPresentation').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
+          assert.equal(called('MarkRead').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
         },
       ],
     );
@@ -5827,7 +5827,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           const failed = await recordOf('Rolling out the release');
           assert.deepEqual(await tabSays('operations'), nothing, `${engine}: the Operations tool clears the dot once it has shown the failure (the tab)`);
           assert.equal(failed?.visibility.read, true, `${engine}: the Operations tool clears the dot once it has shown the failure (the host holds the record read)`);
-          assert.deepEqual(called('SetPresentation').map((call) => call.args), [[{ id: failed?.id, read: true }]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
+          assert.deepEqual(called('MarkRead').map((call) => call.args), [[[failed?.id]]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
           assert.deepEqual((await operationRows()).map((row) => [row.title, row.state]), [['Rolling out the release', 'Failed'], ['Reindexing the catalogue', 'Succeeded']], `${engine}: the Operations tool clears the dot once it has shown the failure (and the rows stay)`);
         },
       ],
@@ -6482,6 +6482,8 @@ async function checkToasts(page, base, engine) {
       window.__fixtureDetail = { failure: name, runs: [] };
     }, failure);
   const runs = () => page.evaluate(() => window.__fixtureDetail.runs.length);
+  /** A toast that has just come to where another stood takes no press for half a second (`useStill`): the press may have been for the other. */
+  const stands = () => page.waitForTimeout(600);
   const noToast = () => page.waitForFunction(() => document.querySelectorAll('[data-notices-part="layer"] [data-notices-part="toast"]').length === 0);
 
   assert.equal(await layer.count(), 1, `${engine}: the toast layer is always there`);
@@ -6534,11 +6536,13 @@ async function checkToasts(page, base, engine) {
   await press();
   const second = layer.getByRole('alert', { name: 'Error: Timed out 2 times' });
   await second.waitFor({ timeout: 10_000 });
+  await stands();
   await second.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.waitForFunction(() => window.__fixtureDetail.runs.length === 2);
   await layer.getByRole('alert', { name: 'Error: Timed out 3 times' }).waitFor({ timeout: 10_000 });
   assert.equal(await toasts.count(), 1, `${engine}: the second and the third failure are counts on the one toast`);
   assert.equal(await runs(), 2, `${engine}: Retry asked the command again, once`);
+  await stands();
   await toasts.first().getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 
@@ -6550,6 +6554,7 @@ async function checkToasts(page, base, engine) {
   assert.match(await generic.innerText(), /The operation could not be completed\./, `${engine}: a generic failure says the generic sentence`);
   const everything = await page.evaluate(() => `${document.body.innerText}\n${document.body.textContent}\n${document.documentElement.outerHTML}`);
   for (const secret of ['hunter2', 'ECONNREFUSED', '10.0.0.5']) assert.equal(everything.includes(secret), false, `${engine}: ${secret} is nowhere in the document`);
+  await stands();
   await generic.getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 

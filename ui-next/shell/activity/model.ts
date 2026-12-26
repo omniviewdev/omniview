@@ -1,8 +1,9 @@
 import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
 import { failureText } from '../core/failure';
-import type { RecentActivity, RunningActivity, WindowActivity } from '../activity';
+import { activity, type RecentActivity, type RunningActivity, type WindowActivity } from '../activity';
 import { HOST_SOURCE } from '../panel/activity';
 import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operations/types';
+import type { Seeable } from './useSeen';
 import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, UNANSWERED_FACE, UNFOLLOWED_FACE, type StateFace } from '../panel/operations/words';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
@@ -25,6 +26,17 @@ export const SUCCESS_SHOWN_MS = 10 * 60_000;
 /** An id of this window's own work, which the activity service does not know. */
 const WINDOW_ID = 'window:';
 export const windowWorkOf = (row: Operation): number | undefined => (row.id.startsWith(WINDOW_ID) ? Number(row.id.slice(WINDOW_ID.length)) : undefined);
+
+/** What failed of this window's own work and nobody has seen. */
+export const OWN_WORK: Seeable = {
+  getSnapshot: () => {
+    const ids = activity.getSnapshot().recent.filter((work) => work.outcome === 'failed' && !work.dealt && !work.seen).map((work) => `${WINDOW_ID}${String(work.id)}`);
+    return { rows: ids.map((id) => ({ id })), unread: { ids } };
+  },
+  markRead: (ids) => {
+    activity.see(new Set(ids.map((id) => Number(id.slice(WINDOW_ID.length)))));
+  },
+};
 
 function stepOf({ stage, completed, total }: RunningActivity): string {
   const count = completed === undefined ? '' : total === undefined ? `${formatUnit(completed, 'count')} completed` : `${formatUnit(completed, 'count')} of ${formatUnit(total, 'count')}`;
@@ -123,6 +135,9 @@ export const listed = (all: Tally): readonly Operation[] => [...WORST_FIRST.flat
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;
 
+/** Whether something of it was run. A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened. */
+export const hasRun = ({ batch }: Operation): boolean => batch?.kind !== 'parent' || batch.states.skipped + batch.states.cancelled < batch.total;
+
 /** How many rows a list opens with, and how many of what begins later come into it. */
 const SHOWN = 8;
 /** How many later failures come into it. */
@@ -176,7 +191,7 @@ export function hold(all: Tally, before?: Held, wanted: ReadonlySet<string> = ne
 }
 
 /** The rows of a class that the bar counts: a failure is counted until a person has seen it, and stays in the list until it is dealt with. */
-export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] => (kind === 'failed' || kind === 'unknown' ? all[kind].filter((row) => row.unread !== undefined) : all[kind]);
+export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] => (kind === 'failed' || kind === 'unknown' ? all[kind].filter((row) => row.unread !== undefined && hasRun(row)) : all[kind]);
 
 export const countOf = (all: Tally, kind: ActivityClass): number => counted(all, kind).length + (kind === 'running' ? all.unlisted : 0);
 
@@ -368,10 +383,18 @@ export function reachedOf(row: Operation): string | undefined {
   }
 
   const { total, states } = row.batch;
-  const told = (['succeeded', 'failed', 'unknown'] as const).filter((state) => states[state] > 0);
+  if (row.state === 'cancelled') {
+    const active = states.running + states.starting + states.paused;
+    return `${String(states.succeeded)} of ${String(total)} done${active > 0 ? `, ${String(active)} running` : ''}`;
+  }
+
+  const told = (['failed', 'unknown', 'succeeded'] as const).filter((state) => states[state] > 0);
   const rest = total - told.reduce((sum, state) => sum + states[state], 0);
   return [...told.map((state) => `${String(states[state])} ${state}`), ...(rest > 0 ? [`${String(rest)} left`] : [])].join(', ');
 }
+
+/** What a row says of how its run stands or ended. */
+export const whyOf = (row: Operation): string | undefined => (row.state === 'cancelled' && isParent(row.batch) ? reachedOf(row) : row.message);
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const two = (value: number): string => String(value).padStart(2, '0');

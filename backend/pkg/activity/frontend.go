@@ -37,6 +37,9 @@ const QuestionDeclined = "The request was not approved."
 // StoppedByPerson is why a run ended that a person stopped.
 const StoppedByPerson = "Stopped by you."
 
+// StopRequested is the cancellation of a run that somebody asked to stop and that has not ended.
+const StopRequested = cancellationRequested
+
 // WorkGoesOn is what a run says at its end that a person only stopped following.
 const WorkGoesOn = "What it started goes on."
 
@@ -107,6 +110,11 @@ type Record struct {
 	Asking bool `json:"asking,omitempty"`
 	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
 	AnsweredAt string `json:"answeredAt,omitempty"`
+	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
+	Count int `json:"count,omitempty"`
+	// ByHost says that the host itself told it, and not the process or a page of a plugin. A page names no plugin, so a record without one is not
+	// the host's for that. It is for the host's own readers and is sent to nobody.
+	ByHost bool `json:"-"`
 }
 
 type Snapshot struct {
@@ -467,6 +475,14 @@ func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPr
 	return f.Service.setPresentationFor(request, f.viewPrincipal(ctx))
 }
 
+// MarkRead keeps that a person has seen records, for every window.
+func (f *FrontendService) MarkRead(ctx context.Context, ids []string) error {
+	if _, err := f.caller(ctx); err != nil {
+		return err
+	}
+	return f.Service.markRead(ids)
+}
+
 func (f *FrontendService) ClearHistory(ctx context.Context) error {
 	if _, err := f.caller(ctx); err != nil {
 		return err
@@ -552,13 +568,23 @@ func (f *FrontendService) AskStop(ctx context.Context, id string) (StopQuestion,
 }
 
 // StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
-// question that the host holds it stops nothing.
+// question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
 func (f *FrontendService) StopRun(ctx context.Context, id, question string) (StopAnswer, error) {
-	none := StopAnswer{Record: nil, Question: nil}
 	if _, err := f.caller(ctx); err != nil {
-		return none, err
+		return StopAnswer{Record: nil, Question: nil}, err
 	}
 	windows, principal := f.authenticatedWindow(ctx)
+	answer, err := f.stopRun(ctx, windows, principal, id, question)
+	if err != nil {
+		if record, ok := f.Service.ended(id, principal); ok {
+			return StopAnswer{Record: &record, Question: nil}, nil
+		}
+	}
+	return answer, err
+}
+
+func (f *FrontendService) stopRun(ctx context.Context, windows invocation.AuthenticatedWindows, principal invocation.Principal, id, question string) (StopAnswer, error) {
+	none := StopAnswer{Record: nil, Question: nil}
 	current := func() bool { return windows.CallerCurrent(ctx, principal) }
 	record, by, err := f.Service.stoppable(id, principal, current)
 	if err != nil || f.Stops == nil || question == "" {

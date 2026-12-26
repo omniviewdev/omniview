@@ -66,6 +66,13 @@ export function Heartbeat(id: string): $CancellablePromise<void> {
     return $Call.ByID(2283730775, id);
 }
 
+/**
+ * MarkRead keeps that a person has seen records, for every window.
+ */
+export function MarkRead(ids: string[]): $CancellablePromise<void> {
+    return $Call.ByID(1789148148, ids);
+}
+
 export function PublishMessage(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(3135180127, sessionID, encoded).then(($result: any) => {
         return $$createType2($result);
@@ -127,7 +134,7 @@ export function Snapshot(): $CancellablePromise<$models.Snapshot> {
 
 /**
  * StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
- * question that the host holds it stops nothing.
+ * question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
  */
 export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
     return $Call.ByID(459196426, id, question).then(($result: any) => {

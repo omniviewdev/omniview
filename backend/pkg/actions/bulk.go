@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -76,8 +77,14 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	var evidence []TargetEvidence
-	if asksDependents(admitted, first.ExpectedDescriptor) {
-		counting, stop := countingContext(admitted)
+	// Nothing is counted for a yes that stands: the count is a courtesy of a question, and none follows.
+	stamp := stampKey(pin.key.stamp)
+	if asksDependents(admitted, first.ExpectedDescriptor) && !h.batchYesStands(admitted, stamp, first.ExpectedDescriptor) {
+		count := countingContext
+		if hasDialog(admitted) {
+			count = dialogCountingContext
+		}
+		counting, stop := count(admitted)
 		targets := make([]DependentTarget, len(requests))
 		for i := range requests {
 			targets[i] = DependentTarget{Route: requests[i].Route, Reference: requests[i].Reference}
@@ -91,7 +98,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	}
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
 	if hasDialog(admitted) {
-		if admitted, err = h.askBatchInDialog(admitted, stampKey(pin.key.stamp), first.ExpectedDescriptor, confirmation, evidence); err != nil {
+		if admitted, err = h.askBatchInDialog(admitted, stamp, first.ExpectedDescriptor, confirmation, evidence); err != nil {
 			return sdkactivity.Record{}, err
 		}
 	}
@@ -332,6 +339,17 @@ func (p bulkPreparation) discard() {
 	}
 }
 
+// yesIsFor reports whether the call's yes is to this declaration on this connection, as its question was about.
+func yesIsFor(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
+	asked, _ := ctx.Value(askedStampKey{}).(string)
+	return approvedFor(ctx, descriptor) && (asked == "" || asked == stamp)
+}
+
+// batchYesStands reports whether a batch came with a yes that no rail takes back: no question follows it.
+func (h *Hub) batchYesStands(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
+	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && yesIsFor(ctx, stamp, descriptor)
+}
+
 // askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
 // apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
 func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
@@ -339,9 +357,7 @@ func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sd
 	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
 		return apart, nil
 	}
-	// A yes is to the declaration and the connection its question was about.
-	asked, _ := ctx.Value(askedStampKey{}).(string)
-	if !approvedFor(ctx, descriptor) || asked != "" && asked != stamp {
+	if !yesIsFor(ctx, stamp, descriptor) {
 		if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
 			slot.stamp = stamp
 		}
@@ -735,9 +751,12 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
+	byPerson := stoppedByPerson(parent)
 	switch {
-	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.goesOn == 0:
+	case t.unknown > 0 && t.failed+t.denied == 0 && (byPerson || t.succeeded+t.goesOn == 0):
 		event = sdkaction.EventUnknown
+	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
+		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
 	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
@@ -750,6 +769,11 @@ func (t batchTally) finish(parent Recording, title string) {
 		Sequence: batchTerminalSequence, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: &presentation},
 		Terminal: true, ResultUnavailable: false,
 	})
+}
+
+// stoppedByPerson says whether a person asked to stop the batch, which only a window can.
+func stoppedByPerson(parent Recording) bool {
+	return parent.Current().Task.Cancellation == hostactivity.StopRequested
 }
 
 func markBatchSkipped(child Recording) {

@@ -36,7 +36,7 @@ const NOW = T0 + 30_000;
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
 function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
-  const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
+  const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
   const failures: CancelFailure[] = [];
@@ -281,10 +281,10 @@ describe('a run that ended badly', () => {
   it('says what was done before it was stopped', async () => {
     const child = (id: string, state: TaskState): ActivityRecordLike => ({ ...task(id, { title: id, state }), parentId: 'p', batchChild: true });
     const { user } = mount([{ ...task('p', { title: 'Move 5', state: 'cancelled' }), batchSize: 5 }, child('m1', 'succeeded'), child('m2', 'succeeded'), child('m3', 'succeeded'), child('m4', 'cancelled'), task('one', { title: 'Copy', state: 'cancelled', progress: units('3', '5', 'files') })]);
-    expect(cell('Move 5', 'progress')).toHaveTextContent('3 succeeded, 2 left');
+    expect(cell('Move 5', 'progress')).toHaveTextContent('3 of 5 done');
     expect(cell('Copy', 'progress')).toHaveTextContent('3 of 5 files');
     await user.click(screen.getByRole('button', { name: 'Move 5' }));
-    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 succeeded, 2 left');
+    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 of 5 done');
   });
 });
 
@@ -410,6 +410,36 @@ describe('a person in the list', () => {
     await user.click(screen.getByRole('button', { name: '1 new' }));
     expect(titles()).toEqual(['new', 'a', 'c', 'b']);
     expect(document.activeElement).toHaveAttribute('data-run', 'new');
+  });
+
+  it('keeps the rows still through a blur to nothing, and puts them in order a task later unless the focus is back', () => {
+    vi.useFakeTimers();
+    try {
+      const { push } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+      const row = screen.getByRole('button', { name: 'b' });
+      act(() => {
+        row.focus();
+      });
+      push([run('new', 'running', 9), run('a', 'running', 3), run('b', 'failed', 2)]);
+      act(() => {
+        row.blur();
+      });
+      expect(titles(), 'no row moves in the blur').toEqual(['a', 'b']);
+      act(() => {
+        row.focus();
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['a', 'b']);
+      act(() => {
+        row.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['new', 'a', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sees the list in its order again when the pointer has left', async () => {
@@ -860,7 +890,7 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
   it('asks the feed for those ids, through the model', () => {
     const { feedRead } = mount([task('a', { state: 'failed', at: 0 }), task('b', { state: 'failed', at: 1 })]);
     advance(1000);
-    expect(feedRead.mock.calls).toEqual([['b'], ['a']]);
+    expect(feedRead.mock.calls).toEqual([[['b', 'a']]]);
   });
 
   it('gives a new failed attempt its own second even though the same operation row remains', () => {
@@ -871,7 +901,7 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     advance(999);
     expect(feedRead).not.toHaveBeenCalled();
     advance(1);
-    expect(feedRead).toHaveBeenCalledExactlyOnceWith('second');
+    expect(feedRead).toHaveBeenCalledExactlyOnceWith(['second']);
   });
 
   it('arms nothing while nothing is unread: running work is never unread, and what finished well needs no look', () => {

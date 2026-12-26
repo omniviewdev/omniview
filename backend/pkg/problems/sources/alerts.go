@@ -3,8 +3,8 @@ package sources
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -13,7 +13,9 @@ const AlertsSource = "alerts"
 
 const (
 	// hostName is what a row of the host's own work is from.
-	hostName     = "Omniview"
+	hostName = "Omniview"
+	// noName is what a row of a plugin's page is from: the page names no plugin.
+	noName       = "Unknown plugin"
 	notConfirmed = "Not confirmed"
 )
 
@@ -21,7 +23,7 @@ const (
 type AlertsConfig struct {
 	Registry Registry
 	// Records are what the activity service holds.
-	Records        func() []sdkactivity.Record
+	Records        func() []activity.Record
 	PluginName     func(plugin string) string
 	ConnectionName func(plugin, connection string) (string, bool)
 }
@@ -66,9 +68,12 @@ func (a *Alerts) read(context.Context) {
 }
 
 // row is a firing alert in the alert's own words, or one that nothing confirms any more, as a warning that says so.
-func (a *Alerts) row(key string, record *sdkactivity.Record) problems.Record {
+func (a *Alerts) row(key string, record *activity.Record) problems.Record {
 	plugin, connection := record.Source.PluginID, record.Source.ConnectionID
-	name, source := hostName, problems.Subject{} //nolint:exhaustruct // Of nothing.
+	name, source := noName, problems.Subject{} //nolint:exhaustruct // Of nothing.
+	if record.ByHost {
+		name = hostName
+	}
 	var target string
 	if plugin != "" {
 		name = a.config.PluginName(plugin)

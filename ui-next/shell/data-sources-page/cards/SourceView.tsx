@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { GivesStrip } from '../parts/GivesStrip';
@@ -87,7 +87,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
     const dirty = edit !== undefined && differs(datasource, now);
-    const asked = { host: nameOf(hostOf(addressOf(form, now))), signIn: signIn ?? '', milliseconds: 0 };
+    const asked = { host: wholeOf(hostOf(addressOf(form, now))), signIn: signIn ?? '', milliseconds: 0 };
     const keep = (outcome: Tried) => {
       const now = store.getSnapshot().edits.get(source.key);
       if (!dirty) {

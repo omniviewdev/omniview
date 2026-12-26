@@ -112,7 +112,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
@@ -1199,14 +1198,7 @@ func main() {
 	}
 	alerts := problemsources.NewAlerts(problemsources.AlertsConfig{
 		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
-		Records: func() []sdkactivity.Record {
-			held := activityService.Snapshot().Records
-			records := make([]sdkactivity.Record, len(held))
-			for i := range held {
-				records[i] = held[i].Record
-			}
-			return records
-		},
+		Records: func() []activity.Record { return activityService.Snapshot().Records },
 	})
 	defer alerts.Close()
 	activityService.OnAlertsChange(alerts.Changed)

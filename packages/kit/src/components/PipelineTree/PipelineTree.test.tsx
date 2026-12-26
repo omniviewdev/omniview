@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { PipelineTree, type PipelineTreeRow } from './PipelineTree';
 
@@ -116,6 +116,39 @@ describe('PipelineTree', () => {
     });
     expect(screen.getByRole('treeitem', { name: /Build/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('treeitem', { name: /Publish/ }).tabIndex).toBe(0);
+  });
+
+  it('keeps the revealed row through a blur to nothing, and lets it go a task later unless the focus is back', () => {
+    vi.useFakeTimers();
+    try {
+      const show = (selectedId: string) => (
+        <PipelineTree label="Steps" rows={rows} selectedId={selectedId} collapsedIds={['build']} onSelect={() => undefined} onCollapsedIdsChange={() => undefined} />
+      );
+      const { rerender } = render(show('test'));
+      const child = screen.getByRole('treeitem', { selected: true });
+      act(() => {
+        child.focus();
+      });
+      rerender(show('publish'));
+      act(() => {
+        child.blur();
+      });
+      expect(child.isConnected, 'the row outlives the blur').toBe(true);
+      act(() => {
+        child.focus();
+        vi.runAllTimers();
+      });
+      expect(document.activeElement).toBe(child);
+      act(() => {
+        child.blur();
+      });
+      act(() => {
+        vi.runAllTimers();
+      });
+      expect(child.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts changed issues below nested folds and reveals only ancestors, not a selected parent', () => {

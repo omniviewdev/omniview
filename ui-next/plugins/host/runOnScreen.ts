@@ -7,8 +7,6 @@ export type OnScreen = {
   /** The dialog of an action that is open. */
   readonly dialog: () => ActionDialog | null;
   readonly records: ActivityFeed['getSnapshot'];
-  /** Whether a notice of its own says how the run ended. */
-  readonly told: (id: string) => boolean;
 };
 
 /** Whether the open dialog says how this run failed. A dialog knows its action and not its record. */
@@ -25,12 +23,12 @@ function isFailureOf(dialog: ActionDialog | null, record: ActivityRecordLike | u
     (target.reference === undefined ? resource === undefined : resource !== undefined && addressKey(resource.reference.address) === addressKey(target.reference.address));
 }
 
-/** Whether what is on screen in this window says how a run ended, beside its row: its own notice, the open dialog of its failure, or its form sent back. The page of what it ran on says nothing of it. */
-export function runOnScreen({ dialog, records, told }: OnScreen, row: Operation): boolean {
+/** Whether what is on screen in this window says how a run ended, beside its row: the open dialog of its failure, or its form sent back. The page of what it ran on says nothing of it. */
+export function runOnScreen({ dialog, records }: OnScreen, row: Operation): boolean {
   if (document.visibilityState === 'hidden') {
     return false;
   }
 
   const id = row.attempt?.id ?? row.id;
-  return told(id) || isFailureOf(dialog(), records().find((record) => record.id === id));
+  return isFailureOf(dialog(), records().find((record) => record.id === id));
 }

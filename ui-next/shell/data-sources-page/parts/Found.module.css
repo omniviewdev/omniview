@@ -1,0 +1,71 @@
+@layer ov.shell {
+  .found {
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+    background: var(--ov-bg-inline);
+  }
+
+  .head,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-block-size: 40px;
+    padding-inline: var(--ov-spacing-12);
+  }
+
+  .title {
+    flex: 1 1 auto;
+    margin: 0;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-20);
+  }
+
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    min-block-size: 44px;
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .words {
+    display: grid;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .words > * {
+    overflow-wrap: anywhere;
+  }
+
+  .words > small {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ov-spacing-4) var(--ov-spacing-16);
+    margin: 0;
+  }
+
+  .facts > dt {
+    color: var(--ov-fg-muted);
+  }
+
+  .facts > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+}

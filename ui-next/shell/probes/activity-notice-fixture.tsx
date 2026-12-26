@@ -1,11 +1,11 @@
-// The notice of runs (../activity/notice) in the real shell, over invented runs: the toast layer, the status bar, the panel and the models are the product's. When a notice appears and goes is not wired here: each scene is one state.
+// The toasts of runs (../activity/notice) in the real shell, over invented runs: the toast layer, the status bar, the panel and the models are the product's. Each scene is one state: its runs ended, or ask, once the page is there.
 //   ?scene=<name>   a key of SCENES      &panel=1   the bottom panel is open
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { DataTable, ThemeProvider, TooltipHost, type DataTableColumn } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type ShellRegistration } from '..';
-import { noticeOf } from '../activity/notice/model';
+import { createRunTeller } from '../activity/notice/source';
 import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../panel/activity';
 import { createOperations, OPERATIONS_TOOL } from '../panel/operations';
 import { OperationsBody } from '../panel/operations/OperationsBody';
@@ -61,7 +61,6 @@ const control = createActivityFeed({ cancel: nothing, markRead: nothing, clear: 
 const NAMES: Readonly<Record<string, string>> = { 'c-1': 'prod-us', 'c-2': 'prod-eu', 'c-3': 'production-europe-west-4-primary' };
 const operations = createOperations({ feed: control.feed, resolve: { plugin: () => ({ id: 'acme', name: 'Acme' }), connection: (_plugin, id) => NAMES[id] } });
 operations.attach();
-control.push(records);
 
 const announcer = createNoticesAnnouncer();
 const centre = createCentre();
@@ -70,15 +69,12 @@ if (scene === 'update') {
   store.notify({ title: 'Omniview 0.38.1 is ready', severity: 'info', initiator: 'system', actions: [{ id: 'restart', label: 'Restart', run: () => undefined }] });
 }
 
-const calls: string[] = [];
-Reflect.set(window, '__calls', calls);
-const notice = noticeOf(operations.getSnapshot().rows);
-const say = (what: string) => () => {
-  calls.push(what);
-};
-
-const told = new Set(notice?.rows.map((row) => row.id));
-const notices = { store, announcer, centre, runs: { getSnapshot: () => notice, told: () => told, subscribe: () => () => undefined, open: say('open'), answer: say('answer'), close: say('close') } };
+const runs = createRunTeller({ operations, notices: store, take: async (ids) => ({ mine: ids, later: [] }), refused: () => undefined, inSight: () => false });
+// Each run was going on when the window came, and has ended since.
+control.push(records.map((record) => (record.finishedAt === undefined ? record : { ...record, finishedAt: undefined, task: { state: 'running', cancellation: 'unsupported' } })));
+runs.attach();
+control.push(records);
+const notices = { store, announcer, centre, runs };
 const tabs = staticTabs([{ title: 'Services', icon: 'box', path: ['Acme', 'prod-us', 'Services'], scope: 'prod-us' }]);
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },

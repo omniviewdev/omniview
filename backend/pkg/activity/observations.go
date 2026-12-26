@@ -143,17 +143,6 @@ func validateNavigationIncarnation(target *resourcev2.ResourceNavigationIntent) 
 	return nil
 }
 
-func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.specLocked(owner, spec, now())
-	if err != nil {
-		return r, err
-	}
-	r.Kind = kindMessage
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, NativeAction: nil})
-}
-
 func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -185,6 +174,11 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		if !newer(req.ObservedAt, v.Record.ObservedAt) {
 			return cloneRecord(v.Record), nil
 		}
+		if v.Record.Alert.State == stateResolved {
+			if err := s.admitRecordsLocked(owner, kindAlert, 1); err != nil {
+				return sdk.Record{}, err
+			}
+		}
 		v = detach(v)
 		v.Owner = owner
 		v.Record.Alert.State = stateFiring
@@ -193,6 +187,9 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		v.Record.Presentation = storedPresentation(req.Presentation)
 		if req.Severity != "" {
 			v.Record.Severity = req.Severity
+		}
+		if err := s.fitOpenLocked(owner, &v); err != nil {
+			return sdk.Record{}, err
 		}
 		return s.commitLocked(v)
 	}
@@ -212,7 +209,11 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		AcknowledgedAt: "",
 		SnoozedUntil:   "",
 	}
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, NativeAction: nil})
+	v := storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, PreImage: nil, NativeAction: nil}
+	if err = s.fitOpenLocked(owner, &v); err != nil {
+		return sdk.Record{}, err
+	}
+	return s.commitLocked(v)
 }
 
 func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.Record, error) {
@@ -315,7 +316,7 @@ func (s *Service) ClearHistory() error {
 		return nil
 	}
 	s.state.Revision++
-	if _, err := s.persistFittedLocked(""); err != nil {
+	if err := s.persistStateLocked(); err != nil {
 		s.state = old
 		return err
 	}
@@ -396,6 +397,18 @@ func (s *Service) stoppable(id string, principal invocation.Principal, current f
 		return Record{}, by, errCancellationUnavailable
 	}
 	return s.viewRecordLocked(v, principal, asReply), by, nil
+}
+
+// ended is the record of a run that has ended, for a window that asked to stop it.
+func (s *Service) ended(id string, principal invocation.Principal) (Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.state.Records[id]
+	if !ok || v.Record.Task == nil || active(v.Record) {
+		var none Record
+		return none, false
+	}
+	return s.viewRecordLocked(v, principal, asReply), true
 }
 
 // whileStoppable is ctx until the run has ended or was asked to stop, by whichever window.
@@ -519,6 +532,7 @@ func (s *Service) retire(owner string) error {
 			pending.stop()
 		}
 	}
+	at := time.Now().UTC() // All of it is lost at once: no member outlives its batch.
 	for id, v := range s.state.Records {
 		if owner != "" && v.Owner != owner {
 			continue
@@ -535,7 +549,7 @@ func (s *Service) retire(owner string) error {
 		default:
 			continue
 		}
-		_, progressErr, err := s.commitObservationEndLocked(v, false, lost)
+		_, progressErr, err := s.commitObservationEndLocked(v, false, lost, at)
 		if err != nil {
 			s.withdrawRetiredActionStopsLocked(owner)
 			return err
@@ -601,9 +615,19 @@ func (s *Service) publishWithdrawnLocked(withdrawn ...*storedRecord) {
 }
 
 func (s *Service) Shutdown() error {
-	err := s.retire("")
+	err := errors.Join(s.retire(""), s.writeWaiting())
 	s.writeRuns()
 	return err
+}
+
+// writeWaiting writes what waits for a checkpoint.
+func (s *Service) writeWaiting() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checkpoint == nil {
+		return nil
+	}
+	return s.persistStateLocked()
 }
 
 type reporter struct {

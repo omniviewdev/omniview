@@ -90,6 +90,15 @@ export type Health = {
 };
 
 type Connection = { readonly pluginId: string; readonly connection: string };
+/** Something a connection holds that looks like a data source. `address` is empty where a person has to type it: `inside` then says it is reached only inside the cluster, else it is not known. */
+export type FoundSource = { readonly type: string; readonly name: string; readonly where: string; readonly address: string; readonly inside: boolean };
+
+/** What a connection says it holds: `more` where it holds more than are said, `hidden` how many of them a person hid. */
+export type FoundAnswer = { readonly sources: readonly FoundSource[]; readonly more: boolean; readonly hidden: number };
+
+/** What a person hides of what was found, by what it looks like and where it is. */
+export type FoundObject = Pick<FoundSource, 'type' | 'where'>;
+
 /** What is saved of every connection: who reads what, and which source was chosen for a signal. `about` is the connection that reads. */
 export type Saved = {
   readonly bindings: ReadonlyArray<Binding & { readonly about: Connection }>;
@@ -105,6 +114,11 @@ export type Catalogue = {
 export type Idle = { readonly plugin: string; readonly name: string };
 export type DatasourcesClient = {
   readonly saved: () => Promise<Saved>;
+  /** What the connection says it holds that looks like a source; nothing that it names is contacted. It fails where that is not known. */
+  readonly found: (target: Target) => Promise<FoundAnswer>;
+  readonly hideFound: (target: Target, found: readonly FoundObject[]) => Promise<void>;
+  /** Brings back what was hidden of a connection. */
+  readonly showFound: (target: Target) => Promise<void>;
   /** What a built-in would refuse of a source as typed, and null for nothing: no person is asked and nothing is sent. */
   readonly refusal: (target: Target, datasource: Datasource) => Promise<TestResult | null>;
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;
@@ -126,6 +140,8 @@ export type DatasourcesClient = {
   /** Saves a source, binds its sign-in and shares it with connections: all or none. */
   readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>, signal?: AbortSignal) => Promise<Datasource>;
   readonly health: () => Promise<readonly Health[]>;
+  /** Calls the listener when some plugin of the host changed phase (started, stopped, was switched off); answers what stops it. */
+  readonly onPlugins: (listener: () => void) => () => void;
   /** Calls the listener when the health of some source changed; answers what stops it. */
   readonly onHealth: (listener: () => void) => () => void;
   /** Calls the listener when the host puts a question to the person about some change of a datasource, and when it is over; answers what stops it. */

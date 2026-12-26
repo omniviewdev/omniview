@@ -88,9 +88,9 @@ describe('the activity feed', () => {
     const markRead = vi.fn(async () => 'read');
     const { feed } = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
     await expect(feed.cancel('t-1')).resolves.toBe('canceled');
-    await expect(feed.markRead('t-2')).resolves.toBe('read');
+    await expect(feed.markRead(['t-2', 't-3'])).resolves.toBe('read');
     expect(cancel).toHaveBeenCalledWith('t-1');
-    expect(markRead).toHaveBeenCalledWith('t-2');
+    expect(markRead).toHaveBeenCalledWith(['t-2', 't-3']);
   });
 });
 

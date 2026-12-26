@@ -76,7 +76,7 @@ describe('activityOf (S90, S94)', () => {
 
   it('cuts a long title for the widget at twenty-four characters and keeps it whole in the tooltip', () => {
     const activity = activityOf([running({ title: 'Reconciling the whole stack of the production account' })]);
-    expect(activity.text).toHaveLength(24);
+    expect(activity.text).toBe('Reconciling…ion account');
     expect(activity.tooltip).toContain('Reconciling the whole stack of the production account');
   });
 
