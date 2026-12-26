@@ -25,29 +25,68 @@ export type TreeRow<Node extends TreeShape<Node> = TreeLike> = {
   readonly position: number;
 };
 
-/**
- * The rows on screen, in order: every root, and the children of each open group. One pass over what is visible. With `out`, the rows are written
- * into that array (emptied first) and it is returned, so a caller that re-flattens on every change allocates the list once.
- */
-export function flatten<Node extends TreeShape<Node>>(nodes: readonly Node[], open: ReadonlySet<string>, out: Array<TreeRow<Node>> = []): Array<TreeRow<Node>> {
-  out.length = 0;
-  const walk = (siblings: readonly Node[], level: number, parent: string | undefined): void => {
+/** How `walk` reads a tree of any shape, and what it tells of it. */
+export type Walk<Node> = {
+  readonly id: (node: Node) => string;
+  /** A node with one child or more is a group, and so is one whose children are still loading. */
+  readonly children: (node: Node) => readonly Node[] | 'loading' | undefined;
+  /** The siblings under `parent` in the order to draw them. Asked for the roots and for an open group only. */
+  readonly order?: ((siblings: readonly Node[], parent: string | undefined) => readonly Node[]) | undefined;
+  readonly row: (node: Node, id: string, level: number, parent: string | undefined, expandable: boolean, expanded: boolean, setSize: number, position: number) => void;
+  /** An open group whose children are loading, told right after its row. */
+  readonly loading?: ((id: string, level: number) => void) | undefined;
+};
+
+/** The one walk of the rows on screen: every root, and the children of each open group, in order. One pass over what is visible. */
+export function walk<Node>(nodes: readonly Node[], open: ReadonlySet<string>, tree: Walk<Node>): void {
+  // The groups above the node at hand. A node whose id is among them (data that holds itself) is not opened, or the walk would never end.
+  const above = new Set<string>();
+  const visit = (given: readonly Node[], level: number, parent: string | undefined): void => {
+    const siblings = tree.order === undefined ? given : tree.order(given, parent);
     for (let index = 0; index < siblings.length; index++) {
       const node = siblings[index];
       if (node === undefined) {
         continue;
       }
 
-      const expandable = (node.children?.length ?? 0) > 0;
-      const expanded = expandable && open.has(node.id);
-      out.push({ node, id: node.id, level, parent, expandable, expanded, setSize: siblings.length, position: index + 1 });
-      if (expanded && node.children !== undefined) {
-        walk(node.children, level + 1, node.id);
+      const id = tree.id(node);
+      const children = tree.children(node);
+      const expandable = !above.has(id) && (children === 'loading' || (children?.length ?? 0) > 0);
+      const expanded = expandable && open.has(id);
+      tree.row(node, id, level, parent, expandable, expanded, siblings.length, index + 1);
+      if (!expanded || children === undefined) {
+        continue;
+      }
+
+      if (children === 'loading') {
+        tree.loading?.(id, level);
+      } else {
+        above.add(id);
+        visit(children, level + 1, id);
+        above.delete(id);
       }
     }
   };
 
-  walk(nodes, 1, undefined);
+  visit(nodes, 1, undefined);
+}
+
+const idOf = (node: TreeLike) => node.id;
+const childrenOf = <Node extends TreeShape<Node>>(node: Node) => node.children;
+
+/**
+ * The rows on screen, in order: every root, and the children of each open group. One pass over what is visible. With `out`, the rows are written
+ * into that array (emptied first) and it is returned, so a caller that re-flattens on every change allocates the list once.
+ */
+export function flatten<Node extends TreeShape<Node>>(nodes: readonly Node[], open: ReadonlySet<string>, out: Array<TreeRow<Node>> = []): Array<TreeRow<Node>> {
+  out.length = 0;
+  walk<Node>(nodes, open, {
+    id: idOf,
+    children: childrenOf,
+    row: (node, id, level, parent, expandable, expanded, setSize, position) => {
+      out.push({ node, id, level, parent, expandable, expanded, setSize, position });
+    },
+  });
   return out;
 }
 
@@ -242,7 +281,7 @@ export type KeyResult = {
  * Right opens a group and then enters it, Left closes an open group and then goes to the parent, Enter and Space open or close a group
  * and choose an entry. The opened set is the one given unless a group opened or closed.
  */
-export function press<Node extends TreeShape<Node>>(rows: ReadonlyArray<TreeRow<Node>>, open: ReadonlySet<string>, stop: string | undefined, key: string): KeyResult {
+export function press<Node extends TreeShape<Node> = TreeLike>(rows: ReadonlyArray<Pick<TreeRow<Node>, 'id' | 'parent' | 'expandable' | 'expanded'>>, open: ReadonlySet<string>, stop: string | undefined, key: string): KeyResult {
   const at = rows.findIndex((row) => row.id === stop);
   const row = rows[at];
   const ignored: KeyResult = { handled: false, open, stop, activate: undefined };
@@ -250,7 +289,7 @@ export function press<Node extends TreeShape<Node>>(rows: ReadonlyArray<TreeRow<
     return ignored;
   }
 
-  const to = (target: TreeRow<Node> | undefined): KeyResult => ({ handled: true, open, stop: (target ?? row).id, activate: undefined });
+  const to = (target: Pick<TreeRow<Node>, 'id'> | undefined): KeyResult => ({ handled: true, open, stop: (target ?? row).id, activate: undefined });
   switch (key) {
     case 'ArrowDown':
       return to(rows[Math.min(at + 1, rows.length - 1)]);

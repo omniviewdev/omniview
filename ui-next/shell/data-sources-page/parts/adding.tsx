@@ -117,7 +117,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     const tried = signIn === null ? { ...current, credentialSlot: '' } : current;
     const asked = { host: wholeOf(hostOf(address)), signIn: sent ?? '', milliseconds: 0 };
     page.act(async (signal) => {
-      store.write(() => ({ step: 'test', values, tried: { asked, running: true } }));
+      store.write(() => ({ step: 'test', values, tried: { asked, running: true }, filled: undefined }));
       const from = performance.now();
       let outcome: Tried;
       try {

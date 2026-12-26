@@ -259,4 +259,81 @@ describe('what was found in the connections', () => {
     await click('Show all 8', within(strip()!));
     expect(found()).toHaveLength(8);
   });
+
+  it('cannot be used while a save runs', async () => {
+    const made = await open({ setUp: async () => new Promise<void>(() => undefined) });
+    await click(/^Metrics server/, within(screen.getByRole('list', { name: 'Add a source' })));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(made.client.setUp).toHaveBeenCalled();
+    await click('Sources');
+
+    for (const use of within(strip()!).getAllByRole('button', { name: 'Use it' })) {
+      expect(use.getAttribute('aria-disabled')).toBe('true');
+    }
+  });
+
+  it('replaces a form that was filled from a finding and never touched with no question', async () => {
+    await open();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('From Service monitoring/metrics in West')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Sources');
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeTruthy();
+  });
+
+  it('brings back what was hidden at once, where it was, also when the connection cannot say again', async () => {
+    const made = await open();
+    const before = found();
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not read');
+    });
+
+    await click('Hidden 1', within(strip()!));
+
+    expect(made.client.showFound).toHaveBeenCalledWith({ plugin: 'beta', connection: 'east' });
+    expect(found()).toEqual(before);
+    expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
+
+  it('asks before replacing a form that was tested, also when what was typed since is taken back', async () => {
+    await open();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Test');
+    await click('Back');
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
+    const was = name.value;
+    fireEvent.change(name, { target: { value: `${was} 2` } });
+    fireEvent.change(name, { target: { value: was } });
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeTruthy();
+  });
+
+  it('keeps "Hidden" for what the host could not bring back, and tries all of that again', async () => {
+    const made = await open();
+    const before = found();
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    made.client.showFound.mockRejectedValueOnce(new Error('not now'));
+
+    await click('Hidden 2', within(strip()!));
+
+    expect(found()).toEqual(before);
+    await click('Hidden 2', within(strip()!));
+    expect(made.client.showFound.mock.calls.slice(1).map(([target]) => target.connection)).toEqual(['east', 'west']);
+    expect(found()).toEqual(before);
+    expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
 });
