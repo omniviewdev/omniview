@@ -104,7 +104,10 @@ func membersSent(t *testing.T, moved movedCatalog, asked bool) int {
 	})))
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
 	if err == nil {
-		f.terminal(t, parent)
+		// What a member answered stands, whatever came to the catalog as it ran.
+		if ended := f.terminal(t, parent); moved.holds {
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), ended.Task.State)
+		}
 	}
 	return sent
 }
