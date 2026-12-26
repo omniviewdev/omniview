@@ -262,7 +262,7 @@
 //
 // TrySource tests a source that is not saved. A sign-in is lent for that one test, to a plugin whose type says that it tries one; its credential slot is named in
 // the datasource. With a saved sign-in the person is asked to send it, and a yes holds ten minutes for the same window and values; a test with a typed one or
-// none asks each time. SetUpSource asks one question and then saves the datasource, binds the sign-in (a typed one is kept as a credential) and shares it with
+// none asks each time, except as the press of the host's own form (below). SetUpSource asks at most one question and then saves the datasource, binds the sign-in (a typed one is kept as a credential) and shares it with
 // the connections of "share": all of it or none. A set-up that failed after its yes is refused with a sentence that says so.
 //
 // The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
@@ -272,12 +272,15 @@
 // names the subject's plugin and connection, and the frames come back on the subject's own route.
 //
 // Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
-// only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
-// the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A
-// window learns no more than that, except that a test says "Test cancelled." in place of the sentence of a change, and that a question too long to show whole has a
-// sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a
-// time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says
-// whether it is there.
+// only what the person allowed. TrySource, SetUpSource, TestDatasource, SaveDatasource and AddBinding take "front": true, which says that the call is the press of a
+// button of the host's own form. Where the calling window is the focused one and the rails of an unasked change hold, that press is the yes and no question is put,
+// unless the call would send a sign-in somewhere it was not allowed to: a sign-in is asked once for an address, for ten minutes, and a save that may move one is
+// asked. Every other call, and every Delete, Discover and Preview, is asked as above. A call that is asked is refused with "The change was not confirmed." when the
+// person says no and also when the host did not ask: a dialog was standing, the same question was refused within the last minute or two of the plugin's were, the
+// build has no native window, or nobody answered in two minutes. A window learns no more than that, except that a test says "Test cancelled." in place of the
+// sentence of a change, and that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a time: a
+// second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says whether it
+// is there.
 //
 // # Saved routes
 //
@@ -290,7 +293,7 @@
 //	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.
 //	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
 //
-// AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
+// Of these, AddBinding alone asks the person, and not as the press of the host's own form. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
 // alone; a list holds only the records whose other connection the window may read. Adding or removing a binding ends the watches and sessions of the "about"
 // connection, which a window then opens again; a preference takes effect at the next read or watch and ends nothing. A source of a preference is a whole connection,
 // and only null removes the choice. Removing what is not there succeeds. A change that could not be saved fails, and so does every change until the store has caught

@@ -873,7 +873,8 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if err = h.confirm(target, question, said); err != nil {
 		return err
 	}
-	if target.front && work.signIn != nil {
+	// Only a yes that was just said is remembered: what an earlier one allowed does not lengthen it.
+	if target.front && work.signIn != nil && !said {
 		h.allow(sent, target.op)
 	}
 	for _, binding := range work.bindings {

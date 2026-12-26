@@ -94,9 +94,14 @@ export function isLocal(address: string): boolean {
 }
 
 /** The fields with `offered` right after the address. */
-export const atTheAddress = (fields: readonly ProductField[], offered: ProductField | undefined): readonly ProductField[] => (offered === undefined
-  ? fields
-  : fields.flatMap((field) => (field.name === offered.name ? [] : field.type === 'url' ? [field, offered] : [field])));
+export function atTheAddress(fields: readonly ProductField[], offered: ProductField | undefined): readonly ProductField[] {
+  if (offered === undefined) {
+    return fields;
+  }
+
+  const address = fields.find((field) => field.type === 'url');
+  return fields.flatMap((field) => (field.name === offered.name ? [] : field === address ? [field, offered] : [field]));
+}
 
 /** The switch that lets the plain HTTP `address` of this computer or a private network through: the one that the plugin `refused` it for, or that is on. */
 export function plainSwitch(address: string, fields: readonly ProductField[], refused: ReadonlyMap<string, string> | undefined, values: ReadonlyMap<string, string>): ProductField | undefined {

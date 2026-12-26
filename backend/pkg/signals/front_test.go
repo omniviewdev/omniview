@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -247,4 +249,37 @@ func TestNothingIsToldOfASaveThatFailed(t *testing.T) {
 	_, err := d.hub.SetUpSource(t.Context(), d.caller, hub.SetUpCall{SourceCall: call, Share: nil})
 
 	require.Error(t, err)
+}
+
+func TestAPersonIsToldTheNameThatThePluginStored(t *testing.T) {
+	d := formed(t)
+	d.plugin.named = "as stored"
+	var told []hub.SourceChange
+	source := unsigned()
+
+	_, err := d.hub.Configure(t.Context(), d.caller, hub.ConfigCall{
+		Plugin: hubtest.Alpha, Request: signals.ConfigureRequest{Connection: connection, Save: &source}, Current: stillThere, Names: pluginNames, Front: true,
+		Changed: func(change hub.SourceChange) { told = append(told, change) },
+	})
+
+	require.NoError(t, err)
+	require.Len(t, told, 1)
+	assert.Equal(t, "as stored", told[0].Name)
+}
+
+func TestAYesIsNotLengthenedByWhatItAllows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := formed(t)
+		require.NoError(t, d.pressed(t, draft(), typed()))
+		require.Len(t, d.person.got, 1)
+
+		time.Sleep(hub.SignInYes - time.Minute)
+		_, err := d.saveForm(t, draft(), typed(), nil)
+		require.NoError(t, err)
+		require.Len(t, d.person.got, 1)
+		time.Sleep(2 * time.Minute)
+		require.NoError(t, d.pressed(t, draft(), typed()))
+
+		require.Len(t, d.person.got, 2, "the yes was said more than its time ago")
+	})
 }

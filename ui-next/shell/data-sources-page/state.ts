@@ -26,7 +26,7 @@ export type Draft = {
   readonly from?: string | undefined;
   /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
   readonly filled?: string | undefined;
-  /** The person ticked or unticked a connection: what is ticked is theirs, none included. */
+  /** What is ticked was chosen, by the person or by what asked for the source, none included: it is not what a product starts with. */
   readonly ticked?: boolean | undefined;
   /** The address field was left: from then on what is wrong with what it holds is said. */
   readonly left?: boolean | undefined;

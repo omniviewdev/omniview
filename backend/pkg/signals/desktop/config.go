@@ -391,7 +391,8 @@ func (c *datasourceCall) do(ctx context.Context, plugin, connection string, requ
 
 // testError is [datasourceError] for a test, of which a no leaves no change unmade.
 func testError(err error) error {
-	if errors.Is(err, hub.ErrNotConfirmed) {
+	// One that was not asked again so soon is a no of the same kind, and keeps its own sentence.
+	if errors.Is(err, hub.ErrNotConfirmed) && !errors.Is(err, hub.ErrAskedTooSoon) {
 		return sessionError(hub.ClassDenied, sentenceCancelled)
 	}
 	return datasourceError(err)

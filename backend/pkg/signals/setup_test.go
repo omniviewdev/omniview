@@ -58,6 +58,8 @@ func typedForm() signals.Form {
 
 // store is the plugin's side of the datasources: what is saved and removed is kept, and a test says what a save, a removal and a test do.
 type store struct {
+	// named, where set, is the name that the plugin stores a datasource under.
+	named string
 	*hubtest.ConfigFake
 	mu     sync.Mutex
 	held   []signals.Datasource
@@ -97,6 +99,9 @@ func (s *store) configure(ctx context.Context, request signals.ConfigureRequest)
 			s.saved(*request.Save)
 		}
 		out.Saved = new(*request.Save)
+		if s.named != "" {
+			out.Saved.Name = s.named
+		}
 	case request.Delete != nil:
 		if s.remove != nil {
 			if err := s.remove(request.Delete.ID); err != nil {

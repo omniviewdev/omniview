@@ -78,4 +78,10 @@ func TestATestThatIsNotConfirmedSaysItWasCancelled(t *testing.T) {
 		_, detail := problem(t, err)
 		assert.Equal(t, want, detail)
 	}
+
+	// One that was not asked again so soon after is told to wait, not that it was cancelled.
+	d.person.cannot = hub.ErrAskedTooSoon
+	_, tried = d.service.TrySource(ctx, trySaved)
+	_, detail := problem(t, tried)
+	assert.NotEqual(t, "Test cancelled.", detail)
 }

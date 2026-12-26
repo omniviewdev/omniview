@@ -170,7 +170,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	}
 	response, err := h.send(target, request)
 	if err == nil && request.Save != nil && call.Changed != nil {
-		tellChanged(call.Changed, fresh, request.Save.Name, &question)
+		tellChanged(call.Changed, fresh, response.Saved.Name, &question)
 	}
 	if err == nil && request.Test != nil {
 		response.Test, err = h.vettedByHub(target, *request.Test, response.Test)

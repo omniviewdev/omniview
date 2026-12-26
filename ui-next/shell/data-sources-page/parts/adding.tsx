@@ -226,9 +226,9 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
                     return {};
                   }
 
-                  // What was ticked before stays; else what the product starts with.
+                  // What was chosen stays; else what this product starts with, which is not what the one before did.
                   const made = draftOf(page, each);
-                  return { ...made, step: 'type', share: now.share.size === 0 && now.ticked !== true ? made.share : now.share, ticked: now.ticked };
+                  return { ...made, step: 'type', share: now.ticked === true ? now.share : made.share, ticked: now.ticked };
                 });
               }}
             />

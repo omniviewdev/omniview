@@ -772,4 +772,21 @@ describe('the form of a new source', () => {
 
     expect(atTheAddress()).toBe(expected);
   });
+
+  it('ticks the only connection of the product that is chosen, not the one of the product before', async () => {
+    const other: Form = { ...TYPED, types: [{ ...TYPED.types![0], id: 'other', name: 'Other metrics' }] };
+    const gamma = { pluginId: 'gamma', name: 'Gamma', connections: [{ connection: 'default', name: 'Built in' }] };
+    const { client } = world({ providers: [FIXED, gamma], formOf: { gamma: other } });
+    await open(client, { listed: [connection('alpha', 'a-1', 'One of alpha'), connection('gamma', 'g-1', 'One of gamma')] });
+    await click('Metrics server');
+    await click('Back');
+    await click('Other metrics');
+    await click('Next');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'One of alpha' }).checked).toBe(true);
+  });
 });
+
