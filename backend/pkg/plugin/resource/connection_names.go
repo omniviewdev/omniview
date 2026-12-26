@@ -674,7 +674,7 @@ func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	c.connectionsChanged()
 }
 
-// noteToldStatus keeps which client of a connection the windows are told is connected.
+// noteToldStatus keeps whether the windows are told that a connection is connected.
 func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
@@ -685,22 +685,18 @@ func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
 		delete(state.toldConnected, connectionID)
 	default:
 		if state.toldConnected == nil {
-			state.toldConnected = make(map[string]uint64)
+			state.toldConnected = make(map[string]bool)
 		}
-		state.toldConnected[connectionID] = state.connectionLifecycleEpoch[connectionID]
+		state.toldConnected[connectionID] = true
 	}
 }
 
-// windowsToldConnected says that the last the windows were told of a connection is that the client it has now is connected.
+// windowsToldConnected says that the last the windows were told of a connection is that it is connected.
 func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	state := c.plugins[pluginID]
-	if state == nil {
-		return false
-	}
-	epoch, told := state.toldConnected[connectionID]
-	return told && epoch == state.connectionLifecycleEpoch[connectionID]
+	return state != nil && state.toldConnected[connectionID]
 }
 
 func (c *controller) connectionsChanged() {

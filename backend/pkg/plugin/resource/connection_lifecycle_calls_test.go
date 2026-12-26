@@ -904,6 +904,10 @@ func TestConnectionHookReleaseEndsBeforeTheNextCallOnTheConnectionBegins(t *test
 			}
 			first := scope.goCall(call)
 			awaitSignal(t, hold.entered, "the first call to reach its hook release")
+			if kind == "start" {
+				// A second start would join the client and begin no pair: a stop is the next call that does.
+				call = stopCall(ctrl, "p1", "route")
+			}
 			second := scope.goCall(call)
 			requireStillWaiting(t, second, "a call on a connection whose earlier call is still in its hook release")
 			require.EqualValues(t, 1, begins.Load(),

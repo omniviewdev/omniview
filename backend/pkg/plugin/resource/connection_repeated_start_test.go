@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -61,4 +62,59 @@ func TestAStartOfAConnectionThatRunsTellsNoStatus(t *testing.T) {
 	refused = nil
 	start("a")
 	require.Equal(t, []string{"a FAILED", "a CONNECTED"}, told()[4:])
+}
+
+// The change hook ends what is kept of a connection's client: the metric streams, the signal sources and the questions about
+// it. A start that joins the client that runs is no start to them, and every call of an agent's makes such a start: run for
+// it, the hook restarted the charts and the logs that a person looks at.
+func TestAStartThatJoinsTheClientRunsNoHookOfANewClient(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var refused error
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		StartConnectionFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			return lockScopeConnected(id), refused
+		},
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			return resource.Catalog{Provider: "connections", Revision: "inventory", Types: []resource.ResourceType{}, Coverage: resource.Coverage{Kind: "complete", Paths: []string{}}}, nil
+		},
+	})
+	var metrics, signals int
+	ctrl.SetConnectionChangeHook(signalsprovider.RetiringConnection(
+		func(string, string) func() { metrics++; return nil },
+		func(string, string) { signals++ },
+	))
+	// The signal sources are retired when a change begins and again when it ends.
+	changed := func(times int, what string) {
+		t.Helper()
+		require.Equal(t, times, metrics, "metric streams reset: %s", what)
+		require.Equal(t, 2*times, signals, "signal sources retired: %s", what)
+	}
+	start := func() {
+		t.Helper()
+		require.NoError(t, startCall(ctrl, "p1", "a")())
+	}
+
+	start()
+	changed(1, "the first start makes a client")
+	start()
+	start()
+	changed(1, "a start that joins it changes nothing")
+
+	require.NoError(t, stopCall(ctrl, "p1", "a")())
+	changed(2, "a stop ends the client")
+	start()
+	changed(3, "the start after a stop makes a client")
+
+	// The plugin ended the client by itself.
+	ctrl.tellClientEnded("p1", "a", types.ConnectionStatusDisconnected)
+	start()
+	changed(4, "the start after that makes a client")
+
+	// The client that a start was to join fails it.
+	refused = errors.New("refused")
+	require.Error(t, startCall(ctrl, "p1", "a")())
+	changed(5, "a client that fails a start is taken to be gone")
+	refused = nil
+	start()
+	changed(6, "and the next start makes one")
 }

@@ -113,7 +113,9 @@ function publish(entry: Entry, found: Snapshot) {
   }
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
   if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
-  if (snapshot.phase !== 'connecting') {
+  // An entry that holds an error reads again at the host's next word: a start that joins a running client tells the list and no status.
+  if (snapshot.phase === 'error') awaitPending(entry);
+  else if (snapshot.phase !== 'connecting') {
     entry.pending?.();
     entry.pending = undefined;
   }
@@ -128,7 +130,7 @@ function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false)
   publish(entry, snapshot);
 }
 
-/** Asks again whenever the host tells the list of the plugin, until the entry waits no more. */
+/** Asks again whenever the host tells the list of the plugin, until the entry waits and errs no more. */
 function awaitPending(entry: Entry) {
   entry.pending ??= Events.On(`${entry.pluginID}/connection/sync`, ({ sender }) => {
     if (fromHost(sender) && entry.users && !unavailablePlugins.has(entry.pluginID)) void run(entry, 'check', 'resume').catch(() => {});

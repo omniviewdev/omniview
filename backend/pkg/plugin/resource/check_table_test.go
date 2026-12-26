@@ -148,6 +148,14 @@ func (r *checkRig) start(t *testing.T, plugin, connection string) {
 	synctest.Wait()
 }
 
+// again starts a connection with another client while the checks still hold it, as a replacement of its credentials does. A
+// start that joins the client that runs is nothing to the checks.
+func (r *checkRig) again(t *testing.T, plugin, connection string) {
+	t.Helper()
+	r.ctrl.forgetRunningClient(plugin, connection)
+	r.start(t, plugin, connection)
+}
+
 // started makes the rig's plugin able to start and stop its connections.
 func started(provider *ingestProvider) {
 	connected := func(id string) *types.Connection { return &types.Connection{ID: id, Name: id} }
@@ -372,7 +380,7 @@ func TestAPackReloadedDuringAHeldCatalogReadFindsAgain(t *testing.T) {
 		// Connected again, the catalog is read again, and the plugin does not answer the checks yet.
 		gate.ownReads = true
 		gate.hold()
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		<-gate.entered
 
 		require.Empty(t, rig.host.engine.LoadPacks("p1", nil))

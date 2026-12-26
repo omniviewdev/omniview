@@ -184,3 +184,23 @@ describe('resetConnectionReadinessForTests', () => {
     expect(listening()).toBe(false);
   });
 });
+
+describe('a connection that holds an error', () => {
+  it('reads once more at the sync of its plugin, and shows what the host then says', async () => {
+    transport.check.mockResolvedValueOnce(status('FAILED'));
+    const { result, phases } = mountPage();
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+    phases.length = 0;
+
+    // A start that joined the connection's client tells no status: the list is all that is told.
+    emit('kubernetes/connection/sync', []);
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+    expect(phases).not.toContain('checking');
+    expect(transport.check).toHaveBeenCalledTimes(2);
+
+    // A connection that holds no error reads nothing at a sync.
+    emit('kubernetes/connection/sync', []);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(transport.check).toHaveBeenCalledTimes(2);
+  });
+});
