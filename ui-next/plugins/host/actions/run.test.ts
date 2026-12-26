@@ -512,6 +512,16 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
+  it('says that the source is unavailable where it did not answer, with none of its words', async () => {
+    const { runner } = setup();
+    for (const code of ['UNAVAILABLE', 'CONNECTION_ERROR']) {
+      native.callHostAction.mockRejectedValueOnce(JSON.stringify({ type: 'omniview:connection/failed', title: 'x', status: 503, detail: 'dial tcp 10.0.0.1:443', code }));
+      await expect(runner.runAction(item())).rejects.toThrow('The action could not be completed. The source is unavailable.');
+    }
+
+    runner.dispose();
+  });
+
   it('says why the host refused an object that changed, in the window’s own words', async () => {
     // What the host answers on the tracked lane, which its Go test holds it to.
     const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');
@@ -524,11 +534,29 @@ describe('window action runner', () => {
     native.startResourceAction.mockRejectedValueOnce(answer({}));
     await expect(runner.runAction(action, options)).rejects.toThrow();
     expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The object you chose is gone, or another one is in its place. Choose it again.' });
-    // A conflict of the plugin's own, before or after it was called, keeps the fixed words.
-    for (const other of [{ detail: 'Changed.' }, { notDispatched: undefined }]) {
-      native.startResourceAction.mockRejectedValueOnce(answer(other));
-      await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
+    // A conflict of the plugin's own keeps the fixed words.
+    native.startResourceAction.mockRejectedValueOnce(answer({ detail: 'Changed.' }));
+    await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
+    // Without the host's word that nothing was sent, the answer is not the host's refusal: the write may have been made.
+    native.startResourceAction.mockRejectedValueOnce(answer({ notDispatched: undefined }));
+    await expect(runner.runAction(action, options)).rejects.toThrow('The action outcome is unknown.');
+
+    runner.dispose();
+  });
+
+  it('does not say that a write could not be completed where its answer was lost on the way', async () => {
+    const { runner } = setup();
+    const write = item({ effect: 'write' });
+    const unavailable = { type: 'omniview:connection/failed', title: 'x', status: 503, detail: 'y', code: 'UNAVAILABLE' };
+    for (const lost of [new TypeError('Failed to fetch'), JSON.stringify(unavailable)]) {
+      native.startResourceAction.mockRejectedValueOnce(lost);
+      await expect(runner.runAction(write)).rejects.toThrow('The action outcome is unknown.');
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action outcome is unknown.' });
     }
+
+    // The host's own refusal of a start says that nothing was sent.
+    native.startResourceAction.mockRejectedValueOnce(JSON.stringify({ ...unavailable, notDispatched: true }));
+    await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed. The source is unavailable.');
 
     runner.dispose();
   });
@@ -1371,6 +1399,29 @@ describe('what the host asks is asked in the window', () => {
     });
     return open(runner);
   };
+
+  it('says that the run waits on the host only once the question has its yes', async () => {
+    let end: () => void = () => undefined;
+    native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      await asked(approval, record);
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      observe(record);
+      return record;
+    });
+    const { runner } = setup();
+    const run = runner.runAction(restart);
+    const dialog = await shown(runner);
+    expect(runner.pending(restart)).toBe(false);
+    dialog.answer(true);
+    await vi.waitFor(() => {
+      expect(runner.pending(restart)).toBe(true);
+    });
+    end();
+    await run;
+    expect(runner.getPending()).toBeUndefined();
+  });
 
   it('shows the question over what it is on, and runs once the person says yes', async () => {
     const ran = host();

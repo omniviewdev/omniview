@@ -35,6 +35,9 @@ export type ScopePickerMany = {
   readonly accept?: boolean | undefined;
 };
 
+/** A command about the current choice. */
+export type ScopePickerAction = { readonly label: string; readonly icon: IconName; readonly onSelect: () => void };
+
 export type ScopePickerModel = {
   /** Names the search field and list. */
   readonly title: string;
@@ -54,12 +57,15 @@ export type ScopePickerModel = {
     readonly onChoose: (id: string) => void;
     /** A command about the current choice, as the last row of the list while nothing is typed. Choosing it closes the popup and runs it. */
     readonly action?: { readonly label: string; readonly icon: IconName; readonly onSelect: () => void } | undefined;
+    /** Several of them, after it. */
+    readonly actions?: readonly ScopePickerAction[] | undefined;
   }
   | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
     readonly action?: undefined;
+    readonly actions?: undefined;
   }
 );
 

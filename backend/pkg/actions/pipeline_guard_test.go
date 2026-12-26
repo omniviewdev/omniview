@@ -319,7 +319,7 @@ func TestActionRecordsOnlyConfirmedTerminalOutcomes(t *testing.T) {
 		{"invalid result", lostActionResultError{resourcev2.NewError("INVALID_REQUEST", "Malformed result.")}, sdkaction.OutcomeUnknown},
 		{"internal", resourcev2.NewError("INTERNAL", ""), sdkaction.OutcomeUnknown},
 		{"unconfirmed cancellation", context.Canceled, sdkaction.OutcomeUnknown},
-		{"confirmed cancellation", resourcev2.NewError("CANCELLED", ""), sdkaction.OutcomeCancelled},
+		{"confirmed cancellation", resourcev2.WriteRefused(resourcev2.NewError("CANCELLED", "")), sdkaction.OutcomeCancelled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newRegistryFixture(t, 1, 1)

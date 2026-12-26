@@ -10,7 +10,7 @@ import { tip } from '../TooltipHost';
 import { nodeDetails } from './describe';
 import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
-import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle, lengthOf } from './geometry';
 import { GraphChips } from './GraphChips';
 import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
@@ -39,6 +39,8 @@ type Observation = Pick<CanvasNode, 'state' | 'stateLabel' | 'activity' | 'mark'
 const PRIORITY: Readonly<Record<Activity, number>> = { healthy: 0, progress: 1, attention: 2, error: 3 };
 const SIGNS: Readonly<Record<GraphMark, string>> = { added: '+', removed: '−', changed: '≠' };
 const GRID_LIMIT = 8 * 3;
+/** A status word takes the room of the third row: the card keeps its height. */
+const GRID_LIMIT_WORDED = 8 * 2;
 
 /** What a block of the overview may be filled with. A thing that only runs, is stopped or informs has no verdict to colour, so it stays neutral, as one without a status does. */
 function blockTone(activity: Activity | undefined, role: StatusRole | undefined): Activity | undefined {
@@ -52,7 +54,7 @@ function blockTone(activity: Activity | undefined, role: StatusRole | undefined)
   return worstStatusRole(verdicts) as Activity | undefined;
 }
 
-/** A missing observation is not a verdict. The 24 visible squares are only a sample, never the basis of the totals. */
+/** A missing observation is not a verdict. The visible squares are only a sample, never the basis of the totals. */
 function totals(members: readonly CanvasNode[]) {
   let worst: Activity | undefined;
   let failed = 0;
@@ -190,11 +192,26 @@ function Findings({ findings }: { readonly findings: NonNullable<CanvasNode['fin
   );
 }
 
-function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
+/** The members that get a square, in their order. When not all fit, the worst come first: a card that says a state shows the members that have it. */
+function sampleOf(members: readonly CanvasNode[], limit: number): readonly CanvasNode[] {
+  if (members.length <= limit) {
+    return members;
+  }
+
+  const rank = (member: CanvasNode): number => {
+    const tone = blockTone(member.activity, member.status === undefined ? undefined : nodeStatus(member)?.role);
+    return tone === undefined ? PRIORITY.healthy : PRIORITY[tone];
+  };
+
+  return members.map((member) => ({ member, rank: rank(member) })).sort((a, b) => b.rank - a.rank).slice(0, limit).map(({ member }) => member);
+}
+
+function MemberGrid({ members, worded }: { readonly members: readonly CanvasNode[]; readonly worded: boolean }) {
   const cells: ReactElement[] = [];
-  const shown = Math.min(members.length, GRID_LIMIT);
+  const sample = sampleOf(members, worded ? GRID_LIMIT_WORDED : GRID_LIMIT);
+  const shown = sample.length;
   for (let i = 0; i < shown; i += 1) {
-    const member = members.at(i)!;
+    const member = sample.at(i)!;
     const status = member.status === undefined ? undefined : nodeStatus(member);
     const state = describe(member);
     const description = [member.label, state, unsaidReason(member.reason, member.stateLabel, status?.label, ...state.split(/, | · /))].filter(Boolean).join(', ');
@@ -227,6 +244,26 @@ function dockName(text: string, box: GraphRect): string {
 
   const characters = Array.from(text);
   return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
+}
+
+/** Where the second line of a card begins, with the room after it, the glyph of a status and the gap after its word. */
+const META_TAKEN = 64;
+const META_CHAR_WIDTH = 6;
+
+/** The parts of a second line that fit whole beside a status word, the first ones first. A stump of the kind says less than its icon does. */
+function besideWord(line: string, word: string, box: GraphRect): string {
+  let room = Math.floor((box.x1 - box.x0 - META_TAKEN) / META_CHAR_WIDTH) - lengthOf(word);
+  const kept: string[] = [];
+  for (const part of line.split(' · ')) {
+    room -= lengthOf(part) + (kept.length === 0 ? 0 : 3);
+    if (room < 0) {
+      break;
+    }
+
+    kept.push(part);
+  }
+
+  return kept.join(' · ');
 }
 
 function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap = false, framed, onImageError }: FlowCardProps) {
@@ -265,7 +302,9 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const spoken = [title, description, state, statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
   const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} quiet={hover && full} />;
-  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{detail}</span> : null;
+  // A reason is worth a cut line. The kind is not.
+  const beside = observation === null || word === undefined || unsaidReason(node.reason, word) !== undefined ? detail : besideWord(detail, word, box);
+  const detailLine = full && !small && beside !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{beside}</span> : null;
   return (
     <>
       <Item
@@ -324,7 +363,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
             {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
-            {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
+            {full && stack && members !== undefined ? <MemberGrid members={members} worded={observation !== null} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
               <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate)}</span>
             ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}

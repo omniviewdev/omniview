@@ -408,7 +408,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	if replyErr != nil {
 		if observation != nil {
-			event := nativeActionFailureEvent(replyErr, observation.requestID)
+			event := nativeActionFailureEvent(replyErr, observation.requestID, action.writes())
 			observation.publish(ctx, event, false, replyErr)
 			if event.Type == sdkaction.EventUnknown {
 				replyErr = MarkOutcomeUnknown(replyErr)
@@ -535,18 +535,19 @@ func OutcomeUnknown(err error) bool {
 	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
 }
 
-// stoppedMayBeDone is what a person reads who stopped a write that may have been made.
-const stoppedMayBeDone = "Stopped. It may have been done."
+const (
+	// stoppedMayBeDone is what a person reads who stopped a write that may have been made.
+	stoppedMayBeDone = "Stopped. It may have been done."
+	// uncertainAction is what a person reads of an action that may have been made, before why it is not known.
+	uncertainAction = "It is not known whether this was done."
+)
 
-func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
-	if OutcomeUnknown(err) {
+// nativeActionFailureEvent is how a run that was sent to a plugin ended with err. writes says that the action changes something.
+func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEventDTO {
+	if writes && unsettled(err) || !writes && noReply(err) {
 		return unobservedActionEvent(err, requestID)
 	}
-	var reply *resourcev2.ResourceOperationError
-	if !errors.As(err, &reply) || reply == nil || reply.Code == "INTERNAL" || !resourcev2.IsErrorCode(reply.Code) {
-		return unobservedActionEvent(err, requestID)
-	}
-	if reply.Code == "CANCELLED" {
+	if resourcev2.ErrorCode(err) == actionCancelledCode {
 		return cancelledActionEvent()
 	}
 	// Only a call's one reply and a stream that never opened come here: nothing of the run was reported before either.
@@ -569,6 +570,8 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 	} else if errors.As(err, &reply) && reply != nil && reply.Code == actionCancelledCode {
 		// The plugin answers this to a person's Stop.
 		event.Error.Detail = stoppedMayBeDone
+	} else if errors.As(err, &reply) && reply != nil && reply.Code == actionLimitedCode {
+		event.Error.Detail = uncertainAction + " " + apperror.ResourceSentence(reply.Code)
 	}
 	return event
 }

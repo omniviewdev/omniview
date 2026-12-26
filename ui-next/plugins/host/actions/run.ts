@@ -60,6 +60,8 @@ type DeleteOptions = {
   readonly watch?: Watch;
   /** The plural of the targets' type, where the page names one. */
   readonly many?: string | undefined;
+  /** Whether the delete has the person's yes: not while a question of the host's is open, also one that is asked a second time, and from a yes given in this window on. */
+  readonly onAnswer?: ((yes: boolean) => void) | undefined;
   readonly execute: (request: DeleteBatchRequest & {
     readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
@@ -74,6 +76,8 @@ type About = {
   readonly subject: string | undefined;
   /** What several of the targets are called, as the page that listed them says it. */
   readonly many?: string | undefined;
+  /** The question is the host's delete: every one of its dialogs says who uses what is deleted. */
+  readonly deletes?: true | undefined;
 };
 type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
@@ -188,6 +192,7 @@ function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['desc
 
 const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
+const unavailable = 'The source is unavailable.';
 const unknown = 'The action outcome is unknown.';
 const cancelled = 'The action was cancelled.';
 const invalidBatch = 'This set of targets cannot run the action together.';
@@ -318,6 +323,11 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
 
   if (code === 'FORBIDDEN' && providerAccess !== undefined) {
     return new RunIssue(deniedByPlugin(plugin, providerAccess));
+  }
+
+  // A source that did not answer is said in the host's own sentence: the fixed words alone name nothing a person can do. No word of a provider's is in it.
+  if (code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR') {
+    return new RunIssue(`${failed} ${unavailable}`);
   }
 
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
@@ -568,6 +578,7 @@ async function admitMutation(
   approval?: Approval,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
+  let handed = false;
   const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
@@ -595,6 +606,7 @@ async function admitMutation(
     }
 
     dispatch();
+    handed = true;
     // Hold the native promise itself: an async wrapper would erase its cancellation.
     const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
       : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
@@ -623,7 +635,18 @@ async function admitMutation(
     // A lost readiness fence cannot undo a durable admission the host acknowledged.
     if (receipt === undefined) {
       // Only the person's decline is DECLINED; a refused permission stays FORBIDDEN and is reported as the failure it is.
-      throw parseAppError(error).code === 'DECLINED' ? new DeniedIssue() : error;
+      const { code, notDispatched } = parseAppError(error);
+      if (code === 'DECLINED') {
+        throw new DeniedIssue();
+      }
+
+      // The host answers a start before anything is sent, and says so with every failure. A call that was handed over and ended without that word lost its
+      // answer on the way: the host may have taken the write. What the window ended itself keeps its own reason.
+      if (handed && notDispatched !== true && !signal.aborted) {
+        throw new RunIssue(unknown);
+      }
+
+      throw error;
     }
 
     return receipt;
@@ -1035,7 +1058,17 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             await take();
           }
 
+          // While the person is asked, nothing runs: no control says that it waits on the host.
+          const waited = pending;
+          if (!question.apart) {
+            setPending(undefined);
+          }
+
           const yes = await put.ask(question);
+          if (yes) {
+            setPending(waited);
+          }
+
           written = yes && sentAs !== undefined ? { asked: false } : undefined;
           return yes;
         },
@@ -1533,7 +1566,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
-  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many }: DeleteOptions): Promise<DeleteBatchResult> {
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many, onAnswer }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
@@ -1551,7 +1584,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       delegated = true;
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
-      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many };
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many, deletes: true as const };
       const asked: Asked = { about, stands, follows: { pluginID, route } };
       // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
       let down = false;
@@ -1570,8 +1603,14 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         approval: {
           ...held,
           ask: async (one: ActionQuestion) => {
+            onAnswer?.(false);
             const yes = await held.ask(one);
             free();
+            // A question that the host asks in a window of its own has its yes there: this one is not told.
+            if (yes && !one.apart) {
+              onAnswer?.(true);
+            }
+
             return yes;
           },
         },

@@ -130,7 +130,9 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 		{name: "deny exact action", stage: "exact", outcome: sdkaction.OutcomeDenied},
 		{name: "approve both gates", outcome: sdkaction.OutcomeSucceeded, calls: 1},
 		{name: "native acknowledged cancellation", outcome: sdkaction.OutcomeCancelled, calls: 1,
-			nativeErr: &resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled}},
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled})},
+		{name: "native proven timeout", outcome: sdkaction.OutcomeFailed, calls: 1,
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "TIMEOUT"})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			descriptor := groupChangeDescriptor()
@@ -343,7 +345,7 @@ func TestArmedActionIsAskedOfTheProviderBeforeExactConsentAndRecord(t *testing.T
 
 // The hub's refusal of an action that a plugin cannot run reaches the agent as the host says it.
 func TestTheRefusalOfAPluginThatCannotRunActionsIsPassedOn(t *testing.T) {
-	result, err := toolResponse(t.Context(), nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
+	result, err := toolResponse(t.Context(), ToolInfo{}, nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
 
 	text, failed := toolText(t, result, err)
 

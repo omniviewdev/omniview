@@ -84,6 +84,8 @@ type healthEntry struct {
 	// shown says that a window's own check found one of them, or another call of a window failed since the last healthy check
 	// (healthShown), so that the window may show it.
 	shown bool
+	// pending is what the last check waited for (pendingLogin, pendingOther), empty where it was answered.
+	pending string
 	// looked is when an agent's call last had a refused login looked at (loginGoodAgain).
 	looked time.Time
 	// suspected says that a source asked for the next check, which is made then whatever the rows say.
@@ -312,6 +314,27 @@ func (c *controller) healthPruneLocked(pluginID string) {
 	}
 }
 
+// What a check that answered PENDING waited for. A status has no code: a plugin says that it is a login by its details.
+const (
+	pendingLogin   = "login"
+	pendingOther   = "connecting"
+	loggingDetails = "Logging in"
+)
+
+// LoginPending says that a connection waits for its login: it is started, or its start gave up while the login goes on.
+func (c *controller) LoginPending(pluginID, connectionID string) bool {
+	c.connsMu.RLock()
+	failure := c.startFailures[pluginID][connectionID]
+	c.connsMu.RUnlock()
+	if failure != nil {
+		return failure.Code == applyConflictCode
+	}
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	entry := c.health.entries[healthKey{pluginID, connectionID}]
+	return entry != nil && entry.pending == pendingLogin
+}
+
 // connectionLost reports whether a connection is told as lost.
 func (c *controller) connectionLost(pluginID, connectionID string) bool {
 	c.health.mu.Lock()
@@ -334,6 +357,9 @@ func (c *controller) withHealth(pluginID string, state *ConnectionState) {
 	var since time.Time
 	if entry != nil {
 		lost, since = entry.lost, entry.since
+		if lost == nil {
+			state.Pending = entry.pending
+		}
 	}
 	m.mu.Unlock()
 	if lost == nil {
@@ -348,16 +374,26 @@ type healthVerdict int
 
 const (
 	healthSkip healthVerdict = iota
+	// healthPending is a check that is not done, such as one that waited for a login: it says nothing of the server.
+	healthPending
 	healthOK
 	healthDown
 )
 
-// healthFinding is what one check found: the verdict, and for a failure the class of the public error (a resource error code).
+// healthFinding is what one check found: the verdict, and for a failure the class of the public error (a resource error code), for one that is not
+// done what it waits for.
 type healthFinding struct {
 	verdict healthVerdict
 	code    string
 	// waited is how long the check waited for its answer, when the host measured it.
 	waited time.Duration
+}
+
+const timeoutCode = "TIMEOUT"
+
+// ranOutOfTime says that a check ended by a time limit, and not by an answer.
+func ranOutOfTime(status types.ConnectionStatus, err error) bool {
+	return err != nil && resource.ErrorCode(err) == timeoutCode || err == nil && status.Status == types.ConnectionStatusTimeout
 }
 
 // healthFindingOf reads what a check answered. A check that was cancelled, or whose plugin process is gone (the crash path
@@ -385,7 +421,12 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 		return healthFinding{healthDown, unauthorizedCode, 0}
 	case types.ConnectionStatusForbidden:
 		return healthFinding{healthDown, errorCodeForbidden, 0}
-	case types.ConnectionStatusDisconnected, types.ConnectionStatusPending, types.ConnectionStatusUnknown:
+	case types.ConnectionStatusPending:
+		if status.Details == loggingDetails {
+			return healthFinding{verdict: healthPending, code: pendingLogin, waited: 0}
+		}
+		return healthFinding{verdict: healthPending, code: pendingOther, waited: 0}
+	case types.ConnectionStatusDisconnected, types.ConnectionStatusUnknown:
 		return healthFinding{verdict: healthSkip, code: "", waited: 0}
 	// A check is asked only of a connection that was started, so its server was found: "not found" is then a lookup that failed (a plugin may still say so of one).
 	case types.ConnectionStatusTimeout, types.ConnectionStatusUnavailable, types.ConnectionStatusNotFound:
@@ -393,6 +434,20 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 	default: // the server answered, or was never asked for a reason that is not silence
 		return healthFinding{healthDown, providerErrorCode, 0}
 	}
+}
+
+// duringLogin is what a check answered, for a connection whose last word was that a login is awaited: one that ran out of time waited for that login as
+// well, and says nothing of the server.
+func (c *controller) duringLogin(key healthKey, status types.ConnectionStatus, err error) (types.ConnectionStatus, error) {
+	if !ranOutOfTime(status, err) {
+		return status, err
+	}
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	if entry := c.health.entries[key]; entry == nil || entry.pending != pendingLogin {
+		return status, err
+	}
+	return types.ConnectionStatus{Connection: status.Connection, Status: types.ConnectionStatusPending, Error: "", Details: loggingDetails}, nil
 }
 
 // healthProbe is the entry's timer: it asks the plugin, with a deadline, and takes the answer if the entry is still the one
@@ -440,7 +495,7 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 		c.noteReplaced(key.plugin, key.connection, err)
 	}
 	end(&err)
-	finding := healthFindingOf(status, err)
+	finding := healthFindingOf(c.duringLogin(key, status, err))
 	finding.waited = m.clock().Sub(asked)
 	c.healthObserve(key, token, nil, finding)
 }
@@ -562,14 +617,29 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		}
 	}
 	var announce *ConnectionStatusPayload
+	pending := ""
+	switch finding.verdict {
+	case healthPending:
+		pending = finding.code
+	case healthSkip:
+		pending = entry.pending
+	case healthOK, healthDown:
+	}
+	turned := pending != entry.pending
+	entry.pending = pending
 	switch finding.verdict {
 	case healthSkip:
 		arm()
+	case healthPending:
+		if !sample {
+			c.healthArmAfter(key, entry, healthRetryFirst)
+		}
 	case healthOK:
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found, or that of a call it made. Failures that only the host saw are told to nobody:
 		// a window that is told CONNECTED opens everything that it reads again.
-		heard = entry.failures > 0 || entry.told
+		// What was read during a login can have failed for want of it, and is read again.
+		heard = entry.failures > 0 || entry.told || turned
 		entry.answered = m.clock()
 		if token != 0 {
 			entry.slow = finding.waited >= healthRetryFirst
@@ -629,6 +699,9 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 	m.mu.Unlock()
 	if announce != nil {
 		c.emitConnectionStatus(*announce)
+	}
+	if turned {
+		c.emitConnectionSync(key.plugin) // The windows read their list again. A status would have them drop what they show.
 	}
 	if quiet || heard {
 		c.sources.connectionHeard(key.plugin, key.connection, heard, outage, once)

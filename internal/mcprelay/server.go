@@ -1240,11 +1240,36 @@ func errorResult(message string) *mcp.CallToolResult {
 // ---- tool calls ----
 
 // calledAs is what the refusals of a call name: what the agent called, and the tool that lists the connections it may name.
+// A call of the catalog carries it in its context, for the refusals that are made after it is bound.
 type calledAs struct {
 	name string
 	// connections is empty for the plugin's own list of connections.
 	connections string
+	// digest is that of the entry that a call of the catalog is of, and empty for a direct call.
+	digest string
+	// entry is the id of that entry, which the audit events of the call name; title is what its question and its record
+	// say it does, and is empty where the entry has no words that can be shown.
+	entry, title string
 }
+
+type calledAsKey struct{}
+
+// calledFrom is what the call of ctx was called as where it is one of the catalog, and the zero value otherwise.
+func calledFrom(ctx context.Context) calledAs {
+	as, _ := ctx.Value(calledAsKey{}).(calledAs)
+	return as
+}
+
+// said is a refusal of the call as its caller reads it: a call of the catalog is told to look the entry up again, not to
+// list tools.
+func (c calledAs) said(refusal string) string {
+	if c.digest != "" && refusal == targetChanged {
+		return entryChanged
+	}
+	return refusal
+}
+
+const sessionUnavailable = "authenticated session is unavailable"
 
 func (c calledAs) connectionsTool(tool ToolInfo) string {
 	if c.connections != "" {
@@ -1255,7 +1280,8 @@ func (c calledAs) connectionsTool(tool ToolInfo) string {
 
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return r.callTool(requestCtx, req, tool, req.Params.Arguments, calledAs{name: tool.MCPName, connections: ""})
+		return r.callTool(requestCtx, req, tool, req.Params.Arguments,
+			calledAs{name: tool.MCPName, connections: "", digest: "", entry: "", title: ""})
 	}
 }
 
@@ -1265,9 +1291,12 @@ func (r *Relay) callTool(
 	requestCtx context.Context, req *mcp.CallToolRequest, tool ToolInfo, raw json.RawMessage, as calledAs,
 ) (*mcp.CallToolResult, error) {
 	defer r.tellProgress(requestCtx, req)()
+	if as.digest != "" {
+		requestCtx = context.WithValue(requestCtx, calledAsKey{}, as)
+	}
 	ctx, err := r.authority.Session(requestCtx, req.Session)
 	if err != nil {
-		return errorResult("authenticated session is unavailable"), nil
+		return errorResult(sessionUnavailable), nil
 	}
 	args, err := parseToolArguments(tool, raw)
 	if err != nil {
@@ -1290,7 +1319,7 @@ func (r *Relay) callTool(
 		var pinRefusal string
 		if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
 			r.authority.refuseTool(ctx, tool)
-			return r.refusalResult(pinRefusal), nil
+			return r.refusalResult(as.said(pinRefusal)), nil
 		}
 		ctx = context.WithValue(ctx, hubPinKey{}, pin)
 	}
@@ -1304,14 +1333,14 @@ func (r *Relay) callTool(
 	ctx = context.WithValue(ctx, agentClientKey{}, agentClient{name: clientName(req.Session), stays: req.Params.GetProgressToken() != nil})
 	ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 	if err != nil {
-		return toolResponse(requestCtx, nil, errAuthority)
+		return toolResponse(requestCtx, tool, nil, errAuthority)
 	}
 	if pin != nil {
 		r.authority.WatchLifetimes(ctx, pin.lifetimes...)
 	}
 
 	result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
-	return toolResponse(requestCtx, result, err)
+	return toolResponse(requestCtx, tool, result, err)
 }
 
 func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, error) {
@@ -1350,7 +1379,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	if tool.Scope == ScopeConnection && tool.ConnectionOwner == "" && tool.Group == "" {
 		allowed = r.readyConnections(ctx, tool.PluginID)
 		if id != "" && !slices.Contains(allowed, id) {
-			return "", nil, unknownConnection(tool, id)
+			return "", nil, unknownConnection(ctx, tool, id)
 		}
 	}
 	if !cfg.Listed(tool, r.listedConnections(ctx, &cfg, tool, allowed)) {
@@ -1364,7 +1393,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	}
 	// A connection whose id cannot be shown as it is was never offered, and is not one to call.
 	if !agentout.ShownAsIs(id, agentout.IdentifierBytes) {
-		return "", nil, unknownConnection(tool, id)
+		return "", nil, unknownConnection(ctx, tool, id)
 	}
 	if tool.ConnectionOwner != "" && !cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) {
 		// Checked before the lookup and answered as the lookup answers a connection that does not exist, so that the agent learns
@@ -1393,7 +1422,11 @@ func disabledTool(name string) string {
 	return fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", name)
 }
 
-func unknownConnection(tool ToolInfo, id string) string {
+func unknownConnection(ctx context.Context, tool ToolInfo, id string) string {
+	if calledFrom(ctx).digest != "" {
+		// As a connection that the person blocked is answered: in one sentence that does not say the id.
+		return catalogNoConnection
+	}
 	return fmt.Sprintf("unknown connection %s for plugin %s", echoedName(id), tool.PluginID)
 }
 
@@ -1402,7 +1435,7 @@ func unknownConnection(tool ToolInfo, id string) string {
 func (r *Relay) recheckToolConnection(ctx context.Context, tool ToolInfo, attempt *agentAttempt) string {
 	id := attempt.connection.ID
 	if tool.Group == "" && tool.ConnectionOwner == "" && !slices.Contains(r.readyConnections(ctx, tool.PluginID), id) {
-		return unknownConnection(tool, id)
+		return unknownConnection(ctx, tool, id)
 	}
 	connection, refusal := r.lookupToolConnection(invocation.HostContext(ctx), tool, id)
 	if refusal == "" {
@@ -1415,7 +1448,7 @@ func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id stri
 	if tool.ConnectionOwner == "" {
 		connection, err := r.connections.GetConnection(ctx, tool.PluginID, id)
 		if err != nil {
-			return sdktypes.Connection{}, unknownConnection(tool, id)
+			return sdktypes.Connection{}, unknownConnection(ctx, tool, id)
 		}
 		return connection, ""
 	}
@@ -1455,6 +1488,9 @@ func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentA
 
 func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
 	switch {
+	case ctx.Value(askOnlyKey{}) != nil:
+		// The call was made to ask its question (catalog_describe.go): the person said yes, and nothing is dispatched.
+		return new(mcp.CallToolResult), nil
 	case tool.Group != "":
 		return checkedToolResult(r.dispatchResourceGroup(ctx, tool, attempt.connection, args))
 	case tool.BuiltIn:
@@ -1524,7 +1560,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	}
 	if confirm {
 		if err = r.observeTarget(ctx, tool, &exact); err != nil {
-			attempt.title = runTitle(tool, &exact)
+			attempt.title = saidTitle(ctx, tool, &exact)
 			if attempt.run == nil {
 				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
 			}
@@ -1532,7 +1568,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		}
 	}
 	exact.tool, exact.again = tool, again
-	attempt.title = runTitle(tool, &exact)
+	attempt.title = saidTitle(ctx, tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

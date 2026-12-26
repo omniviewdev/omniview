@@ -693,6 +693,36 @@ func TestApplyAnswersAProviderRefusalInTheHostsWords(t *testing.T) {
 	requireNoSecret(t, f, problem.Error(), problem, record)
 }
 
+// After the write was sent, an answer that does not say how it ended is not told as refused: a rate limit with no proof, and a reply the host cannot read.
+func TestApplyDoesNotTellAnUnsettledWriteAsRefused(t *testing.T) {
+	const untold = "It is not known whether the change was made. "
+	limited := resourcev2.NewError("RESOURCE_LIMIT", "too many requests")
+	for name, c := range map[string]struct {
+		answer       error
+		code, detail string
+	}{
+		"a rate limit":                {limited, "RESOURCE_LIMIT", untold + "A limit was reached."},
+		"a catalog that moved":        {resourcev2.NewError("RESET_REQUIRED", "moved"), "RESET_REQUIRED", untold + "The resource was replaced since it was read."},
+		"an outage":                   {resourcev2.NewError("UNAVAILABLE", "gone"), "UNAVAILABLE", untold + "The source is unavailable."},
+		"a proven rate limit":         {resourcev2.WriteRefused(limited), "RESOURCE_LIMIT", "A limit was reached."},
+		"a reply that cannot be read": {nil, "PROVIDER_ERROR", untold + "The provider could not complete the operation."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				f.mutations = append(f.mutations, request)
+				var none resourcev2.Record
+				return none, c.answer
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, f.mutations, 1)
+			problem := requireAppError(t, err)
+			require.Equal(t, c.code, problem.Code)
+			require.Equal(t, c.detail, problem.Detail)
+		})
+	}
+}
+
 // A connection retired while the host reads the catalog for the last time, after the person said yes, stops the write.
 func TestApplyStopsWhenTheConnectionRetiresDuringTheFinalCatalogRead(t *testing.T) {
 	f := newApplyFixture(t)

@@ -8,7 +8,8 @@ export {
     ConnectionAutoConnectTrigger,
     ConnectionLifecycle,
     ConnectionStatus,
-    ConnectionStatusCode
+    ConnectionStatusCode,
+    ConnectionWait
 } from "./models.js";
 
 export type {

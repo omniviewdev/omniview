@@ -142,7 +142,7 @@ func TestDeletingAVolumeOfTheEstateNamesItsClaimAndDeletingTheClaimNamesTheVolum
 				Provider: deleted.plugin, Authority: "a", Type: deleted.resource.Type, Scope: []resourcev2.ScopeEntry{}, ID: deleted.resource.Name,
 			}}
 
-			evidence, _ := asked.LinkedResources(reader.ctx, deleted.plugin, resourcev2.AccessRoute{Connection: deleted.connection}, reference)
+			evidence := asked.LinkedResources(reader.ctx, deleted.plugin, resourcev2.AccessRoute{Connection: deleted.connection}, reference)
 
 			require.NotNil(t, evidence, "deleting %s", deleted.resource.Name)
 			assert.Equal(t, []access.LinkedResource{{

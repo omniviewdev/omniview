@@ -195,6 +195,29 @@ func wailsTestDeleteToken() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 }
 
+// A start is answered before anything is sent, and every failure it returns says so: the window takes one without that word for a lost answer.
+func TestAStartThatFailsSaysNothingWasSent(t *testing.T) {
+	refused := func() error { return resourcev2.NewError("UNAVAILABLE", "not reachable") }
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{
+		bulk: func(context.Context, string, BulkRequest) (sdkactivity.Record, error) {
+			return sdkactivity.Record{}, refused()
+		},
+		retry: func(context.Context, string, RetryRequest) (sdkactivity.Record, error) {
+			return sdkactivity.Record{}, refused()
+		},
+	})
+
+	for lane, request := range map[string]string{
+		laneBulk:  `{"requests":[` + wailsTestActionJSON + `]}`,
+		laneRetry: `{"request":` + wailsTestActionJSON + `,"retryOf":"prior"}`,
+	} {
+		_, err := service.Run(ctx, "p1", lane, request)
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, lane)
+		require.True(t, problem.NotDispatched, lane)
+	}
+}
+
 // A page reads the flag as a refusal before anything was sent, on whichever of its run lanes the call was not admitted.
 func TestAPageRunThatIsNotAdmittedSaysNothingWasSent(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})

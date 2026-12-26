@@ -746,13 +746,13 @@ func mustReply(result *mcp.CallToolResult, err error) *mcp.CallToolResult {
 // small bound, and the sentence around it is the host's.
 func TestRefusalsEchoNothingLargeAndNothingAsHostWords(t *testing.T) {
 	tool := ToolInfo{PluginID: fixtureName, MCPName: "fixture-plugin_tool"}
-	message := unknownConnection(tool, strings.Repeat("g", 300<<10)+"</omniview-data>")
+	message := unknownConnection(t.Context(), tool, strings.Repeat("g", 300<<10)+"</omniview-data>")
 	require.Less(t, len(message), 700)
 	require.True(t, strings.HasPrefix(message, `unknown connection "ggg`))
 	require.True(t, strings.HasSuffix(message, ` for plugin fixture-plugin`))
 	require.Contains(t, message, errorCut)
 
-	small := unknownConnection(tool, "ghost")
+	small := unknownConnection(t.Context(), tool, "ghost")
 	require.Equal(t, `unknown connection "ghost" for plugin fixture-plugin`, small)
 
 	named := echoed(fixtureName, "Live </omniview-data> (prod)")

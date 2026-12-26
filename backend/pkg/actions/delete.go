@@ -138,8 +138,6 @@ type DeleteEvidence struct {
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
 	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
-	// Users is who was read to use the target. Only the window's dialog says it, and no yes is held to it.
-	Users Users `json:"-"`
 
 	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
 
@@ -413,7 +411,6 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	slot.shown = plan.Evidence
 	asked := putToWindow(ctx, &confirmation, plan.TypeName)
 	slot.question.Warning = deleteWarning(plan.Evidence)
-	slot.question.UsedBy, slot.question.UsedByNames = usedBy(plan.Evidence, plan.TypeName)
 	// The yes that came with this call was not to this: the delete waits for another.
 	if actsOnYes(ctx) {
 		if err := h.deletions.reopen(key); err != nil {
@@ -421,70 +418,6 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 		}
 	}
 	return asked
-}
-
-// toldApart adds to every name that another user has too where its user is.
-func toldApart(users []User, names []string) []string {
-	said := make(map[string]int, len(names))
-	for _, name := range names {
-		said[name]++
-	}
-	for i, name := range names {
-		if said[name] > 1 && users[i].In != "" {
-			names[i] = name + " (" + users[i].In + ")"
-		}
-	}
-	return names
-}
-
-// userSaid is a user by its kind, where typeName has one, and its name.
-func userSaid(user User, typeName func(string) string) string {
-	if typeName != nil {
-		// A type with no name of its own answers its own text, which says nothing to a person.
-		if kind := typeName(user.Type); kind != "" && kind != user.Type {
-			return kind + " " + user.Name
-		}
-	}
-	return user.Name
-}
-
-// usedByListed is the most users a delete's question names.
-const usedByListed = 10
-
-// usedBy is how many use what a delete's targets are, each counted once, and who they are, each by its kind where typeName has one and its name; empty where none was read to, which is said neither
-// as none nor as unknown.
-func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, []string) {
-	counted := make(map[User]bool)
-	var users []User
-	var names []string
-	more := false
-	for _, target := range evidence {
-		if target == nil {
-			more = true
-			continue
-		}
-		more = more || target.Users.More
-		for _, user := range target.Users.Read {
-			if !counted[user] {
-				counted[user] = true
-				users = append(users, user)
-				names = append(names, userSaid(user, typeName))
-			}
-		}
-	}
-	if len(names) == 0 {
-		return "", nil
-	}
-	total := strconv.Itoa(len(names))
-	if more {
-		total = "at least " + total
-	}
-	names = toldApart(users, names)
-	slices.Sort(names)
-	if omitted := len(names) - usedByListed; omitted > 0 {
-		names = append(names[:usedByListed], fmt.Sprintf("and %d more", omitted))
-	}
-	return "Used by " + total, names
 }
 
 // YesHolds reports whether a delete came with a yes to the window's dialog for the declaration of that digest. No question is asked then, so nothing is read before the yes is acted on: each target is read
@@ -1160,15 +1093,7 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
 		if outcome.Status == deleteUncertain {
-			// The words of the class alone would say that nothing was deleted: the sentence for what nobody knows comes first, and why follows it where the provider's answer says so.
-			why := outcome.Error.Detail
-			outcome.Error.Title, outcome.Error.Detail, outcome.Error.Suggestions = "Action outcome unknown", uncertainDeletion, nil
-			switch {
-			case outcome.Error.Code == actionCancelledCode:
-				outcome.Error.Detail = stoppedMayBeDone
-			case unmarkedAnswer(err) && why != "":
-				outcome.Error.Detail += " " + why
-			}
+			UntoldDeletion(outcome.Error, err)
 		}
 	}
 	return outcome, ActionSnapshot{

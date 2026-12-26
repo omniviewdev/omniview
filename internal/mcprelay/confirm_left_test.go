@@ -456,6 +456,16 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 	}
 	others := 0
 	for round := range 40 {
+		// By chance a pause is rare: one is sure to come.
+		if round == 20 && !paused() {
+			for no := range refusalLimit {
+				id++
+				_, reply := c.clean(t, id, fmt.Sprintf("no-%d", no))
+				h.presenter.next(t).decide <- false
+				receiveRelay(t, reply)
+			}
+			require.True(t, paused())
+		}
 		// Three nos in a row pause an agent, of which nobody is asked then: another one goes on, so that each round can ask.
 		if paused() {
 			agent = fmt.Sprintf("raw-%d", round)
@@ -521,6 +531,7 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 	}
 	t.Logf("%d runs, %d agents more", runs.Load(), others)
 	require.NotZero(t, runs.Load())
+	require.NotZero(t, others)
 }
 
 func TestAYesThatMeetsTheEndOfItsAgentSaysWhyNothingRan(t *testing.T) {
@@ -670,7 +681,7 @@ func TestAnAgentHearsHowItsStoppedWriteEnded(t *testing.T) {
 		if outcome != "" {
 			require.NoError(t, run.Finish(outcome))
 		}
-		reply, err := toolResponse(t.Context(), nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
+		reply, err := toolResponse(t.Context(), ToolInfo{}, nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
 		require.NoError(t, err)
 		encoded, err := json.Marshal(reply)
 		require.NoError(t, err)

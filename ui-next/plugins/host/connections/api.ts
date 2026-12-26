@@ -22,6 +22,8 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
+  /** The connection is started, and what its last check waited for: `login`, else `connecting` (`ConnectionState.pending`). */
+  readonly pending?: string | undefined;
   /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */
   readonly held?: boolean | undefined;
   /** The connection now reaches another system than the one a person last had it connected to (`ConnectionState.moved`). */
@@ -70,6 +72,10 @@ export type ConnectionsApi = SignInSource & {
   readonly ends?: ((plugin: string, key: string) => Promise<string>) | undefined;
   /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
   readonly start: (plugin: string, key: string) => Promise<StartStatus>;
+  /** Starts a connection whose login is not done, and ends that login first (`StartOverConnection`). Absent: it is started as any other. */
+  readonly startOver?: ((plugin: string, key: string) => Promise<StartStatus>) | undefined;
+  /** Takes back a start under way (`CancelConnection`): the host ends only one that runs, and asks where more ends with it. Rejects where the person says no. Absent: nothing here can. */
+  readonly cancel?: ((plugin: string, key: string) => Promise<unknown>) | undefined;
   /** Asks the plugin whether a connection is healthy (`CheckConnection`). Resolves with the status the plugin gave (a connection that is not started says DISCONNECTED), rejects with the host's error. The host's list does not change for it. */
   readonly check: (plugin: string, key: string) => Promise<StartStatus>;
   /** Disconnects a connection for a person (`DisconnectConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
@@ -115,6 +121,8 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
+  startOver: async (plugin, key) => ResourceClient.StartOverConnection(plugin, key),
+  cancel: async (plugin, key) => ResourceClient.CancelConnection(plugin, key),
   check: async (plugin, key) => ResourceClient.CheckConnection(plugin, key),
   stop: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, false),
   stopInUse: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, true),

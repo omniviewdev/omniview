@@ -271,7 +271,7 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	defer cancel()
 	evidence := r.source.ctrl.EvidenceEach(ctx, r.source.plugin, targets)
 	for i := range previews {
-		previews[i].DependentCounts, previews[i].LinkedEvidence, previews[i].Users = &evidence[i].Counts, evidence[i].Linked, evidence[i].Users
+		previews[i].DependentCounts, previews[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
 	}
 }
 
@@ -300,7 +300,6 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 }
 
 func missingDeleteRead(ctx context.Context, err error) bool {
-	const timeoutCode = "TIMEOUT"
 	return errors.Is(err, errDeleteReadRefused) || (err != nil && ctx.Err() == context.DeadlineExceeded && apperror.ForResource(err, "").Code == timeoutCode)
 }
 

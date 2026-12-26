@@ -58,7 +58,7 @@ func TestAnEchoedNameIsRedactedBeforeItIsCut(t *testing.T) {
 	// A name that is a whole JSON document is read as one.
 	require.NotContains(t, echoedName(`{"token":["opaque"],"step":"build"}`), "opaque", "an array under a credential key")
 	require.NotContains(t, echoedName(`{"outer":{"password":{"list":["opaque"]}}}`), "opaque", "deeper")
-	require.NotContains(t, unknownConnection(ToolInfo{PluginID: "p"}, "x"+key), "FODNN7EXAMPLE")
+	require.NotContains(t, unknownConnection(t.Context(), ToolInfo{PluginID: "p"}, "x"+key), "FODNN7EXAMPLE")
 }
 
 // The text of a log line and the name, description and label of a connection are shown by the one rule of every reply: redact(canonical(redact(text))). A control character that delimits a

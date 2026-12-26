@@ -585,7 +585,9 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	defer func() { op.End(retErr) }()
 	var sent bool
 	var consent *actions.DeleteConsent
-	defer func() { finishMutation(retErr, sent, consent) }()
+	defer func() {
+		finishMutation(retErr, sent, request.Operation == string(resourcev2.OperationDelete), consent)
+	}()
 	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(pluginID, request))
 	if err != nil {
 		return _result, err
@@ -593,6 +595,12 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	defer finishResource(ctx, &retErr)
 	if err := resourcev2.ValidateMutationRequest(request); err != nil {
 		return _result, err
+	}
+	// Not an update: its CONFLICT is of the revision that it was made from.
+	if request.Operation == string(resourcev2.OperationDelete) {
+		if err = (actionHost{c}).ConnectionMoved(pluginID, request.Route.Connection); err != nil {
+			return _result, err
+		}
 	}
 	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
@@ -711,14 +719,21 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 	return record, nil
 }
 
-func finishMutation(err error, sent bool, consent *actions.DeleteConsent) {
+func finishMutation(err error, sent, deletion bool, consent *actions.DeleteConsent) {
 	// Called after finishResource: only the native dispatch gate, not any
 	// provider field, can tell us that the mutation was never attempted.
 	var problem *apperror.AppError
 	if errors.As(err, &problem) {
 		problem.NotDispatched = !sent
-		if sent {
+		// Only what does not say how the write ended: a refusal is one, to a person and to an agent's record. A delete takes fewer classes for one.
+		if sent && (deletion && !actions.WriteRefused(problem.Err) || !deletion && actions.WriteUnsettled(problem.Err)) {
+			cause := problem.Err
 			problem.Err = actions.MarkOutcomeUnknown(problem.Err)
+			if deletion {
+				actions.UntoldDeletion(problem, cause)
+			} else {
+				problem.Detail = actions.UntoldChange(problem.Detail)
+			}
 		}
 	}
 	if consent != nil {

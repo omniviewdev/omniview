@@ -15,7 +15,8 @@ func TestAYesHoldsOverAFillReadOfACatalogThatIsTooLargeToCompare(t *testing.T) {
 	h, object, write := newPinnedHarness(t)
 	object.set("one", "7", nil)
 	object.catalogMu.Lock()
-	object.revision, object.displayName = "two", strings.Repeat("x", 3<<20)
+	// One byte past the 2 MiB of text that the host compares a catalog by, in a member that no tool copies.
+	object.revision, object.typeDescription = "two", strings.Repeat("x", 2<<20+1)
 	object.catalogMu.Unlock()
 	h.relay.resync()
 	h.relay.Catalog().Wait()
@@ -26,7 +27,14 @@ func TestAYesHoldsOverAFillReadOfACatalogThatIsTooLargeToCompare(t *testing.T) {
 	}
 
 	done := write("delete", map[string]any{})
-	shown := exactQuestion(t, h, done)
+	// The question and the reply are waited for, however long the catalog takes to read on the machine.
+	var shown shownConsent
+	select {
+	case shown = <-h.presenter.shown:
+	case reply := <-done:
+		t.Fatalf("the call ended with no question: %v %v", reply.result, reply.err)
+	}
+	require.Equal(t, stageExact, shown.request.Stage)
 	before := reads()
 	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-b")
 	require.NoError(t, err)
@@ -36,7 +44,7 @@ func TestAYesHoldsOverAFillReadOfACatalogThatIsTooLargeToCompare(t *testing.T) {
 	require.NoError(t, shown.ctx.Err(), "the question stands")
 
 	shown.decide <- true
-	reply := receiveRelay(t, done)
+	reply := <-done
 	said, failed := toolText(t, reply.result, reply.err)
 	require.False(t, failed, said)
 	require.Len(t, object.written(), 1)

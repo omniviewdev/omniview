@@ -14,6 +14,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -191,7 +193,7 @@ func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 		require.Empty(t, did)
 		answer = nil
 		require.NoError(t, start(wrapper))
-		require.Equal(t, []string{"stop", "start", "release"}, did)
+		require.Equal(t, []string{"stop", "release", "start"}, did)
 	}
 }
 
@@ -494,4 +496,423 @@ func TestStartsThatWaitedForARefusedLoginMakeNone(t *testing.T) {
 		start()
 		require.EqualValues(t, 2, starts.Load())
 	})
+}
+
+// A login program can wait for a person who closed its page. The connection says so, and only a press of theirs ends that login and begins another.
+func TestALoginThatIsNotDoneIsToldAndStartsOverAtAPress(t *testing.T) {
+	ctrl, emitter, provider := lifecycleCallFixture(t)
+	ctrl.health.after = func(time.Duration, func()) func() { return func() {} }
+	var did []string
+	said, details := types.ConnectionStatusConnected, "Logging in"
+	provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		did, said = append(did, "stop"), types.ConnectionStatusConnected
+		return types.Connection{ID: id}, nil
+	}
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		did = append(did, "start")
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{Status: said, Details: details, Connection: &types.Connection{ID: id}}, nil
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	ctx := context.Background()
+	check := func() {
+		_, err := wrapper.CheckConnection(ctx, "p1", "p1-native")
+		require.NoError(t, err)
+	}
+	told := func() string {
+		state := ConnectionState{Connection: types.Connection{ID: "p1-native"}, Readiness: types.ConnectionStatusConnected}
+		ctrl.withHealth("p1", &state)
+		require.Equal(t, types.ConnectionStatusConnected, state.Readiness, "what is on the pages would go")
+		return state.Pending
+	}
+	_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	check()
+	require.Empty(t, told())
+	details = "Waking up"
+	said = types.ConnectionStatusPending
+	before := len(emitter.Events())
+	check()
+	require.Equal(t, "connecting", told())
+	require.False(t, ctrl.LoginPending("p1", "p1-native"))
+	details = "Logging in"
+	check()
+	require.Equal(t, "login", told())
+	require.Greater(t, len(emitter.Events()), before, "no window reads the list again")
+
+	did = nil
+	_, err = wrapper.StartConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, []string{"start"}, did, "a page that opened ended a login")
+	said = types.ConnectionStatusPending
+	check()
+	did = nil
+	_, err = wrapper.StartOverConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, []string{"stop", "start"}, did)
+	check()
+	require.Empty(t, told())
+}
+
+// The login goes on after a start that gave up waiting for it. Every window can press, and only the first press ends it.
+func TestAStartThatGaveUpOnALoginStartsOverOnce(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	var did []string
+	provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		did = append(did, "stop")
+		return types.Connection{ID: id}, nil
+	}
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		did = append(did, "start")
+		if len(did) == 1 {
+			return types.ConnectionStatus{}, sdkresource.NewError("CONFLICT", "The login command has not finished.")
+		}
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	_, err := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
+	require.Error(t, err)
+	did = []string{"gave up"}
+	for range 2 {
+		_, err = wrapper.StartOverConnection(context.Background(), "p1", "p1-native")
+		require.NoError(t, err)
+	}
+	require.Equal(t, []string{"gave up", "stop", "start", "start"}, did)
+}
+
+// A first login can wait a minute for a person who changed their mind.
+func TestADisconnectEndsTheStartThatRuns(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	begun := make(chan struct{})
+	provider.StartConnectionFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+		close(begun)
+		<-ctx.Done()
+		return types.ConnectionStatus{}, ctx.Err()
+	}
+	stopped := false
+	provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		stopped = true
+		return types.Connection{ID: id}, nil
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
+		ended <- err
+	}()
+	<-begun
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := wrapper.DisconnectConnection(ctx, "p1", "p1-native", false)
+	require.NoError(t, err)
+	require.True(t, stopped)
+	require.Error(t, <-ended)
+	ctrl.connsMu.RLock()
+	defer ctrl.connsMu.RUnlock()
+	require.Nil(t, ctrl.startFailures["p1"]["p1-native"], "a start that a person ended is no failure")
+}
+
+// cancelWindow is the host's window for the question of an end.
+type cancelWindow struct {
+	shown  chan access.Confirmation
+	answer chan bool
+}
+
+func (w cancelWindow) ApproveEnd(ctx context.Context, c access.Confirmation, _ <-chan access.EndChange) (bool, error) {
+	w.shown <- c
+	select {
+	case yes := <-w.answer:
+		return yes, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// Cancel ends the start and says so to every window that waits for it, or says why not. It asks as the host does (actions.Endings), and only about
+// what no yes was given for.
+//
+//nolint:gocognit // One table over every start, moment and number of windows.
+func TestACancelDoesWhatItSaysOrSaysWhyNot(t *testing.T) {
+	type moment string
+	const open, running, done moment = "the question is open", "the start runs", "it is just done"
+	starts := map[string]struct {
+		state  types.ConnectionStatusCode
+		press  func(w *ServiceWrapper) error
+		asks   bool // before it stops what is up
+		leaves bool // what is up stays up, and a Cancel would end it
+	}{
+		"a first start": {types.ConnectionStatusDisconnected, func(w *ServiceWrapper) error {
+			_, err := w.ConnectConnection(context.Background(), "p1", "p1-native")
+			return err
+		}, false, false},
+		"Sign in": {types.ConnectionStatusUnauthorized, func(w *ServiceWrapper) error {
+			_, err := w.ConnectConnection(context.Background(), "p1", "p1-native")
+			return err
+		}, true, false},
+		"Start over": {types.ConnectionStatusPending, func(w *ServiceWrapper) error {
+			_, err := w.StartOverConnection(context.Background(), "p1", "p1-native")
+			return err
+		}, true, false},
+		"a restart": {types.ConnectionStatusConnected, func(w *ServiceWrapper) error {
+			_, err := w.Ctrl.StartConnection(w.realmContext(context.Background()), "p1", "p1-native")
+			return err
+		}, false, true},
+	}
+	for name, start := range starts {
+		for _, when := range []moment{open, running, done} {
+			for _, windows := range []int{1, 2} {
+				if when == open && !start.asks {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s, %s, %d windows", name, when, windows), func(t *testing.T) {
+					ctrl, _, provider := lifecycleCallFixture(t)
+					window := cancelWindow{shown: make(chan access.Confirmation, 1), answer: make(chan bool)}
+					endings := ctrl.Endings(window)
+					var up atomic.Bool
+					up.Store(start.asks || start.leaves)
+					endings.AlsoEnds = func(string, string) actions.AlsoEnds {
+						if up.Load() {
+							return actions.AlsoEnds{{Noun: "terminal", Count: 2}}
+						}
+						return nil
+					}
+					joined := make(chan struct{}, windows)
+					w := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow), PrepareEnd: endings.PrepareConnection, PrepareRestart: endings.PrepareRestart}
+					w.RaiseQuestion = func(string, string) { joined <- struct{}{} }
+					var stops atomic.Int32
+					begun, finish := make(chan struct{}, windows), make(chan struct{})
+					checked := make(chan struct{}, windows+1)
+					provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+						checked <- struct{}{}
+						return types.ConnectionStatus{Status: start.state, Details: "Logging in", Connection: &types.Connection{ID: id}}, nil
+					}
+					provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+						stops.Add(1)
+						up.Store(false)
+						return types.Connection{ID: id}, nil
+					}
+					connected := func(id string) types.ConnectionStatus {
+						return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}
+					}
+					provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) { return connected(id), nil }
+					_, err := ctrl.StartConnection(w.realmContext(context.Background()), "p1", "p1-native")
+					require.NoError(t, err)
+					_, err = w.CheckConnection(context.Background(), "p1", "p1-native")
+					require.NoError(t, err)
+					<-checked
+					provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+						begun <- struct{}{}
+						select {
+						case <-finish:
+							return connected(id), nil
+						case <-ctx.Done():
+							return types.ConnectionStatus{}, ctx.Err()
+						}
+					}
+
+					ended := make(chan error, windows)
+					for range windows {
+						go func() { ended <- start.press(w) }()
+					}
+					if name == "a first start" {
+						for range windows {
+							<-checked // A press that comes after the Cancel is another one.
+						}
+					}
+					if start.asks {
+						require.Equal(t, "Sign in again?", (<-window.shown).Title)
+						for range windows - 1 {
+							<-joined
+						}
+						if when != open {
+							window.answer <- true
+						}
+					}
+					if when != open {
+						<-begun
+					}
+					before := stops.Load()
+					if when == done {
+						close(finish)
+						for range windows {
+							require.NoError(t, <-ended)
+						}
+						refused := apperror.ForResource(w.CancelConnection(context.Background(), "p1", "p1-native"), "")
+						require.NotNil(t, refused)
+						require.Equal(t, "The start has already ended.", refused.Detail)
+						require.Equal(t, before, stops.Load())
+						require.False(t, ctrl.connectionHeld("p1", "p1-native"))
+						return
+					}
+
+					cancelled := make(chan error, 1)
+					press := func() { cancelled <- w.CancelConnection(context.Background(), "p1", "p1-native") }
+					if when == running && start.leaves {
+						go press()
+						question := <-window.shown
+						require.Equal(t, [2]string{"Disconnect?", "2 terminals"}, [2]string{question.Title, question.AlsoEnds})
+						window.answer <- false
+						require.Equal(t, apperror.CodeDeclined, apperror.ForResource(<-cancelled, "").Code)
+						require.Empty(t, ended, "a no ended the start")
+						go press()
+						<-window.shown
+						window.answer <- true
+					} else {
+						go press()
+					}
+					select {
+					case err = <-cancelled:
+						require.NoError(t, err)
+					case question := <-window.shown:
+						t.Fatalf("asked again: %+v", question)
+					}
+					for range windows {
+						select {
+						case err = <-ended:
+							// One that waited behind the start hears that the connection was disconnected.
+							require.Contains(t, []string{"CANCELLED", "CONNECTION_ERROR"}, requireAppError(t, err).Code)
+						case <-time.After(5 * time.Second):
+							t.Fatal("a window goes on waiting")
+						}
+					}
+					require.Equal(t, when == running, ctrl.connectionHeld("p1", "p1-native"))
+					if when == open {
+						require.Zero(t, stops.Load(), "a cancel beside the question ended the connection")
+						require.True(t, up.Load())
+					} else {
+						require.Equal(t, before+1, stops.Load())
+					}
+				})
+			}
+		}
+	}
+}
+
+// A page's check waits no longer than the host's own: two that ran out of time would count as a server that does not answer.
+func TestAPagesCheckWaitsNoLongerThanTheHosts(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	provider.CheckConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		until, ok := ctx.Deadline()
+		require.True(t, ok)
+		require.LessOrEqual(t, time.Until(until), healthProbeTimeout)
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	_, err := (&ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}).CheckConnection(context.Background(), "p1", "p1-native")
+	require.NoError(t, err)
+}
+
+// A login can take longer than any check waits. It stays a login until the plugin says something else.
+func TestACheckThatRunsOutOfTimeDuringALoginSaysNothingOfTheServer(t *testing.T) {
+	h := newHealthHarness(t)
+	wrapper := &ServiceWrapper{Ctrl: h.ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	var said types.ConnectionStatus
+	var err error
+	check := func(status types.ConnectionStatus, answer error) ConnectionState {
+		h.mu.Lock()
+		h.answer = func(context.Context) (types.ConnectionStatus, error) { return status, answer }
+		h.mu.Unlock()
+		said, err = wrapper.CheckConnection(context.Background(), "p1", "c1")
+		state := ConnectionState{Connection: types.Connection{ID: "c1"}, Readiness: types.ConnectionStatusConnected}
+		h.ctrl.withHealth("p1", &state)
+		return state
+	}
+	require.Equal(t, "login", check(types.ConnectionStatus{Status: types.ConnectionStatusPending, Details: "Logging in"}, nil).Pending)
+	for _, late := range []struct {
+		status types.ConnectionStatus
+		err    error
+	}{
+		{types.ConnectionStatus{}, context.DeadlineExceeded},
+		{types.ConnectionStatus{}, sdkresource.NewError("TIMEOUT", "")},
+		{types.ConnectionStatus{Status: types.ConnectionStatusTimeout}, nil},
+	} {
+		for range 3 {
+			h.timers.mu.Lock()
+			h.timers.clock = h.timers.clock.Add(time.Minute)
+			h.timers.mu.Unlock()
+			state := check(late.status, late.err)
+			require.Equal(t, types.ConnectionStatusConnected, state.Readiness)
+			require.Equal(t, "login", state.Pending)
+			require.NoError(t, err, "the window that asked hears of a server that does not answer")
+			require.Equal(t, types.ConnectionStatusPending, said.Status)
+		}
+	}
+	for range 3 {
+		h.timers.mu.Lock()
+		h.timers.clock = h.timers.clock.Add(time.Minute)
+		h.timers.mu.Unlock()
+		check(types.ConnectionStatus{Status: types.ConnectionStatusUnavailable}, nil)
+	}
+	require.Equal(t, types.ConnectionStatusFailed, check(types.ConnectionStatus{Status: types.ConnectionStatusTimeout}, nil).Readiness, "the plugin said that the server does not answer")
+}
+
+// A plugin answers a check of a connection that starts only when the start is over. A page that opens meanwhile hears that it is under way.
+func TestACheckDuringAFirstStartSaysThatItIsUnderWay(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	begun, finish := make(chan struct{}), make(chan struct{})
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		close(begun)
+		<-finish
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	provider.CheckConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		select {
+		case <-finish:
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+		case <-ctx.Done():
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	started := make(chan error, 1)
+	go func() {
+		_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+		started <- err
+	}()
+	<-begun
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	status, err := wrapper.CheckConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	close(finish)
+	require.NoError(t, <-started)
+	status, err = wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, status.Status)
+}
+
+// A window that heard so asks again at the next word of the host. Every end of a start is one, also an end that no status tells, and by then the start is over.
+func TestAFirstStartThatEndsWithoutAStatusIsTold(t *testing.T) {
+	for name, closes := range map[string]bool{"the host refuses the catalog": false, "the window that started it closes": true} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, emitter, provider := lifecycleCallFixture(t)
+			provider.CatalogFunc = func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
+				return sdkresource.Catalog{}, sdkresource.NewError("UNAVAILABLE", "no catalog")
+			}
+			ctx, shut := context.WithCancel(context.Background())
+			defer shut()
+			wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+			provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+				status, err := wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+				require.NoError(t, err)
+				require.Equal(t, types.ConnectionStatusPending, status.Status)
+				if closes {
+					shut()
+					return types.ConnectionStatus{}, ctx.Err()
+				}
+				return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+			}
+			before := len(emitter.Events())
+			_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+			require.Error(t, err)
+			var told []string
+			for _, event := range emitter.Events()[before:] {
+				told = append(told, event.Key)
+			}
+			require.Contains(t, told, "p1/connection/sync")
+			require.False(t, ctrl.FirstStartRuns("p1", "p1-native"))
+		})
+	}
 }

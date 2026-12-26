@@ -1,4 +1,4 @@
-import type { IconName } from '@omniviewdev/kit';
+import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
 import { CANVAS, causeName, causeWord, DISCLOSURE, INSPECTOR, limitsName, STATUS_LINE, stateWords } from '../../../graph/words';
 
@@ -126,6 +126,17 @@ export const ACTIONS = {
   openAction: 'Open the resource to run this action.',
   none: 'This resource has no actions.',
 } as const;
+
+/** What a state means, in a word: the kind of trouble or of health, and not the plugin's own word for it, which may be an earlier one. */
+export const STATES: Readonly<Record<StatusRole, string>> = {
+  healthy: 'Healthy',
+  running: 'Running',
+  progress: 'In progress',
+  attention: 'Needs attention',
+  error: 'Error',
+  stopped: 'Stopped',
+  info: 'Information',
+};
 
 export const GRAPH = {
   view: 'Relationship view',
