@@ -160,6 +160,11 @@ export class Record {
      * Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
      */
     "declined"?: boolean;
+
+    /**
+     * Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
+     */
+    "unfollowed"?: boolean;
     "run"?: RunSummary | null;
 
     /**
@@ -218,7 +223,7 @@ export class Record {
         const $$createField16_0 = $$createType11;
         const $$createField17_0 = $$createType13;
         const $$createField22_0 = $$createType15;
-        const $$createField28_0 = $$createType17;
+        const $$createField29_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -248,7 +253,7 @@ export class Record {
             $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
         if ("run" in $$parsedSource) {
-            $$parsedSource["run"] = $$createField28_0($$parsedSource["run"]);
+            $$parsedSource["run"] = $$createField29_0($$parsedSource["run"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -306,6 +311,11 @@ export class RunSummary {
      * Blocked says that a part of the run waits for something that does not come by itself.
      */
     "blocked"?: boolean;
+
+    /**
+     * Stalled says that a part of the run is held up and may go on by itself: see [Stalled].
+     */
+    "stalled"?: boolean;
 
     /**
      * Unknown says that a part of the run got no answer.

@@ -35,5 +35,8 @@ export function StopQuestion({ row, ended, operations, onClose }: { readonly row
       isOpen = false;
     };
   }, [operations, row.id, attempt]);
-  return !isHere ? null : <ConfirmDialog title={`Stop ${nameOf(row)}?`} icon="octagon-x" tone="danger" subject={{ name: row.object ?? row.title, meta: placeOf(row) }} message={ended ? 'It has ended.' : 'What is done stays.'} phase={ended ? 'result' : undefined} confirmLabel="Stop" onCancel={onClose} onConfirm={stop} />;
+  const isBatch = row.batch?.kind === 'parent';
+  const label = row.leavesWork === true && !isBatch ? 'Stop following' : 'Stop';
+  const effect = row.leavesWork !== true ? 'What is done stays.' : isBatch ? 'What has begun goes on.' : 'What it started goes on.';
+  return !isHere ? null : <ConfirmDialog title={`${label} ${nameOf(row)}?`} icon="octagon-x" tone="danger" subject={{ name: row.object ?? row.title, meta: placeOf(row) }} message={ended ? 'It has ended.' : effect} phase={ended ? 'result' : undefined} confirmLabel={label} onCancel={onClose} onConfirm={stop} />;
 }

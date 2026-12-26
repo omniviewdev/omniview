@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -212,4 +213,18 @@ func TestTheRunOfAnotherWindowIsAskedInAWindowOfTheHosts(t *testing.T) {
 	require.False(t, served.Apart)
 	require.True(t, rig.answer(rig.window, t, "two", served.ID).Yes)
 	require.Equal(t, 2, rig.apart)
+}
+
+func TestTheQuestionOfAStopSaysWhatGoesOn(t *testing.T) {
+	stops := newAskedRig(t, sdkaction.EffectWrite, false).hub.Stops()
+	says := func(effect string, size int) []string {
+		record := stopRecord("one")
+		record.Task = &sdkactivity.Task{CancelEffect: effect}
+		record.BatchSize = size
+		c := stops.confirmation(stopTarget(record), record)
+		return []string{c.Title, c.TitleParts[0].Text, c.Message, c.Label}
+	}
+	require.Equal(t, []string{"Stop “Copy”?", "Stop ", "What is done stays.", "Stop"}, says("stop", 0))
+	require.Equal(t, []string{"Stop following “Copy”?", "Stop following ", "What it started goes on.", "Stop following"}, says("detach", 0))
+	require.Equal(t, []string{"Stop “Copy”?", "Stop ", "What has begun goes on.", "Stop"}, says("detach", 3))
 }

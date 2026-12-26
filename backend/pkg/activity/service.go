@@ -127,6 +127,8 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]taskCancellation
+	// leaves are the tasks whose stop ends only the following of the work: see [Service.StopLeavesWork].
+	leaves map[string]bool
 	// stopWaits are the questions of stops that are open in a window of the host's.
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
@@ -540,7 +542,7 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	}
 	checkCaller := false
 	for _, v := range records {
-		if v.NativeAction != nil && !v.NativeAction.BatchChild && active(v.Record) && s.cancellations[v.Record.ID].caller.Owner() != "" {
+		if v.NativeAction != nil && active(v.Record) && s.cancellations[v.Record.ID].caller.Owner() != "" {
 			checkCaller = true
 			break
 		}
@@ -1025,7 +1027,8 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	why := ""
 	switch req.State {
 	case stateCancelled:
-		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) {
+		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) &&
+			(!s.leaves[req.ID] || v.NativeAction.BatchSize != 0) {
 			why = StoppedByPerson
 		}
 		v.Record.Task.Cancellation = cancellationAcknowledged
@@ -1035,7 +1038,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why)
 	if err != nil {
-		if v.isNativeStreamingAttempt() {
+		if v.isNativeStreamingAttempt() || s.cancellations[req.ID].actionState != "" {
 			durable := s.state.Records[req.ID]
 			s.withdrawActionStopLocked(&durable)
 		}
