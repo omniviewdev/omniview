@@ -123,7 +123,7 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
 
   // With nothing to draw no chart takes room: one line says why, with the way to mend it.
   const line = waiting ? <LoadingRegion label="history" lines={5} /> : (
-    <div>
+    <div className={styles.said}>
       <div className={styles.line}>
         {said === undefined ? <LoadingRegion label="data sources" lines={1} /> : said === null ? <Text as="p">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p">No history yet</Text> : (
           <Text as="p">
