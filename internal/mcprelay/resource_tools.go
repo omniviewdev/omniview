@@ -70,6 +70,7 @@ type RouteType struct {
 
 // Host read lanes advertised beside the catalog operations.
 const (
+	opResourceCatalog   = "resource.Catalog"
 	opGet               = "resource.Get"
 	opResourceAction    = "resource.Action"
 	opGetResourceEvents = "resource.GetResourceEvents"

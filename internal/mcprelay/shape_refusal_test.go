@@ -79,7 +79,7 @@ func TestAShapeThatTheWalkCannotNameIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	var schema jsonschema.Schema
 	require.NoError(t, json.Unmarshal(encoded, &schema))
-	require.EqualError(t, shapeRefusal("alpha", &schema, map[string]any{"a": sentMark}), "arguments do not match live resource schema")
+	require.EqualError(t, shapeRefusal("alpha", resourceShapeRefused, &schema, map[string]any{"a": sentMark}), "arguments do not match live resource schema")
 }
 
 // A language that the type does not have is refused with those that it has.

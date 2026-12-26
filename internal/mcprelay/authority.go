@@ -611,7 +611,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	}
 	if c.dispatched && c.tool.Group != "" && c.resolved == nil {
 		switch operation {
-		case "resource.StartConnection", "resource.Catalog":
+		case "resource.StartConnection", opResourceCatalog:
 			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID, Connection: c.connection}) {
 				return nil
 			}
