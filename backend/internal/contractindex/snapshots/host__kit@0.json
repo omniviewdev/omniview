@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 48,
+  "revision": 49,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f102bc9578e226177d127be1f6efdb293e65e92c005d9e1c3f6ef593ef2117b4",
+  "digest": "sha256:4e6d2bb8095a2d697f4fa4c839c8c7944b5fa35658e1b6cf8c26c042343c09a5",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4964,6 +4964,10 @@
     {
       "key": "member:CodeEditor.preload",
       "since": 0
+    },
+    {
+      "key": "member:CodeEditor.supportsChosenSuggestions",
+      "since": 49
     },
     {
       "key": "member:CodeEditor.supportsPresentation",
