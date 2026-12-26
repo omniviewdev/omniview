@@ -985,16 +985,15 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it('fences a reused row key', async () => {
+  it('does not take a new object at a reused row key for the one that was selected', async () => {
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     act(() => {
       rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
     });
-    expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
-    await user.click(bulk());
-    expect(submit).not.toHaveBeenCalled();
+    expect(selected('alpha')).not.toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
 
     await user.click(selected('alpha'));
     await user.click(bulk());
