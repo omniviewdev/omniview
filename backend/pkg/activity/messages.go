@@ -85,6 +85,7 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 			anew := owner == hostOwner && r.Severity == severityError
 			if anew {
 				v.Record.Visibility.Read, v.Record.Visibility.ToastDismissed = false, false
+				delete(s.runNotices, told.id) // One window tells of it again.
 			}
 			return s.commitMessageLocked(v, anew)
 		}

@@ -41,3 +41,23 @@ func TestTheHostTellsThePersonOfARefusal(t *testing.T) {
 	require.False(t, records[0].Visibility.ToastDismissed)
 	require.Equal(t, 2, records[0].Count)
 }
+
+// One window tells the person of the host's own message, and again when it is told again. A plugin's message is nobody's to take.
+func TestOneWindowTellsAHostMessage(t *testing.T) {
+	service, err := NewService(appstate.NewTestService(t).RootDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Shutdown()) })
+	said := resourcev2.ActivityPresentation{Title: "Not quit"}
+	require.NoError(t, service.Tell(said))
+	id := service.Snapshot().Records[0].ID
+
+	require.Equal(t, mine(id), service.takeNotices([]string{id}, false, focused(), aWindow()))
+	require.Equal(t, NoticeTurns{Mine: []string{}, Later: []string{}}, service.takeNotices([]string{id}, false, focused(), aWindow()))
+
+	require.NoError(t, service.Tell(said))
+	require.Equal(t, mine(id), service.takeNotices([]string{id}, false, focused(), aWindow()))
+
+	theirs, err := service.publishMessage("native:alpha", sdk.Spec{Presentation: said, Source: nil, Severity: severityError, ParentID: ""})
+	require.NoError(t, err)
+	require.Equal(t, NoticeTurns{Mine: []string{}, Later: []string{}}, service.takeNotices([]string{theirs.ID}, false, focused(), aWindow()))
+}

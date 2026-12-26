@@ -31,15 +31,30 @@ describe('a message of the host\'s own', () => {
   it('has a toast when it is told, and another each time it is told again', async () => {
     const f = follow();
     f.begin('quit', said());
-    await wait(100);
+    await wait(2000);
     expect(f.toasts()).toEqual(['Not quit']);
 
     f.store.dismissToasts();
     f.put({ id: 'quit', visibility: { read: true, toastDismissed: true } });
     await wait(5000);
     f.put({ id: 'quit', visibility: { read: false, toastDismissed: false }, count: 2, repeatedAt: new Date(Date.now()).toISOString() });
-    await wait(100);
+    await wait(2000);
     expect(f.toasts()).toEqual(['Not quit']);
+  });
+
+  it('has its toast in the one window that the host names', async () => {
+    const on = host();
+    const given = new Set<string>();
+    const take = vi.fn<Take>(async (ids) => {
+      const mine = ids.filter((id) => !given.has(id));
+      mine.forEach((id) => given.add(id));
+      return { mine, later: [] };
+    });
+    const first = follow({ on, take });
+    const second = follow({ on, take });
+    first.begin('quit', said());
+    await wait(2000);
+    expect([...first.toasts(), ...second.toasts()]).toEqual(['Not quit']);
   });
 
   it('has none where it was told before the window followed, and a plugin\'s message has none', async () => {
