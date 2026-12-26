@@ -151,10 +151,10 @@ export type ActionRunner = {
   /** Whether this exact action on this exact target waits on the host. */
   readonly pending: (item: ActionItemV1) => boolean;
   readonly busy: () => boolean;
-  /** Where the question of the run in hand is open, here or in a window of the host's, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
+  /** Where the question of the run in hand is open, here or in a window of the host's that can be raised, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
   readonly front: () => boolean;
-  /** Raises the window of the host's that asks about a run of the plugin's, where one does; it answers nothing. */
-  readonly raise: (plugin: string) => void;
+  /** Raises the window of the host's that asks about a run of the plugin's, and answers whether a record names one to raise; it answers no question. */
+  readonly raise: (plugin: string) => boolean;
   readonly dispose: () => void;
 };
 
@@ -868,21 +868,20 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
   const raise = (plugin: string) => {
     const asked = runs?.getSnapshot().find((record) => record.asking === true && record.source.pluginID === plugin);
-    if (asked !== undefined) {
-      void showAsked(asked.id).catch((error: unknown) => {
-        console.warn('The question could not be shown', error);
-      });
+    if (asked === undefined) {
+      return false;
     }
+
+    void showAsked(asked.id).catch((error: unknown) => {
+      console.warn('The question could not be shown', error);
+    });
+    return true;
   };
 
   const front = () => {
     if (dialog?.kind !== 'question') {
-      if (active?.elsewhere === undefined) {
-        return false;
-      }
-
-      raise(active.elsewhere);
-      return true;
+      // With nothing to raise the press is not swallowed: it is answered as any other while the window is busy.
+      return active?.elsewhere !== undefined && raise(active.elsewhere);
     }
 
     // Its Cancel, unless the person is already in it. It is the question's: a sheet under it has one of its own.

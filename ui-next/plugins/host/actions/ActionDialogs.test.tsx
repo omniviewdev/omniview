@@ -73,6 +73,28 @@ it('brings the open question to the front at a second press, which says nothing'
   });
 });
 
+it('does not take a press for a question of the host’s window that no record lets it raise', async () => {
+  const { runner, action } = setup();
+  const asked = vi.fn();
+  native.callHostAction.mockImplementation(async ({ approval }: { readonly approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> } }) => {
+    asked(await approval.ask({ id: 'q-1', title: 'Reveal it?', label: 'Reveal', apart: true }));
+    return new Promise<never>(() => undefined);
+  });
+  const confirmed: ActionItemV1 = { ...action, descriptor: { ...action.descriptor, confirmation: { title: 'Reveal it?', label: 'Reveal' } } };
+  act(() => {
+    triggerAction(runner, confirmed);
+  });
+  await vi.waitFor(() => {
+    expect(asked).toHaveBeenCalled();
+  });
+  // With nothing to bring forward, a press is not swallowed: who made it is told that the window is busy, as before.
+  expect(runner.busy()).toBe(true);
+  expect(runner.front()).toBe(false);
+  act(() => {
+    runner.dispose();
+  });
+});
+
 it('renders caller output as inert text and removes it when dismissed', async () => {
   const { runner, action } = setup();
   const payload = '<img src=x onerror=alert(1)>';
