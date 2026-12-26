@@ -1351,7 +1351,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	result, err = telemetry("events", map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 20})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Equal(t, uint32(20), service.eventLimit)
+	require.Equal(t, uint32(21), service.eventLimit, "one more than is given")
 	metric := findGenerated(t, tools, "route-a", opMetricQuery)
 	result, err = telemetry("metrics", map[string]any{
 		"reference": laneReference(metric, "opaque/items"), "metricIDs": []string{"foreign"}, "shape": "current",
