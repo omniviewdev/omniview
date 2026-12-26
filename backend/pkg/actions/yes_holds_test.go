@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -186,4 +188,71 @@ func TestTheYesToAnAutomationIsForTheCatalogItWasShown(t *testing.T) {
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
 	require.Error(t, err)
 	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+// refusesAsItsCatalogMoves has the plugin of f move its catalog and answer refusal to the first call, or to every one, and counts the calls.
+func refusesAsItsCatalogMoves(f bulkTestFixture, change func(*registryFixture), refusal error, always bool) *atomic.Int32 {
+	calls := new(atomic.Int32)
+	answer := func() error {
+		n := calls.Add(1)
+		if n > 1 && !always {
+			return nil
+		}
+		moveCatalog(f.catalog, func(fixture *registryFixture) {
+			change(fixture)
+			fixture.catalog.Resource.Revision += strconv.Itoa(int(n))
+			fixture.catalog.Stamp.Revision = fixture.catalog.Resource.Revision
+		})
+		return refusal
+	}
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		return resourcev2.Value{Kind: "null"}, answer()
+	}
+	f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		if err := answer(); err != nil {
+			return err
+		}
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		out <- actionStreamEvent{Type: sdkaction.EventComplete}
+		return nil
+	}
+	return calls
+}
+
+// A plugin that has another catalog by the time a member reaches it refuses the write before it is made, and proves that. The member is sent once more as
+// it is offered then, and never a second time.
+func TestAMemberThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
+	for name, tc := range map[string]struct {
+		change func(*registryFixture)
+		answer error
+		always bool
+		calls  int32
+		state  sdkaction.Outcome
+	}{
+		"its type is the same":        {answer: stale, calls: 4, state: sdkaction.OutcomeSucceeded},
+		"it is refused again":         {answer: stale, always: true, calls: 2, state: sdkaction.OutcomeFailed},
+		"nobody proves it":            {answer: resourcev2.NewError(actionResetRequired, ""), calls: 1},
+		"its type is another":         {answer: stale, change: movedCatalogs()["its type is another of the same name"].change, calls: 1, state: sdkaction.OutcomeFailed},
+		"its connection is of others": {answer: stale, change: movedCatalogs()["it is another system"].change, calls: 1, state: sdkaction.OutcomeFailed},
+	} {
+		for _, stream := range []bool{false, true} {
+			t.Run(name+", stream "+strconv.FormatBool(stream), func(t *testing.T) {
+				f := newBulkTestFixture(t, 3, stream, nil)
+				f.approve()
+				change := func(*registryFixture) {}
+				if tc.change != nil {
+					change = tc.change
+				}
+				calls := refusesAsItsCatalogMoves(f, change, tc.answer, tc.always)
+				parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				ended := f.terminal(t, parent)
+				require.Equal(t, tc.calls, calls.Load(), ended.Presentation.Message)
+				if tc.state != "" {
+					require.Equal(t, string(tc.state), ended.Task.State)
+				}
+			})
+		}
+	}
 }

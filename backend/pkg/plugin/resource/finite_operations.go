@@ -671,7 +671,14 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if request.Operation == string(resourcev2.OperationDelete) {
 		actions.MarkDeleteDispatched(ctx, consent)
 	}
-	result, err := c.dispatchMutation(write, source, mutator, request, descriptor)
+	var result resourcev2.Record
+	if needsConsent {
+		var asked offered
+		asked.descriptor, asked.stamp = descriptor, stamp
+		result, err = c.dispatchOnceMore(write, unread, source, mutator, asked, request)
+	} else {
+		result, err = c.dispatchMutation(write, source, mutator, request, descriptor)
+	}
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
 		actions.BindDeleteResultReference(ctx, consent, result.Reference)
@@ -717,6 +724,24 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 	// Plugin facts reach windows as visuals through views, never as record content.
 	record.Derived = nil
 	return record, nil
+}
+
+// dispatchOnceMore sends a write that a person said yes to, and sends it a second time where the plugin proves that it did not make it because the catalog
+// had moved, and the same change is offered under another one now. unread is ctx without a revision of the catalog.
+func (c *controller) dispatchOnceMore(ctx, unread context.Context, source actionCatalogSource, mutator resourcev2.Mutator, sent offered, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	record, err := c.dispatchMutation(ctx, source, mutator, request, sent.descriptor)
+	if !actions.RefusedForCatalog(err) {
+		return record, err
+	}
+	digest, digestErr := deleteDescriptorDigest(sent.descriptor)
+	if digestErr != nil {
+		return record, err
+	}
+	now, lookErr := c.offeredAgain(unread, source, sent.stamp, digest, request)
+	if lookErr != nil || now.stamp.Revision == sent.stamp.Revision || c.finalMutationFence(unread, source, now.stamp) != nil {
+		return record, err
+	}
+	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), source, mutator, request, now.descriptor)
 }
 
 func finishMutation(err error, sent, deletion bool, consent *actions.DeleteConsent) {

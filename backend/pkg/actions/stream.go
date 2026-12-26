@@ -494,6 +494,12 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
 	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
+	// The proof is of a stream that the plugin did not begin, so it has sent no event.
+	if again, moved := h.toSendAgain(producerCtx, pluginID, action, err); moved {
+		action = again
+		sending := catalogContext(producerCtx, action.Request.Route, action.observation.key.stamp.Revision)
+		err = dispatch.StreamActionPrepared(sending, handedRequest(action.Request), action.Type, events)
+	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}

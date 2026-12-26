@@ -114,6 +114,67 @@ func TestAYesInTheHostsWindowHoldsWhileTheTypeIsTheSame(t *testing.T) {
 	}
 }
 
+// The read right before a delete can meet a catalog that moved too, and a plugin answers it as it answers for an object that was replaced.
+func TestAReadBeforeADeleteThatMetAMovedCatalogIsMadeAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		now     int32
+		deleted int32
+	}{"another type was added": {catalogWithAnother, 1}, "the object was replaced": {catalogAsAsked, 0}, "its type is another": {catalogReplaced, 0}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				newTestActionRecorder(t, ctrl)
+				provider := finiteTestProvider("native")
+				now := catalogMovedAfterwards(provider)
+				var asked, refused atomic.Bool
+				var sent atomic.Int32
+				provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+					if asked.Load() && (tc.now == catalogAsAsked || !refused.Swap(true)) {
+						now.Store(tc.now)
+						return resourcev2.Record{}, resourcev2.NewError(scopeCodeResetRequired, "The accepted catalog revision is no longer current.")
+					}
+					return batchDeleteRecord(req), nil
+				}
+				provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+					sent.Add(1)
+					return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+				}
+				registerMockPlugin(ctrl, "p1", provider)
+				ask, yes := deleteDialog(t, ctrl, "one")
+				question := ask()
+				asked.Store(true)
+				result, err := yes(question)
+				require.Equal(t, tc.deleted, sent.Load(), "%+v %v", result.Delete, err)
+				ctrl.StopConsent()
+			})
+		})
+	}
+}
+
+func TestADeleteOfTheHostsWindowThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	now := catalogMovedAfterwards(provider)
+	var sent []resourcev2.MutationRequest
+	native := provider.MutateFunc
+	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		if sent = append(sent, req); len(sent) == 1 {
+			now.Store(catalogWithAnother)
+			return resourcev2.Record{}, resourcev2.WriteRefused(resourcev2.NewError(scopeCodeResetRequired, "The accepted catalog revision is no longer current."))
+		}
+		return native(ctx, req)
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	request := deleteConsentRequest(t, ctrl)
+	_, approve := holdDeleteConsent(ctrl)
+	close(approve)
+	_, err := ctrl.Mutate(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", request)
+	require.NoError(t, err)
+	require.Len(t, sent, 2)
+	require.Equal(t, sent[0], sent[1])
+}
+
 func TestAYesToAnApplyHoldsWhileTheTypeIsTheSame(t *testing.T) {
 	for name, tc := range map[string]struct {
 		now  int32
@@ -153,4 +214,55 @@ func TestADeleteOfSeveralGoesOnWhenAnotherTypeIsAdded(t *testing.T) {
 		require.EqualValues(t, 12, sent.Load(), "%+v", result.Delete)
 		ctrl.StopConsent()
 	})
+}
+
+// Of several deletes that are on their way when a type is added, the plugin refuses those that name the catalog of before, with nothing deleted.
+func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(scopeCodeResetRequired, "The accepted catalog revision is no longer current."))
+	for name, tc := range map[string]struct {
+		now     int32
+		answer  error
+		always  bool
+		sent    int32
+		deleted int
+	}{
+		"its type is the same": {now: catalogWithAnother, answer: stale, sent: 2, deleted: 1},
+		"it is refused again":  {now: catalogWithAnother, answer: stale, always: true, sent: 2},
+		"nobody proves it":     {now: catalogWithAnother, answer: resourcev2.NewError(scopeCodeResetRequired, ""), sent: 1},
+		"its type is another":  {now: catalogReplaced, answer: stale, sent: 1},
+		"nothing moved":        {now: catalogAsAsked, answer: stale, sent: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				newTestActionRecorder(t, ctrl)
+				provider := finiteTestProvider("native")
+				now := catalogMovedAfterwards(provider)
+				var sent atomic.Int32
+				provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+					return batchDeleteRecord(req), nil
+				}
+				provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+					if sent.Add(1) == 1 || tc.always {
+						now.Store(tc.now)
+						return resourcev2.Record{}, tc.answer
+					}
+					return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+				}
+				registerMockPlugin(ctrl, "p1", provider)
+				ask, yes := deleteDialog(t, ctrl, "one")
+				result, err := yes(ask())
+				require.NoError(t, err)
+				require.Equal(t, tc.sent, sent.Load())
+				deleted := 0
+				for _, outcome := range result.Delete.Outcomes {
+					if outcome.Status == "accepted" {
+						deleted++
+					}
+				}
+				require.Equal(t, tc.deleted, deleted, "%+v", result.Delete.Outcomes)
+				ctrl.StopConsent()
+			})
+		})
+	}
 }

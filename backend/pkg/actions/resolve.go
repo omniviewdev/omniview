@@ -346,6 +346,23 @@ func (h *Hub) resolveAgain(ctx context.Context, pluginID string, action *prepare
 	return h.checkStart(action.Context, pluginID, *action)
 }
 
+// toSendAgain is the action as the catalog of now offers it, for a write that the plugin proved it did not make for its catalog had moved. A person's own
+// goes out once more so, and no other's: false leaves the refusal as it is.
+func (h *Hub) toSendAgain(ctx context.Context, pluginID string, action preparedAction, refused error) (preparedAction, bool) {
+	if !RefusedForCatalog(refused) || !action.writes() || borrows(action.Request.ExpectedDescriptor) || !humanInvocation(ctx) || originOf(ctx) != nil {
+		return action, false
+	}
+	named := action.observation.key.stamp.Revision
+	action.Invalidate()
+	// What the batch was prepared with has just gone with the catalog. The declaration itself is still compared.
+	action.source.Context = context.WithValue(action.source.Context, actionObservationContextKey{}, nil)
+	err := LookUntilStill(ctx, func() (bool, error) {
+		lookErr := h.resolveAgain(ctx, pluginID, &action)
+		return resourcev2.ErrorCode(lookErr) == actionResetRequired, lookErr
+	})
+	return action, err == nil && action.observation.key.stamp.Revision != named
+}
+
 func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) error {
 	stamp, err := sourceStamp(ctx, source)
 	if err != nil {
