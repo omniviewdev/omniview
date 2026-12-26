@@ -174,7 +174,14 @@ func (s *ServiceWrapper) StopConnectionInUse(ctx context.Context, pluginID strin
 	return err == nil, err
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	return s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	if err == nil && status.Status == types.ConnectionStatusDisconnected {
+		// A page starts one that it finds stopped, by itself. One whose login was refused waits for a person.
+		if refusal := s.Ctrl.LoginRefused(pluginID, connectionID); refusal != nil {
+			status.Status, status.Error = types.ConnectionStatusUnauthorized, refusal.Detail
+		}
+	}
+	return status, err
 }
 func (s *ServiceWrapper) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
 	return s.Ctrl.LoadConnections(s.realmContext(ctx), pluginID)

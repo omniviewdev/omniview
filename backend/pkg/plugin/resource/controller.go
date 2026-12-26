@@ -111,6 +111,8 @@ type Controller interface {
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionStopped tells of each connection that was disconnected.
 	OnConnectionStopped(stopped func(pluginID, connectionID string))
+	// LoginRefused is why a connection needs a person to sign in. Nil: it does not.
+	LoginRefused(pluginID, connectionID string) *apperror.AppError
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
 	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
@@ -888,6 +890,12 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	// An agent does not sign in for a person: each try can run a login program.
+	if request, _ := invocation.FromContext(ctx); request.Principal().Kind() == invocation.KindAgent || request.Principal().Kind() == invocation.KindAutomation {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+	}
 	// The host's bindings of the connection are read before the call is registered, with no lock held: the credential records are
 	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
 	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).

@@ -359,3 +359,45 @@ func TestAClosingWindowEndsTheQuestionAndNotTheStart(t *testing.T) {
 	require.Eventually(t, func() bool { return starts.Load() == 1 }, 10*time.Second, time.Millisecond)
 	require.EqualValues(t, 1, stops.Load())
 }
+
+// A page starts a connection that it finds stopped, by itself, and an agent's call starts one too. Neither does it again where the login was refused: a
+// login program would run each time. That is left to a person.
+func TestAStartThatNobodyPressedMakesNoNewLogin(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	starts, refused := 0, true
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		starts++
+		if refused {
+			return types.ConnectionStatus{}, sdkresource.NewError("UNAUTHORIZED", "")
+		}
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	ctx, agent := context.Background(), invocation.ForAgent("session").Context(context.Background())
+	check := func() types.ConnectionStatusCode {
+		status, err := wrapper.CheckConnection(ctx, "p1", "p1-native")
+		require.NoError(t, err)
+		return status.Status
+	}
+	require.Equal(t, types.ConnectionStatusDisconnected, check())
+	_, err := ctrl.StartConnection(agent, "p1", "p1-native")
+	require.Error(t, err)
+	require.Equal(t, 1, starts, "the first start of an agent is made")
+
+	require.Equal(t, types.ConnectionStatusUnauthorized, check(), "a page takes the connection for one that it can start")
+	_, err = ctrl.StartConnection(agent, "p1", "p1-native")
+	require.Equal(t, "UNAUTHORIZED", sdkresource.ErrorCode(err))
+	require.Equal(t, 1, starts, "an agent made a login after one that was refused")
+
+	refused = false
+	status, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, status.Status)
+	_, err = ctrl.StartConnection(agent, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, 3, starts)
+}
