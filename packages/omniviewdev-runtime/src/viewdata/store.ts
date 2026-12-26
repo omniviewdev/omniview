@@ -531,6 +531,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     return pending;
   }
   let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
+  /** Set while the host says of a readable snapshot that its server does not answer. */
+  let silenced = false;
   const fresh = freshAnswers();
   /** A change edited the records in place since the last update: the map is the same object, and what the readers hold is not. */
   let recordsEdited = false;
@@ -660,6 +662,13 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       }
     }
     state = Object.freeze(replaceEqualDeep(snapshot.state, state));
+    // A snapshot whose server stopped answering, and that the host vouches for again without reading it anew, is told under another name: a list that gave the old name up as stale takes it as current.
+    if (next.readableGeneration === undefined || kind === 'snapshotEnd') silenced = false;
+    else if (state.phase === 'unavailable') silenced = true;
+    else if (silenced && state.phase === 'ready') {
+      silenced = false;
+      next.readableGeneration = `${next.readableGeneration}+`;
+    }
     const edited = recordsEdited;
     recordsEdited = false;
     const answers = fresh.applied({ accepted: answered && !membershipFailure, changed: edited || next.records !== snapshot.records || next.read !== snapshot.read, phase: state.phase });

@@ -106,6 +106,8 @@ describe('what a page shows of a server that does not answer', () => {
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
     await snapshot('one', [row('a')]);
     expect(said).toEqual([]);
+    const published = view.result.current.publication;
+    expect(published).toBeDefined();
 
     const unanswered: DataState = { ...live, phase: 'unavailable', freshness: 'stale', asOf: '2026-12-16T01:05:00Z', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
     await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: following, state: unanswered });
@@ -120,6 +122,12 @@ describe('what a page shows of a server that does not answer', () => {
     expect(view.result.current.state.phase).toBe('ready');
     expect(said).toEqual([]);
     expect(mocks.open).toHaveBeenCalledTimes(1);
+    // The host vouches for the rows again, under a new name: a list that gave the old one up when nothing answered takes them as current.
+    const renewed = view.result.current.publication;
+    expect(renewed).toBeDefined();
+    expect(renewed).not.toBe(published);
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes', upserts: [row('b')], state: live });
+    expect(view.result.current.publication).toBe(renewed);
   });
 });
 
