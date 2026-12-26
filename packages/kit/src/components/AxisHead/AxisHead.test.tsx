@@ -306,6 +306,7 @@ describe('the times of the axis', () => {
       });
       return readout.style.transform;
     };
+
     // 90 px of words in 120 px: at the line in the first half would end 30 px past the column, and at the line in the second would start before it.
     expect(at(12)).toBe('translateX(30px)');
     expect(at(16)).toBe('translateX(0px)');
