@@ -884,6 +884,25 @@ func detachedBulkFixture(t *testing.T, count int) bulkTestFixture {
 	return f
 }
 
+// Of a member that goes on without its batch and of one that was never sent, the result says each on its own.
+func TestABatchSaysWhatGoesOnBesideWhatWasNotSent(t *testing.T) {
+	f := detachedBulkFixture(t, 3)
+	recovered := make(chan struct{})
+	defer close(recovered)
+	stalls := stallsFirst(recovered)
+	f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		if request.Reference.Address.ID == "deployment-1" {
+			return resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent.")
+		}
+		return stalls(ctx, request, out)
+	}
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.Equal(t, "No answer. Nothing was sent. 1 succeeded, 1 failed, 0 denied, 0 cancelled, 0 unknown, 0 skipped. 1 still running when the batch ended.", parent.Presentation.Message)
+	record := hostactivity.Record{Record: parent}
+	question := (&Stops{hub: f.hub}).confirmation(stopTarget(&record), &record)
+	require.Equal(t, "Stop “Restart deployments 3 objects”?", question.Title, "one question mark")
+}
+
 // However many members stall, the rest of the batch is sent.
 func TestStalledMembersTakeNoPlaceOfTheirWindow(t *testing.T) {
 	f := detachedBulkFixture(t, maxBulkTargets)
