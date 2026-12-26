@@ -74,7 +74,8 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
 	title := agentOperationTitle(req.MCPName)
-	if lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner); lent.owner != "" {
+	lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner)
+	if lent.owner != "" {
 		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
 		// name a connection of the plugin that borrowed it, which may not exist or may be another. The row names the owner and the
 		// person's name for the owner's connection in its title, and the audit of the call has the owner and the connection id.
@@ -83,7 +84,10 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, notBegun(err)
+	}
+	if lent.owner != "" {
+		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)
 	}
 	var label string
 	if r.history != nil {
@@ -120,13 +124,13 @@ func agentOperationTitle(mcpName string) string {
 
 type recordedOwnerKey struct{}
 
-type recordedOwner struct{ owner, connection string }
+type recordedOwner struct{ owner, connectionID, connection string }
 
 // WithRecordedOwner says that the operation that Begin records ran on a connection of owner, the plugin that lends it, which the person
-// calls connection. The relay sets both from what the host holds: the owner from its own catalog, the name from the host's list of the
-// owner's connections. Neither is part of the question put to the person.
-func WithRecordedOwner(ctx context.Context, owner, connection string) context.Context {
-	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connection: connection})
+// calls connection. The relay sets them from what the host holds: the owner from its own catalog, the name from the host's list of the
+// owner's connections. None is part of the question put to the person.
+func WithRecordedOwner(ctx context.Context, owner, connectionID, connection string) context.Context {
+	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connectionID: connectionID, connection: connection})
 }
 
 // maxRecordedName is the most of a person's connection name that a title says.
@@ -149,7 +153,8 @@ func agentOperationTitleVia(title string, lent recordedOwner) string {
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the
-// terminal outcome first. It never retains a provider presentation or result.
+// terminal outcome first. It never retains a provider presentation or result,
+// and so has no phases or items either (ActivityPresentation.Run): the page of an agent's run shows its state only.
 type AgentRun struct {
 	ownedRecording
 	history          RunHistory
@@ -159,6 +164,8 @@ type AgentRun struct {
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
+	// why is what the activity says of a run that ends without having been done (Explain).
+	why string
 }
 
 // An Activity row proves only that the relay admitted an attempt. Only the
@@ -276,7 +283,13 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 		// dropped mu to reserve it. In that case reuse its storage result.
 		if !r.finished {
 			span = r.diagnostic.terminalSpan()
-			_, r.finishErr = r.finish(r.outcome, nil)
+			var said *resourcev2.ActivityPresentation
+			if r.why != "" {
+				presentation := r.committed.Presentation
+				presentation.Details = r.why
+				said = &presentation
+			}
+			_, r.finishErr = r.finish(r.outcome, said)
 			r.finished = true
 			finish = r.takeFinishedRun()
 		}
@@ -286,4 +299,11 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	finish.publish()
 	endActionStage(span, err)
 	return err
+}
+
+// Explain keeps why the run ends without having been done, which its activity then says.
+func (r *AgentRun) Explain(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.why = why
 }

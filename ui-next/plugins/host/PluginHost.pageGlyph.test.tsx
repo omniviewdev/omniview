@@ -1,7 +1,8 @@
 import { PageHeader, VisualSourceProvider } from '@omniviewdev/kit';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContextV1, ContributionV1, CustomPageContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { fakeVisuals } from '../../shell/testingVisuals';
 import { installDialog } from '../../shell/palette/testing';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
@@ -107,6 +108,101 @@ describe('the glyph of a plugin\'s page header', () => {
     expect(await headerGlyph('Fleet')).toBe('cloud');
   });
 
+  it.each(['plugin', 'connection'] as const)('gives the tab of a custom page of scope %s the visual that its own header names, with no mark, and takes it back with the header', async (scope) => {
+    let named = true;
+    const told = new Set<() => void>();
+    const Body = () => {
+      const has = useSyncExternalStore((listener) => {
+        told.add(listener);
+        return () => told.delete(listener);
+      }, () => named);
+      return <PageHeader title="Chart" tile={{ icon: 'cloud', marked: true, visual: has ? 'type:acme/widget' : undefined }} />;
+    };
+
+    mount([ready({ pages: { widgets: { kind: 'custom', title: 'Chart', icon: 'cloud', scope, Body } } })], { plugin: 'acme', page: 'widgets', connection: scope === 'plugin' ? undefined : 'one', params: {} });
+    await screen.findByRole('heading', { level: 1, name: 'Chart' });
+    const glyphs = () => [...screen.getByRole('tab', { name: /Chart/ }).querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+    await waitFor(() => {
+      expect(glyphs()).toEqual(['rocket']);
+    });
+    act(() => {
+      named = false;
+      told.forEach((listener) => {
+        listener();
+      });
+    });
+    await waitFor(() => {
+      expect(glyphs()).toEqual(['cloud']);
+    });
+  });
+
+  /** The glyphs of the tab of this name. */
+  const tabGlyphs = (name: RegExp) => [...screen.getByRole('tab', { name }).querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+
+  it.each([undefined, { icon: 'cloud' as const }])('leaves a list the visual that it gives its tab, with the tile %o', async (tile) => {
+    const useView = (context: ContextV1): ListPageViewV1<Widget> => {
+      const view = tabbed('layers')(context);
+      return { ...view, frame: { ...view.frame, tab: { ...view.frame.tab, title: 'All widgets', visual: 'type:acme/opened' } } };
+    };
+
+    const page = widgetPage('Widgets', useView);
+    mount([ready({ pages: { widgets: { ...page, definition: { ...page.definition, ...(tile === undefined ? {} : { tile }) } } } })]);
+    await screen.findByRole('table');
+    expect(tabGlyphs(/All widgets/)).toEqual(['server']);
+    expect(await headerGlyph('Widgets')).toBe(tile?.icon ?? 'server');
+  });
+
+  it('hears nothing from a header inside the page', async () => {
+    const Body = () => (
+      <>
+        <PageHeader title="Chart" tile={{ icon: 'cloud', visual: 'type:acme/widget' }} />
+        <PageHeader title="Part" level={2} />
+        <PageHeader title="Other part" level={2} tile={{ icon: 'cloud', visual: 'type:acme/opened' }} />
+      </>
+    );
+    mount([ready({ pages: { widgets: { kind: 'custom', title: 'Chart', icon: 'cloud', scope: 'plugin', Body } } })], { plugin: 'acme', page: 'widgets', connection: undefined, params: {} });
+    await screen.findByRole('heading', { level: 1, name: 'Chart' });
+    expect(tabGlyphs(/Chart/)).toEqual(['rocket']);
+  });
+
+  it('gives each tab its own, keeps it while another tab is on screen, and changes it with the page of the tab', async () => {
+    const visualOf: Readonly<Record<string, string | undefined>> = { one: 'type:acme/widget', two: 'type:acme/opened' };
+    const Body = ({ context }: { readonly context: CustomPageContextV1 }) => {
+      const name = context.route.params.name ?? 'none';
+      return (
+        <>
+          <PageHeader title={`Chart ${name}`} tile={{ icon: 'cloud', visual: visualOf[name] }} />
+          {['one', 'two', 'none'].map((to) => (
+            <button key={to} type="button" onClick={() => {
+              context.setParams({ name: to });
+            }}>{`Go to ${to}`}</button>
+          ))}
+        </>
+      );
+    };
+
+    const page = { kind: 'custom' as const, title: 'Chart', icon: 'cloud' as const, scope: 'plugin' as const, Body };
+    mount([ready({ pages: { widgets: page } })], { plugin: 'acme', page: 'widgets', connection: undefined, params: { name: 'one' } });
+    await screen.findByRole('heading', { level: 1, name: 'Chart one' });
+    const all = () => screen.getAllByRole('tab').map((tab) => [...tab.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph')).join());
+    expect(all()).toEqual(['rocket']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+    await screen.findByRole('heading', { level: 1, name: 'Chart none' });
+    fireEvent.click(screen.getByRole('button', { name: 'Go to two' }));
+    await screen.findByRole('heading', { level: 1, name: 'Chart two' });
+    expect(all()).toEqual(['rocket', 'server']);
+
+    // The page of this tab changes, and the other tab keeps its own.
+    fireEvent.click(screen.getByRole('button', { name: 'Go to none' }));
+    await screen.findByRole('heading', { level: 1, name: 'Chart none' });
+    expect(all()).toEqual(['rocket', 'cloud']);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to two' }));
+    await waitFor(() => {
+      expect(all()).toEqual(['rocket', 'server']);
+    });
+  });
+
   it.each([{ accent: 'orange', tone: 'orange' }, { accent: undefined, tone: 'neutral' }] as const)('is $tone for a plugin whose accent is $accent, as its sidebar is', async ({ accent, tone }) => {
     mount([ready({ plugin: { name: 'Acme', ...(accent === undefined ? {} : { accent }) }, pages: { widgets: listOf('layers') } })]);
     await screen.findByRole('table');
@@ -136,6 +232,7 @@ const HOST_GLYPHS: Readonly<Record<string, { readonly name: string; readonly gly
   'dev-plugins': { name: 'Dev plugins', glyph: 'wrench' },
   plugins: undefined,
   graph: undefined,
+  operations: undefined,
 };
 
 describe('the glyph of a header of the host\'s own pages', () => {

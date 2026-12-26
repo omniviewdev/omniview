@@ -168,8 +168,8 @@ func (h *Hub) askAndCommit(ctx context.Context, entry hostRunEntry, input []byte
 	if err = h.askSeated(admitted, place, confirmation); err != nil {
 		return record, err
 	}
-	if h.runs.Blocked(call.Plugin) {
-		return record, unavailableAction()
+	if err = h.runs.refuses(call.Plugin, "", call.Connection); err != nil {
+		return record, err
 	}
 	if err = invocation.Recheck(admitted); err != nil {
 		return record, err
@@ -217,7 +217,7 @@ func (h *Hub) countAcceptedLocked() func() {
 
 // commitHostRun records an accepted run and commits it. Past the yes, the change and its record end with the host, not with the window.
 func (h *Hub) commitHostRun(ctx context.Context, entry hostRunEntry, call HubCall) (sdkactivity.Record, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionExecutionDeadline)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ExecutionDeadline)
 	defer cancel()
 	defer watchCancellation(h.consentLifetime, cancel)()
 	// The action has no resource: its record holds the connection and the entry, and no input.

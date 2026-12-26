@@ -1,0 +1,215 @@
+@layer ov.shell {
+  /* The frame makes its one child a column, as a document is: this one is two columns. */
+  .split {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: row;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .page {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+  }
+
+  .beside,
+  .only {
+    display: flex;
+    flex: 0 0 340px;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .only {
+    flex: 1 1 auto;
+    border-inline-start: 0;
+  }
+
+  .panel {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .search {
+    max-width: 320px;
+  }
+
+  /* No scroll region of its own: the heads of the columns stay at the top of the page's. */
+  .frame {
+    min-width: 480px;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  .map {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    line-height: var(--ov-lh-16);
+  }
+
+  .map th {
+    padding: 0 var(--ov-spacing-12);
+    font-weight: 400;
+    text-align: start;
+  }
+
+  .map thead th {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: calc(-1 * var(--ov-spacing-12));
+    padding-block: var(--ov-spacing-8);
+    /* A border of a collapsed table stays behind when its cell sticks; a shadow comes along. */
+    box-shadow: 0 1px 0 var(--ov-border-subtle);
+    background: var(--ov-bg-inline);
+    font-weight: 600;
+  }
+
+  .map thead th:first-child {
+    border-start-start-radius: var(--ov-radius-popup);
+  }
+
+  .map thead th:last-child {
+    border-start-end-radius: var(--ov-radius-popup);
+  }
+
+  .map thead th:first-child {
+    width: 30%;
+  }
+
+  .map td {
+    padding: var(--ov-spacing-2);
+  }
+
+  .map th.group {
+    padding-block: var(--ov-spacing-8) var(--ov-spacing-2);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+  }
+
+  .kind {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* Why nothing is known stands under the name, which has the whole column. */
+  .connection {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* A name is cut in its middle: the end is often what tells two apart. */
+  .connection > bdi {
+    display: flex;
+    min-width: 0;
+  }
+
+  .connection > small {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .cell {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0 var(--ov-spacing-8);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    /* The arrows bring a cell out from under the heads. */
+    scroll-margin-block-start: 40px;
+  }
+
+  .cell:hover {
+    background: var(--ov-hover-row);
+  }
+
+  .cell[data-level='from'],
+  .cell[data-level='own'] {
+    background: var(--ov-bg-inline);
+  }
+
+  .cell[data-level='current'],
+  .cell[data-level='empty'],
+  .cell[data-level='closed'],
+  .cell[data-level='unknown'] {
+    color: var(--ov-fg-muted);
+  }
+
+  .cell[data-status='error'] {
+    border-color: var(--ov-error-border);
+    background: var(--ov-error-bg);
+  }
+
+  .cell[data-status='attention'] {
+    border-color: var(--ov-warning-border);
+    background: var(--ov-warning-bg);
+  }
+
+  .cell[aria-pressed='true'] {
+    border-color: var(--ov-accent);
+    box-shadow: inset 0 0 0 1px var(--ov-accent);
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .name {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .name > bdi {
+    display: flex;
+    min-width: 0;
+  }
+
+  /* Two lines where the column is narrow, as the cell is tall enough for. */
+  .words {
+    display: -webkit-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .offer {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .named {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

@@ -263,7 +263,7 @@ func TestSourceViewChangesLargerThanABatchAreSplit(t *testing.T) {
 	var told []string
 	for i, queued := range v.queue {
 		require.LessOrEqual(t, queued.bytes, viewdata.BatchBytes)
-		event, materializeErr := queued.materialize(v.ctrl, v.owner, v.targetID)
+		event, materializeErr := queued.materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
 		require.NoError(t, materializeErr)
 		require.Equal(t, i == 0, len(event.Removes) == 1, "the removal goes with the first event")
 		for _, upsert := range event.Upserts {
@@ -294,7 +294,7 @@ func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	require.Len(t, v.queue, 1)
 	require.Empty(t, v.queue[0].event.Upserts, "the locked queue stores only immutable member handles")
 	require.Len(t, v.queue[0].members, len(members))
-	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, len(members))
 	for _, upsert := range event.Upserts {
@@ -379,7 +379,7 @@ func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {
 	require.Equal(t, generation, v.generation)
 	require.Nil(t, v.control)
 	require.Len(t, v.queue, 1)
-	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, 1)
 	size, ok := sourceViewSize(event, sourceViewQueueBytes)
@@ -394,4 +394,30 @@ func TestSourceViewSizeRejectsRecursiveValues(t *testing.T) {
 	value["self"] = value
 	_, ok := sourceViewSize(value, sourceViewQueueBytes)
 	require.False(t, ok)
+}
+
+func TestAViewThatAsksIsToldNoFieldThatMayBeSecret(t *testing.T) {
+	v := boundedSourceViewFixture(t, 32<<10, 1)
+	defer v.close()
+	v.syncLocked("")
+	observation, err := materializeSourceMember(v.session.members["0"])
+	require.NoError(t, err)
+	record := fullTestSourceRecord(observation.Record)
+	record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "DB_PASSWORD"}
+	record.Body.Map["value"] = resourcev2.Value{Kind: "string", String: "hunter2"}
+	member, _, err := makeTestSourceMember(resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}, defaultSourceStagingBytes)
+	require.NoError(t, err)
+	v.changesLocked([]sourceMember{member}, nil)
+	require.Len(t, v.queue, 1)
+	queued := v.queue[0]
+	queued.projection = viewdata.Projection{Fields: []string{"/value"}, NoBody: true, Conceal: true}
+	queued.fields = sourceFields(queued.projection)
+	event, err := queued.materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
+	require.NoError(t, err)
+	require.Len(t, event.Upserts, 1)
+	require.Equal(t, []string{"/value"}, event.Upserts[0].Covered)
+	encoded, err := json.Marshal(event.Upserts[0].Record.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "hunter2")
+	require.NotContains(t, string(encoded), "DB_PASSWORD", "what the value was judged by is not told either")
 }

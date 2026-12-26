@@ -30,7 +30,14 @@ export type TileVisual = {
 };
 
 /** A mark in the tile's corner (another object's visual: the resource a terminal is attached to), over its own fallback glyph. */
-export type TileBadge = TileVisual & { readonly fallback: IconName };
+export type TileBadge = TileVisual & {
+  readonly fallback: IconName;
+  /** A filled round plate in this colour under the glyph: what the page does with the object. */
+  readonly plate?: TilePlate | undefined;
+};
+
+/** The colour of a plate: the accent, or the error colour for what removes the object. */
+export type TilePlate = 'accent' | 'danger';
 
 export type KindTileProps = {
   /** The glyph of the kind, from the registry. The mapping from a kind to its glyph and tone is the caller's data: the kit knows no kind. */
@@ -40,7 +47,7 @@ export type KindTileProps = {
   readonly visual?: TileVisual | undefined;
   /** A screen-reader equivalent for a resolved identity not already named by adjacent text. */
   readonly visualLabel?: string | undefined;
-  /** 10 px in the bottom-right corner, ringed by the surface colour. It covers the glyph's corner and changes nothing of the tile's box. */
+  /** In the bottom-right corner, ringed by the surface colour: 10 px, and 14 px on a tile of 24 or 32; on a `plate` 14, 18 and 20 px on a tile of 20, 24 and 32. It covers the glyph's corner and changes nothing of the tile's box. */
   readonly badge?: TileBadge | undefined;
 } & DataAttributes;
 
@@ -109,7 +116,7 @@ export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabe
     <span {...dataAttributes(rest)} className={styles.root} aria-hidden={visualLabel ? undefined : true} data-ov-tone={visual?.tone ?? tone} data-ov-size={size}>
       <Art visual={visual} fallback={icon} size={size === 32 ? 24 : size === 24 ? 20 : 16} />
       {badge === undefined ? null : (
-        <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'}>
+        <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'} data-ov-plate={badge.plate}>
           <Art visual={badge} fallback={badge.fallback} size={12} />
         </span>
       )}

@@ -91,6 +91,10 @@ type windowEventSink interface {
 	windowBoundsChanged(name string, bounds Bounds)
 	shutdownStarted() bool
 	windowClosed(name string)
+	// holdClose says that a close of the window is held, for the person is asked about it. It is called on the UI thread.
+	holdClose(name string) bool
+	// keeps says whether such a close would be held, and asks nothing.
+	keeps(name string) bool
 	// windowLoaded says that a page of the window has loaded, again or for the first time.
 	windowLoaded(name string)
 }
@@ -122,6 +126,8 @@ type serviceDependencies struct {
 	// Settings page to say it has drawn it. Zero is for a host whose page does
 	// not say so: the window is then shown at once.
 	settingsGrace time.Duration
+	// pageStarted is told of a window whose new page has begun (PageStarted).
+	pageStarted func(window application.Window, began float64)
 	// reportClosed is called, without the service's lock, when the Report a
 	// problem window has closed. Nil is not called.
 	reportClosed func()
@@ -169,6 +175,7 @@ type Service struct {
 	// reportClosed what runs when it closes. Guarded by mu.
 	reportState  ReportLaunch
 	reportClosed func()
+	pageStarted  func(window application.Window, began float64)
 
 	// changed and loaded are what [Observe] is told. Guarded by mu.
 	changed func()
@@ -183,6 +190,10 @@ type Service struct {
 	registry     *windowRegistry
 	drags        map[string]*dragSession
 	shuttingDown bool
+	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
+	askDiscard func(window string, unsaved func() []UnsavedTab) (bool, error)
+	// unsavedChanged is told when what the windows hold unsaved may have changed (WatchUnsaved). Nil: no one is.
+	unsavedChanged func()
 	// pendingRestores are saved windows still waiting for their native
 	// window. restoreGate is the window whose first GetState (its frontend
 	// finished loading) creates the next one.
@@ -203,6 +214,7 @@ func newService(deps serviceDependencies) *Service {
 		settingsRender:  nil,
 		reportState:     ReportLaunch{RequestID: 0, Category: "", Plugin: "", CrashID: ""},
 		reportClosed:    deps.reportClosed,
+		pageStarted:     deps.pageStarted,
 		changed:         func() {},
 		loaded:          func(string) {},
 		mu:              sync.Mutex{},
@@ -220,6 +232,9 @@ func newService(deps serviceDependencies) *Service {
 	session, err := loadSessionFile(deps.sessionPath)
 	if err != nil {
 		s.log.Errorw(context.Background(), "window session not restored", errorLogFields(err)...)
+	}
+	if cleanErr := cleanSessionFiles(deps.sessionPath, session); cleanErr != nil {
+		s.log.Errorw(context.Background(), "saved notices not cleaned on disk", errorLogFields(cleanErr)...)
 	}
 
 	s.registry.add(newWindowEntry(MainWindowName, KindWorkspace, deps.mainWindow, nil, session.States[MainWindowName]))
@@ -326,6 +341,8 @@ func (s *Service) Open(req OpenRequest) (string, error) {
 			return "", err
 		}
 	}
+	states := cloneStates(req.InitialState)
+	keptStates(states)
 	spec := windowSpec{Name: "", Kind: req.Kind, Width: req.Width, Height: req.Height, Position: nil}
 	defaultWidth, defaultHeight := defaultSize(req.Kind)
 	if spec.Width <= 0 {
@@ -353,7 +370,7 @@ func (s *Service) Open(req OpenRequest) (string, error) {
 		return "", err
 	}
 	spec.Name = name
-	s.registry.add(newWindowEntry(name, req.Kind, nil, nil, req.InitialState))
+	s.registry.add(newWindowEntry(name, req.Kind, nil, nil, states))
 	s.mu.Unlock()
 
 	s.createNativeWindow(spec)
@@ -516,6 +533,10 @@ func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (
 	if err = validateSlotState(slot, stateJSON); err != nil {
 		return err
 	}
+	kept, ok := keptState(slot, stateJSON)
+	if !ok {
+		return fmt.Errorf("%w: slot %q cannot be cleaned", ErrInvalidState, slot)
+	}
 	s.mu.Lock()
 	entry, ok := s.registry.get(name)
 	if !ok {
@@ -526,7 +547,7 @@ func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (
 		s.mu.Unlock()
 		return fmt.Errorf("%w: settings slots are not supported", ErrInvalidState)
 	}
-	entry.states[slot] = stateJSON
+	entry.states[slot] = kept
 	windowCount := len(s.registry.entries)
 	s.mu.Unlock()
 	span.SetAttributes(attribute.Int("window_count", windowCount))
@@ -630,6 +651,17 @@ func (s *Service) applicationPutAway(away bool) {
 	}
 }
 
+// PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
+// once, with the time that it began, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+// sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
+func (s *Service) PageStarted(ctx context.Context, began float64) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if browser, valid := callerWindow(ctx, browserWindow); !ok || !valid || browser != "" || s.pageStarted == nil {
+		return
+	}
+	s.pageStarted(window, began)
+}
+
 func (s *Service) windowLoaded(name string) {
 	s.mu.Lock()
 	loaded := s.loaded
@@ -674,10 +706,13 @@ func (s *Service) windowClosed(name string) {
 		States: entry.copyStates(),
 	})
 	s.emitWindowsChangedLocked()
-	reportClosed := s.reportClosed
+	reportClosed, unsavedChanged := s.reportClosed, s.unsavedChanged
 	s.mu.Unlock()
 	if entry.kind == KindReport && reportClosed != nil {
 		reportClosed()
+	}
+	if len(entry.unsaved) != 0 && unsavedChanged != nil {
+		unsavedChanged()
 	}
 	s.persister.schedule()
 }

@@ -47,6 +47,9 @@ type ViewRecord struct {
 	Facts       map[string]derived.Value `json:"facts,omitempty"`
 	// ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
 	ProjectedFrom string `json:"projectedFrom,omitempty"`
+	// Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+	// reader draws them covered ([Projection.Conceal]).
+	Covered []string `json:"covered,omitempty"`
 }
 
 // ReadRecord is a record that a window read once, with a get or a page of an enumeration. It names no view, so it carries the route and the label of the target itself.

@@ -301,9 +301,9 @@ test('the consent graph rejects a live worker instead of dropping its script', a
 });
 
 // The host holds no plugin's code (decision A13): what the Pods list of the Kubernetes plugin is made of is in the plugin's own bundle and in no file of the host's.
-// The six markers are words a minifier keeps: its STATUS words, the test id of its cells, its resource type, the words of its first state and its oracle's name.
+// The markers are words a minifier keeps: its STATUS words, the test id of its cells, its resource type and its oracle's name. What the host says itself ("No connections") is none.
 // N19c's proof read them in the `dist/` of a host built with the scaffolding taken out; they stay a guard now that it is gone.
-const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'No connections', 'kubectl'];
+const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'kubectl'];
 const podsMarkersIn = content => PODS_MARKERS.filter(word => content.includes(word));
 
 test('the guard for the Pods code can fail: it names every marker it finds', () => {

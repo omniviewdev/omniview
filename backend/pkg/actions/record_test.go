@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -659,4 +662,56 @@ func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	recording.Observe(ActionSnapshot{Sequence: 3, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventError}})
 	require.Empty(t, rejected, "late observations must not reach the store or emit a warning")
 	require.Equal(t, finished, recording.Current())
+}
+
+func TestARunThatLostItsPluginSaysSoAndKeepsItsLastMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cause   error
+		message string
+	}{
+		{"the plugin is gone", status.Error(codes.Unavailable, "resource transport failed"), "The plugin stopped."},
+		{"no answer came in time", context.DeadlineExceeded, "No answer in time."},
+		{"nobody knows why", errors.New("the reply was lost"), "Contact lost."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recording, err := NewRecorder(newRecorderTestService(t), nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
+			require.NoError(t, err)
+			recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Update", Message: "Waiting for 4 objects."}}})
+			recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: unobservedActionEvent(tc.cause, "request")})
+			finished := recording.Current()
+			require.Equal(t, "unknown", finished.Task.State)
+			require.Equal(t, tc.message, finished.Presentation.Message)
+			require.Equal(t, "Last message: Waiting for 4 objects.", finished.Presentation.Details)
+		})
+	}
+}
+
+func TestARunThatFindsTooMuchOpenSaysSo(t *testing.T) {
+	request := recorderInstanceRequest(newRegistryFixture(t, 1, 1), "object", nil)
+	ctx := batchRecorderTestContext(t, request)
+	service := newRecorderTestService(t)
+	recorder := newNativeRecorderForTest(t, service, nil)
+	for {
+		if _, err := service.BeginOwnedTask(nativeActionOwnerPrefix+pipelineGuardPlugin, sdkactivity.Spec{
+			Presentation: resourcev2.ActivityPresentation{Title: "Open"},
+		}, nil); err != nil {
+			require.ErrorIs(t, err, hostactivity.ErrLimit)
+			break
+		}
+	}
+	_, one := recorder.Begin(ctx, pipelineGuardPlugin, request, nil, "")
+	_, _, many := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change", []resourcev2.ActionRequest{request}, nil)
+	for _, err := range []error{one, many} {
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		require.Equal(t, apperror.TypeResourceLimit, refused.Type)
+		require.Equal(t, "Too much is still running for this plugin.", refused.Detail)
+	}
+}
+
+func TestTheLimitOfAllIsNotBlamedOnOnePlugin(t *testing.T) {
+	var refused *apperror.AppError
+	require.ErrorAs(t, notBegun(fmt.Errorf("begin: %w", hostactivity.ErrHostLimit)), &refused)
+	require.Equal(t, "Too much is still running.", refused.Detail)
 }

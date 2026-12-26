@@ -1,5 +1,6 @@
 import { exactBody, jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
-import { parseDocument, stringify } from 'yaml';
+import type { CodeEditorMarker } from '@omniviewdev/kit';
+import { Lexer, LineCounter, parseDocument, stringify } from 'yaml';
 import { pointerOf } from '../pointer';
 import { withheldOf, withholdWriteOnly } from './withheld';
 
@@ -233,9 +234,20 @@ export function editsOf(before: Value, after: Value): readonly Edit[] {
   return edits;
 }
 
-/** A path as a person is shown it: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
-export function shownPath(pointer: string): string {
-  const cut = pointer.length > PATH_AT ? `${pointer.slice(0, PATH_AT)}…` : pointer;
+/** A text with each control or formatting character as its escape, so that nothing in it reorders or hides what is read. A line break is a mark, or stays where `lines` says so. */
+export const printable = (text: string, lines = false): string => text.replaceAll(UNPRINTABLE, (character) => {
+  if (character === '\n' || (lines && character === '\t')) {
+    return lines ? character : '\u21b5';
+  }
+
+  return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
+});
+
+/** A path as a person is shown it, its names one after the other: names a plugin wrote, so a control or formatting character is its escape, and a long one is cut. */
+export function shownPath(pointer: string, say?: (names: readonly string[]) => readonly string[]): string {
+  const written = pointer.split('/').slice(1).map((name) => name.replaceAll('~1', '/').replaceAll('~0', '~'));
+  const names = (say?.(written) ?? written).join(' \u203a ');
+  const cut = names.length > PATH_AT ? `${names.slice(0, PATH_AT)}…` : names;
   return cut.replaceAll(UNPRINTABLE, (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);
 }
 
@@ -312,6 +324,50 @@ function put(value: Value | undefined, path: FieldPath, next: Value | undefined)
   return { kind: 'map', value: others };
 }
 
+/** `draft` with what `latest` holds at `path` in the place of what the person typed there. */
+export const taken = (draft: Value, latest: Value, path: FieldPath): Value => put(draft, path, at(latest, path));
+
+/** What stands where a value is not drawn. */
+/** Whether `stored` holds all that `sent` does. A member that only the stored object has is the server's to add. */
+function keptAll(sent: Value | undefined, stored: Value | undefined): boolean {
+  if (sent?.kind === 'map' && stored?.kind === 'map') {
+    return Object.entries(sent.value).every(([name, value]) => keptAll(value, member(stored, name)));
+  }
+
+  if (sent?.kind === 'list' && stored?.kind === 'list') {
+    return sent.value.length === stored.value.length && sent.value.every((value, index) => keptAll(value, stored.value[index]));
+  }
+
+  return same(sent, stored);
+}
+
+/** The places of `edits` where the server stored something else than the object that was sent. */
+export const storedElsewise = (edits: readonly Edit[], sent: Value, stored: Value): readonly string[] => edits
+  .filter(({ path }) => !keptAll(at(sent, path), at(stored, path)))
+  .map(({ path }) => pointerOf(path));
+
+export const HIDDEN_SIDE: Value = { kind: 'string', value: 'Hidden' };
+
+/** Whether `record` holds `value` at `path`. */
+export const holds = (record: Value, path: FieldPath, value: Value | undefined): boolean => same(at(record, path), value);
+
+/** `latest` with what the person typed at every place in conflict. */
+export const withMine = (latest: Value, conflicts: readonly Conflict[]): Value => conflicts.reduce((record, { path, mine }) => put(record, path, mine), latest);
+
+/** What a drawing of a record holds at `path`: what is hidden there, or above it, or nothing for a member that is not there. */
+export function drawnAt(drawing: Value, path: FieldPath): Value | undefined {
+  let value: Value | undefined = drawing;
+  for (const name of path) {
+    if (value === undefined || value === HIDDEN_SIDE) {
+      break;
+    }
+
+    value = member(value, String(name));
+  }
+
+  return value;
+}
+
 /** Whether what held a place in `base` still holds it in `latest`. */
 function held(base: Value, latest: Value, path: FieldPath): boolean {
   for (let length = 1; length < path.length; length += 1) {
@@ -353,8 +409,47 @@ export function rebase(base: Value, latest: Value, edits: readonly Edit[], kept:
   return { document, conflicts };
 }
 
-/** The places that differ between two reads of a record, up to `most`, and how many more: names only. */
-export function changedPointers(before: Value, after: Value, most: number): { readonly pointers: readonly string[]; readonly more: number } {
-  const changed = editsOf(before, after);
-  return { pointers: changed.slice(0, most).map(({ path }) => pointerOf(path)), more: Math.max(0, changed.length - most) };
+/** Whether the text holds a comment, which no save keeps. A `#` in a quoted or block text is none. */
+export function holdsComment(text: string): boolean {
+  if (!text.includes('#')) {
+    return false;
+  }
+
+  let block = false;
+  for (const token of new Lexer().lex(text)) {
+    if (!block && token.startsWith('#')) {
+      return true;
+    }
+
+    // The lexer's mark before the text of a block scalar.
+    block = token === '\u001f';
+  }
+
+  return false;
+}
+
+/** The places of the text that a refusal (`spec.replicas: must be 0 or more`) and each conflict are about. A place the text does not hold has no mark. */
+export function markersOf(text: string, refusal: string | undefined, conflicts: readonly Conflict[]): readonly CodeEditorMarker[] | undefined {
+  const named = /^([\w.[\]-]+):\s/u.exec(refusal ?? '')?.[1]?.split(/[.[\]]+/u).filter((part) => part !== '');
+  const places = [
+    ...(named === undefined ? [] : [{ path: named, severity: 'error' as const, message: refusal ?? '' }]),
+    ...conflicts.map(({ path }) => ({ path, severity: 'warning' as const, message: 'Changed in the cluster.' })),
+  ];
+  if (places.length === 0) {
+    return undefined;
+  }
+
+  const lines = new LineCounter();
+  const document = parseDocument(text, { lineCounter: lines });
+  const marks = places.flatMap(({ path, severity, message }) => {
+    const node = document.getIn(path, true) as { readonly range?: readonly number[] } | undefined;
+    const start = node?.range?.[0];
+    if (start === undefined) {
+      return [];
+    }
+
+    const { line, col } = lines.linePos(start);
+    return [{ startLineNumber: line, startColumn: col, severity, message }];
+  });
+  return marks.length === 0 ? undefined : marks;
 }

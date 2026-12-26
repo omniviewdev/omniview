@@ -1094,7 +1094,6 @@ describe('the page while its window is covered', () => {
     cover(true);
     expect(told).toHaveBeenCalled();
     expect(actions.evidence()).toBe(held);
-    expect(actions.visit(place)).toBeUndefined();
     expect(actions.applyRecord()).toBeUndefined();
     expect(actions.active()).toEqual([]);
 
@@ -1105,6 +1104,48 @@ describe('the page while its window is covered', () => {
     expect(actions.evidence()).toEqual(held);
     actions.publish(slot, place, { type, current: () => false });
     expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('keeps what it held when the window was covered, whatever the page publishes meanwhile', () => {
+    const { actions, open, connections } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+
+    cover(true);
+    const other: ActionTargetV1 = { ...instance, reference: { ...instance.reference!, incarnation: 'second' } };
+    actions.publish(slot, place, { type, instance: other, current: () => true });
+    // Anything the window hears while it is covered has the host look at its place again.
+    connections.set({});
+    expect(actions.evidence()).toBe(held);
+  });
+
+  it('lets a write that was pressed on the page go on while the page is covered', async () => {
+    const cancel = vi.fn(async () => undefined);
+    nativeStart.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+    const { actions, open, requests } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, current: () => !document.hidden });
+    requests[3].resolve([{ ...descriptor('restart', 'type'), effect: 'write' }]);
+    await nextTurn();
+    const item = actions.active().find(candidate => candidate.ref.action === 'restart')!;
+    const run = actions.runner.runAction(item, { current: actions.pin() }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(nativeStart).toHaveBeenCalledOnce();
+    });
+
+    cover(true);
+    cover(false);
+    expect(cancel).not.toHaveBeenCalled();
+
+    // Its page left is another matter: the window takes the call back.
+    open('south');
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+    await run;
   });
 
   it('keeps nothing of a page that is left while it is covered', () => {

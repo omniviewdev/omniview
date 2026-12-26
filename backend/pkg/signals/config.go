@@ -37,6 +37,8 @@ type configOp struct {
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
 	ctx    context.Context //nolint:containedctx // The life of one operation, which a retirement ends.
 	cancel context.CancelFunc
+	// gaveUp says whether the caller's own context ended.
+	gaveUp func() error
 	// retired, caller and setsUp are guarded by the hub's lock.
 	retired bool
 	// caller is the window of a source that is tried or set up, and setsUp the datasource that is being set up.
@@ -170,7 +172,28 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if cross != nil {
 		cross.restore(response.Preview)
 	}
+	if request.Delete != nil {
+		h.dropDeleted(key, request.Delete.ID)
+	}
 	return response, nil
+}
+
+// dropDeleted takes out what named the datasource that was deleted, and that alone: no list is asked what else is gone, so that a plugin that lists wrongly loses
+// nothing that a person shared. The delete stands where the store fails.
+func (h *Hub) dropDeleted(provider access.Key, id string) {
+	if h.saved == nil {
+		return
+	}
+	subjects, dropped := h.saved.prune(provider, id)
+	if !dropped {
+		return
+	}
+	// Before the store is written, which may be slow or fail.
+	for _, subject := range subjects {
+		h.Retire(subject.Plugin, subject.Connection)
+	}
+	// A store that cannot be written keeps the change, and writes it at the next one.
+	_ = h.saved.persist()
 }
 
 // namedDatasource is the datasource that a request names, and empty for none.
@@ -266,8 +289,9 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 	case busy(key) || slices.ContainsFunc(also, busy):
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
+	gaveUp := ctx.Err
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false, caller: invocation.Principal{}, setsUp: ""}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, gaveUp: gaveUp, retired: false, caller: invocation.Principal{}, setsUp: ""}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -328,12 +352,27 @@ func (h *Hub) mayAnswer(target configTarget) error {
 	return h.configGone(target.op)
 }
 
+type gaveUpKey struct{}
+
+// GaveUp says whether the caller of the question that ctx is asked with gave up itself, rather than the host having taken the question down.
+func GaveUp(ctx context.Context) bool {
+	if gaveUp, ok := ctx.Value(gaveUpKey{}).(func() error); ok {
+		return gaveUp() != nil
+	}
+	return ctx.Err() != nil
+}
+
 // confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
 // the question stood.
 func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	verdict := ErrNotConfirmed
 	if h.approver != nil {
-		verdict = h.approver.ApproveConfig(target.op.ctx, question)
+		// A question is taken down with the window that asked.
+		ctx, cancel := context.WithCancel(context.WithValue(target.op.ctx, gaveUpKey{}, target.op.gaveUp))
+		defer cancel()
+		defer context.AfterFunc(target.caller.WindowLifetime(), cancel)()
+		question.Session = target.caller.Owner()
+		verdict = h.approver.ApproveConfig(ctx, question)
 	}
 	if err := h.mayAnswer(target); err != nil {
 		return err
@@ -348,6 +387,8 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	switch {
 	case errors.Is(verdict, ErrQuestionTooLong):
 		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case errors.Is(verdict, ErrSignInUnread):
+		return &Error{Class: ClassUnavailable, cause: ErrSignInUnread}
 	case errors.Is(verdict, ErrAskedTooSoon):
 		return &Error{Class: ClassDenied, cause: ErrAskedTooSoon}
 	case verdict != nil:

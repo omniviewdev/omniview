@@ -1,5 +1,5 @@
 import { Field, FormActions, KeyValue, Notice, SectionCard, SegmentedControl, Select, Sheet, type KeyValueRow } from '@omniviewdev/kit';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { boundTo, credentialsFor, replacesWords, slotsFor } from './core/bindings';
 import type { Declared } from './core/entry';
 import type { ApplyMode, ConnectionChoice, Row } from './core/types';
@@ -53,6 +53,8 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, bui
   const [credential, setCredential] = useState(mode.kind === 'change' && current?.form === 'credential' ? current.id : '');
   const [apply, setApply] = useState<ApplyMode>('next-start');
   const [pending, setPending] = useState(false);
+  // The bind that is with the host, which Cancel takes back: the host may be asking the person about it.
+  const bound = useRef<AbortController | undefined>(undefined);
   // What the host said the slot holds when the person confirmed and it was not what the sheet showed (`moved` of the store): shown until this window's own read has caught up.
   const [told, setTold] = useState<{ readonly now: string | undefined } | undefined>(undefined);
   // What the host refused the change for, in its own words: the sheet stays open, with what was chosen.
@@ -124,12 +126,14 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, bui
       return;
     }
 
+    const given = new AbortController();
+    bound.current = mode.kind === 'clear' ? undefined : given;
     // The credential the sheet believes the slot is bound to: what the host is asked to find there before anything is changed.
     const expected = mode.kind === 'bind' ? (held?.row.id ?? '') : (current?.id ?? '');
     const sent =
       mode.kind === 'clear' && use !== undefined ? store.unbind(plugin, use.connection, use.slot, applied, use.slot === '' ? undefined : expected)
-        : mode.kind === 'change' && use !== undefined && chosenCredential !== undefined ? store.bind(plugin, use.connection, use.slot, chosenCredential.id, applied, expected)
-          : mode.kind === 'bind' && chosenConnection !== undefined && chosenSlot !== undefined ? store.bind(plugin, chosenConnection.key, chosenSlot.name, mode.row.id, applied, expected)
+        : mode.kind === 'change' && use !== undefined && chosenCredential !== undefined ? store.bind(plugin, use.connection, use.slot, chosenCredential.id, applied, expected, given.signal)
+          : mode.kind === 'bind' && chosenConnection !== undefined && chosenSlot !== undefined ? store.bind(plugin, chosenConnection.key, chosenSlot.name, mode.row.id, applied, expected, given.signal)
             : undefined;
     if (sent === undefined) {
       return;
@@ -140,7 +144,8 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, bui
     setRefused(undefined);
     void sent.then((result) => {
       setPending(false);
-      if (result.kind === 'done') {
+      // A bind that was taken back says nothing: the sheet goes.
+      if (result.kind === 'done' || given.signal.aborted) {
         onClose();
       } else if (result.kind === 'refused') {
         setRefused(result.text);
@@ -164,10 +169,13 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, bui
   const ask = mode.kind === 'bind' || mode.kind === 'change';
   const offline = mode.kind === 'bind' && chosenConnection === undefined ? BIND.choose.connection : BIND.apply.off;
 
-  // Cancel waits for the host as Close and Escape do: a sheet that went while its change ran would leave the next one to be refused as "one at a time", and the first one's end would close it.
+  // Close and Escape wait for the host: a sheet that went while its change ran would leave the next one to be refused as "one at a time", and the first one's end would close it. Cancel takes a bind back, and
+  // the sheet goes once the call has ended.
   const cancel = (): void => {
     if (!pending) {
       onClose();
+    } else {
+      bound.current?.abort();
     }
   };
 

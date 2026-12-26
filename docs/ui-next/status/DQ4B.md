@@ -11,6 +11,7 @@
 - 2026-12-23: the decoder steps over what the reader did not name, so the pass that pruned the decoded tree is gone. The maps and lists on the way to a named field stay.
 - 2026-12-23: a cut record says which fields its reader named (`coverage.fields`). The conditions of actions read it, and the relationship menu's own way to fill in absent fields is gone.
 - 2026-12-23: one module makes JSON pointers in the host's pages (`ui-next/plugins/host/pointer.ts`). There were six copies.
+- 2026-12-26: a reader that asks to have secrets covered (`conceal`) has them judged by the whole record and left out of the cut one, so the record is decoded twice for it and for no other reader. A field of every item (`*`) is judged in each.
 
 ## Measured
 

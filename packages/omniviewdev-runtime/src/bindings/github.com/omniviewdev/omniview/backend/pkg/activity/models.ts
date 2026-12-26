@@ -42,6 +42,85 @@ export class Actor {
 }
 
 /**
+ * NoticeTurns says what a window does about runs that it asked to tell of. A run that is in neither has been told of, or has nothing to tell.
+ */
+export class NoticeTurns {
+    /**
+     * Mine are the ones that this window tells of. No window is given them again.
+     */
+    "mine": string[];
+
+    /**
+     * Later are the ones that another window may tell of first: this one asks again.
+     */
+    "later": string[];
+
+    /** Creates a new NoticeTurns instance. */
+    constructor($$source: Partial<NoticeTurns> = {}) {
+        if (!("mine" in $$source)) {
+            this["mine"] = [];
+        }
+        if (!("later" in $$source)) {
+            this["later"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new NoticeTurns instance from a string or object.
+     */
+    static createFrom($$source: any = {}): NoticeTurns {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("mine" in $$parsedSource) {
+            $$parsedSource["mine"] = $$createField0_0($$parsedSource["mine"]);
+        }
+        if ("later" in $$parsedSource) {
+            $$parsedSource["later"] = $$createField1_0($$parsedSource["later"]);
+        }
+        return new NoticeTurns($$parsedSource as Partial<NoticeTurns>);
+    }
+}
+
+/**
+ * QuestionShown says what became of the wish to see the question of a run.
+ */
+export class QuestionShown {
+    /**
+     * Shown says that its window is at the front.
+     */
+    "shown": boolean;
+
+    /**
+     * Another says that the question which is asked now is not of this run. Other is the run it is of, where it is of one.
+     */
+    "another": boolean;
+    "other"?: string;
+
+    /** Creates a new QuestionShown instance. */
+    constructor($$source: Partial<QuestionShown> = {}) {
+        if (!("shown" in $$source)) {
+            this["shown"] = false;
+        }
+        if (!("another" in $$source)) {
+            this["another"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new QuestionShown instance from a string or object.
+     */
+    static createFrom($$source: any = {}): QuestionShown {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new QuestionShown($$parsedSource as Partial<QuestionShown>);
+    }
+}
+
+/**
  * Record is the activity view. Producers only report and receive SDK records.
  */
 export class Record {
@@ -71,6 +150,57 @@ export class Record {
     "batchSize"?: number;
     "batchChild"?: boolean;
     "batchSkipped"?: boolean;
+
+    /**
+     * Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
+     */
+    "unanswered"?: boolean;
+
+    /**
+     * Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
+     */
+    "declined"?: boolean;
+
+    /**
+     * Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
+     */
+    "unfollowed"?: boolean;
+    "run"?: RunSummary | null;
+
+    /**
+     * Asking says that the run waits for the answer to its question. It is held in memory only.
+     */
+    "asking"?: boolean;
+
+    /**
+     * Front says that this question is the one on the screen, and not one that waits for its turn. It is held in memory only.
+     */
+    "front"?: boolean;
+
+    /**
+     * AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
+     */
+    "answeredAt"?: string;
+
+    /**
+     * Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
+     */
+    "count"?: number;
+
+    /**
+     * RepeatedAt is when it was told last, where that is more than once. It is held in memory only.
+     */
+    "repeatedAt"?: string;
+
+    /**
+     * Via says which way it came: from the host, from the process of the plugin that its source names, or from a page, which proves nothing of whose it is.
+     */
+    "via"?: string;
+
+    /**
+     * Page is the plugin that a page says it is of. Code in a window says so, which is no proof.
+     */
+    "page"?: string;
 
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
@@ -109,15 +239,16 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField2_0 = $$createType0;
-        const $$createField10_0 = $$createType1;
-        const $$createField11_0 = $$createType3;
-        const $$createField12_0 = $$createType5;
-        const $$createField13_0 = $$createType7;
-        const $$createField15_0 = $$createType8;
-        const $$createField16_0 = $$createType10;
-        const $$createField17_0 = $$createType12;
-        const $$createField22_0 = $$createType14;
+        const $$createField2_0 = $$createType1;
+        const $$createField10_0 = $$createType2;
+        const $$createField11_0 = $$createType4;
+        const $$createField12_0 = $$createType6;
+        const $$createField13_0 = $$createType8;
+        const $$createField15_0 = $$createType9;
+        const $$createField16_0 = $$createType11;
+        const $$createField17_0 = $$createType13;
+        const $$createField22_0 = $$createType15;
+        const $$createField29_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -146,7 +277,91 @@ export class Record {
         if ("typeTarget" in $$parsedSource) {
             $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField29_0($$parsedSource["run"]);
+        }
         return new Record($$parsedSource as Partial<Record>);
+    }
+}
+
+/**
+ * RunDetail is a run as the page of one activity reads it. Run is nil when the activity has none.
+ */
+export class RunDetail {
+    "revision": number;
+    "run"?: resourcev2$0.ActivityRun | null;
+
+    /** Creates a new RunDetail instance. */
+    constructor($$source: Partial<RunDetail> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunDetail instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunDetail {
+        const $$createField1_0 = $$createType19;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField1_0($$parsedSource["run"]);
+        }
+        return new RunDetail($$parsedSource as Partial<RunDetail>);
+    }
+}
+
+/**
+ * RunSummary says in a record that there is a run to read, and what a list shows of it.
+ */
+export class RunSummary {
+    /**
+     * Revision changes with every new run of the record, also over a restart of the host.
+     */
+    "revision": number;
+
+    /**
+     * Phase is the title of the phase the work is in.
+     */
+    "phase"?: string;
+
+    /**
+     * Failed counts what failed so far: the items, or the groups or phases where no item says it.
+     */
+    "failed"?: number;
+
+    /**
+     * Blocked says that a part of the run waits for something that does not come by itself.
+     */
+    "blocked"?: boolean;
+
+    /**
+     * Stalled says that a part of the run is held up and may go on by itself: see [Stalled].
+     */
+    "stalled"?: boolean;
+
+    /**
+     * Unknown says that a part of the run got no answer.
+     */
+    "unknown"?: boolean;
+
+    /** Creates a new RunSummary instance. */
+    constructor($$source: Partial<RunSummary> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunSummary {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RunSummary($$parsedSource as Partial<RunSummary>);
     }
 }
 
@@ -170,12 +385,68 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType16;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
         }
         return new Snapshot($$parsedSource as Partial<Snapshot>);
+    }
+}
+
+/**
+ * StopAnswer is the record of the run that was asked to stop, or the question that is to be answered instead. It has neither when the person said no.
+ */
+export class StopAnswer {
+    "record"?: Record | null;
+    "question"?: StopQuestion | null;
+
+    /** Creates a new StopAnswer instance. */
+    constructor($$source: Partial<StopAnswer> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StopAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StopAnswer {
+        const $$createField0_0 = $$createType22;
+        const $$createField1_0 = $$createType24;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField0_0($$parsedSource["record"]);
+        }
+        if ("question" in $$parsedSource) {
+            $$parsedSource["question"] = $$createField1_0($$parsedSource["question"]);
+        }
+        return new StopAnswer($$parsedSource as Partial<StopAnswer>);
+    }
+}
+
+/**
+ * StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
+ * question is asked in a window of the host's: the window draws none and answers with ID at once.
+ */
+export class StopQuestion {
+    "id": string;
+    "apart"?: boolean;
+
+    /** Creates a new StopQuestion instance. */
+    constructor($$source: Partial<StopQuestion> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StopQuestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StopQuestion {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StopQuestion($$parsedSource as Partial<StopQuestion>);
     }
 }
 
@@ -199,7 +470,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType17;
+        const $$createField1_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -209,21 +480,29 @@ export class Subscription {
 }
 
 // Private type creation functions
-const $$createType0 = activity$0.Source.createFrom;
-const $$createType1 = resourcev2$0.ActivityPresentation.createFrom;
-const $$createType2 = activity$0.Task.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = activity$0.Alert.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = activity$0.ActionPin.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = activity$0.Visibility.createFrom;
-const $$createType9 = Actor.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = access$0.Origin.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = resourcev2$0.TypeActionTarget.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = Record.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = Snapshot.createFrom;
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = activity$0.Source.createFrom;
+const $$createType2 = resourcev2$0.ActivityPresentation.createFrom;
+const $$createType3 = activity$0.Task.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = activity$0.Alert.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = activity$0.ActionPin.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = activity$0.Visibility.createFrom;
+const $$createType10 = Actor.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = access$0.Origin.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = resourcev2$0.TypeActionTarget.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = RunSummary.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = resourcev2$0.ActivityRun.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = Record.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = $Create.Nullable($$createType20);
+const $$createType23 = StopQuestion.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Snapshot.createFrom;

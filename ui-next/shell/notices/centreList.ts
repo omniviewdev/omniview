@@ -1,28 +1,30 @@
-import type { Muted, RecordView } from '../core/notices';
+import { byNeed, foldsOf, pilesOf, type Folds, type Muted, type Needs, type RecordView } from '../core/notices';
 
 // The list of the notification centre, from the model's history (ch16 S80; the mock's `centerModel`, `listHtml` and `sourcesOf`, shell-feedback.js): the records the source filter leaves, the first fifty of them
-// until the person asks for the rest (`SHOW`, so that a history of hundreds is not drawn to be looked at for a second), and the headings between them: Recent, then a heading for each day, newest first. The model
-// gives the order (`recent`: finished records and messages, newest first); this groups and cuts, and decides nothing about a record. Pure: it reads no clock. A day is the viewer's LOCAL day, and the words of a day's
+// until the person asks for the rest (`SHOW`, so that a history of hundreds is not drawn to be looked at for a second), and the headings between them: the open questions, what is unread, then Recent with a heading for each day.
+// The order (`byNeed`) is made when the list is opened, and holds while it is open: what comes later stands above, under New. Pure: it reads no clock. A day is the viewer's LOCAL day, and the words of a day's
 // heading (Today, Yesterday, the date) depend on what time it is, so the list holds the day and not the words: they are made when they are drawn (`dayLabel`) and kept current by the age clock (`dayAge`).
 
 /** The records drawn before "Show N older" (the mock's `SHOW`). */
 export const SHOWN = 50;
 
 /**
- * A heading of the list (`label`: Recent), the heading of a day (`day`: the first instant of that local day, whose words are the age of the day) or one of its rows. A heading is an item of the list that takes no row
+ * A heading of the list (`label`: Needs an answer, New, Unread or Recent), the heading of a day (`day`: the first instant of that local day, whose words are the age of the day) or one of its rows. A heading is an item of the list that takes no row
  * from the keyboard.
  */
 export type Item =
   | { readonly kind: 'label'; readonly key: string; readonly text: string }
   | { readonly kind: 'day'; readonly key: string; readonly day: number }
-  | { readonly kind: 'row'; readonly record: RecordView };
+  | { readonly kind: 'row'; readonly record: RecordView }
+  /** The line of many messages of one kind, the newest first. Its rows follow it while it is open. */
+  | { readonly kind: 'pile'; readonly id: string; readonly records: readonly [RecordView, ...RecordView[]]; readonly isOpen: boolean };
 
 export type CentreList = {
-  /** What the source filter leaves, in the model's order. */
+  /** What the source filter leaves, in the order of the list. */
   readonly matched: readonly RecordView[];
-  /** What is drawn of it: the first `SHOWN`, or all of it once asked. */
+  /** What has a row of it: the first `SHOWN` and whatever else is unread or was when it opened, or all of it once asked. */
   readonly shown: readonly RecordView[];
-  /** How many matched records are not drawn. */
+  /** How many matched records are not drawn, and in no line either. */
   readonly older: number;
   /** The headings and the rows of `shown`, in order. */
   readonly items: readonly Item[];
@@ -33,6 +35,12 @@ export type ListOptions = {
   readonly source: string;
   /** Draw every matched record, not the first `SHOWN`. */
   readonly more: boolean;
+  /** Where the records stood when the list was opened. Absent: it is opened now. */
+  readonly opened?: Opened;
+  /** Which records take one line. Absent: as when the list is opened now. */
+  readonly folds?: Folds;
+  /** The piles that are open. */
+  readonly open?: ReadonlySet<string>;
 };
 
 export type SourceChoice = { readonly id: string; readonly label: string };
@@ -82,27 +90,69 @@ export function dayAge(date: Date, now: number): { readonly text: string; readon
 /** The time a record is listed under, and shows: when it ended, else when it was posted. */
 export const timeOf = (record: Pick<RecordView, 'finishedAt' | 'createdAt'>): number => record.finishedAt ?? record.createdAt;
 
-export function listOf(recent: readonly RecordView[], { source, more }: ListOptions): CentreList {
-  const matched = source === '' ? recent : recent.filter((record) => record.source === source);
-  const shown = more ? matched : matched.slice(0, SHOWN);
-  const items: Item[] = [];
-  let day = '';
-  for (const record of shown) {
-    const time = timeOf(record);
-    const key = dayKey(time);
-    if (key !== day) {
-      if (day === '') {
-        items.push({ kind: 'label', key: 'label:recent', text: 'Recent' });
-      }
+const SECTIONS = ['asks', 'new', 'unread', 'recent'] as const;
+type Section = (typeof SECTIONS)[number];
+const TITLES: Readonly<Record<Section, string>> = { asks: 'Needs an answer', new: 'New', unread: 'Unread', recent: 'Recent' };
 
-      items.push({ kind: 'day', key: `label:day:${key}`, day: startOfDay(time) });
-      day = key;
+/** Where each record stood when the list was opened, which it keeps while the list is open. */
+export type Opened = ReadonlyMap<string, { readonly section: Section; readonly at: number; readonly time: number }>;
+
+/** A question of a run, which goes with its answer. One of the window's own is a record like any other. */
+const isOpenQuestion = (record: RecordView): boolean => record.run !== undefined && record.asks === true;
+const needsOf = (record: RecordView): Needs => ({ asks: isOpenQuestion(record), unread: record.unread, rank: record.rank, time: timeOf(record) });
+
+const NONE: ReadonlySet<string> = new Set();
+
+export function openingOf(recent: readonly RecordView[]): Opened {
+  const sectionOf = ({ asks, unread }: Needs): Section => (asks ? 'asks' : unread ? 'unread' : 'recent');
+  return new Map(recent.map((record) => ({ record, needs: needsOf(record) })).sort((a, b) => byNeed(a.needs, b.needs))
+    .map(({ record, needs }, at) => [record.id, { section: sectionOf(needs), at, time: needs.time }]));
+}
+
+export function listOf(recent: readonly RecordView[], { source, more, opened = openingOf(recent), folds = foldsOf(recent), open = NONE }: ListOptions): CentreList {
+  const placed = (source === '' ? recent : recent.filter((record) => record.source === source)).map((record) => {
+    const needs = needsOf(record);
+    const held = opened.get(record.id);
+    // What was answered while the list is open is news: it does not stay among the questions.
+    const section: Section = needs.asks ? 'asks' : held === undefined || held.section === 'asks' ? 'new' : held.section;
+    return { record, needs, section, at: section === 'asks' || section === 'new' ? -1 : (held?.at ?? -1), time: held?.time ?? needs.time, pile: folds.get(record.id)?.line };
+  }).sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || a.at - b.at || byNeed(a.needs, b.needs));
+  const drawn = placed.filter(({ record, section, pile }, index) => more || index < SHOWN || section !== 'recent' || record.unread || pile !== undefined);
+  const piles = pilesOf(placed, ({ pile }) => pile);
+  const items: Item[] = [];
+  const shown: RecordView[] = [];
+  let section: Section | undefined;
+  let day: number | undefined;
+  for (const one of drawn) {
+    const [newest, ...rest] = one.pile === undefined ? [] : (piles.get(one.pile) ?? []);
+    if (newest !== undefined && newest !== one) {
+      continue;
     }
 
-    items.push({ kind: 'row', record });
+    if (one.section !== section) {
+      section = one.section;
+      items.push({ kind: 'label', key: `label:${section}`, text: TITLES[section] });
+    }
+
+    const start = section === 'recent' ? startOfDay(one.time) : undefined;
+    if (start !== undefined && start !== day) {
+      items.push({ kind: 'day', key: `label:day:${dayKey(start)}`, day: start });
+      day = start;
+    }
+
+    const records = [one.record, ...rest.map(({ record }) => record)] as const;
+    const isOpen = one.pile !== undefined && open.has(one.pile);
+    if (one.pile !== undefined) {
+      items.push({ kind: 'pile', id: one.pile, records, isOpen });
+    }
+
+    if (one.pile === undefined || isOpen) {
+      items.push(...records.map((record) => ({ kind: 'row', record }) as const));
+      shown.push(...records);
+    }
   }
 
-  return { matched, shown, older: matched.length - shown.length, items };
+  return { matched: placed.map(({ record }) => record), shown, older: placed.length - drawn.length, items };
 }
 
 /**

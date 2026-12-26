@@ -1,45 +1,39 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
 import type { Page } from '../page';
+import { takeFocus } from '../parts/focus';
 import { GivesStrip } from '../parts/GivesStrip';
 import { sourceMarkImage } from '../parts/marks';
 import { ProblemPanel } from '../parts/ProblemPanel';
 import { TestOutcome } from '../parts/TestOutcome';
+import { useRefusal } from '../parts/refusal';
 import { TypeField } from '../parts/TypeFields';
 import { UsedBy, type UsedByActions } from '../parts/UsedBy';
-import type { Edit, Tried } from '../state';
-import type { Datasource } from '../types';
+import { changed, differs, unsaved } from '../edits';
+import type { Tried } from '../state';
 import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 import { healthOf, stoppedNames } from './Overview';
 
-/** The source as it would be saved with what was changed. */
-function changed(source: Source, edit: Edit): Datasource {
-  const type = typeOf(source.form, source.datasource);
-  return {
-    ...source.datasource,
-    name: edit.name.trim(),
-    credentialSlot: edit.slot,
-    settings: fieldsOf(source.form, type).flatMap((field) => {
-      const value = edit.values.get(field.name) ?? '';
-      return value === '' ? [] : [{ name: field.name, value }];
-    }),
-  };
-}
+type Props = {
+  readonly page: Page;
+  readonly source: Source;
+  readonly actions: UsedByActions;
+  /** Takes the focus as it is shown: where it is the page's one view. Beside a list, the list keeps it. */
+  readonly takes?: boolean | undefined;
+  /** Leaving keeps what is not saved, which the list then marks; else it asks first. */
+  readonly keeps?: boolean | undefined;
+};
 
-/** Whether what would be saved is another source than the saved one. */
-const differs = (saved: Datasource, now: Datasource): boolean =>
-  saved.name !== now.name || saved.credentialSlot !== now.credentialSlot || saved.settings.length !== now.settings.length || now.settings.some((setting) => settingOf(saved, setting.name) !== setting.value);
-
-export function SourceView({ page, source, actions }: { readonly page: Page; readonly source: Source; readonly actions: UsedByActions }) {
+export function SourceView({ page, source, actions, takes = true, keeps = false }: Props) {
   const { state, store, client } = page;
   const { datasource, form, keeper } = source;
   const type = typeOf(form, datasource);
   const name = nameOf(datasource.name);
   const icon = page.iconOf(source);
   const health = healthOf(page, source);
-  const edit = state.edit?.key === source.key ? state.edit : undefined;
+  const edit = state.edits.get(source.key);
   const tried = edit?.tried ?? state.tests.get(source.key);
   const signIn = page.signInOf(source);
   const address = addressOf(form, datasource);
@@ -48,8 +42,10 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   const slot = slotOf(form, type);
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
-    top.current?.focus({ preventScroll: true });
-  }, [source.key]);
+    if (takes) {
+      takeFocus(top.current);
+    }
+  }, [source.key, takes]);
   // The form that opens takes the focus, and the source takes it back when the form goes: what was pressed is no longer there to hold it.
   const editor = useRef<HTMLDivElement>(null);
   const editing = edit !== undefined;
@@ -57,34 +53,48 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
   useEffect(() => {
     if (was.current !== editing) {
       was.current = editing;
-      (editing ? editor.current?.querySelector('input') : top.current)?.focus({ preventScroll: true });
+      takeFocus(editing ? editor.current?.querySelector('input') : top.current);
     }
   }, [editing]);
-  const [asking, setAsking] = useState<'leave' | 'delete' | undefined>(undefined);
+  const [asking, setAsking] = useState<'leave' | undefined>(undefined);
   const leave = (from = source.key) => {
-    store.set(() => ({ view: { kind: 'overview', from }, edit: undefined }));
+    if (!keeps) {
+      store.edit(source.key, undefined);
+    }
+
+    store.set(() => ({ view: { kind: 'overview', from } }));
   };
 
   const back = () => {
-    if (edit !== undefined && differs(datasource, changed(source, edit))) {
+    if (!keeps && unsaved(source, edit)) {
       setAsking('leave');
     } else {
       leave();
     }
   };
 
-  const users = page.usersOf(source);
-  const refusal = refusedFields(form, edit?.tried?.result);
-  const wrong = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
+  const edited = edit === undefined ? undefined : changed(source, edit);
+  const unfit = edit === undefined ? undefined : fieldsOf(form, type).filter((field) => field.type === 'url').map((field) => addressProblem(edit.values.get(field.name) ?? '')).find((each) => each !== undefined);
+  const precheck = useRefusal(client, keeper.target, edited, edited === undefined || unfit !== undefined ? '' : addressOf(form, edited), edit?.precheck, (next) => {
+    const now = store.getSnapshot().edits.get(source.key);
+    if (now !== undefined) {
+      store.edit(source.key, { ...now, precheck: next });
+    }
+  });
+  const refusal = refusedFields(form, edit?.tried?.result ?? precheck);
+  const wrong = unfit ?? refusedFields(form, precheck).values().next().value;
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
     const dirty = edit !== undefined && differs(datasource, now);
-    const asked = { host: nameOf(hostOf(addressOf(form, now))), signIn: signIn ?? '', milliseconds: 0 };
+    const asked = { host: wholeOf(hostOf(addressOf(form, now))), signIn: signIn ?? '', milliseconds: 0 };
     const keep = (outcome: Tried) => {
-      store.set((current) => (dirty
-        ? current.edit?.key === source.key ? { edit: { ...current.edit, tried: outcome } } : {}
-        : { tests: new Map(current.tests).set(source.key, outcome) }));
+      const now = store.getSnapshot().edits.get(source.key);
+      if (!dirty) {
+        store.set((current) => ({ tests: new Map(current.tests).set(source.key, outcome) }));
+      } else if (now !== undefined) {
+        store.edit(source.key, { ...now, tried: outcome });
+      }
     };
 
     page.act(async (signal) => {
@@ -115,10 +125,11 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         await page.reread(keeper.target);
       }
 
+      store.edit(source.key, undefined);
       store.set(({ tests }) => {
         const left = new Map(tests);
         left.delete(source.key);
-        return { edit: undefined, tests: left };
+        return { tests: left };
       });
     });
   };
@@ -132,7 +143,9 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
         await client.remove(keeper.target, datasource.id);
       } finally {
         const after = await page.reread(keeper.target);
-        if (after?.some((each) => each.key === source.key) === false) {
+        const { view } = store.getSnapshot();
+        // Who went on elsewhere while it ran stays there.
+        if (after?.some((each) => each.key === source.key) === false && (view.kind === 'overview' || view.kind === 'source' && view.key === source.key)) {
           leave(beside);
         }
       }
@@ -154,7 +167,8 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
           level={2}
           title={name}
           subtitle={productName({ keeper, type })}
-          path={[{ label: 'Sources', onSelect: back }, { label: name }]}
+          // Beside the list there is nowhere to go back to.
+          path={takes ? [{ label: 'Sources', onSelect: back }, { label: name }] : undefined}
           tile={{ icon: isIconName(icon) ? icon : 'box', image: sourceMarkImage(icon), brand: brandMarkOfIconName(icon) }}
           state={standing.role === 'progress' ? undefined : { role: standing.role, label: standing.word }}
           facts={[
@@ -165,17 +179,13 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
             secondary: [
               { id: 'test', label: 'Test', icon: 'play', disabledReason: working ?? wrong, onSelect: test },
               ...(edit === undefined ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabledReason: working, onSelect: () => {
-                store.set(() => ({ edit: { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) } }));
+                // What is edited is what is open, in either layout.
+                store.set(() => ({ view: { kind: 'source', key: source.key } }));
+                store.edit(source.key, { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) });
               } }] : []),
             ],
-            danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: () => {
-              // The host asks about every delete. A source that connections read is asked about here too, where every one of them is named.
-              if (users.length > 0) {
-                setAsking('delete');
-              } else {
-                remove();
-              }
-            } },
+            // The host asks about every delete, and its question names the connections that stop reading.
+            danger: { id: 'delete', label: 'Delete', icon: 'trash', disabledReason: working, onSelect: remove },
           }}
         />
         {page.refused === undefined ? null : <Notice tone="error" live="alert">{page.refused}</Notice>}
@@ -193,20 +203,20 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
               <Stack gap={12}>
                 <Field label="Name" required>
                   <TextInput label="Name" value={edit.name} onValueChange={(value) => {
-                    store.set(() => ({ edit: { ...edit, name: value, tried: undefined } }));
+                    store.edit(source.key, { ...edit, name: value, tried: undefined });
                   }} />
                 </Field>
                 {fieldsOf(form, type).map((field) => {
                   const value = edit.values.get(field.name) ?? '';
                   return (
                     <TypeField key={field.name} field={field} value={value} error={(field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name)} onChange={(next) => {
-                      store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined } }));
+                      store.edit(source.key, { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined });
                     }} />
                   );
                 })}
                 {slot === '' || type?.signInRequired === true ? null : (
                   <Checkbox label="Send a sign-in" checked={edit.slot !== ''} onCheckedChange={(on) => {
-                    store.set(() => ({ edit: { ...edit, slot: on ? slot : '', tried: undefined } }));
+                    store.edit(source.key, { ...edit, slot: on ? slot : '', tried: undefined });
                   }} />
                 )}
                 {settingOf(datasource, 'url') === (edit.values.get('url') ?? '') ? null : <Text as="p" variant="caption" tone="muted">A new address forgets the sign-in. Change it again after saving.</Text>}
@@ -216,7 +226,7 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
                       page.stop();
                     }
 
-                    store.set(() => ({ edit: undefined }));
+                    store.edit(source.key, undefined);
                   }}>Cancel</Button>
                   <Button variant="primary" disabledReason={working ?? (edit.name.trim() === '' ? 'Give it a name.' : wrong)} onClick={save}>Save</Button>
                 </div>
@@ -228,8 +238,8 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
           <div className={styles.step}>
             <Stack gap={12}>
               <SectionCard title="Last test" pad>
-                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} onChoose={edit === undefined ? undefined : (field, value) => {
-                  store.set(() => ({ edit: { ...edit, values: new Map(edit.values).set(field, value), tried: undefined } }));
+                {tried === undefined ? <Text tone="muted">Not tested since Omniview started.</Text> : <TestOutcome form={form} tried={tried} asking={page.asking} onChoose={edit === undefined ? undefined : (field, value) => {
+                  store.edit(source.key, { ...edit, values: new Map(edit.values).set(field, value), tried: undefined });
                 }} />}
               </SectionCard>
               <UsedBy snapshot={page.snapshot} provider={keeper.target} datasource={datasource.id} connections={page.connections} busy={page.busy} actions={actions} />
@@ -258,24 +268,18 @@ export function SourceView({ page, source, actions }: { readonly page: Page; rea
       </Stack>
       {asking === undefined ? null : (
         <ConfirmDialog
-          title={asking === 'leave' ? 'Discard your changes?' : `Delete ${name}?`}
-          icon={asking === 'leave' ? 'pencil' : 'trash'}
+          title="Discard your changes?"
+          icon="pencil"
           tier="plain"
           tone="danger"
-          message={asking === 'leave'
-            ? `What you changed of ${name} is not saved.`
-            : `${String(users.length)} ${users.length === 1 ? 'connection stops' : 'connections stop'} reading from it at once: ${users.join(', ')}. The sign-in stays on the Credentials page.`}
-          confirmLabel={asking === 'leave' ? 'Discard' : 'Delete source'}
+          message={`What you changed of ${name} is not saved.`}
+          confirmLabel="Discard"
           onCancel={() => {
             setAsking(undefined);
           }}
           onConfirm={() => {
             setAsking(undefined);
-            if (asking === 'leave') {
-              leave();
-            } else {
-              remove();
-            }
+            leave();
           }}
         />
       )}

@@ -36,8 +36,14 @@ export type SchemaFormItem = {
   readonly label?: string | undefined;
   /** The type words of the field. `null` among them is not offered: a field cannot be set to null here. */
   readonly types?: readonly FormFieldType[] | undefined;
-  /** A format word of the schema. `textarea` and `multiline` make a text field of several lines; no other word changes the control. */
+  /**
+   * A format word of the schema. `textarea` and `multiline` make a text field of several lines; `line` one of a single line that keeps a pasted line break. `integer` on a text is a whole number that the draft keeps as its text, so that nothing rounds it: the field has steppers. No other word changes
+   * the control.
+   */
   readonly format?: string | undefined;
+  /** The bounds of a text that is a whole number (`format`). Where both are there and near each other, a slider stands under its field once it has a value. */
+  readonly minimum?: number | undefined;
+  readonly maximum?: number | undefined;
   /** The values the field may have. At most `SCHEMA_FORM_BUDGETS.choices`. */
   readonly enum?: readonly FormScalar[] | undefined;
   /** The field must have a value: a mark after its name, and a submit with none is held back. */
@@ -131,8 +137,6 @@ export const SCHEMA_FORM_BUDGETS: SchemaFormBudgets = Object.freeze({
 export const LABEL_AT = 120;
 /** The most characters of a description the form keeps. */
 export const DESCRIPTION_AT = 1024;
-/** The most characters of a description that stands under its field; a longer one is behind the field's information mark. */
-export const HELP_AT = 140;
 /** The most characters of a placeholder. */
 export const PLACEHOLDER_AT = 80;
 
@@ -165,8 +169,18 @@ export type FieldNode = {
   readonly reason: string | undefined;
   /** A number control that takes whole numbers only. */
   readonly integer: boolean;
+  /** A text control whose text is a whole number (`format`), with its bounds. */
+  readonly numeral: boolean;
+  readonly minimum: number | undefined;
+  readonly maximum: number | undefined;
+  /** A choice that is a plain yes or no. */
+  readonly boolean: boolean;
   /** A text control of several lines. */
   readonly multiline: boolean;
+  /** One line in use: Enter is the form's, and a pasted line break is still kept. */
+  readonly oneLine: boolean;
+  /** A secret whose stored value the draft was made without. */
+  readonly withheld?: boolean;
   /** The values a `choice` can take. */
   readonly choices: readonly Choice[] | undefined;
   readonly kind: FieldKind | undefined;
@@ -304,6 +318,16 @@ function flagOf(source: Source, key: string, where: string): boolean {
   return value === true;
 }
 
+/** A bound of a number: a finite number, or none. */
+function boundOf(source: Source, key: string, where: string): number | undefined {
+  const value = own(source, key, where);
+  if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+    throw new Refusal(`${where}: "${key}" must be a finite number.`);
+  }
+
+  return value;
+}
+
 /** A text member, read up to `most` characters. */
 function textOf(source: Source, key: string, where: string, most: number): string | undefined {
   const value = own(source, key, where);
@@ -437,7 +461,7 @@ const SECRET_LIST = 'It is a list of secrets, which the form does not edit.';
  * of the wrong type, a list that is not a list), and reads no member it does not know. The model holds no member of the caller's objects. A read-only field is
  * never drawn, so what it holds is not read. A write-only field, and every field under it, is a secret, and its default is not kept.
  */
-export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS, additional?: unknown): ModelResult {
+export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS, additional?: unknown, withheld = false): ModelResult {
   const drafts: Draft[] = [];
   const queue: Queued[] = [];
   let text = 0;
@@ -552,7 +576,12 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       control: 'unsupported',
       reason: undefined,
       integer: false,
+      numeral: false,
+      minimum: undefined,
+      maximum: undefined,
+      boolean: false,
       multiline: format === 'textarea' || format === 'multiline',
+      oneLine: format === 'line',
       choices: undefined,
       kind: undefined,
       nullable: types.includes('null'),
@@ -623,6 +652,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       if (only === 'string' && choices === undefined) {
         draft.control = 'secret';
         draft.kind = 'string';
+        draft.withheld = withheld;
       } else {
         draft.reason = 'It is a secret that is not text.';
       }
@@ -637,6 +667,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (only === 'boolean') {
       draft.control = 'choice';
       draft.kind = 'choice';
+      draft.boolean = true;
       draft.choices = [
         { value: true, label: 'true' },
         { value: false, label: 'false' },
@@ -644,6 +675,11 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (only === 'string') {
       draft.control = 'text';
       draft.kind = 'string';
+      if (format === 'integer') {
+        draft.numeral = true;
+        draft.minimum = boundOf(value, 'minimum', where);
+        draft.maximum = boundOf(value, 'maximum', where);
+      }
     } else if (kinds.length > 0 && kinds.every((type) => type === 'integer' || type === 'number')) {
       draft.control = 'number';
       draft.kind = 'number';

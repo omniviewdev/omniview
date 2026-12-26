@@ -98,11 +98,11 @@ async function parity(browser, engine, viewportName, viewport, origins) {
     const got = await readSide(page, 'shell');
     const mock = reference.data[engine][viewportName][contextName];
     const result = compare(mock, got, { chrome: await railChrome(page) });
-    // Scope takes the width of its faces, up to its track, immediately before the window actions' 144 px. Its first face and the gap are checked relative to the group by TARGETS.
+    // Scope takes the width of its faces, up to its track, immediately before the window actions' 178 px. Its first face and the gap are checked relative to the group by TARGETS.
     if (got.lane && got.face2) {
       const [x, , w] = got.lane.rect;
       const [lastX, , lastW] = got.face2.rect;
-      if (Math.abs(x + w - (viewport.width - 144)) > 1 || Math.abs(x + w - (lastX + lastW)) > 1) fail(`parity ${where}`, `scope does not fit its faces before the window actions: ${got.lane.rect}, last face ${got.face2.rect}`);
+      if (Math.abs(x + w - (viewport.width - 178)) > 1 || Math.abs(x + w - (lastX + lastW)) > 1) fail(`parity ${where}`, `scope does not fit its faces before the window actions: ${got.lane.rect}, last face ${got.face2.rect}`);
     }
     result.problems = await scopeProblems(page, mock, result.problems, `parity ${where}`);
     report.parity[where] = { worst: result.worst, problems: result.problems.length, errors };

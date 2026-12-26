@@ -51,7 +51,7 @@ Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, 
 | no entry of the sidebar is current | the list's entry is |
 | a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
 
-`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+A page of scope `plugin` can have a `definition` too, on a host that has this rule; an older one refuses the plugin. Its tab and path name no connection, and its `list.page` is a custom page of scope `plugin` that has no `definition`. For a page of scope `connection`, `list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
 
 ## A detail page names the type it shows (BREAKING)
 
@@ -652,7 +652,6 @@ What a plugin changes: every reader of `record.body`. TypeScript does not find t
 
 Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
 
-
 ## A list names the fields it reads, inside the items of a list too
 
 Changed:
@@ -665,3 +664,7 @@ Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the vi
 What a plugin changes: nothing. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
 
 Why: 300 Pods are 1.7 MiB whole, and 0.5 MiB as the fields that their list shows, filters and searches.
+
+## A page can open an address outside the app, and hear that its port forward ended
+
+Added, optional, so a page tests for both: the kit's `ExternalLink` (and `CustomPageContextV1.openExternal(address)` for a button that does more) opens a web address in the system's browser for a person's press, and `PortForwardSessionV1.ended` settles with the reason once the forward no longer runs. A `Markdown` document without `onOpenLink` draws its web links as `ExternalLink`s.

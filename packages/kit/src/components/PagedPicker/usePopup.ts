@@ -32,7 +32,7 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
   // Into the top layer first, before anything is measured: a popup that is not shown has no box.
   useLayoutEffect(() => {
     const element = popup.current;
-    if (element !== null && element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (element !== null && element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
       element.showPopover();
     }
   }, []);

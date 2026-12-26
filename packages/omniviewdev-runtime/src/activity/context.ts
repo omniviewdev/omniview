@@ -1,4 +1,5 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
+import { useOwnerPluginId } from '../hooks/boundPlugin';
 import type {
   ActivityAction,
   ActivityFilter,
@@ -20,7 +21,8 @@ export type ActivityContextValue = {
   setCollapsed: (id: string, collapsed: boolean) => Promise<void>;
   dismissToast: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
-  notify: (options: NotificationOptions) => Promise<ActivityRecord | undefined>;
+  /** `plugin` is the one that the page is of. */
+  notify: (options: NotificationOptions, plugin?: string) => Promise<ActivityRecord | undefined>;
   startResourceAction: (request: StartResourceActionRequest) => Promise<ActivityRecord>;
   requestCancellation: (id: string) => Promise<ActivityRecord>;
   performAction: (
@@ -96,6 +98,7 @@ export function useActivities() {
     clearHistory,
     unavailable,
     error,
+    store: { readTexts },
   } = useActivityContext();
   return {
     records,
@@ -110,6 +113,8 @@ export function useActivities() {
     clearHistory,
     unavailable,
     error,
+    /** Asks again for the texts of messages where a call did not bring them. */
+    readTexts,
   };
 }
 /**
@@ -119,7 +124,9 @@ export function useActivities() {
  * @throws {Error} If no ActivityProvider is mounted above the caller.
  */
 export function useNotifications() {
-  const { notify, openNotifications } = useActivityActionsContext();
+  const { notify: tell, openNotifications } = useActivityActionsContext();
+  const plugin = useOwnerPluginId();
+  const notify = useMemo(() => async (options: NotificationOptions) => tell(options, plugin), [tell, plugin]);
   const notificationCount = useContext(NotificationCountContext);
   if (notificationCount === undefined) throw new Error('Activity hooks must be used within ActivityProvider');
   return { notify, openNotifications, notificationCount };

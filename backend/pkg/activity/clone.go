@@ -2,6 +2,7 @@ package activity
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -77,8 +78,22 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
+		Run:         s.runSummaryLocked(stored.Record.ID),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
+		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
+			stored.Actor != nil && stored.Actor.Kind == actorYou,
+		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
+		Front:      active(stored.Record) && s.asking[stored.Record.ID] != "" && s.asking[stored.Record.ID] != QuestionInLine,
+		AnsweredAt: s.answered[stored.Record.ID],
+		Count:      s.repeats[stored.Record.ID].count,
+		RepeatedAt: s.repeats[stored.Record.ID].at,
+		Via:        viaOf(&stored),
+		Page:       s.pages[stored.Record.ID],
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""
@@ -96,16 +111,43 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
 		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
 		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
-		if !meta.BatchChild && active(stored.Record) {
-			cancel := s.cancellations[out.ID]
-			if cancel.actionState != "" && cancel.matchesWindow(principal) {
+		cancel := s.cancellations[out.ID]
+		if (!meta.BatchChild || cancel.actionState != "") && active(stored.Record) {
+			offered := s.offeredLocked(cancel, principal)
+			if cancel.actionState != "" && offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
-			} else if meta.BatchSize != 0 && !cancel.matchesWindow(principal) {
+			} else if meta.BatchSize != 0 && !offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+			}
+			if s.leaves[out.ID] && out.Task.CancelEffect == cancelEffectStop {
+				out.Task.CancelEffect = cancelEffectDetach
 			}
 		}
 	}
 	return out
+}
+
+// bareRecords has of a message that there is one, whose, when and how bad. It says what passes and not what is left out, so that a new
+// member of a record does not pass before somebody has looked at it. The plugin that a page names is a text that the page chose.
+func bareRecords(records []Record) []Record {
+	out := slices.Clone(records)
+	for i := range out {
+		r := &out[i]
+		if r.Kind != kindMessage {
+			continue
+		}
+		bare := Record{} //nolint:exhaustruct // What is not named below does not pass.
+		bare.ID, bare.Revision, bare.Kind, bare.Severity = r.ID, r.Revision, r.Kind, r.Severity
+		bare.CreatedAt, bare.UpdatedAt, bare.RepeatedAt, bare.Count = r.CreatedAt, r.UpdatedAt, r.RepeatedAt, r.Count
+		bare.Source.PluginID, bare.Via, bare.Visibility = r.Source.PluginID, r.Via, r.Visibility
+		out[i] = bare
+	}
+	return out
+}
+
+func withoutTexts(snapshot Snapshot) Snapshot {
+	snapshot.Records = bareRecords(snapshot.Records)
+	return snapshot
 }
 
 // viewChangeLocked is the change a subscription is sent as an event, in the view of the principal that subscribed: the same for every window that hears it, but for what the
@@ -121,11 +163,8 @@ func (s *Service) viewChangeLocked(principal invocation.Principal, records []*st
 	return out
 }
 
-func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
-	return cloneProjectedPresentation(presentation, false)
-}
-
 func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
+	presentation.Run = nil // It is held apart from the records.
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress

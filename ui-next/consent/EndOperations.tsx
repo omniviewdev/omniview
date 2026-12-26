@@ -1,0 +1,78 @@
+import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/kit';
+import { useEffect, useId, useRef } from 'react';
+import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
+import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
+import styles from './ActionConfirm.module.css';
+import { useArmed } from './armed';
+import { useContentHeight } from './contentHeight';
+
+type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
+
+/** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
+export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, onContentHeight }: Props) {
+  const titleId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  useContentHeight({ root, header, scroller }, `${title} ${String(operations.length)}`, onContentHeight);
+  const isArmed = useArmed();
+
+  // The wait has no answer that takes it back.
+  useEffect(() => {
+    if (stopping) {
+      return undefined;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        if (isArmed) {
+          onDecision(false);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [stopping, isArmed, onDecision]);
+
+  return (
+    <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
+      <header ref={header} className={styles.header}>
+        <div id={titleId} className={styles.title}><Text as="h1" variant="heading">{visibleText(title)}</Text></div>
+      </header>
+      <div ref={scroller} className={styles.scroll} role="region" aria-label="Operations" data-ov-scroll-region="" tabIndex={0}>
+        {operations.length > 0 && <ListRows label="Running operations" rows={operations.map((operation, index) => {
+          const name = visibleText(operation.title);
+          const source = sourceOf(operation);
+          return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
+        })} />}
+        {discards.length > 0 && <ListRows label="Unsaved changes" rows={discards.map((tab, index) => ({ id: String(index), title: <bdi>{visibleText(tab)}</bdi>, tip: visibleText(tab) }))} />}
+        {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">Also ends: {alsoEnds}</Text></div>}
+      </div>
+      <footer className={styles.footer}>
+        <FormActions
+          cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
+            if (isArmed) {
+              onDecision(false);
+            }
+          } }}
+          primary={{
+            label,
+            onSelect: () => {
+              if (isArmed) {
+                onDecision(true);
+              }
+            },
+            disabledReason: isArmed ? undefined : `Wait a moment to enable ${label}`,
+          }}
+          tone="danger"
+          autoFocus={stopping ? undefined : 'cancel'}
+        />
+      </footer>
+      <TooltipHost />
+    </div>
+  );
+}

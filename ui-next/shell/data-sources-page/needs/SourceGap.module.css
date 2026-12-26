@@ -1,0 +1,8 @@
+@layer ov.shell {
+  /* One cell that both stand in: the unseen chart is what the height of the card that reads comes from. */
+  .gap { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .gap > * { grid-area: 1 / 1; min-inline-size: 0; }
+  .unseen { visibility: hidden; }
+  /* As high as a compact button in every state, so that the answer moves nothing. */
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ov-spacing-8); min-block-size: var(--ov-spacing-24); overflow-wrap: anywhere; }
+}

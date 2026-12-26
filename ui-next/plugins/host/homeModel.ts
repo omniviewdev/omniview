@@ -33,7 +33,7 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, b
     return known;
   }
 
-  const { role, word } = faceOf(connection.state);
+  const { role, word } = faceOf(connection);
   const row: HomeConnectionRow = {
     id: homeIdOf(connection.plugin, connection.key),
     plugin: connection.plugin,

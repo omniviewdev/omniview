@@ -1,12 +1,11 @@
-// The form parts (FM2a: Field, TextInput, TextArea, NumberInput, Toggle, Select and SecretInput) and the gallery of cards (ChoiceCards) against the pinned mock reference (packages/kit/probes/mock-form.json, measured from the mock's own helpers by mock-form-measure.mjs):
-// the face, the message lane in each kind, the label, the switch, the number field, the select and the secret, at rest and in each state with real focus and the pointer, in Void and in Light; every example in every state of
-// the field model; a typed secret that is found nowhere in the page but the live input; the text area and the secret of several lines with a real paste of 64 KiB, the mask drawn by the engine; the keyboard paths; the paints of the parts in the nine themes; and axe, at 1440 x 900 and 1280 x 800 in both engines. It reads the
-// ui-next build the shard makes.
+// The form parts (FM2a: Field, TextInput, TextArea, NumberInput, Toggle, Select and SecretInput) and the gallery of cards (ChoiceCards): every example in every state of the field model; a typed secret that is found nowhere in the
+// page but the live input; the text area and the secret of several lines with a real paste of 64 KiB, the mask drawn by the engine; the keyboard paths; the paints of the parts in the nine themes; and axe, at 1440 x 900 and
+// 1280 x 800 in both engines. It reads the ui-next build the shard makes.
 
 export const units = [
   {
     id: 'form',
-    name: 'Probe the form parts against the pinned mock reference',
+    name: 'Probe what the form parts do, say and hide',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/form-probe.json' },
     seconds: 50,
@@ -27,10 +26,10 @@ export const units = [
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
     controls: [
-      'face-height', 'mono-font', 'lane-offset', 'track-width', 'stepper-pad', 'label-for', 'switch-pressable', 'step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-size', 'area-grows', 'area-paste', 'area-undo', 'area-refuse', 'secret-area-attribute', 'secret-ax-leak', 'secret-copyable', 'secret-refuse', 'secret-transpose',
-      'row-glyph-gutter', 'row-slot-held', 'row-clamp', 'row-message-moves', 'row-tip-missing', 'row-title-weight', 'row-unavailable-title', 'row-reset-ring',
+      'label-for', 'switch-pressable', 'step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-size', 'area-grows', 'area-paste', 'area-undo', 'area-refuse', 'secret-area-attribute', 'secret-ax-leak', 'secret-copyable', 'secret-refuse', 'secret-transpose',
+      'row-glyph-gutter', 'row-slot-held', 'row-clamp', 'row-message-moves', 'row-tip-missing', 'row-reset-ring',
       'rich-tab-stop', 'rich-closed-typing', 'rich-open-typing',
-      'cards-tab-stop', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-focus', 'cards-stay', 'cards-row', 'cards-unavailable', 'cards-unavailable-tip',
+      'cards-tab-stop', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-focus', 'cards-stay', 'cards-row', 'cards-unavailable', 'cards-unavailable-tip', 'narrow-room',
     ],
     plants: 'page',
     seconds: 120,

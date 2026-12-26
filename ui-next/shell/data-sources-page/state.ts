@@ -1,12 +1,13 @@
 import type { SignIn, TestResult } from './types';
 import { holdsUser, type Asked } from './model';
+import type { Refused } from './parts/refusal';
 
 // What a person has open and has typed, above the layout: it stays while the page is not drawn (another tab is on screen), for as long as the window lives. A typed secret is held here and nowhere else, and is dropped with its draft.
 
 export type Step = 'type' | 'address' | 'test' | 'use';
 
-/** `from`: the source that was open, or whose card gets the focus back. */
-export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string };
+/** `from`: the source that was open, or whose card or row gets the focus back. `native`: a plugin that takes no source, opened in the Workbench. */
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string } | { readonly kind: 'found'; readonly key: string };
 
 /** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
 export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
@@ -21,9 +22,14 @@ export type Draft = {
   readonly name: string;
   readonly values: ReadonlyMap<string, string>;
   readonly signIn: SignInChoice;
+  /** What the form was filled from, for a draft of something that was found. */
+  readonly from?: string | undefined;
+  /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
+  readonly filled?: string | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
+  readonly precheck?: Refused | undefined;
   /** The connections that will read the source, by their keys. */
   readonly share: ReadonlySet<string>;
   readonly saving: boolean;
@@ -31,15 +37,25 @@ export type Draft = {
   readonly refused?: string | undefined;
 };
 
+/** What a person could have changed of a draft, as one text. */
+export const typedIn = ({ product, name, values, signIn, material, share }: Draft): string => JSON.stringify([product, name, [...values], signIn, [...material], [...share]]);
+
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined };
+
+export type Tab = 'sources' | 'coverage';
 
 export type PageState = {
+  readonly tab: Tab;
+  /** The cell of Coverage that is open, by its connection's key and its kind; and what its search holds. */
+  readonly cell: { readonly about: string; readonly kind: string } | undefined;
+  readonly find: string;
   readonly view: View;
   readonly draft: Draft | undefined;
-  readonly edit: Edit | undefined;
+  /** The changes of saved sources that are not saved, by their keys: each stays until it is saved or given up. */
+  readonly edits: ReadonlyMap<string, Edit>;
   /** The last test of each saved source made in this window, by its key. */
   readonly tests: ReadonlyMap<string, Tried>;
   /** The ids of sources that were saved after a test that failed. */
@@ -53,10 +69,14 @@ export type PageStore = {
   readonly set: (next: (state: PageState) => Partial<PageState>) => void;
   /** Changes the draft, when there is one. */
   readonly write: (next: (draft: Draft) => Partial<Draft>) => void;
+  /** Changes what is edited of one source; `undefined` gives the changes up. */
+  readonly edit: (key: string, next: Edit | undefined) => void;
+  /** How far each view was scrolled, by what it shows: the same in every layout. Nothing is drawn from it. */
+  readonly scrolls: Map<string, number>;
 };
 
 export function createPageStore(): PageStore {
-  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edit: undefined, tests: new Map(), untested: new Set(), search: '' };
+  let state: PageState = { tab: 'sources', cell: undefined, find: '', view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
   const listeners = new Set<() => void>();
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };
@@ -77,6 +97,19 @@ export function createPageStore(): PageStore {
     write: (next) => {
       set(({ draft }) => (draft === undefined ? {} : { draft: { ...draft, ...next(draft) } }));
     },
+    edit: (key, next) => {
+      set((now) => {
+        const edits = new Map(now.edits);
+        if (next === undefined) {
+          edits.delete(key);
+        } else {
+          edits.set(key, next);
+        }
+
+        return { edits };
+      });
+    },
+    scrolls: new Map(),
   };
 }
 

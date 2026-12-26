@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
-import type { Health } from './types';
+import type { Form, Health } from './types';
 
 beforeAll(() => {
   const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
@@ -88,6 +88,25 @@ describe('the Data sources page', () => {
     expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull();
   });
 
+  it('says on the switched-off command why nothing can be added, as its tip and under no title, and offers no layout for nothing', async () => {
+    const { client } = world({ providers: [NATIVE] });
+    await open(client);
+    const add = screen.getByRole('button', { name: 'Add source' });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('data-ov-tip')).toBe('No installed plugin takes one.');
+    expect(document.querySelector('[data-ov-reason]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Layout of Data sources' })).toBeNull();
+  });
+
+  it('offers the choice of layout once there is a source', async () => {
+    const { client } = world();
+    await open(client);
+    expect(screen.queryByRole('radiogroup', { name: 'Layout of Data sources' })).toBeNull();
+    cleanup();
+    await open(world({ saved: [source('ds-1', 'Main')] }).client);
+    expect(screen.getByRole('radiogroup', { name: 'Layout of Data sources' })).toBeTruthy();
+  });
+
   it('draws each source as a card with its address, what is heard of it and who reads it', async () => {
     const health: Health[] = [{ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 1_000_000, since: 0, class: '', stopped: [], unansweredSince: 0 }];
     const { client } = world({ saved: [source('ds-1', 'Main'), source('ds-2', 'Second', 'metrics', 'https://b.example')], health, bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] }] } });
@@ -139,7 +158,7 @@ describe('the Data sources page', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
     expect(screen.getByText('Metrics server will be told the names of the resources in East, to find their data.')).toBeTruthy();
     await click('Save source');
-    expect(client.setUp.mock.calls[0]?.slice(2)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
+    expect(client.setUp.mock.calls[0]?.slice(2, 4)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
     expect(describedBy(card('Metrics server'))).toEqual(['metrics.example', 'Test passed', 'East']);
   });
 
@@ -212,7 +231,7 @@ describe('the Data sources page', () => {
   });
 
   it('names a plugin that does not run and does not call its sources missing', async () => {
-    const { client } = world({ providers: [], notRunning: ['Gamma'] });
+    const { client } = world({ providers: [], notRunning: [{ plugin: 'gamma', name: 'Gamma' }] });
     await open(client);
     expect(screen.getByText('Your sources cannot be listed')).toBeTruthy();
     expect(screen.getByText('Gamma is not running. Any sources it keeps come back when it runs.')).toBeTruthy();
@@ -366,7 +385,8 @@ describe('the Data sources page', () => {
     expect(screen.getByText(verdict)).toBeTruthy();
     expect(primary()).toEqual(['Change the address']);
     await click('Change the address');
-    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('The plugin does not accept this address.');
+    // Where a switch lets the address through, the switch alone is pointed at.
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ').includes('The plugin does not accept this address.')).toBe(named.length === 1);
     expect(screen.queryByText('Turn this on for this address, or change the address.') !== null).toBe(named.length === 2);
     fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
     expect(screen.queryByText(/does not accept this address|Turn this on/)).toBeNull();
@@ -414,15 +434,12 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('region', { name: 'C' })).toBeTruthy();
   });
 
-  it('names every connection that stops reading before it deletes a source in use', async () => {
+  it('asks nothing of its own before a delete: the host asks, and its question names who stops reading', async () => {
     const { client } = world({ saved: [source('ds-1', 'Main')], bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] }] } });
     await open(client, { twin: credentials('ds-1') });
     await click('Main');
     await click('Delete');
-    expect(client.remove).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog', { name: 'Delete Main?' });
-    expect(dialog.textContent).toContain('1 connection stops reading from it at once: East.');
-    await click('Delete source', within(dialog));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(client.remove).toHaveBeenCalledTimes(1);
   });
 
@@ -599,10 +616,22 @@ describe('the Data sources page', () => {
     expect(commands()).toEqual([]);
   });
 
-  it('names whose a product is only where two plugins offer the same one', async () => {
-    const { client } = world({ providers: [FIXED, { pluginId: 'gamma', name: 'Gamma', connections: [{ connection: 'default', name: 'Built in' }] }] });
-    await open(client);
-    expect(screen.getAllByRole('button', { name: 'Metrics server' }).map((button) => describedBy(button)[0])).toEqual(['Alpha', 'Gamma']);
+  // Names and marks are claims: any plugin can call a product of its own by another's name, with its mark.
+  it('says which plugin an installed plugin\u2019s product is from, on every surface that names it, and nothing of a built-in', async () => {
+    const claim: Form = { fields: TYPED.fields, credentialSlots: [], types: [{ ...TYPED.types![0], name: 'Grafana Cloud', icon: 'SiGrafana', credentialSlots: [], triesSignIn: false }] };
+    const foreign = { pluginId: 'gamma', name: 'Gamma \u202eTools', connections: [] };
+    const { client } = world({ providers: [FIXED, foreign], form: claim, formOf: { alpha: TYPED }, saved: [] });
+    await open(client, { listed: [connection('gamma', 'g-1', 'Lab')] });
+    const from = 'from the plugin \u2068Gamma Tools\u2069';
+    expect(describedBy(screen.getByRole('button', { name: 'Grafana Cloud' }))[0]).toBe(from);
+    expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))[0]).toBe('A metrics server you run.');
+    await click('Grafana Cloud');
+    expect(screen.getByRole('complementary', { name: 'So far' }).textContent).toContain(from);
+    type(/^Address/, 'https://claimed.example');
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(describedBy(card('Grafana Cloud'))).toContain(from);
   });
 
   it('gives the focus to the new source after its save, and to the next one after a delete', async () => {

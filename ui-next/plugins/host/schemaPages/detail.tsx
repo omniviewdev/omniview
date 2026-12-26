@@ -1,7 +1,7 @@
-import { Button, compactAge, isIconName, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
+import { compactAge, isIconName, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailPageViewV1, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { detailStateOf, exactBody, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { DetailPage } from '../../../page';
 import { ColumnLayoutsContext, layoutScope, type DetailLayoutBinding } from '../../../page/columnLayout';
@@ -34,8 +34,7 @@ import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
-import { ObjectSections } from './trees';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
@@ -45,6 +44,9 @@ import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 // declares an update of the type, the object can be edited (`ObjectEditorHold`, the host's apply); where it cannot, the page says why. The schema is read by the Raw tab and by an edit alone.
 
 const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: tab })));
+// The trees are asked for as the page opens, so that they are there when the host has said what of the body may be drawn.
+const trees = async () => import('./trees');
+const ObjectSections = lazy(async () => trees().then(({ ObjectSections: sections }) => ({ default: sections })));
 
 const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
@@ -84,6 +86,9 @@ type ObjectPageProps = {
 
 function ObjectPage({ entry, route, connection, connectionName, type, target, object, frames, graphs, memory, findings, names, tabs, tabId, location, actions, connections, entries, selection, deletes, plugins }: ObjectPageProps) {
   const { id: plugin, contribution } = entry;
+  useEffect(() => {
+    trees().catch(() => undefined);
+  }, []);
   const graph = graphs.window;
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
@@ -101,7 +106,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
   const held = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
   // Nor before the host says which of them may be secret. The Raw tab is the body as it is but for its write-only values; the Overview covers those until a person asks for one.
-  const screen = useCovered(plugin, connection, type.type, places, held);
+  const incarnation = record?.record.reference.incarnation ?? '';
+  const screen = useCovered(plugin, connection, type.type, places, incarnation, held);
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
@@ -139,7 +145,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     await refresh().catch(() => undefined);
   }, [refreshes, refresh]);
   // The edit of this object is held above the page: the page tells it what it reads.
-  const { open, read, came, release } = useObjectEditor();
+  const { open, read, came, held: saving } = useObjectEditor();
   // The editor is told the values of an object: of one whose values are not read it is told none.
   const edited = withheld === undefined ? record : undefined;
   const gone = record === undefined && state.phase === 'not-found';
@@ -150,12 +156,14 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     };
   }, [read, edited, gone, type, reread]);
   const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined || unjudged ? undefined : editRefusal(type, record);
-  const editable = uneditable === undefined && release === undefined && !unjudged ? record : undefined;
+  const editable = uneditable === undefined && !saving && !unjudged ? record : undefined;
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
     [target, type, object, displayName, overview],
   );
+  // The words the identity says, which the object's bookkeeping does not say again.
+  const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
   const facts = [
     { text: title },
     // The line holds four facts, and the age is kept.
@@ -279,13 +287,17 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
           <>
             {subject === undefined ? null : <FindingsSlot {...findings} subject={{ plugin, connection, address: subject }} />}
             {came === undefined ? null : (
-              <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
+              <Notice live="status">{came}</Notice>
             )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={record?.record.reference.incarnation ?? ''} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : (
+              <Suspense fallback={null}>
+                <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={type.presentation} said={identified} />
+              </Suspense>
+            )}
           </>
         )}
         relationships={relationships}
@@ -308,7 +320,7 @@ export function SchemaObject({ connection, ...page }: SchemaObjectProps) {
   const object = useMemo(() => (dimensions === undefined ? undefined : schemaObjectOf(textParamsOf(page.route), dimensions)), [page.route, dimensions]);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} frames={page.frames} route={page.route} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

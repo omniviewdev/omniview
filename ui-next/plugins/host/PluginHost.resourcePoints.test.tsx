@@ -17,6 +17,11 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
+import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -39,6 +44,9 @@ const host = vi.hoisted(() => ({
   released: [] as unknown[][],
   told: new Set<(event: { data: unknown }) => void>(),
   confirm: vi.fn(),
+  /** What runs a backend action on a resource, and what the provider answers of the person's right to it. */
+  run: vi.fn(),
+  access: vi.fn(),
   /** What the host answers of each label test. */
   label: 'yes',
   /** The backend actions of the plugin of the page. */
@@ -91,6 +99,8 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
   GetActions: async () => host.actions,
   GetHostActions: async () => ({ revision: 0, actions: [] }),
   confirmExtensionCommand: host.confirm,
+  startResourceAction: host.run,
+  accessActions: host.access,
 }));
 
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
@@ -171,14 +181,14 @@ const changed = () => {
 
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
-type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void };
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void; /** The window's store of chosen columns and row buttons; a list without one offers neither. */ readonly layouts?: ColumnLayouts };
 /** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
   const sidebar = contributors.includes(spanners);
   await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
@@ -294,7 +304,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     }, onWants: () => () => undefined },
     server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
   };
-  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
+  render(<ColumnLayoutsContext.Provider value={layouts}><QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
     terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
     session={{ ...session, attach: (parts) => {
       tabs = parts.tabs as TabsStore;
@@ -306,7 +316,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
         statuses.delete(notify);
       };
     } }} />
-  </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider>);
+  </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider></ColumnLayoutsContext.Provider>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'row-0' }) : screen.findByText(kind === 'detail' && !overview ? 'Owner overview' : 'Owner facts'));
   // The rows have the menu that opens on them once the code of the host's points is there.
   if (kind === 'list' && contributors.length > 0) {
@@ -353,6 +363,8 @@ beforeEach(async () => {
   host.asks.length = 0;
   host.released.length = 0;
   host.confirm.mockReset();
+  host.run.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: async () => undefined }));
+  host.access.mockReset().mockImplementation(async () => []);
   host.label = 'yes';
   host.actions = [];
   host.gate = undefined;
@@ -748,6 +760,8 @@ const holdAnswers = () => {
 
 const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
   { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+/** The same, offered only to who the provider says may. */
+const GUARDED = [{ ...ACTIONS[0], availability: { provider: { operation: 'restart', resource: 'items' } } }];
 
 describe('a tab from another plugin', () => {
   it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
@@ -1282,3 +1296,200 @@ it('keeps the header’s menu of an object’s page open while the host reads ne
   expect(document.activeElement).toBe(item);
   expect(menuNames()).toEqual(names);
 });
+
+describe('a backend action added as a row button', () => {
+  beforeEach(() => {
+    vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  });
+  afterEach(() => {
+    resetConnectionReadinessForTests();
+  });
+
+  /** The list, with the action added in the Columns command as a person adds it. */
+  async function added(label: string, { contributors = [cogs, bolts], ...options }: Mounted & { readonly contributors?: readonly ExtensionSource[]; readonly others?: readonly PluginEntry[] } = {}) {
+    const backend = fakeBackend();
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+    const screenOf = await mount('list', contributors, { ...options, layouts });
+    await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: label }));
+    await userEvent.keyboard('{Escape}');
+    return screenOf;
+  }
+
+  const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+  const ran = () => host.run.mock.calls.map((call) => JSON.stringify(call));
+
+  it('runs on the object of its row and on no other', async () => {
+    host.actions = ACTIONS;
+    await added('Restart');
+
+    await press('Restart for row-2');
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(ran()[0]).toContain('"incarnation":"uid-row-2"');
+    expect(ran()[0]).toContain('"restart"');
+  });
+
+  /** Presses the button of a row while the provider is asked, chooses the action in the menu at it once it is allowed, and gives the row's object the incarnation asked for. */
+  async function chooseOnceAllowed(replacedBy?: string) {
+    host.actions = GUARDED;
+    let incarnation = 'uid-row-2';
+    const answered = Promise.withResolvers<unknown>();
+    host.access.mockReturnValue(answered.promise);
+    await added('Restart', { recordOfRow: (name) => recordOf(name, name === 'row-2' ? { incarnation } : {}) });
+    await press('Restart for row-2');
+    const chosen = await screen.findByRole('menuitem', { name: 'Restart' });
+    incarnation = replacedBy ?? incarnation;
+    await act(async () => {
+      answered.resolve([{ action: 'restart', state: 'allowed' }]);
+    });
+    await userEvent.click(chosen);
+    await act(async () => undefined);
+  }
+
+  it('runs from the menu at the button once the provider allowed it', async () => {
+    await chooseOnceAllowed();
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(ran()[0]).toContain('"incarnation":"uid-row-2"');
+  });
+
+  it('does not run on an object that took the place of the one the menu at the button was opened for', async () => {
+    await chooseOnceAllowed('uid-other');
+
+    expect(ran().filter((call) => call.includes('uid-other'))).toEqual([]);
+  });
+
+  it('runs a guarded action chosen in the row\'s context menu', async () => {
+    host.actions = GUARDED;
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'allowed' }]);
+    await mount('list');
+    openRow('row-2');
+    await waitFor(() => {
+      expect(item('Restart').getAttribute('aria-disabled')).toBeNull();
+    });
+
+    await userEvent.click(item('Restart'));
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole('dialog', { name: /failed/ })).toBeNull();
+  });
+
+  it('keeps a form of such an action alive while its object gets new versions, and runs on the newest', async () => {
+    host.actions = [{ ...GUARDED[0], paramsSchema: { type: 'object', additionalProperties: false, properties: { reason: { type: 'string', title: 'Reason' } } } }];
+    const later = Promise.withResolvers<unknown>();
+    const allowed = [{ action: 'restart', state: 'allowed' }];
+    host.access.mockImplementation(async () => allowed);
+    let sourceRevision = '1';
+    const { leave } = await mount('list', [cogs, bolts], { recordOfRow: (name) => {
+      const held = recordOf(name);
+      return { ...held, record: { ...held.record, sourceRevision: name === 'row-2' ? sourceRevision : '1' } };
+    } });
+    openRow('row-2');
+    await waitFor(() => {
+      expect(item('Restart').getAttribute('aria-disabled')).toBeNull();
+    });
+    await userEvent.click(item('Restart'));
+    const form = await screen.findByRole('dialog');
+
+    // The object changes twice under the open form, and the provider is slow to answer of the last version.
+    sourceRevision = '2';
+    leave('row-30');
+    await act(async () => undefined);
+    host.access.mockReturnValue(later.promise);
+    sourceRevision = '3';
+    leave('row-31');
+    await act(async () => undefined);
+    await userEvent.type(within(form).getByRole('textbox'), 'late');
+    await userEvent.click(within(form).getByRole('button', { name: /^Restart/ }));
+    // Held for the answer, and nothing against the action is said meanwhile.
+    expect([host.run.mock.calls.length, form.textContent?.includes('no longer'), form.textContent?.includes('Waiting for the resource to be read again.')]).toEqual([0, false, true]);
+    await act(async () => {
+      later.resolve(allowed);
+    });
+
+    await waitFor(() => {
+      expect(host.run).toHaveBeenCalledOnce();
+    });
+    expect(host.access.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByText(/no longer/)).toBeNull();
+  });
+
+  it('says at the button why it does not run where the provider refuses the person', async () => {
+    host.actions = GUARDED;
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'denied', reason: 'No such right.' }]);
+    await added('Restart');
+
+    await press('Restart for row-2');
+
+    const refused = await screen.findByRole('menuitem', { name: 'Restart' });
+    await waitFor(() => {
+      expect(refused.getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(refused.getAttribute('aria-description')).toContain('No such right.');
+    await userEvent.click(refused);
+    expect(host.run).not.toHaveBeenCalled();
+  });
+
+  it('offers another plugin\'s item, says it is reading at a row the host has not read, and runs it from there', async () => {
+    const { notices } = await added('Describe cog · cogs');
+    const answer = holdAnswers();
+
+    await press('Describe cog · cogs for row-7');
+
+    expect(menuNames()).toEqual(['Reading…']);
+    await answer();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Describe cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
+    });
+  });
+
+  it('runs another plugin\'s item at once on a row the host has read', async () => {
+    const { notices } = await added('Describe cog · cogs');
+    await rest('row-3');
+
+    await press('Describe cog · cogs for row-3');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-3 row-3']);
+    });
+  });
+
+  it('says whose another plugin\'s item is, in the picker and at the button, where it is named like one of the list\'s own, and marks one that destroys', async () => {
+    const anvil = contributor('anvil', [
+      { id: 'restart', label: 'Restart', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Restart?', body: 'All goes.', verb: 'Restart', destructive: true } } },
+    ], [{ target: 'host/resource-item', offer: 'restart' }]);
+    host.actions = ACTIONS;
+    const theirs = 'Restart (anvil/restart) · Anvil Works';
+    await added('Restart', { contributors: [anvil], others: [{ id: 'anvil', phase: 'ready', name: 'Anvil Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Anvil Works' } }), generation: 'anvil-life' }] });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    await userEvent.click(within(screen.getByRole('group', { name: 'Anvil Works' })).getByRole('checkbox', { name: theirs }));
+    await userEvent.keyboard('{Escape}');
+
+    const button = await screen.findByRole('button', { name: `${theirs} for row-2` });
+    expect([button.getAttribute('data-ov-destructive'), screen.getByRole('button', { name: 'Restart for row-2' }).getAttribute('data-ov-destructive')]).toEqual(['', null]);
+  });
+
+  it('marks another plugin\'s backend action as destroying once its catalog says so', async () => {
+    const anvil = contributor('anvil', [{ id: 'wipe', label: 'Wipe all', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'action', id: 'wipe' } }], [{ target: 'host/resource-item', offer: 'wipe' }]);
+    host.actions = [{ ...ACTIONS[1], id: 'wipe', label: 'Wipe', scope: 'plugin' }];
+    await added('Wipe all · anvil', { contributors: [anvil] });
+
+    const button = await screen.findByRole('button', { name: 'Wipe all · anvil for row-2' });
+    await waitFor(() => {
+      expect(button.getAttribute('data-ov-destructive')).toBe('');
+    });
+  });
+});
+

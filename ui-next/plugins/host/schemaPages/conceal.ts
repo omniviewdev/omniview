@@ -69,18 +69,23 @@ export function coveredJSON(value: Value, paths: Covered, depth: number, of: str
   return value.kind === 'map' ? Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) : valueToJSON(value);
 }
 
-type Screen = { readonly verdict: unknown; readonly body: Value; readonly paths: Covered | undefined };
+/** The path of a name, as one text that no other path has. */
+export const declaredKey = (path: ReadonlyArray<string | number>): string => JSON.stringify(path.map(String));
+
+type Concealed = Awaited<ReturnType<typeof ResourceClient.ConcealedValues>>;
+type Ask = { readonly verdict: unknown; readonly of: string; readonly body: Value };
+type Screen = Ask & { readonly paths: Covered | undefined; readonly declared: ReadonlySet<string> };
 
 /**
  * The body a page may draw from, with the paths to cover in it: `undefined` until the host has said, and `paths` left out where it could not. One question is out at a time: while a newer body of the same object waits, the body and the paths the
  * host last answered for stand, and the newest is asked about when the answer is in, so that an object that changes faster than the host answers is still drawn. `verdict` is what the host said of the type's schema: another one asks again, and
- * nothing answered under the one before is drawn.
+ * nothing answered under the one before is drawn. `of` names the object: nothing answered for another, as one made again at the same address is, is drawn.
  */
-export function useCovered(plugin: string, connection: string, type: string, verdict: unknown, body: Value | undefined): { readonly body: Value; readonly paths: Covered | undefined } | undefined {
+export function useCovered(plugin: string, connection: string, type: string, verdict: unknown, of: string, body: Value | undefined): Pick<Screen, 'body' | 'paths' | 'declared'> | undefined {
   const [screen, setScreen] = useState<Screen>();
-  const [asked, setAsked] = useState<{ readonly verdict: unknown; readonly body: Value }>();
-  if (body !== undefined && asked?.verdict !== verdict && (screen?.body !== body || screen.verdict !== verdict)) {
-    setAsked({ verdict, body });
+  const [asked, setAsked] = useState<Ask>();
+  if (body !== undefined && (asked?.verdict !== verdict || asked?.of !== of) && (screen?.body !== body || screen.verdict !== verdict || screen.of !== of)) {
+    setAsked({ verdict, of, body });
   }
 
   useEffect(() => {
@@ -89,9 +94,9 @@ export function useCovered(plugin: string, connection: string, type: string, ver
     }
 
     let wanted = true;
-    const answer = (paths: Covered | undefined) => {
+    const answer = (said: Concealed | undefined) => {
       if (wanted) {
-        setScreen({ ...asked, paths });
+        setScreen({ ...asked, paths: said?.covered, declared: new Set(said?.declared.map(declaredKey)) });
         setAsked(undefined);
       }
     };
@@ -103,5 +108,5 @@ export function useCovered(plugin: string, connection: string, type: string, ver
       wanted = false;
     };
   }, [plugin, connection, type, asked]);
-  return body === undefined || screen?.verdict !== verdict ? undefined : screen;
+  return body === undefined || screen?.verdict !== verdict || screen?.of !== of ? undefined : screen;
 }

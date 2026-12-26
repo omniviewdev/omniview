@@ -1,6 +1,7 @@
 import type { PageApplyHooks } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import type { Approval } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ActionOutcome } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
-import type { ActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { ActionRequest, PluginActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 
 /** The host's apply (`actions.ApplyActionID` in Go): the one action of the host a page may run, and only on the record the window shows it with. */
 export const APPLY_ACTION = 'omniview/resource.apply.v1';
@@ -47,10 +48,53 @@ export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAd
  * yet approved (`withdraw`, which answers whether the host withdrew it).
  */
 export type PageRunTransport = {
-  readonly run: (request: ActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
+  readonly run: (request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
   readonly apply: (request: ActionRequest, signal: AbortSignal, hooks: PageApplyHooks) => Promise<ActionOutcome>;
   readonly withdraw: (request: ActionRequest) => Promise<boolean>;
 };
+
+/**
+ * The window's side of a run of its page in front (`host/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
+ * in its own window.
+ */
+export type PageFront = (pluginID: string, request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Approval['ask'] | undefined;
+
+let front: PageFront | undefined;
+
+export function providePageFront(next: PageFront): () => void {
+  front = next;
+  return () => {
+    if (front === next) {
+      front = undefined;
+    }
+  };
+}
+
+export const pageFront: PageFront = (pluginID, request, signal) => front?.(pluginID, request, signal);
+
+/** The window's watch of its pages' runs (`host/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
+export type PageRuns = (pluginID: string, connection: string) => (() => void) | undefined;
+
+let runs: PageRuns | undefined;
+
+export function providePageRuns(next: PageRuns): () => void {
+  runs = next;
+  return () => {
+    if (runs === next) {
+      runs = undefined;
+    }
+  };
+}
+
+/** `call`, the run of a page as it goes to the host, watched until it is answered. */
+export async function watchedRun<T>(pluginID: string, connection: string, call: () => Promise<T>): Promise<T> {
+  const done = runs?.(pluginID, connection);
+  try {
+    return await call();
+  } finally {
+    done?.();
+  }
+}
 
 let gate: PageApplyGate | undefined;
 
@@ -239,7 +283,7 @@ const withdrawnByWindow: ActionOutcome = Object.freeze({ status: 'denied', withd
 const objectChanged: ActionOutcome = Object.freeze({ status: 'error', code: 'CONFLICT', message: 'The object changed. Review again.' });
 
 /** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */
-function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
+function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest | PluginActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
   try {
     const snapshot = snapshotOf(request, 16, RUN_MEMBERS);
     if (snapshot.action !== APPLY_ACTION) {

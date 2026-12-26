@@ -1,4 +1,4 @@
-import { line } from './text';
+import { line, name } from './text';
 import { LIMITS, type ActionView, type Cancellation, type FoldKind, type Kind, type Progress, type Severity, type State, type Target } from './types';
 
 // One function behind every rendering of a record (S75): a surface may show fewer actions, never other text. The mock's `present`, `headline`, `failedTitle`, `foldNote`, `laneText` and
@@ -59,8 +59,8 @@ const VERBS: Readonly<Record<string, string>> = Object.freeze({
 /** A table of the model's own, read by what a person wrote: a word like `constructor` is not an entry. */
 const lookup = (table: Readonly<Record<string, string>>, word: string): string | undefined => (Object.hasOwn(table, word) ? table[word] : undefined);
 
-const STATE_WORD: Readonly<Record<State, string>> = { queued: 'Queued', running: '', paused: 'Paused', succeeded: '', failed: '', cancelled: 'Canceled', unknown: 'Outcome unknown.' };
-const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = { failed: 'failed', succeeded: 'finished', cancelled: 'canceled', unknown: 'ended with an unknown outcome' };
+const STATE_WORD: Readonly<Record<State, string>> = { queued: 'Queued', running: '', paused: 'Paused', succeeded: '', failed: '', cancelled: 'Stopped', unknown: 'Outcome unknown.' };
+const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = { failed: 'failed', succeeded: 'finished', cancelled: 'stopped', unknown: 'ended with an unknown outcome' };
 const MESSAGE_OUTCOME: Readonly<Partial<Record<Severity, string>>> = { error: 'failed', success: 'finished', warning: 'need attention' };
 
 const plural = (noun: string): string => (/(s|x|z|ch|sh)$/.test(noun) ? `${noun}es` : /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`);
@@ -86,7 +86,7 @@ export function failedTitle(title: string): string {
   const one = /^(\S+)(\s.*)?$/.exec(title);
   const at = two !== null && lookup(VERBS, (two[1] ?? '').toLowerCase()) !== undefined ? two : one;
   const verb = at === null ? undefined : lookup(VERBS, (at[1] ?? '').toLowerCase());
-  return verb === undefined ? '' : line(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
+  return verb === undefined ? '' : name(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
 }
 
 /** What the folded records are: an explicit kind of target, else the noun the title starts with, or the noun itself. */
@@ -104,7 +104,7 @@ const outcomeOf = (phrase: Phrase): string => (phrase.kind === 'operation' ? (OP
 export function headline(phrase: Phrase): string {
   if (phrase.fold === 'repeat') {
     const tail = ` ${String(phrase.count)} times`;
-    return `${line(phrase.title, LIMITS.title - tail.length)}${tail}`;
+    return `${name(phrase.title, LIMITS.title - tail.length)}${tail}`;
   }
 
   if (phrase.fold === 'group') {

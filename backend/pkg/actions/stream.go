@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -102,10 +104,13 @@ type bulkStreamAdmission struct {
 	recording Recording
 	proof     *bulkChildProof
 	settled   chan struct{}
+	held      chan struct{} // Closed when the member stalls or is paused, once.
 }
 
 //nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
 func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
+	ctx, stopOpening := context.WithCancel(ctx)
+	defer stopOpening()
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -136,6 +141,9 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if err != nil {
 		return "", recording, err
 	}
+	if action.admitted != nil {
+		action.admitted(recording)
+	}
 
 	opening.recording = recording
 	producerBase, stopProducer := context.WithTimeout(reservationCtx, action.deadline())
@@ -146,16 +154,47 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}()
 	producerCtx, cancelCause := context.WithCancelCause(producerBase)
 	nativeStop := configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, publication != streamPublic)
+	if batch != nil {
+		record, hold := reservation.record, sync.OnceFunc(func() { close(batch.held) })
+		reservation.record = func(snapshot ActionSnapshot) {
+			record(snapshot)
+			if hostactivity.Held(snapshot.Event.Run) {
+				hold()
+			}
+		}
+	}
 	if nativeStop {
 		opening.nativeStop = reservation.requestCancel
 	}
-	stopBridge := opening.bridge(ctx, cancelCause)
+	startup := actionStartupTimeout
+	if action.writes() {
+		startup = actionWriteStartupTimeout
+	}
+	stopBridge := opening.bridge(ctx, cancelCause, startup)
 	defer stopBridge()
 	defer func() {
 		if !transferred && !nativeReply {
 			opening.stopNative()
 		}
 	}()
+
+	if descriptor := action.Request.ExpectedDescriptor; endsWithHost(descriptor) {
+		if err = h.runs.track(reservation, &stoppableRun{
+			plugin: reservation.provider, connection: request.Target().Connection, label: descriptor.Label, owner: descriptor.ConnectionOwner,
+			where:     h.connectionName(cmp.Or(descriptor.ConnectionOwner, reservation.provider), request.Target().Connection),
+			recording: recording, stopOpening: stopOpening, order: 0, awaited: false,
+		}); err != nil {
+			return "", recording, err
+		}
+	} else if action.writes() {
+		// Its first event is the answer that is outstanding.
+		var answered func()
+		answered, err = h.awaitAnswer(ctx, reservation.provider, descriptor.ConnectionOwner, descriptor.Label, recording, stopOpening)
+		if err != nil {
+			return "", recording, err
+		}
+		defer answered()
+	}
 
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
 	producerDiagnostic.observationDone = make(chan struct{})
@@ -179,8 +218,8 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		return "", recording, err
 	}
 	transferred = true
-	if publication == streamTracked && nativeStop {
-		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, action.Request.OperationID, handle.id)
+	if publication == streamTracked && (nativeStop || reservation.detachOnly) {
+		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, handle.id, reservation.detachOnly)
 	}
 	go func() {
 		if batch != nil {
@@ -209,6 +248,11 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	if recording != nil {
 		reservation.record = func(snapshot ActionSnapshot) { recordActionSnapshot(recording, snapshot) }
 		reservation.affected, _ = recording.(actionAffectedObserver)
+		reservation.leave = func() *resourcev2.ActivityPresentation {
+			said := recording.Current().Presentation
+			said.Message = hostactivity.WorkGoesOn
+			return &said
+		}
 	}
 	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
 	if ok && action.ActionCancellation && action.Request.OperationID != "" && mode == sdkaction.CancellationStop {
@@ -226,14 +270,17 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	return false
 }
 
-func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, operationID, handleID string) {
+func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, handleID string, leavesWork bool) {
 	r, ok := recording.(*nativeRecording)
-	if !ok || operationID != r.id {
+	if !ok {
 		return
 	}
 	principal := caller.Principal()
 	if principal.Kind() != invocation.KindWindow || !caller.OwnedBy(ctx) || principal.WindowLifetime().Done() == nil {
 		return
+	}
+	if leavesWork {
+		r.service.StopLeavesWork(r.id)
 	}
 	if err := r.service.RegisterUserActionStop(r.owner, r.id, caller, func() error {
 		return h.runs.requestCancellation(handleID)
@@ -321,8 +368,8 @@ func (s *streamEstablishment) stopNative() {
 	})
 }
 
-func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc) func() {
-	s.deadline = time.Now().Add(actionStartupTimeout)
+func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelCauseFunc, startup time.Duration) func() {
+	s.deadline = time.Now().Add(startup)
 	// Once ctx or the deadline ended, checkOpen lets nothing be sent or committed any more, so the lock need not be held for the plugin's answer.
 	cancelOpening := func(err error) {
 		s.mu.Lock()
@@ -334,12 +381,12 @@ func (s *streamEstablishment) bridge(ctx context.Context, cancel context.CancelC
 		}
 	}
 	stopOpen := context.AfterFunc(ctx, func() { cancelOpening(ctx.Err()) })
-	startup := time.AfterFunc(actionStartupTimeout, func() {
+	expiry := time.AfterFunc(startup, func() {
 		s.expired.Store(true)
 		cancelOpening(context.DeadlineExceeded)
 	})
 	return func() {
-		startup.Stop()
+		expiry.Stop()
 		stopOpen()
 	}
 }
@@ -361,6 +408,9 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := s.checkOpen(ctx, producerCtx)
+	if err == nil {
+		err = keepWrite(ctx, action)
+	}
 	if err == nil {
 		err = action.consent.commit()
 	}
@@ -502,6 +552,9 @@ func checkStreamReady(ctx, producerCtx context.Context, event actionStreamEvent,
 		}
 		return nil, true, event.Error
 	}
+	if safe.Run != nil && safe.Activity != nil {
+		safe.Activity.Run = safe.Run // The copy of the event is private; splitRun takes it out again.
+	}
 	return safe.Activity, false, nil
 }
 
@@ -591,6 +644,14 @@ func compileActionEventValidators(descriptor *sdkaction.Descriptor) (actionEvent
 	return validators, nil
 }
 
+// splitRun takes the run out of a presentation: it has its own bounds, and takes no part in the budget of a snapshot.
+func splitRun(activity *resourcev2.ActivityPresentation) (*resourcev2.ActivityPresentation, *resourcev2.ActivityRun) {
+	if activity == nil || activity.Run == nil {
+		return activity, nil
+	}
+	return new(activity.WithoutRun()), activity.Run
+}
+
 // actionEvent validates the event before bounding its snapshot. A nonempty DTO
 // with an error preserves a valid ready or terminal event without its payload.
 func actionEvent(event actionStreamEvent, validators actionEventValidators, requestID string) (ActionEventDTO, error) {
@@ -604,11 +665,13 @@ func actionEvent(event actionStreamEvent, validators actionEventValidators, requ
 		}
 	}
 	if event.Activity != nil {
+		event.Activity = new(event.Activity.WithReceivedRun()) // A run is only shown: nothing in it ends the action.
 		if validationErr := resourcev2.ValidateActivityPresentation(*event.Activity); validationErr != nil {
 			return ActionEventDTO{}, actionProtocolError("The provider sent invalid activity presentation.")
 		}
 	}
-	safe := ActionEventDTO{Type: event.Type, Data: event.Data, Error: nil, Activity: event.Activity}
+	activity, run := splitRun(event.Activity)
+	safe := ActionEventDTO{Type: event.Type, Data: event.Data, Error: nil, Activity: activity, Run: run}
 	if event.Error != nil {
 		safe.Error = apperror.ForResource(event.Error, requestID)
 		safe.Error.Err = nil
@@ -627,12 +690,13 @@ func actionEvent(event actionStreamEvent, validators actionEventValidators, requ
 		if event.Type == sdkaction.EventProgress {
 			return ActionEventDTO{}, limitErr
 		}
-		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil}, limitErr
+		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil, Run: safe.Run}, limitErr
 	}
 	var snapshot ActionSnapshot
 	if err = json.Unmarshal(encoded, &snapshot); err != nil {
 		return ActionEventDTO{}, err
 	}
+	snapshot.Event.Run = safe.Run
 	return snapshot.Event, nil
 }
 

@@ -275,6 +275,7 @@
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
      that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
   .cell:has(> button),
+  .cell:has(> .commands),
   .cell:has(> [data-ov-part='sensitive-value']) {
     padding-block: 0;
   }
@@ -412,6 +413,25 @@
     vertical-align: middle;
   }
 
+  /* A button before the menu's (`rowButtons`) is quieter than it until the row is under the pointer or holds the focus: many of them on every row must not outweigh the values. */
+  .menu[data-ov-row-button] {
+    color: var(--ov-fg-muted);
+  }
+
+  .row:is(:hover, :focus-within) .menu {
+    color: var(--ov-icon);
+  }
+
+  .row .menu[data-ov-destructive]:hover {
+    color: var(--ov-error-fg);
+  }
+
+  .row .menu[aria-disabled] {
+    background: transparent;
+    color: var(--ov-icon-disabled);
+    cursor: default;
+  }
+
   /* The commands that end a row, with the menu button after them. */
   .commands {
     display: flex;
@@ -457,6 +477,99 @@
 
   .check[aria-disabled='true']::after {
     border-color: var(--ov-icon-disabled);
+  }
+
+  /* A nested table. The table holds the rows in view still itself (`useNestView`): the engine's own anchoring would move them twice. */
+  .region[data-ov-nest] {
+    overflow-anchor: none;
+  }
+
+  /* The identity cell of a nested row is as tall as its row, so that the guides of the levels run unbroken from row to row. */
+  .cell:has(.nest) {
+    padding-block: 0;
+  }
+
+  .nest {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    min-width: 0;
+    height: var(--_row-height);
+  }
+
+  /* A step for each level above, each with a guide under the chevron of that level: one element however deep. */
+  .indent {
+    --_depth: 0;
+
+    flex: none;
+    align-self: stretch;
+    width: calc(var(--_depth) * var(--ov-indent-step));
+    margin-inline-end: calc(-1 * var(--ov-indent-gap));
+    background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--ov-disclosure-size) / 2), var(--ov-border-subtle) calc(var(--ov-disclosure-size) / 2) calc(var(--ov-disclosure-size) / 2 + 1px), transparent calc(var(--ov-disclosure-size) / 2 + 1px) var(--ov-indent-step));
+  }
+
+  .disclosure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ov-disclosure-size);
+    align-self: stretch;
+    color: var(--ov-icon);
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
+  }
+
+  .content {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The bar of the line that stands for children on their way. */
+  .content > [data-ov-bar] {
+    --_w: 40%;
+  }
+
+  /* A focused row: a ring round its cells, which every engine draws (an outline on a table row is not one of them). */
+  .row[data-ov-nest] {
+    outline: none;
+    scroll-margin-block-start: var(--ov-table-header-height);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell {
+    box-shadow: inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:last-child {
+    box-shadow: inset -2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
+    box-shadow: inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge]:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
+    box-shadow: inset 1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  /* Forced colours draw no shadow: there the ring is an outline on each cell of the row. */
+  @media (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell {
+      outline: 2px solid var(--ov-focus-ring);
+      outline-offset: -2px;
+    }
   }
 
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */

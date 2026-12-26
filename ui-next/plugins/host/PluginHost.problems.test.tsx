@@ -174,7 +174,7 @@ describe('an activity service that cannot be observed', () => {
 
     expect(await screen.findByText('Activity isn\'t available')).toBeInTheDocument();
     expect(screen.getByText('The activity service did not answer.')).toBeInTheDocument();
-    expect(screen.queryByText('No problems')).toBeNull();
+    expect(screen.queryByText('No problems found')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open Omniview' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -186,7 +186,7 @@ describe('an activity service that cannot be observed', () => {
 
     report();
 
-    expect(await screen.findByText('No problems')).toBeInTheDocument();
+    expect(await screen.findByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByText('Activity isn\'t available')).toBeNull();
   });
 });

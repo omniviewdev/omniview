@@ -132,16 +132,19 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved              bool
-	log                  logging.Logger
-	store                ConfigStore
-	connections          resource.Service
-	version              string
-	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
-	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
-	notifier             Notifier
-	authority            *Authority
-	broker               *actions.Broker
+	unsaved     bool
+	log         logging.Logger
+	store       ConfigStore
+	connections resource.Service
+	version     string
+	gens        *generations // the servers that sessions are served by, newest last (generations.go)
+	listing     toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
+	notifier    Notifier
+	authority   *Authority
+	broker      *actions.Broker
+	// asking are the questions that wait for a person, by what ends each, with the connection it is about (confirm.go).
+	askingMu             sync.Mutex
+	asking               map[*context.CancelCauseFunc]reached
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -944,6 +947,13 @@ func (r *Relay) ownerOfLocked(mcpName string) string {
 	return ""
 }
 
+// runsOnNoConnectionLocked says that the tool named mcpName in the catalog now is a plugin's own: it takes no connection, so no connection's choice reaches it.
+func (r *Relay) runsOnNoConnectionLocked(mcpName string) bool {
+	return slices.ContainsFunc(r.catalog, func(tool ToolInfo) bool {
+		return tool.MCPName == mcpName && tool.Status == StatusOK && tool.Scope != ScopeConnection
+	})
+}
+
 // refusedIDs are the ids of the installed plugins that the host refuses for their id, as the application says now.
 func (r *Relay) refusedIDs() ([]string, error) {
 	if r.refusedPluginIDs == nil {
@@ -1014,12 +1024,32 @@ func (r *Relay) tellContextWantsLocked() {
 // over a plugin's own tools. It is the only code that gives a tool the conflict
 // status.
 func finalizeCatalog(catalog []ToolInfo) {
-	sort.SliceStable(catalog, func(i, j int) bool {
-		if catalog[i].MCPName != catalog[j].MCPName {
-			return catalog[i].MCPName < catalog[j].MCPName
+	// The order is found on the entries' places and the entries are moved to it once: an entry is large, and a stable sort of the entries themselves moves each of them many times. The place decides a tie, as a stable sort does.
+	order := make([]int, len(catalog))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		if c := strings.Compare(catalog[a].MCPName, catalog[b].MCPName); c != 0 {
+			return c
 		}
-		return catalog[i].PluginID < catalog[j].PluginID
+		if c := strings.Compare(catalog[a].PluginID, catalog[b].PluginID); c != 0 {
+			return c
+		}
+		return a - b
 	})
+	for i := range order {
+		if order[i] == i {
+			continue
+		}
+		// One cycle of the order: each place takes its entry from the place that the order names, and is marked as done.
+		held, to := catalog[i], i
+		for from := order[to]; from != i; from = order[to] {
+			catalog[to], order[to] = catalog[from], to
+			to = from
+		}
+		catalog[to], order[to] = held, to
+	}
 	for first := 0; first < len(catalog); {
 		end := first + 1
 		for end < len(catalog) && catalog[end].MCPName == catalog[first].MCPName {

@@ -81,6 +81,7 @@ function listing(first: ReadonlyArray<readonly [string, string]>, mode: 'answers
   const heard = new Set<() => void>();
   const api: ConnectionsApi = {
     ...unusedVerbs,
+    accept: async () => undefined,
     states: async () => {
       if (mode === 'pending') {
         return new Promise<never>(() => undefined);

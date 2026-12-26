@@ -5,6 +5,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Confirm returns the consent requirement captured atomically with the bound
@@ -71,6 +73,12 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 		return req
 	}
 	req.ArgumentsJSON = string(args)
+	// The question of an action lists what it runs with. Where that cannot be worked out, Details has what was sent, and the run is refused.
+	if descriptor, input, ok := actionInput(tool, args); ok {
+		if parameters, err := actions.QuestionParameters(descriptor, input); err == nil {
+			req.Parameters = parameters
+		}
+	}
 	req.Stage = "exact"
 	if tool.Group != "" {
 		req.Stage = "group"
@@ -88,6 +96,29 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	return req
 }
 
+// actionInput is the action that a call runs and what it sends it, where the call runs one.
+func actionInput(tool ToolInfo, args []byte) (*sdkaction.Descriptor, resourcev2.Value, bool) {
+	var input resourcev2.Value
+	var descriptor *sdkaction.Descriptor
+	var err error
+	switch {
+	case tool.actionPin != nil: // An action of a connection or a plugin: the arguments are its input.
+		descriptor = tool.actionPin
+		input, err = resourcev2.JSONToValue(args)
+	case tool.isResourceAction() && tool.Resource.ActionDescriptor != nil:
+		var decoded resourceArguments
+		descriptor = tool.Resource.ActionDescriptor
+		decoded, _, err = tool.Resource.arguments(args)
+		input = decoded.Input
+	default:
+		return nil, input, false
+	}
+	if input.Kind == "" { // Nothing was sent.
+		input.Kind = jsonNull
+	}
+	return descriptor, input, err == nil
+}
+
 // Policy supplies the same bound policy document for inventory filtering. A
 // later policy update cancels the call, and Dispatch fences an in-flight result.
 func (a *Authority) Policy(ctx context.Context) (Config, error) {
@@ -101,4 +132,22 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 		return Config{}, errAuthority
 	}
 	return c.config.clone(), nil
+}
+
+// reaches is the connection that the admitted call is about, of the plugin that owns it.
+func (a *Authority) reaches(ctx context.Context) reached {
+	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if c == nil {
+		return reached{plugin: "", connection: ""}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tool := c.tool
+	if c.resolved != nil {
+		tool = *c.resolved
+	}
+	if tool.ConnectionOwner != "" {
+		return reached{plugin: tool.ConnectionOwner, connection: c.connection}
+	}
+	return reached{plugin: tool.PluginID, connection: c.connection}
 }

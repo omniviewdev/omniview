@@ -61,7 +61,7 @@ export function own(object: unknown, name: string): unknown {
 const CELLS_OF_LIST_ROW = 3;
 
 /** What every section has. */
-const COMMON = ['id', 'title', 'count', 'action', 'priority', 'placement'] as const;
+const COMMON = ['id', 'title', 'count', 'action', 'priority', 'placement', 'covers'] as const;
 
 /**
  * The members the page reads of each kind of section, besides its kind, and, for a kind that holds rows, its rows and its columns. The page's own value of a section holds these and no other member: it is what every later reader (`hasContent`, the
@@ -73,8 +73,9 @@ const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   table: [...COMMON, 'getRowKey', 'lines', 'groupStart'],
   tags: [...COMMON, 'items', 'visible'],
   stats: [...COMMON, 'items', 'columns'],
+  meters: [...COMMON, 'items'],
   bar: [...COMMON, 'label', 'parts', 'max', 'legend'],
-  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height'],
+  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height', 'needsSource', 'loading'],
   buckets: [...COMMON, 'label', 'bucketMs', 'series', 'range', 'format', 'max', 'thresholds', 'height'],
   donut: [...COMMON, 'label', 'parts', 'center', 'centerNote', 'legend'],
 });

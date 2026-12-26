@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import type { EndFeed } from './portEnds';
 import type { LedgerDeps } from './portLedger';
 
 // Test support for the forwards a window counts (`portLedger.ts`): the host's word that a forward is closed, and the window's word on which plugins run, as a test controls them, in the order the test chooses. Nothing in the
@@ -17,15 +19,54 @@ export type LedgerWorld = {
   readonly closed: (sessionId: string) => void;
   /** A plugin stops running, and the window's store says so. */
   readonly stopped: (plugin: string) => void;
+  /** The host says a forward ended and was not closed. */
+  readonly ended: (id: string, state: 'FAILED' | 'STOPPED') => void;
+  /** The connections that are not connected. */
+  readonly away: Set<string>;
+  /** The window's events came back after a gap, and what the host lists then. */
+  readonly reconnected: () => void;
+  readonly list: ReturnType<typeof vi.fn<EndFeed['list']>>;
 };
 
 export function ledgerWorld(): LedgerWorld {
   const closedListeners = new Set<(sessionId: string) => void>();
   const pluginListeners = new Set<() => void>();
   const gone = new Set<string>();
+  const away = new Set<string>();
+  const endListeners = new Set<(session: { readonly id: string; readonly state: string }) => void>();
+  const reconnectListeners = new Set<() => void>();
+  const list = vi.fn<EndFeed['list']>(async () => []);
   const made = { closed: 0, plugins: 0 };
   return {
+    away,
+    list,
+    ended: (id, state) => {
+      for (const listener of [...endListeners]) {
+        listener({ id, state });
+      }
+    },
+    reconnected: () => {
+      for (const listener of [...reconnectListeners]) {
+        listener();
+      }
+    },
     deps: {
+      ends: {
+        list,
+        connected: (_, connection) => !away.has(connection),
+        onEnded: (listener) => {
+          endListeners.add(listener);
+          return () => {
+            endListeners.delete(listener);
+          };
+        },
+        onReconnect: (listener) => {
+          reconnectListeners.add(listener);
+          return () => {
+            reconnectListeners.delete(listener);
+          };
+        },
+      },
       onClosed: (listener) => {
         made.closed += 1;
         closedListeners.add(listener);

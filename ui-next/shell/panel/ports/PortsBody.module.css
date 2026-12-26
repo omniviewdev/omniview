@@ -186,6 +186,22 @@
     white-space: nowrap;
   }
 
+  /* The count, and what is done with the forwards that ended at the end of its line: the kit's footer has no room of its own for a command. */
+  .foot {
+    display: grid;
+    flex: none;
+  }
+
+  .foot > * {
+    grid-area: 1 / 1;
+  }
+
+  .sweep {
+    align-self: center;
+    justify-self: end;
+    padding-inline-end: var(--ov-spacing-12);
+  }
+
   /* A word that names a column or says what happened to a person who cannot see the table: read and never drawn. It takes no room and holds no focus. */
   .hidden,
   .live {

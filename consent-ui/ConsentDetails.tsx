@@ -1,10 +1,12 @@
-import { Fragment } from 'react';
-import type { ActionConfirmProps, TitlePart } from './ConsentPage';
+import { Fragment, type ReactNode } from 'react';
+import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
+export const KEEP_RUNNING = 'Keep running';
+export const KEEP_EDITING = 'Keep editing';
 
 const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { readonly label: string; readonly note?: string }>> = {
   group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },
@@ -12,6 +14,7 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
+  'end-operations': { label: 'Running operations' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
@@ -37,6 +40,18 @@ export function Titled({ title, parts, unseen }: { readonly title: string; reado
   return <bdi>{parts === undefined ? title : parts.map(({ text, value }, index) => value === true ? <Fragment key={index}>
     {unseen !== undefined && <span className={unseen}>“</span>}<code><bdi>{text}</bdi></code>{unseen !== undefined && <span className={unseen}>”</span>}
   </Fragment> : text)}</bdi>;
+}
+
+/** A text of the host's, in which what it quotes between first strong isolates (U+2068, U+2069) is a text of its own direction. A mark that closes nothing is marked, as any hidden character is. */
+export function isolatedText(value: string, preserveLineFeeds = false, draw: (text: string) => ReactNode = text => text): ReactNode {
+  return value.split(/\u2068([^\u2068\u2069]*)\u2069/).map((part, index) => (index % 2 === 0
+    ? <Fragment key={index}>{draw(visibleText(part, preserveLineFeeds))}</Fragment>
+    : <bdi key={index}>{draw(visibleText(part, preserveLineFeeds))}</bdi>));
+}
+
+/** A text that may wrap after its dots, so that an address breaks between the parts of its host and not inside one. */
+export function breakableAfterDots(text: string): ReactNode {
+  return text.split(/(?<=\.)(?=[^\s.])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
 }
 
 export type Cut = { readonly text: string; readonly hidden: number };
@@ -231,11 +246,13 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
 }
 
 /** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
-function Prose({ request: { title, titleParts, message }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message'>; readonly isHosts: boolean }) {
+function Prose({ request: { title, titleParts, message: said, detail }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message' | 'detail'>; readonly isHosts: boolean }) {
+  // Where the window draws rows, the whole of the question in lines stands here in their place.
+  const message = detail ?? said;
   return (
     <>
-      {title && <p><Titled title={visibleText(title)} parts={titleParts?.map(part => ({ ...part, text: visibleText(part.text) }))} /></p>}
-      {message && <p><bdi>{visibleText(message, isHosts)}</bdi></p>}
+      {title && <p>{isHosts && !titleParts ? <bdi>{isolatedText(title)}</bdi> : <Titled title={visibleText(title)} parts={titleParts?.map(part => ({ ...part, text: visibleText(part.text) }))} />}</p>}
+      {message && <p><bdi>{isHosts ? isolatedText(message, true) : visibleText(message)}</bdi></p>}
     </>
   );
 }
@@ -347,6 +364,27 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
         ))}
       </ol>
     </>
+  );
+}
+
+// The parameters above are what was sent. Where the action takes more than that, by a default or by its own choice, every parameter is listed, each by its exact name and in full.
+function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['request']['parameters'] }) {
+  if (parameters?.some(parameter => parameter.default === true || parameter.unset === true) !== true) {
+    return null;
+  }
+
+  return (
+    <section aria-label="Parameters the action runs with">
+      <h2>Parameters the action runs with</h2>
+      <dl>
+        {parameters.map(({ name, value, default: stated, unset }) => (
+          <Fragment key={name}>
+            <dt><code><bdi>{visibleText(name)}</bdi></code>{stated === true && ' (default)'}{unset === true && ' (not set)'}</dt>
+            <dd dir="ltr" data-ov-selectable="">{unset === true ? '—' : <bdi>{visibleText(value)}</bdi>}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -478,6 +516,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {details?.kind === 'batch' && <AffectedTargets targets={details.targets} deleting={request.stage === 'resource-delete'} />}
       <h2>Parameters</h2>
       <pre dir="ltr" data-ov-selectable="" aria-label="Parameters">{visibleText(details?.inputJSON ?? request.argumentsJSON, true)}</pre>
+      <RunsWith parameters={request.parameters ?? request.borrowed?.given} />
       <p>⟦U+…⟧ shows a character by its code point.</p>
       {hasHostProse && hasProse && (
         <section aria-label="Host details">
@@ -504,3 +543,6 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     </>
   );
 }
+
+/** Whose operation it is: the plugin, as the host's records name it, and the connection. */
+export const sourceOf = ({ plugin, where = '' }: EndedOperation): string => [plugin, where].filter((part) => part !== '').map((part) => visibleText(part)).join(' · ');

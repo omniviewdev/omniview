@@ -140,6 +140,8 @@ type Manager interface {
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
+	// HasUnbackedUI reports whether an enabled plugin runs window code with no backend of its own.
+	HasUnbackedUI() bool
 	// RefusedPluginIDs are the ids of the installed plugins that the ID rule refuses, for the MCP relay's quarantine of saved grants; never a Wails method.
 	RefusedPluginIDs() ([]string, error)
 	// SettleRefusedIDs is the MCP relay saying that the grants these refused IDs could have owned are quarantined in its saved document; never a Wails method.
@@ -178,6 +180,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
+	SetPrepareReplace(prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}))
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
@@ -277,6 +280,8 @@ func NewManager(
 		healthChecker:      nil, // set by Run
 		pluginLogMgr:       nil, // set by SetPluginLogManager
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
+		prepareReplace:     nil, // set by SetPrepareReplace
+		replaceWhenIdle:    nil, // set by SetPrepareReplace
 		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
 		uninstallObservers: nil, // set by AddUninstallObserver
 		boundSecretChanged: nil, // set by OnBoundSecretChange
@@ -321,8 +326,10 @@ type pluginManager struct {
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
-	safeStart           atomic.Bool
-	pluginsRoot         *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	safeStart   atomic.Bool
+	pluginsRoot *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	// unbackedSeen says that a plugin with window code and no backend has been enabled since the app started.
+	unbackedSeen        atomic.Bool
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
 	catalog             *Catalog
@@ -366,7 +373,9 @@ type pluginManager struct {
 	pluginLogMgr       *pluginlog.Manager
 	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	prepareReplace     func(ctx context.Context, pluginID, verb, do string) (func(), error)
+	replaceWhenIdle    func(pluginID string) (func(), int, int, <-chan struct{})
+	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
 	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
 	boundSecretChanged func(pluginID, connectionID, datasource string)
@@ -813,6 +822,16 @@ func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 	pm.pluginStateRelease = release
 }
 
+// SetPrepareReplace sets the function that asks, once a checked package is about to replace a running plugin, about the operations that this
+// cuts off, and stops them. An error means that the plugin must stay; the returned function follows the replacement. An automatic update,
+// which nobody asked for, asks nobody: whenIdle gives that function only while no such operation runs and no page holds unsaved changes, and
+// else how many operations run, how many tabs hold changes, and a channel that closes when that may have changed. It must be called before plugin operations begin.
+func (pm *pluginManager) SetPrepareReplace(
+	prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}),
+) {
+	pm.prepareReplace, pm.replaceWhenIdle = prepare, whenIdle
+}
+
 // AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps
 // state for a plugin outside every controller, the credential store's records. An uninstall calls each one after
 // the controllers, in the order they were added, under the contract of UninstallObserver. It must be called before
@@ -1256,6 +1275,23 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 		plugins[i].RefusedRequirements = pm.refusedRequirements(plugins[i].Metadata)
 	}
 	return plugins
+}
+
+// HasUnbackedUI reports whether an enabled plugin runs code in the window and has no backend of its own. Such code has no access of its own, so the host asks what it asks apart while one is there.
+func (pm *pluginManager) HasUnbackedUI() bool {
+	// Once true it stays so until the app starts again: a plugin that is turned off can leave its script in a window that has not reloaded.
+	if pm.unbackedSeen.Load() {
+		return true
+	}
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	for _, record := range pm.records {
+		if record.Enabled && runsInWindows(record.Metadata) && !record.Metadata.HasBackendCapabilities() {
+			pm.unbackedSeen.Store(true)
+			return true
+		}
+	}
+	return false
 }
 
 // GetPluginMeta returns the metadata for a plugin.

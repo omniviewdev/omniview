@@ -25,6 +25,7 @@
 //	SaveDatasource(request)   -> SaveAnswer
 //	DeleteDatasource(request)
 //	TestDatasource(request)   -> TestAnswer
+//	Refusal(request)          -> TestAnswer, or null: what a built-in refuses of typed settings, with no question and nothing sent
 //	TrySource(request)        -> TestAnswer
 //	SetUpSource(request)      -> SaveAnswer
 //	DiscoverLabels(request)   -> DiscoverAnswer
@@ -33,10 +34,13 @@
 //	ListBindings(request)     -> BindingsAnswer
 //	AddBinding(request)
 //	RemoveBinding(request)
-//	ListPreferences(request)  -> PreferencesAnswer
 //	SetPreference(request)
+//	ListSaved()               -> SavedAnswer
 //
 //	SourceHealth()            -> SourceHealthAnswer
+//	FoundSources(request)     -> FoundAnswer (request: the connection)
+//	HideFound(request)        -> nothing (request: the connection and found: [{type, where}])
+//	ShowFound(request)        -> nothing (request: the connection): brings back what was hidden
 //
 // The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below), what a person saved about a connection's signals (see
 // "Saved routes") and what was last heard of each source (see "Health"). They are the host's own screens': the runtime does not export them to plugins.
@@ -243,7 +247,7 @@
 //
 // # Datasources
 //
-// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides:
+// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides (ListSaved takes no request: it answers for every connection):
 //
 //	Settings, ListDatasources   none
 //	SaveDatasource              "datasource": {"id": "", "name": "…", "credentialSlot": "", "settings": [{"name": "…", "value": "…"}]}
@@ -279,7 +283,7 @@
 // A binding lets another plugin's connection answer for a connection's resources, and so be told their names, kinds and scopes. A preference names the source of a signal
 // that two claim. Every request names the connection whose resources they are, "about": {"pluginId": "…", "connection": "…"}, and has these members besides:
 //
-//	ListBindings, ListPreferences    none
+//	ListBindings                     none
 //	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
 //	AddBinding                       "values": [{"name": "…", "value": "…"}], at most 16, for the inputs of the recipes that the
 //	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.

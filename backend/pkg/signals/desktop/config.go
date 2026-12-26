@@ -14,6 +14,7 @@ import (
 // The sentences of what a window is refused of its datasources.
 const (
 	sentenceNotConfirmed = "The change was not confirmed."
+	sentenceSignInUnread = "Omniview could not read which sign-in this data source has, so it did not ask you. Try again."
 	sentenceTooSoon      = "Omniview did not ask: this was refused or not answered a moment ago. Wait a minute, then try again."
 	sentenceBusy         = "Another operation on this connection is running."
 	sentenceTooLong      = "This change is too long to show whole in a question, so it was not made. Make the datasource's settings shorter, or delete it."
@@ -255,6 +256,23 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	return testAnswer(response.Test), nil
 }
 
+// Refusal answers what a built-in refuses of a source as it is typed, and null for nothing. It asks no person and sends nothing.
+func (s *Service) Refusal(ctx context.Context, request string) (*TestAnswer, error) {
+	var in saveRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	refused, err := s.config.Hub.Refusal(caller, access.Key{Plugin: in.PluginID, Connection: in.Connection}, *in.Datasource.sdk())
+	if err != nil {
+		return nil, appError(err)
+	}
+	if refused == nil {
+		return nil, nil //nolint:nilnil // Nothing is refused: the page's null.
+	}
+	return testAnswer(refused), nil
+}
+
 // DiscoverLabels reads the values of a label, after a person has allowed it.
 func (s *Service) DiscoverLabels(ctx context.Context, request string) (*DiscoverAnswer, error) {
 	var in discoverRequest
@@ -370,6 +388,8 @@ func datasourceError(err error) error {
 		return sessionError(hub.ClassUnavailable, "The plugin did not say whether datasource "+unsure.DatasourceID+" was saved. Look in the list before you save it again.")
 	case errors.Is(err, hub.ErrBusy):
 		return sessionError(hub.ClassUnavailable, sentenceBusy)
+	case errors.Is(err, hub.ErrSignInUnread):
+		return sessionError(hub.ClassUnavailable, sentenceSignInUnread)
 	case errors.Is(err, hub.ErrQuestionTooLong):
 		return sessionError(hub.ClassTooLarge, sentenceTooLong)
 	case errors.Is(err, hub.ErrAskedTooSoon):

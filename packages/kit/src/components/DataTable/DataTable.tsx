@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type Mo
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
+import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
@@ -9,8 +10,13 @@ import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useNestRows } from './useNestRows';
+import { useNestView } from './useNestView';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useRowArrows } from './useRowArrows';
+import { useRowFocusKept } from './useRowFocusKept';
+import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
@@ -61,9 +67,14 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
 
 /** The width the menu button adds to the commands that end a row. */
 const MENU_ROOM = 30;
+/** What the identity column makes room for in a nested table: the chevron, its gap and two levels of indent. A deeper name is cut sooner. */
+const NEST_ROOM = 52;
+const NO_ROWS: never[] = [];
+/** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
+const buttonsRoom = (count: number) => count * 28;
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths'], buttons: number, identity: number): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
@@ -77,9 +88,9 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
       // The row's commands make room for the menu button that stands with them.
-      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM : column.width,
+      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
-      lead: column.lead,
+      lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,
       locked: column.resizable === false,
@@ -88,7 +99,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
     };
   });
   const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
-  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46, trailing: true, text: () => '' }] : led;
+  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46 + buttonsRoom(buttons), trailing: true, text: () => '' }] : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
@@ -96,7 +107,7 @@ const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
- * rows that are mounted only while they are in view. It is built on TanStack Table (the row model and the adaptive sort) and TanStack
+ * rows that are mounted only while they are in view. The controls in the rows are one Tab stop (`useRowTabStop`), and the arrows move between them (`useRowArrows`). It is built on TanStack Table (the row model and the adaptive sort) and TanStack
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
  * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
@@ -126,13 +137,16 @@ export function DataTable<TRow>({
   maxHeight,
   rowMenu,
   rowMenuLabel,
+  rowButtons,
   pending = false,
   rowGlyph,
   groupStart,
+  nest,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
+  useRowTabStop(regionRef, nest !== undefined);
   // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
@@ -143,7 +157,9 @@ export function DataTable<TRow>({
   const restoringRegion = useRef(false);
 
   // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
-  const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
+  const flat = useRowModel({ rows: nest === undefined ? rows : NO_ROWS, getRowKey, columns, sort, rowsAreImmutable });
+  const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
+  const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
   const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
@@ -153,10 +169,18 @@ export function DataTable<TRow>({
   const small = count <= OVERSCAN + 1;
   const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
   const items = small ? undefined : windowed.items;
+  const { keysRef, scrollTopRef } = useNestView(regionRef, nested, { rowHeight, order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`, nest, activatable: onRowActivate !== undefined });
+  useRowArrows(regionRef, keysRef);
+  // A nested table keeps the place of its focus itself (`useNestView`).
+  useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
+  // The column that draws the chevron and the indent: the identity, or the first where the table names none.
+  const identity = nested === undefined ? -1 : Math.max(0, visible.findIndex((column) => column.fit === 'id'));
 
   const hasSelection = selection !== undefined;
   const menuLabel = rowMenu === undefined ? undefined : rowMenuLabel;
   const hasMenu = menuLabel !== undefined;
+  const buttons = hasMenu && rowButtons !== undefined && rowButtons.items.length > 0 ? rowButtons : undefined;
+  const buttonCount = buttons?.items.length ?? 0;
   const placeholder = pending && sorted.length === 0;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
@@ -166,7 +190,7 @@ export function DataTable<TRow>({
   // Rows that end in their own commands keep the menu button in the same cell, so that all of them stay at the end edge.
   const sharesMenu = hasMenu && endsRow(visible, visible.length - 1, canSort);
   const widths = layout?.widths;
-  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths]);
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths, buttonCount, identity), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths, buttonCount, identity]);
   const first = items?.[0];
   const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
@@ -255,7 +279,8 @@ export function DataTable<TRow>({
   // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
-    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+    // A row of a nested table is as wide as the table: there is nowhere to move it to.
+    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.tagName === 'TR' || target.closest('[data-ov-pin]') !== null) {
       return;
     }
 
@@ -265,6 +290,8 @@ export function DataTable<TRow>({
     region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
   };
 
+  const open = nest?.open;
+  const onOpenChange = nest?.onOpenChange;
   const onBodyClick = useCallback((event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
     if (event.defaultPrevented || !(target instanceof Element)) {
@@ -272,13 +299,28 @@ export function DataTable<TRow>({
     }
 
     const element = target.closest('tr[data-ov-index]');
-    const original = element === null ? undefined : sorted[Number(element.getAttribute('data-ov-index'))]?.original;
+    const line = element === null ? undefined : sorted[Number(element.getAttribute('data-ov-index'))];
+    const original = line?.original;
     if (element === null || original === undefined || !event.currentTarget.contains(element)) {
       return;
     }
 
+    // The chevron is the pointer's way to open a row (the keys are the row's own), and never an activation.
+    const chevron = target.closest('[data-ov-toggle]');
+    if (chevron !== null && element.contains(chevron) && open !== undefined) {
+      onOpenChange?.(toggled(open, line!.id));
+      return;
+    }
+
     const control = target.closest(INTERACTIVE);
-    if (control !== null && element.contains(control)) {
+    // The row of a nested table is focusable itself: that is not a control of it.
+    if (control !== null && control !== element && element.contains(control)) {
+      // One handler for every row's buttons, as for every row's checkbox.
+      const pressed = control.getAttribute('data-ov-row-button');
+      if (pressed !== null && control instanceof HTMLElement && control.getAttribute('aria-disabled') !== 'true') {
+        buttons?.onPress(original, pressed, control);
+      }
+
       // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
       if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
         selection?.onToggle(original);
@@ -288,7 +330,7 @@ export function DataTable<TRow>({
     }
 
     onRowActivate?.(original, event);
-  }, [sorted, selectReason, selection, onRowActivate]);
+  }, [sorted, selectReason, selection, onRowActivate, buttons, open, onOpenChange]);
 
   const { totalSize } = windowed;
   const body = useMemo(() => (
@@ -305,12 +347,15 @@ export function DataTable<TRow>({
       menu={rowMenu}
       menuLabel={menuLabel}
       sharesMenu={sharesMenu}
+      buttons={buttons}
       groupStart={sort === undefined ? groupStart : undefined}
       span={fitted.length}
       placeholder={placeholder}
+      nest={nested}
+      identity={identity}
       onClick={onBodyClick}
     />
-  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+  ), [nested, identity, sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, buttons, sort, groupStart, fitted.length, placeholder, onBodyClick]);
 
   // Moving the body window changes none of the header controls or their drag bindings.
   const header = useMemo(() => (
@@ -341,11 +386,13 @@ export function DataTable<TRow>({
       tabIndex={0}
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
+      data-ov-nest={nest === undefined ? undefined : ''}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
       data-ov-scrolled={SCROLLED_AXES[scrolled]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
+        scrollTopRef.current = event.currentTarget.scrollTop;
         const next = (event.currentTarget.scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
@@ -353,6 +400,11 @@ export function DataTable<TRow>({
         }
       }}
       onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
+        // The table's own move to the region is no one leaving a row.
+        if (keysRef.current?.parking === true) {
+          return;
+        }
+
         reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
       }}
       onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
@@ -378,6 +430,9 @@ export function DataTable<TRow>({
           '--_pin-3': offset(3),
           '--_pin-4': offset(4),
         }}
+        role={nest === undefined ? undefined : 'treegrid'}
+        aria-label={nest === undefined ? undefined : label}
+        aria-multiselectable={nest !== undefined && hasSelection ? true : undefined}
         aria-rowcount={sorted.length + 1}
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}

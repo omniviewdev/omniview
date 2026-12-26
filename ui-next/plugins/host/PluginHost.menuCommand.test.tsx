@@ -65,7 +65,7 @@ function service() {
       set.delete(listener);
     };
   });
-  const windows = { name: async () => 'main', viewport: async () => undefined, list: async () => [], on } as unknown as WindowService;
+  const windows = { name: async () => 'main', viewport: async () => undefined, unsaved: async () => undefined, confirmDiscard: async () => false, list: async () => [], on } as unknown as WindowService;
   return {
     windows,
     on,
@@ -211,7 +211,7 @@ describe('the menu\'s commands in a native window', () => {
     await user.type(await screen.findByRole('combobox'), 'Rename widget');
     await user.click(await screen.findByRole('option', { name: /Rename widget/ }));
     const form = await screen.findByRole('dialog', { name: 'Rename widget' });
-    const name = within(form).getByRole('textbox', { name: 'name' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
     await user.type(name, 'unsent draft');
 
     world.emit('host.search');

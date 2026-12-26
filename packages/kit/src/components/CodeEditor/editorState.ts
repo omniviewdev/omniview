@@ -167,6 +167,8 @@ export type CodeEditorProps = {
   /** One of the kit's languages, or one the caller defines (`EditorLanguageDefinition`): how the text is read, coloured and completed. Give the same definition each time: it is registered by its name. */
   readonly language: EditorLanguage | EditorLanguageDefinition;
   readonly value: string;
+  /** A new `value` from outside is where undo begins: what could be undone before it is forgotten, and the caret, the selection, the folds and the scroll stay. For a stored text that is shown while the caller holds no edit of it. */
+  readonly undoRestarts?: boolean | undefined;
   /** Told of each change the person makes, never of a new `value`. `history` is true when the change is the editor's Undo or Redo, not something typed or pasted. */
   readonly onChange?: ((value: string, change: { readonly history: boolean }) => void) | undefined;
   readonly accessibleLabel: string;

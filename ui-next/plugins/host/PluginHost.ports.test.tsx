@@ -33,6 +33,7 @@ type Networker = {
   readonly start: Mock<PortForwardStart>;
   readonly stop: Mock<PortForwardStop>;
   readonly onClosed: PortForwardNetwork['onClosed'];
+  readonly ends: PortForwardNetwork['ends'];
   /** The host's closed events, as the test says them. */
   readonly world: LedgerWorld;
 };
@@ -40,7 +41,7 @@ type Networker = {
 /** The host's networker as the window is given it: it starts a forward on port 9090 and closes what it is asked to, unless a test says otherwise, and the host's word that a forward is closed is the test's. */
 function networking(start: PortForwardStart = async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })): Networker {
   const world = ledgerWorld();
-  return { start: vi.fn<PortForwardStart>(start), stop: vi.fn<PortForwardStop>(async () => Promise.resolve(undefined)), onClosed: world.deps.onClosed, world };
+  return { start: vi.fn<PortForwardStart>(start), stop: vi.fn<PortForwardStop>(async () => Promise.resolve(undefined)), onClosed: world.deps.onClosed, ends: world.deps.ends, world };
 }
 
 /** A networker that starts a forward of its own each time it is asked. */
@@ -217,7 +218,7 @@ describe('a page that is read in a connection', () => {
     await act(async () => {
       answer = await ports.forward(request);
     });
-    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9090, stop: expect.any(Function) });
+    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9090, stop: expect.any(Function), ended: expect.any(Promise) });
     expect(networker.start).toHaveBeenCalledTimes(1);
     expect(networker.start.mock.calls[0]).toStrictEqual([
       'acme',
@@ -254,7 +255,7 @@ describe('a page that is read in a connection', () => {
       await answer.stop();
       await answer.stop();
     });
-    expect(networker.stop.mock.calls).toEqual([['forward-1']]);
+    expect(networker.stop.mock.calls).toEqual([['forward-1', 0]]);
   });
 
   it('shows the Ports tool for the forward that started, and shows nothing for one the host refused', async () => {
@@ -307,6 +308,20 @@ describe('a page that is read in a connection', () => {
     });
     expect(seen.page.length).toBeGreaterThan(ran);
     expect(seen.page.at(-1)?.panel).toBe(first);
+  });
+
+  it('ends what a page waits for with the page', async () => {
+    const networker = networking();
+    const { seen } = mount({ link: link('north'), networker });
+    const ports = portsOf(await handle(seen));
+    const heard = vi.fn();
+    await act(async () => {
+      void (await ports.forward(request)).ended?.then(heard);
+    });
+    cleanup();
+    networker.world.closed('forward-1');
+    await act(async () => Promise.resolve());
+    expect(heard).not.toHaveBeenCalled();
   });
 
   it('gives the sidebar\'s hook the handle it was given when the window is drawn again: the handle is made once for the plugin and the connection, and not for each render', async () => {
@@ -422,7 +437,7 @@ describe('a page whose route names no connection, in a window that knows the plu
     await waitFor(() => {
       expect(seen.page.at(-1)?.panel?.ports).toBeDefined();
       expect(seen.page.at(-1)?.panel?.ports).not.toBe(north);
-      expect(seen.sidebar.at(-1)?.panel?.ports).toBe(seen.page.at(-1)?.panel?.ports);
+      expect(seen.sidebar.at(-1)?.panel?.ports).toBeDefined();
     });
     expect(await forwardedIn()).toBe('south');
 

@@ -1,3 +1,4 @@
+import { silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
@@ -27,6 +28,7 @@ function fakeApi(overrides: Partial<ConnectionsApi> = {}) {
   const syncListeners = new Map<string, Set<() => void>>();
   const api: ConnectionsApi = {
     ...unusedVerbs,
+    accept: async () => undefined,
     states: async () => {
       const read = deferred<Answer>();
       reads.push(read);
@@ -99,9 +101,10 @@ const record = (id: string, name: string | undefined, readiness = 'CONNECTED', r
 /** The envelope as the host sends it, and as Wails delivers it. */
 const envelope = (patch: Partial<AppError>): AppError => ({ type: 'omniview:internal', title: 'Operation failed', status: 500, detail: 'The operation could not be completed.', ...patch });
 const wails = (body: AppError): Error => Object.assign(new Error(JSON.stringify(body)), { cause: body });
-const UNAUTHORIZED = envelope({ type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'The provider requires authentication.', code: 'UNAUTHORIZED', recovery: 'none' });
+const UNAUTHORIZED = envelope({ type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'The connection needs you to sign in.', code: 'UNAUTHORIZED', recovery: 'none' });
 const FORBIDDEN = envelope({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The role may not connect.', code: 'FORBIDDEN', recovery: 'none' });
 const NOT_RESPONDING = envelope({ type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The server refused the connection.', code: 'UNAVAILABLE', recovery: 'reconnect' });
+const TIMED_OUT = envelope({ type: 'omniview:resource/timeout', title: 'Timed out', status: 408, detail: 'TLS handshake timed out.', code: 'TIMEOUT' });
 const BROKEN = envelope({ detail: 'The plugin could not open it.' });
 const REFUSED = envelope({ type: 'omniview:credential/store-unavailable', title: 'Credential not valid for this server', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', recovery: 'none', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
 
@@ -110,9 +113,11 @@ const REFUSED = envelope({ type: 'omniview:credential/store-unavailable', title:
  * error). The store keeps nothing of its own about a failed start: the connection is what the last list said, whoever made the start.
  */
 const HOST_SAYS: Array<[name: string, error: AppError | undefined, state: ConnectionState, reason: string | undefined]> = [
-  ['a sign-in is needed', UNAUTHORIZED, 'unauthorized', 'The provider requires authentication.'],
+  ['a sign-in is needed', UNAUTHORIZED, 'unauthorized', 'The connection needs you to sign in.'],
   ['access is denied', FORBIDDEN, 'forbidden', 'The role may not connect.'],
-  ['the server does not answer', NOT_RESPONDING, 'unreachable', 'The server refused the connection.'],
+  ['the server refused the connection', NOT_RESPONDING, 'unreachable', 'The server refused the connection.'],
+  ['the host name is unknown', envelope({ ...NOT_RESPONDING, detail: 'Host lookup failed.' }), 'unreachable', 'Host lookup failed.'],
+  ['the start got no answer', TIMED_OUT, 'unreachable', 'Does not answer. TLS handshake timed out.'],
   ['the host refused the start on its credential', REFUSED, 'failed', 'Its credential is not valid for this server.'],
   ['the start failed and the host did not classify it', BROKEN, 'failed', 'The plugin could not open it.'],
   ['the start failed and the host gave no error', undefined, 'failed', undefined],
@@ -150,6 +155,30 @@ const keys = (world: World): string[] => world.store.getSnapshot().connections.m
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('a hold the host says ahead of its list', () => {
+  it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
+    let say: (plugin: string, key: string, held: boolean) => void = () => undefined;
+    const world = build({}, { onHeld: (listener) => {
+      say = listener;
+      return () => undefined;
+    } });
+    const detach = world.store.attach();
+    await loadedWith(world, { acme: [record('north', 'North')] });
+    const before = world.store.refresh();
+
+    say('acme', 'north', true);
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
+
+    world.reads[world.reads.length - 1].resolve({ acme: [record('north', 'North')] });
+    await before;
+    expect(connection(world, 'acme', 'north')?.held).toBe(true);
+
+    await loadedWith(world, { acme: [record('north', 'North')] });
+    expect(connection(world, 'acme', 'north')?.held).toBeUndefined();
+    detach();
+  });
 });
 
 describe('the list', () => {
@@ -248,7 +277,7 @@ describe('the list', () => {
       ['c', 'disconnected', undefined],
       ['d', 'disconnected', undefined],
       ['e', 'failed', undefined],
-      ['f', 'unauthorized', 'The provider requires authentication.'],
+      ['f', 'unauthorized', 'The connection needs you to sign in.'],
       ['g', 'forbidden', 'The role may not connect.'],
       ['h', 'unreachable', 'The server refused the connection.'],
     ]);
@@ -581,7 +610,7 @@ describe('connect', () => {
     }
 
     const FAILURES: Array<[name: string, fail: (start: Start) => void, state: ConnectionState, reason: string]> = [
-      ['a sign-in is needed', rejecting(wails(UNAUTHORIZED)), 'unauthorized', 'The provider requires authentication.'],
+      ['a sign-in is needed', rejecting(wails(UNAUTHORIZED)), 'unauthorized', 'The connection needs you to sign in.'],
       ['access is denied', rejecting(wails(FORBIDDEN)), 'forbidden', 'The role may not connect.'],
       ['the server does not answer', rejecting(wails(NOT_RESPONDING)), 'unreachable', 'The server refused the connection.'],
       ['the host says it did not start', rejecting(wails(BROKEN)), 'failed', 'The plugin could not open it.'],
@@ -656,7 +685,7 @@ describe('connect', () => {
       world.reads[1].reject(new Error('the host is gone'));
       await flush();
 
-      expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason: 'The provider requires authentication.' });
+      expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason: 'The connection needs you to sign in.' });
       expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'disconnected', reason: undefined });
       expect(world.store.getSnapshot().failed).toBe(true);
     });
@@ -688,7 +717,7 @@ describe('what the host says of a start that failed', () => {
     stop();
   });
 
-  it.each(HOST_SAYS)('is %s: after a start of this window that failed the state is what the list says, whatever the start said, and the caller is answered with the start\'s own', async (_name, error, state, reason) => {
+  it.each(HOST_SAYS)('is %s: after a start of this window that failed the state is what the list says, whatever the start said, and the caller is told the line the row shows', async (_name, error, state, reason) => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
     const outcome = watch(world.store.connect('acme', 'main'));
@@ -699,7 +728,7 @@ describe('what the host says of a start that failed', () => {
     await flush();
 
     expect(connection(world, 'acme', 'main')).toMatchObject({ state, reason });
-    expect(outcome.value()).toEqual({ status: 'failed', state: 'failed', reason: 'The connection did not start.' });
+    expect(outcome.value()).toEqual(reason === undefined ? { status: 'failed', state: 'failed', reason: 'The connection did not start.' } : { status: 'failed', state, reason });
   });
 
   it('is connected, with no reason, when a later list says CONNECTED', async () => {
@@ -1145,18 +1174,40 @@ describe('reload', () => {
 });
 
 describe('a loss of health the host found', () => {
-  it('lists a started connection the host says is not answering as not responding, with the host\'s line and when it was found, and as connected again when the host says so', async () => {
+  it('lists a started connection the host says is not answering as not responding, by name and since when it was found, and as connected again when the host says so', async () => {
     const world = build();
     const found = '2026-12-07T14:32:10Z';
     await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: found }] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: 'The server refused the connection.', since: Date.parse(found) });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: silentSentence(undefined, Date.parse(found), 'The server refused the connection.'), since: Date.parse(found) });
+    expect(connection(world, 'acme', 'main')?.reason).toMatch(/^Does not answer since .*\d\d:\d\d\. The server refused the connection\.$/);
 
     const again = world.store.refresh();
     world.reads[1].resolve({ acme: [record('main', 'Main')] });
     await again;
     expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected' });
     expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
+  });
+
+  it('says a server that answered with an error as a connection that failed, not as a silent one', async () => {
+    const world = build();
+    const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
+    await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
+
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The provider could not complete the operation.' });
+  });
+
+  it('answers a start that met a connection the host had lost with what the list says of it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].resolve({ status: 'FAILED' });
+    await flush();
+
+    world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: '2026-12-07T14:32:10Z' }] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unreachable', reason: expect.stringMatching(/^Does not answer since /) });
   });
 
   it('asks nothing of the host on its own: the only reads are the ones events and verbs ask for', async () => {
@@ -1193,8 +1244,8 @@ describe('a start that needs a sign-in', () => {
   });
 
   it.each([
-    ['the connection has no sign-in the host can run', { status: 'unavailable' as const }, 'The provider requires authentication.'],
-    ['a person cancelled the sign-in', { status: 'cancelled' as const }, 'The provider requires authentication.'],
+    ['the connection has no sign-in the host can run', { status: 'unavailable' as const }, 'The connection needs you to sign in.'],
+    ['a person cancelled the sign-in', { status: 'cancelled' as const }, 'The connection needs you to sign in.'],
     [
       'the person did not approve it',
       { status: 'ended' as const, reason: 'The sign-in was denied.' },

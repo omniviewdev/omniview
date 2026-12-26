@@ -70,7 +70,6 @@ const TAB_COUNTS = reference.tabCounts;
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
 const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
-const ACTIONS = 144;
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;
@@ -154,10 +153,10 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
     if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
     if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
-    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 136 px at least (decisions.md A34). `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
     const count = mock.tabs.length;
-    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
-    const expected = Math.min(208, Math.max(96, room / count));
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - shell.actions[2] - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const expected = Math.min(208, Math.max(136, room / count));
     if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
     shell.tabs.forEach((tab, index) => {
       if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
@@ -222,7 +221,7 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
-  if (width < 96 || !active || active[2] < 96 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
+  if (width < 136 || !active || active[2] < 136 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
 }
@@ -236,6 +235,11 @@ async function laneInvariance(browser, engine, viewportName, viewport, origin) {
     const { page, context, errors } = await open(browser, fixtureUrl(origin, query), viewport);
     await normalizeFont(page, { rootVar: '--ov-font-ui' });
     if (CONTROL === 'lane-content') await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 1 auto !important; }' });
+    // Where faces are out of view the button of the list of all tabs comes with its own chunk: the strip is read once it is there.
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector('[data-shell-part="tabStrip"] > [role="tablist"]');
+      return scroller === null || scroller.scrollWidth <= scroller.clientWidth + 1 || document.querySelector('[data-all-tabs]') !== null;
+    });
     await sleep(250);
     const got = await page.evaluate(READ);
     await context.close();
@@ -448,6 +452,8 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
 async function drag(browser, engine, viewportName, viewport, origin) {
   const where = `drag ${engine} ${viewportName}`;
   const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=tabs&tabs=5'), viewport);
+  // The gestures below are on five faces that are all on screen: the scope track beside the strip is given to it, as five faces of 136 px do not fit beside the track at 1280.
+  await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; }' });
   const log = {};
   const check = (name, ok, got) => {
     log[name] = got;
@@ -492,12 +498,14 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   let r = await faces();
   const y = r[0].y + r[0].height / 2;
   // Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the marker is in that gap, the order is still the model's own, and the faces have not moved.
-  let d = await take(4, r[1].right + 1, y);
+  // A whole pixel: the engine gives the pointer's place in whole pixels, and the faces' edges need not be on one.
+  const gap = Math.ceil(r[1].right) + 1;
+  let d = await take(4, gap, y);
   const marker = d.layer?.marker;
   check('a press moved past the threshold is a drag: the window and the face are marked, <html> is not', d.window && !d.root && d.source === 'Page 5', d);
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
   check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - FACE_HEIGHT) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
-  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
+  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (gap + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
   check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
   await page.mouse.up();

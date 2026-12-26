@@ -12,6 +12,7 @@ import { installPopover, teardown } from '../notices/testing';
 import type { ShellRegistration } from '../registration';
 import { StaticShell } from '../testing';
 import type { SessionMarks } from './host';
+import { SessionRename } from './SessionRename';
 import { staticPanel, type StaticSession } from './testing';
 
 // The face of a session tab. jsdom lays nothing out, so what is asserted here is what the markup and the stylesheet carry: the tail of a name (a twin's ordinal) is an element of its own that never
@@ -241,6 +242,53 @@ describe('the menu of a session tab', () => {
     fireEvent.change(edit(), { target: { value: 'build' } });
     fireEvent.keyDown(edit(), { key: 'Enter' });
     expect(names()).toEqual(['build', 'b']);
+  });
+
+  it('commits the name a task after the focus went, and keeps the field when the focus is back by then', () => {
+    vi.useFakeTimers();
+    try {
+      mountMenu(['a', 'b']);
+      const edit = (): HTMLInputElement => screen.getByRole<HTMLInputElement>('textbox', { name: 'Session name' });
+      fireEvent.click(within(openOn('a')).getByRole('menuitem', { name: 'Rename session…' }));
+      const field = edit();
+      fireEvent.change(field, { target: { value: 'build' } });
+      act(() => {
+        field.blur();
+      });
+      expect(field.isConnected, 'the field outlives the blur').toBe(true);
+      act(() => {
+        field.focus();
+        vi.advanceTimersByTime(1);
+      });
+      expect(edit()).toBe(field);
+      act(() => {
+        field.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(names()).toEqual(['build', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the name when the field is taken away before the task after the blur', () => {
+    vi.useFakeTimers();
+    try {
+      const onDone = vi.fn();
+      const { unmount } = render(<SessionRename title="a" onDone={onDone} />);
+      const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Session name' });
+      fireEvent.change(field, { target: { value: 'build' } });
+      act(() => {
+        field.blur();
+      });
+      unmount();
+      vi.runAllTimers();
+      expect(onDone).toHaveBeenCalledExactlyOnceWith('build', false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pins the name the person gave, so that the session\'s owner no longer names it, and does not pin a name they left as it was', () => {

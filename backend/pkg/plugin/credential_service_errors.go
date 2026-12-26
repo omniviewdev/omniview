@@ -318,9 +318,8 @@ func otherWords(code string) credentialText {
 	case "CREDENTIAL_GRANT_DENIED":
 		return credentialText{
 			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not allowed",
-			detail: "You did not allow the plugin to use this credential, so nothing was changed. Omniview does not ask about it again for " +
-				"a minute.",
-			named: "",
+			detail: "You did not allow the plugin to use this credential, so nothing was changed.",
+			named:  "",
 		}
 	case "CREDENTIAL_GRANT_NO_WINDOW":
 		return credentialText{
@@ -338,9 +337,8 @@ func otherWords(code string) credentialText {
 	case "CREDENTIAL_GRANT_REFUSED_RECENTLY":
 		return credentialText{
 			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not asked again yet",
-			detail: "You did not allow this plugin to use this credential a moment ago, so Omniview is not asking again yet and nothing " +
-				"was changed. Try again in a minute.",
-			named: "",
+			detail: "Omniview asked about this a moment ago and is not asking again yet, so nothing was changed. Try again in a minute.",
+			named:  "",
 		}
 	case "CREDENTIAL_GRANT_ISSUER_NOT_RUNNING":
 		return credentialText{
@@ -348,6 +346,25 @@ func otherWords(code string) credentialText {
 			detail: "",
 			named: "Omniview asks you what a credential does before a plugin can use it, and %s is not running to say. Start it " +
 				"and try again. Nothing was changed.",
+		}
+	case "CREDENTIAL_GRANT_TARGET_UNKNOWN":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "No such data source",
+			detail: "The plugin has no data source of that ID, so Omniview did not ask you, and nothing was changed.",
+			named:  "",
+		}
+	case "CREDENTIAL_GRANT_TARGET_UNREAD":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Cannot say what it is for",
+			detail: "Omniview could not read the connection or data source that the credential would be used for, so it did not ask you, and " +
+				"nothing was changed. Try again.",
+			named: "",
+		}
+	case "CREDENTIAL_GRANT_TARGET_CHANGED":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "It changed while you were asked",
+			detail: "What the credential would be used for changed while the question was open, so nothing was changed. Try again.",
+			named:  "",
 		}
 	case "CREDENTIAL_GRANT_BUSY":
 		return credentialText{
@@ -449,6 +466,12 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_NO_WINDOW"), "")
 	case errors.Is(err, ErrCredentialGrantUnanswered):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_UNANSWERED"), "")
+	case errors.Is(err, ErrCredentialGrantTargetUnknown):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNKNOWN"), "")
+	case errors.Is(err, ErrCredentialGrantTargetUnread):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNREAD"), "")
+	case errors.Is(err, ErrCredentialGrantTargetChanged):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_CHANGED"), "")
 	case errors.Is(err, ErrCredentialGrantBusy):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_BUSY"), "")
 	case errors.Is(err, ErrCredentialGrantRefusedRecently):

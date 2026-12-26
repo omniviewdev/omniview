@@ -1,5 +1,7 @@
 import type { IconName, ScopePickerOption } from '@omniviewdev/kit';
+import { clipText } from '../../../page/sectionClip';
 import type { ShellScopePicker } from '../../../shell';
+import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import type { HostConnection } from './types';
 import { faceOf } from './words';
 
@@ -22,26 +24,47 @@ export type PickerInput = {
   readonly onOpen: () => void;
   /** An option was chosen: its key. */
   readonly onChoose: (key: string) => void;
+  /** The connection the face says is to be disconnected. Absent: nothing here can. */
+  readonly onDisconnect?: ((key: string) => void) | undefined;
 };
 
 const TITLE = 'Connections';
+const NAME_AT = 32;
+const NAME_END = 12;
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const requests = new Set<() => void>();
 
-/** Why a connection is in the state it is, and for a connection that stopped answering, since when, first so that the clipped row still says it ("Since 14:32 · The source is unavailable."). */
+/** Opens the picker of the connection face that the window draws: what a page that has no connection offers. */
+export const askForConnectionPicker = (): void => {
+  for (const show of requests) {
+    show();
+  }
+};
+
+const asked = (show: () => void): (() => void) => {
+  requests.add(show);
+  return () => {
+    requests.delete(show);
+  };
+};
+
+/** Why a connection is in the state it is. One the host lost has since when, first so that the clipped row still says it ("Since 14:32 · The connection needs you to sign in."); the sentence of a silent server says it itself. */
 export function reasonOf(connection: HostConnection): string | undefined {
-  if (connection.since === undefined || connection.reason === undefined) {
+  if (connection.state === 'unreachable' || connection.since === undefined || connection.reason === undefined) {
     return connection.reason;
   }
 
-  return `Since ${clock.format(connection.since)} \u00b7 ${connection.reason}`;
+  return `Since ${sinceText(connection.since)} \u00b7 ${connection.reason}`;
 }
+
+/** What the command that disconnects a connection is called: with its name, so that it is not read as belonging to the row above it. A long name is cut in the middle: what tells siblings apart is at its end. */
+export const disconnectLabel = (name: string): string => `Disconnect ${clipText(name, NAME_AT, NAME_END)}`;
 
 /**
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
  */
-export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
+export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose, onDisconnect }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
     return undefined;
@@ -51,12 +74,17 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
     id: connection.key,
     label: connection.name,
     detail: connection.detail,
-    state: faceOf(connection.state),
+    state: faceOf(connection),
     reason: reasonOf(connection),
     busy: connection.state === 'connecting',
   }));
   const byName = text === undefined ? [] : mine.filter((connection) => connection.name === text);
   // The route's own key when it names one; only a route that names none is read by the name its face says (and only when one connection has it).
   const current = named !== undefined ? (mine.some((connection) => connection.key === named) ? named : undefined) : byName.length === 1 ? byName[0]?.key : undefined;
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose };
+  const here = mine.find((connection) => connection.key === current);
+  const action = onDisconnect === undefined || here?.state !== 'connected' || here.busy !== undefined ? undefined
+    : { label: disconnectLabel(here.name), icon: 'unplug' as const, onSelect: () => {
+      onDisconnect(here.key);
+    } };
+  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, action };
 }

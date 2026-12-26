@@ -78,7 +78,7 @@ func TestStartResourcePortForwardingSession_PluginNotFound(t *testing.T) {
 
 func TestClosePortForwardSession_SessionNotFound(t *testing.T) {
 	ctrl := newTestController()
-	_, err := ctrl.ClosePortForwardSession("nonexistent-session")
+	_, err := ctrl.ClosePortForwardSession("nonexistent-session", 0)
 
 	require.Error(t, err)
 	var target *apperror.AppError

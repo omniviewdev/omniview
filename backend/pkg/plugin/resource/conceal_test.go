@@ -1,9 +1,13 @@
 package resource
 
 import (
+	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -108,5 +112,117 @@ func TestPairsOfOtherShapesAreCoveredAndPlainLinksAreNot(t *testing.T) {
 	}
 	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
 		t.Fatalf("concealed %q, want %q", got, want)
+	}
+}
+
+func TestShapesAreReadWherePasswordsAndNumbersHideThem(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"at":    coveredText("app:hunter@two@tcp(db:3306)/shop"),
+		"words": coveredText("app:two words@tcp(db:3306)/shop"),
+		"next":  coveredText("https://example.com/?next=app%3Ahunter2%40tcp%28db%3A3306%29%2Fshop"),
+		"pem":   coveredText("https://example.com/?k=-----BEGIN+PRIVATE+KEY-----"),
+		"doc":   coveredText(`{"admin":"hunter2","metric":1e400}`),
+		"page":  coveredText("https://example.com/?tab=orders"),
+		"log":   coveredText("dial failed: no route to host@tcp(db)"),
+	})})
+	want := []string{"spec/at", "spec/doc", "spec/next", "spec/pem", "spec/words"}
+	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
+		t.Fatalf("concealed %q, want %q", got, want)
+	}
+}
+
+// A page words the names a schema declares, and draws every other name, a key of a value, as it is written.
+func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
+	_, schema := identitySchema(t, "p1", "c1", "instance", "native", "", `{"type":"object","properties":{`+
+		`"spec":{"type":"object","properties":{"dnsNames":{"type":"array"},"values":{"type":"object","additionalProperties":{"type":"object","properties":{"repoUrl":{"type":"string"}}}},`+
+		`"sources":{"type":"array","items":{"type":"object","properties":{"targetRevision":{"type":"string"}}}}}},`+
+		`"data":{"type":"object","additionalProperties":{"type":"string"}},"free":{"type":"object","x-kubernetes-preserve-unknown-fields":true}}}`)
+	body := coveredObject(map[string]resourcev2.Value{
+		"spec": coveredObject(map[string]resourcev2.Value{
+			"dnsNames": coveredList(coveredText("a")),
+			"values":   coveredObject(map[string]resourcev2.Value{"camelKey": coveredObject(map[string]resourcev2.Value{"repoUrl": coveredText("u")})}),
+			"sources":  coveredList(coveredObject(map[string]resourcev2.Value{"targetRevision": coveredText("HEAD")})),
+		}),
+		"data":         coveredObject(map[string]resourcev2.Value{"fooBar": coveredText("1")}),
+		"free":         coveredObject(map[string]resourcev2.Value{"ownKey": coveredObject(map[string]resourcev2.Value{"deepKey": coveredText("2")})}),
+		"unknownField": coveredText("3"),
+	})
+	privacy := resourcecatalog.NewDeclaredNames(context.Background(), schema, resourcecatalog.DefaultPolicy())
+	var got []string
+	for _, path := range declaredNames(privacy, privacy.Root(), body, nil, nil) {
+		got = append(got, strings.Join(path, "/"))
+	}
+	slices.Sort(got)
+	want := []string{"data", "free", "spec", "spec/dnsNames", "spec/sources", "spec/sources/0/targetRevision", "spec/values", "spec/values/camelKey/repoUrl"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("declared %q, want %q", got, want)
+	}
+}
+
+// coverFields covers the fields of a body that is told whole.
+func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
+	return leaveOut(body, coveredFields(*body, fields, places))
+}
+
+// A list is told a covered value of none of its columns, judged by what lies beside it though no column draws that.
+func TestAListFieldThatMayBeSecretIsLeftOutByTheWholeRecord(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"name": coveredText("DB_PASSWORD"), "value": coveredText("hunter2"), "size": coveredText("small"),
+		"link": coveredText("postgres://admin:hunter2@db/x"), "options": coveredText("password=hunter2"),
+		"env": coveredList(coveredObject(map[string]resourcev2.Value{"key": coveredText("token"), "value": coveredText("hunter2")})),
+		"a/b": coveredText("password=hunter2"),
+	})})
+	fields := [][]string{{"spec", "value"}, {"spec", "size"}, {"spec", "link"}, {"spec", "options"}, {"spec", "env", "0", "value"}, {"spec", "a/b"}, {"spec", "absent"}}
+	covered := coverFields(&body, fields, resourcecatalog.WriteOnly{})
+	want := []string{"/spec/value", "/spec/link", "/spec/options", "/spec/env/0/value", "/spec/a~1b"}
+	if !slices.Equal(covered, want) {
+		t.Fatalf("covered %q, want %q", covered, want)
+	}
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+	if strings.Contains(string(encoded), "hunter2") || !strings.Contains(string(encoded), "small") {
+		t.Fatalf("body %s", encoded)
+	}
+}
+
+// Emptying one column must not change what the next one is judged by: a payload stays a payload.
+func TestTwoColumnsUnderOnePayloadAreBothCovered(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"data": coveredObject(map[string]resourcev2.Value{"user": coveredText("app"), "host": coveredText("db.internal")}),
+	})})
+	covered := coverFields(&body, [][]string{{"spec", "data", "user"}, {"spec", "data", "host"}}, resourcecatalog.WriteOnly{})
+	if want := []string{"/spec/data/user", "/spec/data/host"}; !slices.Equal(covered, want) {
+		t.Fatalf("covered %q, want %q", covered, want)
+	}
+}
+
+// A field of each item of a list is judged in every item, whatever stands beside it there.
+func TestAFieldOfEveryItemIsCoveredWhereItMayBeSecret(t *testing.T) {
+	pair := func(name, value string) resourcev2.Value {
+		return coveredObject(map[string]resourcev2.Value{"name": coveredText(name), "value": coveredText(value)})
+	}
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"env":  coveredList(pair("MODE", "fast"), pair("DB_PASSWORD", "hunter2"), pair("DB_TOKEN", "hunter2")),
+		"args": coveredList(coveredText("--password"), coveredText("hunter2"), coveredText("--fast")),
+	})})
+	covered := coverFields(&body, [][]string{{"spec", "env", "*", "value"}, {"spec", "args", "*"}}, resourcecatalog.WriteOnly{})
+	require.Equal(t, []string{"/spec/env/1/value", "/spec/env/2/value", "/spec/args/1"}, covered)
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "hunter2")
+	require.Contains(t, string(encoded), "fast")
+}
+
+func BenchmarkCoverFieldsOfAListRow(b *testing.B) {
+	row := func() resourcev2.Value {
+		return coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+			"size": coveredText("small"), "region": coveredText("eu-3"), "owner": coveredText("team-orders"), "replicas": {Kind: "int64", String: "3"},
+		})})
+	}
+	fields := [][]string{{"spec", "size"}, {"spec", "region"}, {"spec", "owner"}, {"spec", "replicas"}}
+	body := row()
+	b.ReportAllocs()
+	for b.Loop() {
+		coverFields(&body, fields, resourcecatalog.WriteOnly{})
 	}
 }

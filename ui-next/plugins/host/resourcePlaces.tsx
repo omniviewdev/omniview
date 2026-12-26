@@ -13,6 +13,7 @@ import { DetailFocus } from './DetailFocus';
 import { UnlinkedPage, useHeaderMenu, type Hosted } from './DetailOutlets';
 import { DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
+import { READING_ID } from './offerButtons';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -49,7 +50,7 @@ const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
 const READING_LIMIT_MS = 10_000;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
-const READING: readonly MenuItem[] = [{ id: 'extension:host:reading', kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
+const READING: readonly MenuItem[] = [{ id: READING_ID, kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
 const itemsOf = (menu: Menu): readonly MenuItem[] => ('subscribe' in menu ? menu.items : menu);
 

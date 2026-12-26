@@ -444,8 +444,11 @@ func secretMemberName(name string, depth int) bool {
 	return privateMember(name, depth) || agentout.SecretKey(name)
 }
 
+// Building a replacer costs far more than using it: one serves every name.
+var memberNameSeparators = strings.NewReplacer("-", "", "_", "", ".", "") //nolint:gochecknoglobals // A replacer is never changed and is safe for concurrent use.
+
 func normalizedMemberName(name string) string {
-	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
+	return strings.ToLower(memberNameSeparators.Replace(name))
 }
 
 // sensitiveMemberWords are the words that make a member name sensitive wherever they appear in it, once normalized.

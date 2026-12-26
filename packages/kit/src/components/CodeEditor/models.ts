@@ -1,4 +1,6 @@
 import { editor, Uri } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import { StandaloneServices } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js';
+import { IUndoRedoService as UndoRedoService } from 'monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js';
 import type { EditorLanguage, EditorSchema, EditorScope } from './editorState';
 
 /** The language of a model: one of the kit's (`yaml`, `json`, `text`), or the name of one a caller defined, which the editor has registered with the engine before it asks for the model. Only `yaml` and `json` have schemas. */
@@ -14,8 +16,6 @@ type ModelEntry = {
   muted: boolean;
   version: number;
   snapshot: string;
-  /** The version of the model while nothing but read-only updates has written it: it has no history then. */
-  clean: number;
 };
 
 // Monaco sees only private, non-file URIs. Caller strings cannot affect schema matching or
@@ -207,16 +207,8 @@ function lineEdits(old: readonly string[], next: readonly string[]) {
   return edits;
 }
 
-/** Makes the model hold `value` by writing only the lines that differ. A writable document gets a step of its own in the history; a read-only one gets none. */
-function write(entry: ModelEntry, value: string, undoable: boolean) {
-  const { model } = entry;
-  // A step of the history counts on the text it was made of: a document that has one, and is now written without one, starts over.
-  if (!undoable && model.getVersionId() !== entry.clean) {
-    model.setValue(value);
-    entry.clean = model.getVersionId();
-    return;
-  }
-
+/** Makes the model hold `value` by writing only the lines that differ: as a step of its own in the history, or as where the history begins. */
+function write(model: editor.ITextModel, value: string, undoable: boolean) {
   // As the editor reads a new text: no byte order mark, and the line break that most lines end with.
   const lines = (value.startsWith('\uFEFF') ? value.slice(1) : value).split(/\r\n|\r|\n/);
   const crlf = lines.length > 1 && (value.match(/\r/g)?.length ?? 0) > (lines.length - 1) / 2;
@@ -225,12 +217,13 @@ function write(entry: ModelEntry, value: string, undoable: boolean) {
     : undefined;
   const edits = lineEdits(model.getLinesContent(), lines);
   if (!undoable) {
+    // A step of the history counts on the text it was made of, so what was there goes with it.
+    StandaloneServices.get(UndoRedoService).removeElements(model.uri);
     if (eol !== undefined) {
       model.setEOL(eol);
     }
 
     model.applyEdits(edits);
-    entry.clean = model.getVersionId();
     return;
   }
 
@@ -324,7 +317,6 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
         muted: false,
         version: -1,
         snapshot: '',
-        clean: model.getVersionId(),
       };
       entries.set(key, found);
       pending.add(found);
@@ -384,7 +376,7 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
         // Echoes reuse the snapshot for the current version and never change the model, caret, or undo stack.
         entry.muted = true;
         try {
-          write(entry, value, undoable);
+          write(entry.model, value, undoable);
         } finally {
           entry.muted = false;
         }

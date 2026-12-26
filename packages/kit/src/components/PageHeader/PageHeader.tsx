@@ -1,9 +1,11 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { compactAge } from '../../table/age/formatAge';
+import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import type { KindTileTone } from '../KindTile';
+import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { withheldMenuItems } from '../Menu/withheld';
@@ -29,8 +31,12 @@ export type PageHeaderCommand = {
   readonly icon?: IconName | undefined;
   /** Why the command cannot be used now. The button stays focusable and does nothing; the first reason of a labelled command is also written in the identity line (design 14 P2). */
   readonly disabledReason?: string | undefined;
+  /** The reason of a labelled command is its tip and is not written in the identity line: for one that holds for the whole visit and is not what the page is about. */
+  readonly tipReason?: boolean | undefined;
   /** The command's own request is in flight: `aria-busy` at once, and the loader after a second. */
   readonly busy?: boolean | undefined;
+  /** The danger command alone: it keeps its place and is not there, so that what it was offered for can end and nothing comes under the pointer. */
+  readonly gone?: boolean | undefined;
   /**
    * The targets the command can act on, when it acts on one of several: the kit Menu's items, so that a target has its glyph, a state text (`metadata`) and, when it cannot be used, the reason as a `disabled` string (its tip), set in groups
    * and apart by separators as a menu draws them. With at least one item the command is a menu button: its label, a chevron after it, and the window's `MenuHost` opens these items when it is pressed. The press does not call `onSelect`;
@@ -99,6 +105,8 @@ export type PageHeaderProps = {
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
+    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, `accent` as for an upgrade or `danger` as for an uninstall. */
+    readonly marked?: boolean | TilePlate | undefined;
     /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
     readonly brand?: string | undefined;
     /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
@@ -136,6 +144,8 @@ export type PageHeaderProps = {
    * nothing below the header moves when it starts, ends, fails, retries or clears.
    */
   readonly operation?: PageOperation | null | undefined;
+  /** When what the page shows was read, in epoch milliseconds, where nothing keeps it current: the header says how long ago. */
+  readonly readAt?: number | undefined;
   /**
    * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
    * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
@@ -151,11 +161,45 @@ export type PageHeaderProps = {
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
 
+type OnPageVisual = (visual: string | undefined, before: string | undefined) => void;
 const PageTile = createContext<PageHeaderProps['tile']>(undefined);
+const PageVisual = createContext<OnPageVisual | undefined>(undefined);
 
-/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. */
-export function PageTileProvider({ tile, children }: { readonly tile: PageHeaderProps['tile']; readonly children?: ReactNode }) {
-  return <PageTile value={tile}>{children}</PageTile>;
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. */
+export function PageTileProvider({ tile, onVisual, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageVisual | undefined; readonly children?: ReactNode }) {
+  return <PageTile value={tile}><PageVisual value={onVisual}>{children}</PageVisual></PageTile>;
+}
+
+/** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
+export type PageLiveChoice = {
+  /** What is chosen ("Live metrics"): the control's tip and the group's name in its menu. */
+  readonly label: string;
+  /** The id of the option that holds. */
+  readonly value: string;
+  /** `face` is the word on the control while the option holds; `label` names it in the menu. */
+  readonly options: ReadonlyArray<{ readonly id: string; readonly label: string; readonly face: string }>;
+  readonly onChange: (id: string) => void;
+  /** The header's Refresh was pressed: a person asks for the values, whatever holds. */
+  readonly onRefresh?: (() => void) | undefined;
+};
+
+const PageLive = createContext<PageLiveChoice | undefined>(undefined);
+
+/** Offers a choice on the header of the page below. A host gives it to the pages that show live values, and `undefined` to the others. */
+export function PageLiveProvider({ choice, children }: { readonly choice: PageLiveChoice | undefined; readonly children?: ReactNode }) {
+  return <PageLive value={choice}>{children}</PageLive>;
+}
+
+/** The control of the choice: a quiet button that says what holds and opens the choices. */
+function Live({ choice }: { readonly choice: PageLiveChoice }) {
+  const { label, value, options, onChange } = choice;
+  const held = options.find((option) => option.id === value);
+  const id = useMenu(() => [{ kind: 'radio', id: 'live', label, value, options: options.map((option) => ({ id: option.id, label: option.label })), onChange }], value);
+  return (
+    <Button {...dataAttributes(menuTrigger(id))} variant="ghost" icon="clock" data-ov-tip={`${label}: ${held?.label ?? value}`} aria-haspopup="menu">
+      {held?.face ?? value}
+    </Button>
+  );
 }
 
 type OverflowProps = {
@@ -256,6 +300,7 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
       busy={command.busy}
       // The window's menu host ends a menu whose trigger cannot be used.
       disabledReason={open ? undefined : command.disabledReason}
+      data-ov-tip={command.tipReason === true ? reason : undefined}
       aria-haspopup={opens ? 'menu' : undefined}
       onClick={opens ? undefined : command.onSelect}
     >
@@ -267,7 +312,7 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
 /** The first reason a labelled command cannot be used: it is written in the identity line. The utility's is not: it would add a line when it comes and goes. */
 function firstReason(commands: ReadonlyArray<PageHeaderCommand | undefined>): string | undefined {
   for (const command of commands) {
-    const reason = command?.disabledReason?.trim();
+    const reason = command?.tipReason === true ? undefined : command?.disabledReason?.trim();
     if (reason !== undefined && reason !== '') {
       return reason;
     }
@@ -286,9 +331,25 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * @category Page structure
  * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+/** How long ago what the page shows was read, for a page that nothing keeps current. Its words move by themselves, by the clock of the ages. */
+function ReadMark({ at }: { readonly at: number }) {
+  return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
+}
+
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
+  const offered = useContext(PageLive);
+  const live = level === 1 ? offered : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
+  const onVisual = useContext(PageVisual);
+  const said = level === 1 && named !== undefined ? named.visual : undefined;
+  const before = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (said !== undefined || before.current !== undefined) {
+      onVisual?.(said, before.current);
+      before.current = said;
+    }
+  }, [onVisual, said]);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -316,16 +377,18 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || stale !== undefined;
+  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || live !== undefined;
+  const liveFace = live?.options.find((option) => option.id === live.value)?.face;
+  // The choice is a short word: with Refresh alone it stays on the title's row.
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
-    labels: labelled.map((command) => command.label),
+    labels: [...labelled.map((command) => command.label), ...(liveFace === undefined ? [] : [liveFace])],
     chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
     hasTile: tile !== undefined,
   });
 
-  const reason = firstReason([primary, ...drawn, danger]);
+  const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
   const shownFacts = (facts ?? []).slice(0, MAX_FACTS);
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
@@ -372,7 +435,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
           // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
           <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
         ) : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} marked={tile.marked} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
@@ -422,19 +485,25 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
+            {/* First in a lane that lies at the trailing edge: its coming and its words move no command. */}
+            {readAt === undefined ? null : <ReadMark at={readAt} />}
             {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (
               <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
             ))}
-            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
+            {danger === undefined ? null : danger.gone === true ? <span className={styles.gone} aria-hidden="true"><Button variant="secondary" icon={danger.icon}>{danger.label}</Button></span> : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
+            {live === undefined ? null : <Live choice={live} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}
                 label={utility.label}
                 busy={utility.busy}
                 disabledReason={utility.disabledReason}
-                onClick={utility.onSelect}
+                onClick={live === undefined ? utility.onSelect : () => {
+                  live.onRefresh?.();
+                  utility.onSelect();
+                }}
                 data-ov-tip={utility.label}
               />
             )}

@@ -7,8 +7,9 @@ import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { pointerOf } from '../pointer';
-import { coveredJSON, type Covered } from './conceal';
-import { treeFields } from './overview';
+import { coveredJSON, declaredKey, type Covered } from './conceal';
+import { treeFields, type Said } from './fields';
+import { nameWords } from './words';
 import styles from './trees.module.css';
 
 /** A tree that opens with more rows than this has a height of its own and draws the rows in view. */
@@ -31,41 +32,60 @@ function openRows(value: unknown): number {
   return rows;
 }
 
-/** One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. */
-export function ObjectSections({ body, covered, incarnation, presentation }: { readonly body: Value; readonly covered: Covered; readonly incarnation: string; readonly presentation: TypePresentation | undefined }) {
+/**
+ * One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. `said` is what the identity section has said of
+ * the object.
+ */
+export function ObjectSections({ body, covered, declared, incarnation, presentation, said }: {
+  readonly body: Value;
+  readonly covered: Covered;
+  /** The names that are the type's own, as `declaredKey` writes their paths: they are said in words. */
+  readonly declared: ReadonlySet<string>;
+  readonly incarnation: string;
+  readonly presentation: TypePresentation | undefined;
+  readonly said: readonly Said[];
+}) {
   const say = useMaybeNotices()?.announcer.polite.announce;
   const { fields, hidden } = useMemo(() => {
-    const all = treeFields(body, presentation);
+    const all = treeFields(body, presentation, covered, said);
     // The kit reads a value once for its identity, so each is made here once for the record.
-    const shown = all.slice(0, SECTION_LIMITS.sections).map(([name, value]) => ({ name, value: coveredJSON(value, covered.filter(([field]) => field === name), 1, incarnation) }));
+    const shown = all.slice(0, SECTION_LIMITS.sections).map((field) => ({
+      ...field,
+      value: coveredJSON(field.value, field.at.length === 0 ? covered : covered.filter(([name]) => name === field.name), field.at.length, incarnation),
+    }));
     return { fields: shown, hidden: all.length - shown.length };
-  }, [body, covered, incarnation, presentation]);
+  }, [body, covered, incarnation, presentation, said]);
   // A tree knows its field alone: the path a person copies is that of the object.
-  const copy = (field: string, { kind, text, hidden }: ObjectCopy): void => {
+  const copy = (at: readonly string[], { kind, text, hidden: kept }: ObjectCopy): void => {
     // A covered value is not written to the clipboard unsaid: it is copied from its own row once it is shown.
-    if (hidden === 'all') {
+    if (kept === 'all') {
       say?.('This value is hidden. Reveal it to copy it.');
       return;
     }
 
-    void copyToClipboard(kind === 'path' ? `${pointerOf([field])}${text}` : text).then((copied) => {
-      const done = hidden === 'some' ? 'Copied to the clipboard. Hidden values were left as dots.' : 'Copied to the clipboard.';
+    void copyToClipboard(kind === 'path' ? `${pointerOf(at)}${text}` : text).then((copied) => {
+      const done = kept === 'some' ? 'Copied to the clipboard. Hidden values were left as dots.' : 'Copied to the clipboard.';
       say?.(copied ? done : 'Couldn\'t copy. The clipboard isn\'t available here.');
     });
   };
 
   return (
     <>
-      {fields.map(({ name, value }) => {
-        const title = clipText(name, CELL_LIMITS.word);
+      {fields.map(({ name, value, at, aside }) => {
+        const title = clipText(at.length === 0 || declared.has(declaredKey(at)) ? nameWords(name) : name, CELL_LIMITS.word);
+        const words = (path: ReadonlyArray<string | number>): string | undefined => {
+          const last = path.at(-1);
+          return typeof last === 'string' && declared.has(declaredKey([...at, ...path])) ? nameWords(last) : undefined;
+        };
+
         const rows = openRows(value);
         const tall = rows > TALL_ROWS;
         return (
-          <SectionCard key={name} title={title} data-detail-section={`field:${title}`}>
+          <SectionCard key={name} title={title} data-detail-section={`field:${clipText(name, CELL_LIMITS.word)}`}>
             <div className={tall ? styles.tall : undefined}>
-              <ObjectTree label={title} value={value} onCopy={(copied) => {
-                copy(name, copied);
-              }} search={rows > SEARCH_ROWS} height={tall ? 'fill' : 'content'} />
+              <ObjectTree label={title} value={value} labelOf={words} expandDepth={aside ? 0 : 1} onCopy={(copied) => {
+                copy(at, copied);
+              }} search={!aside && rows > SEARCH_ROWS} height={tall ? 'fill' : 'content'} />
             </div>
           </SectionCard>
         );

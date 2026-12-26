@@ -22,6 +22,8 @@ export type Condition = {
   readonly source: { readonly id: string; readonly name: string };
   /** What it is about: a connection's name, or the plugin's own name. `undefined` when it is about nothing in particular (the Target column says so). */
   readonly target: string | undefined;
+  /** The name of the connection the row is of, while there is another to mistake it for. */
+  readonly connection?: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;
   /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
@@ -30,6 +32,10 @@ export type Condition = {
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
+  /** A row listed under its group. */
+  readonly member?: boolean | undefined;
 };
 
 export type Fixes = ReadonlyArray<{
@@ -66,6 +72,8 @@ export type ProblemsSnapshot = {
   readonly failed: boolean;
   /** A read has answered. */
   readonly loaded: boolean;
+  /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
+  readonly checking: string | undefined;
   /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
   readonly badge: ToolBadge | undefined;
 };
@@ -77,6 +85,8 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Lists the members of a group under its row, or stops listing them. */
+  readonly toggle: (group: string) => void;
   /** Reads the list again. */
   readonly retry: () => void;
 };

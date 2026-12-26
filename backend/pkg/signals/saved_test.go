@@ -270,7 +270,7 @@ func TestABindingNeedsBothConnectionsPermitted(t *testing.T) {
 		_, err := r.hub.ListBindings(caller, about())
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(err), kind)
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(r.hub.SetPreference(t.Context(), caller, preferred())), kind)
-		_, err = r.hub.ListPreferences(caller, about())
+		_, _, err = r.hub.ListSaved(caller)
 		require.Equal(t, hub.ClassDenied, hub.ClassOf(err), kind)
 	}
 	assert.Empty(t, r.person.got)
@@ -414,7 +414,7 @@ func TestAPreferenceForAnAbsentSourceFallsBack(t *testing.T) {
 		cleared := preferred()
 		cleared.Source = access.Key{}
 		require.NoError(t, r.hub.SetPreference(t.Context(), window(), cleared))
-		saved, err := r.hub.ListPreferences(window(), about())
+		_, saved, err := r.hub.ListSaved(window())
 		require.NoError(t, err)
 		assert.Empty(t, saved)
 	})
@@ -428,20 +428,32 @@ func TestAListHoldsOnlyWhatItsCallerMayRead(t *testing.T) {
 	bindings, err := r.hub.ListBindings(caller, about())
 	require.NoError(t, err)
 	assert.Equal(t, []hub.Binding{bound()}, bindings)
-	preferences, err := r.hub.ListPreferences(caller, about())
+	all, preferences, err := r.hub.ListSaved(caller)
 	require.NoError(t, err)
+	assert.Equal(t, []hub.Binding{bound()}, all)
 	assert.Equal(t, []hub.Preference{preferred()}, preferences)
 
 	r.policy.refused = map[invocation.Principal]map[access.Key]bool{caller: {told(): true}}
 	bindings, err = r.hub.ListBindings(caller, about())
 	require.NoError(t, err)
 	assert.Empty(t, bindings)
-	preferences, err = r.hub.ListPreferences(caller, about())
+	all, preferences, err = r.hub.ListSaved(caller)
 	require.NoError(t, err)
+	assert.Empty(t, all)
 	assert.Empty(t, preferences)
 	r.policy.refused = map[invocation.Principal]map[access.Key]bool{caller: {about(): true}}
 	_, err = r.hub.ListBindings(caller, about())
 	assert.Equal(t, hub.ClassDenied, hub.ClassOf(err))
+	// A connection that may not be read is left out of the list of all of them.
+	all, preferences, err = r.hub.ListSaved(caller)
+	require.NoError(t, err)
+	assert.Empty(t, all)
+	assert.Empty(t, preferences)
+	// And nothing of the store was changed by what was left out.
+	all, preferences, err = r.hub.ListSaved(window())
+	require.NoError(t, err)
+	assert.Len(t, all, 1)
+	assert.Len(t, preferences, 1)
 }
 
 func TestUninstallErasesBothSides(t *testing.T) {
@@ -626,4 +638,43 @@ func (h *held) Save(name string, document []byte) error {
 	h.entered <- struct{}{}
 	<-h.release
 	return h.documents.Save(name, document)
+}
+
+// A deleted source takes what named it, and only that: what a list after the delete happens not to name stays, so that a plugin that lists wrongly loses nothing.
+func TestADeletedSourceTakesItsOwnBindingsAndChoicesAlone(t *testing.T) {
+	second := stored()
+	second.ID, second.Name = "ds-2", "second"
+	for name, listedAfter := range map[string][]signals.Datasource{"an empty list": nil, "a list without a live source": {stored()}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRouted(t, newDocuments())
+			fake := hubtest.NewConfigFake(settingsForm(), stored(), second)
+			r.providers[beta] = settingsProvider{r.other, fake}
+			other, third := access.Key{Plugin: hubtest.Alpha, Connection: "other"}, access.Key{Plugin: hubtest.Alpha, Connection: "third"}
+			r.names[other], r.names[third] = [2]string{"Alpha", "other"}, [2]string{"Alpha", "third"}
+			require.NoError(t, r.bind(t, bound()))
+			live := hub.Binding{Subject: other, Provider: told(), Datasource: "ds-2"}
+			require.NoError(t, r.bind(t, live))
+			every := hub.Binding{Subject: third, Provider: told(), Datasource: ""}
+			require.NoError(t, r.bind(t, every))
+			require.NoError(t, r.hub.SetPreference(t.Context(), window(), hub.Preference{Subject: about(), Signal: "cpu", Source: told(), Datasource: "ds-1"}))
+			// The host reads the list before the delete, to name what it asks about: the list goes wrong with the delete.
+			fake.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				var unscripted signals.ConfigureResponse
+				if request.Delete != nil {
+					fake.Datasources(listedAfter...)
+				}
+				return unscripted, nil
+			})
+
+			_, err := r.hub.Configure(t.Context(), window(), hub.ConfigCall{
+				Plugin: beta, Request: signals.ConfigureRequest{Connection: "b1", Delete: &signals.DeleteDatasource{ID: "ds-1"}}, Current: stillThere,
+			})
+			require.NoError(t, err)
+
+			bindings, preferences, err := r.hub.ListSaved(window())
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []hub.Binding{live, every}, bindings)
+			assert.Empty(t, preferences)
+		})
+	}
 }

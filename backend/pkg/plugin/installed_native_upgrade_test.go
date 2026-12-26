@@ -22,6 +22,7 @@ import (
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/devsdk/sdktest"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -127,10 +128,10 @@ func newInstalledNativeManager(t *testing.T) (*pluginManager, hostresource.Contr
 	t.Setenv("OMNIVIEW_WORKSPACE_ID", "")
 	t.Setenv("OMNIVIEW_INSTANCE_ID", "")
 	t.Setenv("OMNIVIEW_GENERATION", "")
-	home := t.TempDir()
+	home := sdktest.Home(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	shortSocketRoot(t, "ov-upgrade-")

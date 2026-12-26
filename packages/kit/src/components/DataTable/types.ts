@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { IconName } from '../Icon';
 import type { TextRun } from '../TableFit/sample';
 
 export type { TextRun } from '../TableFit/sample';
@@ -44,6 +45,8 @@ export type DataTableLayout = {
    * `fixed` column the width it declares. The handles of the table give a width of 800 px at the most, and the identity column one at which it is still pinned.
    */
   readonly widths?: Readonly<Record<string, number>> | undefined;
+  /** The ids of the row buttons the person added, in their order. The table does not read it: the owner of the layout turns it into `rowButtons`. */
+  readonly rowButtons?: readonly string[] | undefined;
 };
 
 /** One column of a table of `TRow`. A list of columns keeps its identity across renders: build it once, or memoize it. */
@@ -107,12 +110,67 @@ export type DataTableSelection<TRow> = {
   readonly disabledReason?: string | undefined;
 };
 
+/** A button every row ends in, beside the menu's. */
+export type DataTableRowButton = {
+  /** Told back to `onPress`; unique among the table's buttons. */
+  readonly id: string;
+  /** What it does, in a word or two: its tooltip, and with the row's name its accessible name. */
+  readonly label: string;
+  /** Absent: a neutral glyph, and the label says which it is. */
+  readonly icon?: IconName | undefined;
+  /** It cannot be undone: the glyph takes the error colour under the pointer and the focus. */
+  readonly destructive?: true | undefined;
+  /** Why no row can use it now. It keeps its place, is `aria-disabled` and says this; a press is not told. */
+  readonly disabled?: string | undefined;
+};
+
+/**
+ * The buttons of a table's rows, the same ones in the same places on every row: nothing is asked of a row to draw them, so a row that cannot use one is told when it is pressed, and the owner says why at the button.
+ * The object and its parts keep their identity across renders: a new one renders every row in view.
+ */
+export type DataTableRowButtons<TRow> = {
+  readonly items: readonly DataTableRowButton[];
+  /** What a row is called: "Logs for web-1". */
+  readonly rowName: (row: TRow) => string;
+  /** A press of `id` on `row`, with the button, which a menu can open at. */
+  readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+};
+
+/**
+ * A table whose rows have rows under them: an outline of levels, one column set. The identity column (the first with `fit: 'id'`, else the
+ * first) draws the chevron, the indent and the guides; a cell still gets its row alone, and a column with nothing to say for a level
+ * draws nothing. The table is a `treegrid`: rows take the focus, Up and Down move between them, Right opens a row and then goes to its
+ * first child, Left closes it and then goes to its parent, Enter does what a click does (on a table with no `onRowActivate`, it opens).
+ * Home and End go to the first and last row. Tab goes from a row through its own controls and then leaves the table; Left on a control
+ * returns to the row. While the focused row is scrolled or sorted out of sight the region holds the focus, and the arrows go on from the row.
+ *
+ * - `getRowKey` is unique in the whole tree. Two rows that share a key under different parents are both drawn, but they open, close and
+ *   are selected together. A row whose key is that of a row above it (data that holds itself) does not open.
+ * - `open` may hold keys no row has: they are ignored and kept. A row that turns into a leaf draws as one, and opens again if it gets children.
+ * - Selecting a row selects that row alone, never the rows under it.
+ * - A sort orders each set of siblings on its own, with the same key; a level whose rows have no value keeps the order it was given.
+ * - The indent stops growing at the ninth level; `aria-level` stays true.
+ *
+ * Cost: a change of `rows` or `open` walks the rows that are shown once. A sort key is read for the rows of a group only when the group is
+ * opened or its array of children is a new one, so keep an unchanged array (with `rowsAreImmutable`; without it, every new `rows` sorts
+ * every open group again). Keep `children` one function: a new one walks the shown rows again.
+ */
+export type DataTableNest<TRow> = {
+  /** The rows under a row: `'loading'` while they are on their way, `undefined` (or none) for a leaf. */
+  readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
+  /** The keys of the open rows. */
+  readonly open: ReadonlySet<string>;
+  readonly onOpenChange: (open: ReadonlySet<string>) => void;
+};
+
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
   /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
   readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
   readonly rows: readonly TRow[];
+  /** Rows with rows under them: `rows` are then the roots. Without it the table is flat. */
+  readonly nest?: DataTableNest<TRow> | undefined;
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;
   /** The columns the table declares, those the person hid included: `layout` chooses which are drawn, so showing or hiding one does not change this list, and a hidden column still sorts when `sort` names it. */
@@ -169,6 +227,8 @@ export type DataTableProps<TRow> = {
    * stays at the end edge while the table scrolls sideways.
    */
   readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+  /** With `rowMenuLabel`: buttons before the menu's, in the same column, which takes its width from how many there are and never from a row. */
+  readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
   /**
    * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
    * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.

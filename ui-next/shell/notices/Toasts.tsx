@@ -5,6 +5,7 @@ import { Toast } from './Toast';
 import styles from './Toasts.module.css';
 import { usePlacement } from './usePlacement';
 import { useStack } from './useStack';
+import { useStill } from './useStill';
 
 /**
  * The toast layer of a window (ch16 S76 to S79, O6; the mock's `#feedback` and `.notify-host`): the stack the model composed (at most three, the summary toast on top when records do not fit, newest at the bottom), drawn
@@ -21,15 +22,20 @@ import { useStack } from './useStack';
 export function Toasts() {
   const { store, announcer } = useNotices();
   const { items } = useSyncExternalStore(store.subscribe, store.selectors.toasts);
+  const count = items.length;
   const layer = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
-  const events = useStack(layer, store, items.length);
+  const events = useStack(layer, store, count);
+  const still = useStill(layer, items.map(({ key }) => key));
   const place = usePlacement(layer, host, items, announcer.announce, store, events.giveBack);
   const moved = place.mode === 'moved' ? place : undefined;
   return (
     <>
-      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={events.onPointerOut} onFocus={events.onFocus} onBlur={events.onBlur}>
-        {items.length === 0 ? null : (
+      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={(event) => {
+        events.onPointerOut(event);
+        still.onPointerOut(event);
+      }} onPointerDownCapture={still.onPointerDown} onClickCapture={still.onClick} onFocus={events.onFocus} onBlur={events.onBlur}>
+        {count === 0 ? null : (
           <div
             ref={host}
             className={styles.host}
@@ -42,7 +48,7 @@ export function Toasts() {
             style={{ '--_right': moved === undefined ? undefined : `${String(moved.right)}px`, '--_bottom': moved === undefined ? undefined : `${String(moved.bottom)}px`, '--_w': moved === undefined ? undefined : `${String(moved.w)}px` }}
           >
             {items.map((item, index) => (
-              <Toast key={item.key} item={item} first={index === 0} />
+              <Toast key={item.key} item={item} first={index === 0} late={still.late.has(item.key)} />
             ))}
           </div>
         )}

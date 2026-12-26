@@ -538,8 +538,15 @@ export type ChooserPanelProps = {
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
+    readonly chosen?: {
+        readonly heading: string;
+        readonly limit: number;
+        readonly full: string;
+        readonly missing?: ((id: string) => string) | undefined;
+    } | undefined;
     readonly noun: string;
     readonly hint?: string | undefined;
+    readonly note?: string | undefined;
     readonly reset?: {
         readonly label: string;
         readonly unchanged: string;
@@ -558,6 +565,16 @@ export function chordKeys(chord: string, platform: KeyboardPlatform): string;
 
 // @public
 export function chordName(chord: string, platform: KeyboardPlatform): string;
+
+// @public
+export function closeAfterBlur(input: ClosesAfterBlur): void;
+
+// @public
+export type ClosesAfterBlur = {
+    readonly holdsFocus: () => boolean;
+    readonly isOpen: () => boolean;
+    readonly close: () => void;
+};
 
 // @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
@@ -605,6 +622,7 @@ export type CodeEditorProps = {
     readonly uri: string;
     readonly language: EditorLanguage | EditorLanguageDefinition;
     readonly value: string;
+    readonly undoRestarts?: boolean | undefined;
     readonly onChange?: ((value: string, change: {
         readonly history: boolean;
     }) => void) | undefined;
@@ -678,6 +696,7 @@ export type CollectionFooterProps = {
     readonly status?: {
         readonly text: string;
         readonly busy?: boolean | undefined;
+        readonly action?: CollectionFooterStatusAction | undefined;
     } | undefined;
 } & DataAttributes;
 
@@ -687,6 +706,12 @@ export type CollectionFooterSelection = {
     readonly onClear: (event: MouseEvent_2<HTMLButtonElement>) => void;
     readonly actions?: readonly CollectionFooterAction[] | undefined;
     readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
+};
+
+// @public
+export type CollectionFooterStatusAction = {
+    readonly label: string;
+    readonly onSelect: (event: MouseEvent_2<HTMLButtonElement>) => void;
 };
 
 // @public
@@ -714,6 +739,7 @@ export function ColumnChooser(input: ColumnChooserProps): JSX.Element;
 export type ColumnChooserColumn = {
     readonly id: string;
     readonly header: string;
+    readonly icon?: IconName | undefined;
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly fit?: DataTableFit | undefined;
@@ -731,6 +757,7 @@ export type ColumnChooserProps = {
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
     readonly iconOnly?: boolean | undefined;
+    readonly below?: ReactNode;
 } & DataAttributes;
 
 // @public
@@ -874,6 +901,14 @@ export type DataTableLayout = {
     readonly order?: readonly string[] | undefined;
     readonly hidden?: readonly string[] | undefined;
     readonly widths?: Readonly<Record<string, number>> | undefined;
+    readonly rowButtons?: readonly string[] | undefined;
+};
+
+// @public
+export type DataTableNest<TRow> = {
+    readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
+    readonly open: ReadonlySet<string>;
+    readonly onOpenChange: (open: ReadonlySet<string>) => void;
 };
 
 // @public (undocumented)
@@ -885,6 +920,7 @@ export type DataTableProps<TRow> = {
         readonly fontSize: number;
     } | undefined;
     readonly rows: readonly TRow[];
+    readonly nest?: DataTableNest<TRow> | undefined;
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly layout?: DataTableLayout | undefined;
@@ -900,9 +936,26 @@ export type DataTableProps<TRow> = {
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
     readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
+    readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
+
+// @public
+export type DataTableRowButton = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly destructive?: true | undefined;
+    readonly disabled?: string | undefined;
+};
+
+// @public
+export type DataTableRowButtons<TRow> = {
+    readonly items: readonly DataTableRowButton[];
+    readonly rowName: (row: TRow) => string;
+    readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
+};
 
 // @public
 export type DataTableSelection<TRow> = {
@@ -1389,6 +1442,23 @@ export type ExpandState = {
 };
 
 // @public
+export function ExternalLink(input: ExternalLinkProps): JSX.Element;
+
+// @public (undocumented)
+export type ExternalLinkProps = {
+    readonly address: string;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type ExternalOpening = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+
+// @public
 export function FacetLabel(input: FacetLabelProps): JSX.Element;
 
 // @public (undocumented)
@@ -1582,6 +1652,7 @@ export type FormActionsProps = {
     readonly cancel?: FormCancel | undefined;
     readonly tone?: ButtonTone | undefined;
     readonly lead?: ReactNode;
+    readonly reasonTips?: boolean | undefined;
     readonly autoFocus?: 'cancel' | 'primary' | undefined;
 } & DataAttributes;
 
@@ -2394,6 +2465,11 @@ export type HeatmapTick = {
 };
 
 // @public
+export function HiddenValue(input: {
+    readonly label: string;
+}): JSX.Element;
+
+// @public
 function Highlight_2(input: HighlightProps): ReactNode;
 export { Highlight_2 as Highlight }
 
@@ -2950,6 +3026,7 @@ export type LinkHandler = {
     readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
     readonly resources?: ResourceLinkHandler | undefined;
     readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+    readonly external?: ((address: string) => Promise<ExternalOpening>) | undefined;
     readonly trusts?: ((event: Event) => boolean) | undefined;
     readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
@@ -3311,6 +3388,7 @@ export const Matrix: {
     readonly supportsViewport: true;
     readonly supportsActivity: true;
     readonly supportsFillViewport: true;
+    readonly supportsColumnGroups: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -3357,6 +3435,7 @@ export type MatrixProps = {
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
     readonly columnSizing?: 'content' | 'stretch' | undefined;
+    readonly markAlign?: 'center' | 'start' | undefined;
     readonly groupDisclosure?: {
         readonly collapsed: ReadonlySet<string>;
         readonly onToggle: (groupId: string) => void;
@@ -3558,6 +3637,27 @@ export type MeterReference = {
 };
 
 // @public
+export function MeterStrip(input: MeterStripProps): JSX.Element | null;
+
+// @public
+export type MeterStripItem = {
+    readonly id: string;
+    readonly label: string;
+    readonly value?: number | undefined;
+    readonly references?: readonly MeterReference[] | undefined;
+    readonly format: (value: number) => string;
+    readonly age?: string | undefined;
+    readonly pending?: boolean | undefined;
+    readonly note?: string | undefined;
+};
+
+// @public (undocumented)
+export type MeterStripProps = {
+    readonly label: string;
+    readonly items: readonly MeterStripItem[];
+} & DataAttributes;
+
+// @public
 export const MICROS: {
     readonly millisecond: 1000n;
     readonly second: 1000000n;
@@ -3673,6 +3773,8 @@ export type NumberInputProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onCommit?: ((value: string) => void) | undefined;
+    readonly start?: string | undefined;
+    readonly onEnter?: (() => void) | undefined;
     readonly onBlur?: (() => void) | undefined;
     readonly onRevert?: (() => void) | undefined;
     readonly dirty?: boolean | undefined;
@@ -3729,6 +3831,7 @@ export type ObjectTreeProps = {
     readonly label: string;
     readonly value: unknown;
     readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+    readonly labelOf?: ((path: ObjectPath) => string | undefined) | undefined;
     readonly onCopy: (copy: ObjectCopy) => void;
     readonly expandDepth?: number | undefined;
     readonly search?: boolean | undefined;
@@ -3881,7 +3984,7 @@ export type PagedPickerState = {
     readonly queued?: boolean | undefined;
 };
 
-// @public
+// @public (undocumented)
 export function PageHeader(input: PageHeaderProps): JSX.Element;
 
 // @public
@@ -3891,7 +3994,9 @@ export type PageHeaderCommand = {
     readonly onSelect: () => void;
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
+    readonly tipReason?: boolean | undefined;
     readonly busy?: boolean | undefined;
+    readonly gone?: boolean | undefined;
     readonly menu?: readonly MenuItem[] | undefined;
 };
 
@@ -3937,6 +4042,7 @@ export type PageHeaderProps = {
         readonly tone?: KindTileTone | undefined;
         readonly visual?: string | undefined;
         readonly type?: string | undefined;
+        readonly marked?: boolean | TilePlate | undefined;
         readonly brand?: string | undefined;
         readonly image?: string | undefined;
     } | undefined;
@@ -3951,6 +4057,7 @@ export type PageHeaderProps = {
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
     } & DataAttributes) | undefined;
     readonly operation?: PageOperation | null | undefined;
+    readonly readAt?: number | undefined;
     readonly stale?: {
         readonly label: string;
         readonly graceMs?: number | undefined;
@@ -3972,6 +4079,25 @@ export type PageLinkTarget = {
     readonly page: string;
     readonly params?: Readonly<Record<string, string>> | undefined;
 };
+
+// @public
+export type PageLiveChoice = {
+    readonly label: string;
+    readonly value: string;
+    readonly options: ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly face: string;
+    }>;
+    readonly onChange: (id: string) => void;
+    readonly onRefresh?: (() => void) | undefined;
+};
+
+// @public
+export function PageLiveProvider(input: {
+    readonly choice: PageLiveChoice | undefined;
+    readonly children?: ReactNode;
+}): JSX.Element;
 
 // @public
 export type PageOperation = {
@@ -3999,6 +4125,7 @@ export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' |
 // @public
 export function PageTileProvider(input: {
     readonly tile: PageHeaderProps['tile'];
+    readonly onVisual?: OnPageVisual | undefined;
     readonly children?: ReactNode;
 }): JSX.Element;
 
@@ -4504,6 +4631,7 @@ export type ResourceGlyphProps = {
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
     readonly decorative?: boolean | undefined;
+    readonly marked?: boolean | TilePlate | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
 
@@ -4650,6 +4778,8 @@ export type SchemaFormItem = {
     readonly label?: string | undefined;
     readonly types?: readonly FormFieldType[] | undefined;
     readonly format?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
     readonly enum?: readonly FormScalar[] | undefined;
     readonly required?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -4665,6 +4795,15 @@ export type SchemaFormItem = {
 };
 
 // @public
+export type SchemaFormLive = {
+    readonly status?: string | undefined;
+    readonly minimum?: number | undefined;
+    readonly maximum?: number | undefined;
+    readonly start?: string | undefined;
+    readonly outside?: string | undefined;
+};
+
+// @public
 export type SchemaFormObject = {
     readonly [member: string]: SchemaFormValue;
 };
@@ -4677,9 +4816,15 @@ export type SchemaFormProps = {
     readonly value: unknown;
     readonly onValueChange: (value: SchemaFormObject) => void;
     readonly errors?: Readonly<Record<string, string>> | undefined;
+    readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+    readonly enterSubmits?: boolean | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
+    readonly unsetLabel?: string | undefined;
+    readonly secretsWithheld?: boolean | undefined;
+    readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
+    readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;
 
 // @public
@@ -4703,6 +4848,7 @@ export function ScopePicker(input: ScopePickerProps): JSX.Element;
 
 // @public (undocumented)
 export type ScopePickerControl = {
+    readonly show: (anchor: HTMLButtonElement) => void;
     readonly triggerProps: {
         readonly 'aria-haspopup': 'listbox';
         readonly 'aria-expanded': boolean;
@@ -4734,10 +4880,16 @@ export type ScopePickerModel = {
     readonly many?: undefined;
     readonly current: string | undefined;
     readonly onChoose: (id: string) => void;
+    readonly action?: {
+        readonly label: string;
+        readonly icon: IconName;
+        readonly onSelect: () => void;
+    } | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
+    readonly action?: undefined;
 });
 
 // @public (undocumented)
@@ -4918,6 +5070,9 @@ export type SensitiveValueProps = {
 } & DataAttributes;
 
 // @public
+export function setEditorAppChords(chords: readonly string[]): void;
+
+// @public
 export function SettingsRow(input: SettingsRowProps): JSX.Element;
 
 // @public
@@ -5063,6 +5218,7 @@ export type SheetProps = {
     readonly size?: SheetSize | undefined;
     readonly icon?: IconName | undefined;
     readonly meta?: string | undefined;
+    readonly actions?: ReactNode;
     readonly footer?: ReactNode;
     readonly describedBy?: string | undefined;
 } & DataAttributes;
@@ -5532,6 +5688,7 @@ export type TextAreaProps = {
     readonly rows?: number | undefined;
     readonly maxBytes?: number | undefined;
     readonly invalid?: boolean | undefined;
+    readonly enterCommits?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
@@ -5806,7 +5963,11 @@ export type ThemeSummary = (typeof THEMES)[number];
 // @public
 export type TileBadge = TileVisual & {
     readonly fallback: IconName;
+    readonly plate?: TilePlate | undefined;
 };
+
+// @public
+export type TilePlate = 'accent' | 'danger';
 
 // @public
 export type TileVisual = {
@@ -5939,6 +6100,7 @@ export type TimelineCadence = {
 
 // @public (undocumented)
 export type TimelineMark = {
+    readonly id?: string | undefined;
     readonly at: number;
     readonly label: string;
     readonly icon?: IconName | undefined;
@@ -5960,7 +6122,8 @@ export type TimelineProps = {
         readonly to: number;
     } | undefined;
     readonly selectedId?: string | undefined;
-    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selectedItem?: string | undefined;
+    readonly onSelect?: ((id: string, item?: string) => void) | undefined;
     readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
     readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
@@ -5983,6 +6146,7 @@ export type TimelineRow = {
 
 // @public (undocumented)
 export type TimelineSpan = {
+    readonly id?: string | undefined;
     readonly from: number;
     readonly to: number;
     readonly label: string;
@@ -6311,6 +6475,9 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
+export function useOpenMenu(): (element: HTMLElement, id: string, key?: string) => void;
+
+// @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
 
 // @public
@@ -6371,6 +6538,7 @@ export type VisualRef = {
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
     readonly fallback?: IconName | undefined;
+    readonly marked?: boolean | undefined;
 };
 
 // @public
@@ -6436,6 +6604,7 @@ export type ZoneToggleProps = {
 
 // Warnings were encountered during analysis:
 //
+// dist/types/src/components/PageHeader/PageHeader.d.ts:158:5 - (ae-forgotten-export) The symbol "OnPageVisual" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
 // dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts

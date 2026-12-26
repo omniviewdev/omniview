@@ -1,4 +1,6 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
+import type { IconName } from '@omniviewdev/kit';
+import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -143,6 +145,8 @@ export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: strin
 export type PluginSource = {
   readonly getSnapshot: () => readonly PluginEntry[];
   readonly subscribe: (listener: () => void) => () => void;
+  /** What an installed plugin is called, whether or not it is on. */
+  readonly nameOf?: ((id: string) => string | undefined) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
@@ -160,7 +164,7 @@ export type PluginChoice = {
 
 /** What a mounted page publishes: the frame its hook answered, and what the host read off its view of the resource it is about (`PageAbout`), which the tab's context says (`TabContext.resourceType`, `resourceKey`). */
 /** What a page published of itself. `list` is where the part of the path before the page's own name leads. */
-export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined };
+export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined; /** The visual that the header of the page names (`RouteTile`): the tab of a page that the plugin draws whole has it. */ readonly drawn?: string | undefined };
 
 export type ContributionsDeps = {
   readonly plugins: PluginSource;
@@ -177,10 +181,20 @@ export type ContributionsDeps = {
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
 };
 
+/** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
+export const iconOfPage = (contribution: ContributionV1, page: string): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box';
+
 /** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
 function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {
   for (const node of nodes) {
-    const found = node.children === undefined ? (node.id === page ? node : undefined) : openerOf(node.children, page);
+    let found: SidebarNodeV1 | undefined;
+    if (node.children === undefined) {
+      const opens = readTarget(node);
+      found = 'target' in opens && opens.target.kind === 'page' && opens.target.page === page ? node : undefined;
+    } else {
+      found = openerOf(node.children, page);
+    }
+
     if (found !== undefined) {
       return found;
     }
@@ -257,11 +271,12 @@ export function describeOverview(pluginName: string, route: Route, definition: O
  * What a custom page's route says about its tab (KL2): the page's title and glyph, the path `Plugin › connection › title` (the plugin and the title alone for a page read in no connection, and the plugin alone when the page is called as the plugin is), the scope for a page of a
  * connection, and the connection's name as the qualifier that tells two of its tabs apart. The Body draws the whole page, so the face is the definition's, the plugin's and the connection's NAME alone, the same before the Body has run (a tab restored in the background) and after it. A page
  * read in no connection has no scope, whatever its route carries: the lane never claims a connection for it. One that declares its `subject` (LH8) is about a connection of its plugin, and `connectionName` is that connection's name: said in the path and the qualifier as a page's own connection is, and in no scope.
- * One that declares the object it is about (`definition`) is described as a detail page is.
+ * One that declares the object it is about (`definition`) is described as a detail page is. Its subject is the visual its header names (`visual`, once the Body has drawn it) over the page's glyph.
  */
-export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string): Description {
+export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string, visual?: string): Description {
   if (page.definition !== undefined) {
-    return describeDetail(pluginName, route, page.definition, connectionName);
+    const { connection: _unread, ...params } = route.params;
+    return describeDetail(pluginName, page.scope === 'plugin' ? { ...route, params } : route, page.definition, connectionName, visual);
   }
 
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
@@ -269,6 +284,7 @@ export function describeCustom(pluginName: string, route: Route, page: CustomPag
   return {
     title: page.title,
     icon: page.icon,
+    ...(visual === undefined ? {} : { subject: { visual, type: undefined, fallback: page.icon } }),
     pluginName,
     path: [pluginName, ...(named === undefined ? [] : [named]), ...(page.title.trim().toLowerCase() === pluginName.trim().toLowerCase() ? [] : [page.title])],
     scope: connection === undefined ? undefined : { id: connection, label: named ?? '' },
@@ -357,7 +373,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         const key = found.scope === 'plugin' && typeof found.subject === 'string' ? route.params[found.subject] : undefined;
         const about = typeof key === 'string' ? names.named(route.plugin, key) : undefined;
         const face = {
-          ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name),
+          ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name, frame?.drawn),
           context: tabContextOf({
             entry, connection: found.scope === 'plugin' ? undefined : connection, connectionName: name,
             ...(found.definition === undefined ? {} : { resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) } }),

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/app.fixture';
 import { openSettingsWindow, openSettingsCategory, saveSettings, settingRow, chooseSetting } from '../fixtures/helpers';
-import { callBinding, hostSettingsValues, mockBindings, Service } from '../fixtures/wails';
+import { hostSettingsValues } from '../fixtures/wails';
 
 async function storedValue(page: Page, id: string): Promise<unknown> {
   return (await hostSettingsValues(page.request))[id];
@@ -18,7 +18,7 @@ test.describe('Settings', () => {
   });
 
   test('saves a text setting to the backend and shows it after a reload', async ({ appPage }) => {
-    const settings = await openSettingsCategory(appPage, 'Developer Settings');
+    const settings = await openSettingsCategory(appPage, 'Advanced');
     const input = settingRow(settings, 'developer.registry_url').getByRole('textbox');
     await input.fill('https://registry.e2e.test');
     await saveSettings(settings);
@@ -26,7 +26,7 @@ test.describe('Settings', () => {
     expect(await storedValue(settings, 'developer.registry_url')).toBe('https://registry.e2e.test');
 
     await settings.reload();
-    await settings.getByRole('option', { name: 'Developer Settings', exact: true }).click();
+    await settings.getByRole('option', { name: 'Advanced', exact: true }).click();
     await expect(settingRow(settings, 'developer.registry_url').getByRole('textbox'))
       .toHaveValue('https://registry.e2e.test');
   });
@@ -76,7 +76,7 @@ test.describe('Settings', () => {
       throw new Error('Stored developer.gopath must be a string');
     }
 
-    const settings = await openSettingsCategory(appPage, 'Developer Settings');
+    const settings = await openSettingsCategory(appPage, 'Advanced');
 
     const input = settingRow(settings, 'developer.gopath').getByRole('textbox');
     await input.fill('/tmp/e2e-discarded');
@@ -95,52 +95,11 @@ test.describe('Settings', () => {
     await expect(settingRow(settings, 'terminal.fontSize')).toBeHidden();
   });
 
-  test('saves a log shipping mode and independent telemetry endpoints', async ({ appPage }) => {
-    const settings = await openSettingsCategory(appPage, 'Telemetry');
-    await chooseSetting(settings, 'telemetry.logs_format', 'Loki');
-    await settingRow(settings, 'telemetry.endpoint_otlp').getByRole('textbox').fill('https://traces.example.test/v1/traces');
-    await settingRow(settings, 'telemetry.endpoint_otlp_logs').getByRole('textbox').fill('https://logs.example.test/otlp/v1/logs');
-    await settingRow(settings, 'telemetry.endpoint_loki').getByRole('textbox').fill('https://loki.example.test/loki/api/v1/push');
+  test('saves your own telemetry endpoint', async ({ appPage }) => {
+    const settings = await openSettingsCategory(appPage, 'Privacy & Diagnostics');
+    await settingRow(settings, 'telemetry.endpoint').getByRole('textbox').fill('collector.example.test:4318');
     await saveSettings(settings);
 
-    expect(await storedValue(settings, 'telemetry.logs_format')).toBe('loki');
-    expect(await storedValue(settings, 'telemetry.endpoint_otlp')).toBe('https://traces.example.test/v1/traces');
-    expect(await storedValue(settings, 'telemetry.endpoint_otlp_logs')).toBe('https://logs.example.test/otlp/v1/logs');
-    expect(await storedValue(settings, 'telemetry.endpoint_loki')).toBe('https://loki.example.test/loki/api/v1/push');
-
-    await chooseSetting(settings, 'telemetry.logs_format', 'OpenTelemetry (OTLP)');
-    await saveSettings(settings);
-    expect(await storedValue(settings, 'telemetry.logs_format')).toBe('otlp');
-    expect(await storedValue(settings, 'telemetry.endpoint_loki')).toBe('https://loki.example.test/loki/api/v1/push');
-  });
-
-  test('shows telemetry connection settings without a development plugin', async ({ page }) => {
-    await page.goto('/');
-    const plugins = await callBinding<Array<Record<string, unknown>>>(page.request, Service.plugins, 'ListPlugins');
-    const settings = await openSettingsWindow(page, undefined, async (settingsPage) => {
-      await mockBindings(settingsPage, Service.plugins, {
-        ListPlugins: plugins.map((plugin) => ({ ...plugin, devMode: false })),
-      });
-    });
-    await settings.getByRole('option', { name: 'Telemetry', exact: true }).click();
-    await expect(settingRow(settings, 'telemetry.enabled')).toBeVisible();
-    for (const id of ['endpoint_otlp', 'endpoint_pyroscope', 'auth_header', 'auth_value']) {
-      await expect(settingRow(settings, `telemetry.${id}`)).toBeVisible();
-    }
-  });
-
-  test('shows telemetry connection settings with a development plugin', async ({ page }) => {
-    await page.goto('/');
-    const plugins = await callBinding<Array<Record<string, unknown>>>(page.request, Service.plugins, 'ListPlugins');
-    expect(plugins.some((plugin) => plugin.id === 'workspace-probe')).toBe(true);
-    const settings = await openSettingsWindow(page, undefined, async (settingsPage) => {
-      await mockBindings(settingsPage, Service.plugins, {
-        ListPlugins: plugins.map((plugin) => ({ ...plugin, devMode: plugin.id === 'workspace-probe' })),
-      });
-    });
-    await settings.getByRole('option', { name: 'Telemetry', exact: true }).click();
-    for (const id of ['endpoint_otlp', 'endpoint_pyroscope', 'auth_header', 'auth_value']) {
-      await expect(settingRow(settings, `telemetry.${id}`)).toBeVisible();
-    }
+    expect(await storedValue(settings, 'telemetry.endpoint')).toBe('collector.example.test:4318');
   });
 });

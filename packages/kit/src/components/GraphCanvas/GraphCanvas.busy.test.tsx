@@ -182,7 +182,7 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
     const reports = new Set<() => void>();
     vi.stubGlobal('ResizeObserver', function ResizeObserver(report: () => void) {
       reports.add(report);
-      return { observe: () => undefined, disconnect: () => reports.delete(report) };
+      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => reports.delete(report) };
     });
     render(<GraphCanvas {...props(['hub', 'a'])} />);
     page.never = true;

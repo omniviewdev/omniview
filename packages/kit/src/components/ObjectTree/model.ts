@@ -160,7 +160,8 @@ type Read = { readonly kind: ObjectKind; readonly text: string; readonly source?
 const CIRCULAR: Read = { kind: 'circular', text: '[circular]' };
 const ACCESSOR: Read = { kind: 'accessor', text: '[accessor]' };
 const UNREADABLE: Read = { kind: 'unreadable', text: '[unreadable]' };
-const MARKS: Partial<Record<ObjectKind, true>> = { circular: true, accessor: true, unreadable: true, more: true };
+// A concealed value is a mark too: a spent text budget does not turn its mask into another kind.
+const MARKS: Partial<Record<ObjectKind, true>> = { circular: true, accessor: true, unreadable: true, more: true, concealed: true };
 
 // The built-ins admission calls, taken when the module loads: a value cannot replace them for itself.
 const TYPED_PROTOTYPE = Reflect.getPrototypeOf(Uint8Array.prototype) ?? Uint8Array.prototype;
@@ -723,10 +724,12 @@ export type View = {
   readonly cells: WeakMap<ObjectEntry, ReadonlyArray<ObjectEntry | undefined>>;
   readonly rest: WeakMap<ObjectEntry, readonly ObjectEntry[]>;
   readonly labels: WeakMap<ObjectEntry, string>;
+  /** The words the caller says a member by. */
+  readonly words: ((path: ObjectPath) => string | undefined) | undefined;
 };
 
-export function viewOf(describe: Describe, label: string): View {
-  return { describe, label, fields: new WeakMap(), columns: new WeakMap(), cells: new WeakMap(), rest: new WeakMap(), labels: new WeakMap() };
+export function viewOf(describe: Describe, label: string, words?: View['words']): View {
+  return { describe, label, words, fields: new WeakMap(), columns: new WeakMap(), cells: new WeakMap(), rest: new WeakMap(), labels: new WeakMap() };
 }
 
 /** What the field model says of an entry's path, asked once. A `more` mark has no field. */
@@ -845,7 +848,7 @@ export function labelOf(view: View, entry: ObjectEntry): string {
   if (entry.parent === undefined) {
     label = lineText(view.label, KEY_AT);
   } else if (typeof entry.segment === 'string') {
-    label = lineText(entry.segment, KEY_AT);
+    label = lineText(view.words?.(pathOf(entry)) ?? entry.segment, KEY_AT);
   } else if (typeof entry.segment === 'number') {
     const listed = tableOf(view, entry) === undefined
       ? []
@@ -886,14 +889,14 @@ const NOTHING: ReadonlySet<string> = new Set();
  * The hits of a query in a snapshot: a member name, or the whole text of a leaf (a cell of a table row is a member, so a column's name and a cell's value hit).
  * One pass over the entries admission made, asking the matcher at most twice for each: bounded by the node budget, whatever the value was.
  */
-export function searchOf(snapshot: Snapshot, matcher: Matcher): Found {
+export function searchOf(snapshot: Snapshot, matcher: Matcher, view?: View): Found {
   const shown = new Set<string>();
   const opened = new Set<string>();
   const whole = new Set<string>();
   let hits = 0;
   for (const entry of snapshot.entries) {
     const group = isGroup(entry);
-    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (!group && matcher.test(entry.text));
+    const self = (typeof entry.segment === 'string' && matcher.test(entry.segment)) || (view?.words !== undefined && entry.parent !== undefined && matcher.test(labelOf(view, entry))) || (!group && matcher.test(entry.text));
     if (!self) {
       continue;
     }

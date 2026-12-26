@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -783,11 +784,51 @@ func sourceJSONSize(value any) (int, error) {
 	return int(encoded) - 1, nil // Encode appends one newline.
 }
 
+// sourceCovers is what a delivery covers of each record: the fields its reader draws, by the places of the type.
+type sourceCovers struct {
+	fields [][]string
+	places resourcecatalog.WriteOnly
+}
+
+// of lists what is to be covered of a record, judged by the whole of it: what names a value secret may lie beside it and be
+// drawn by no column. A nil receiver covers nothing, and reads nothing.
+func (c *sourceCovers) of(member sourceMember) ([][]string, error) {
+	if c == nil {
+		return nil, nil
+	}
+	whole, err := decodeSourceBody(member, nil)
+	if err != nil {
+		return nil, err
+	}
+	return coveredFields(whole, c.fields, c.places), nil
+}
+
+// coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
+// read has every text of it covered: what the host has not judged is not shown.
+func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
+	if !item.projection.Conceal {
+		return nil
+	}
+	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
+	if !known {
+		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
+	}
+	covers := &sourceCovers{fields: make([][]string, 0, len(item.projection.Fields)), places: places}
+	for _, pointer := range item.projection.Fields {
+		steps := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+		for i := range steps {
+			steps[i] = strings.ReplaceAll(strings.ReplaceAll(steps[i], "~1", "/"), "~0", "~")
+		}
+		covers.fields = append(covers.fields, steps)
+	}
+	return covers
+}
+
 // Only the delivery worker materializes bodies. Captured immutable handles and
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (viewdata.Event, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner, targetID string) (viewdata.Event, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.CopyCoverage()
@@ -800,11 +841,18 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	if h := item.members[0].header; h != nil && h.memberRevision != "" {
 		event.MemberRevisions = make([]string, len(item.members))
 	}
+	covers := item.coversOf(ctrl, pluginID)
 	for i, member := range item.members {
+		// The whole body is let go before the cut one is made.
+		secret, err := covers.of(member)
+		if err != nil {
+			return event, err
+		}
 		record, err := materializeSourceRecord(member, item.fields)
 		if err != nil {
 			return event, err
 		}
+		covered := leaveOut(&record.Body, secret)
 		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
 			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
@@ -813,6 +861,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 			return event, err
 		}
 		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		row.Covered = covered
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -1656,7 +1705,7 @@ func (v *sourceView) emitLoop() {
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				event, err := item.materialize(v.ctrl, v.owner, targetID)
+				event, err := item.materialize(v.ctrl, v.session.pluginID, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
 				} else {

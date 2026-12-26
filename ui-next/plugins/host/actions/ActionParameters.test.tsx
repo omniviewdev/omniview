@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
@@ -32,7 +32,9 @@ function mount(schema: Schema, validate?: (action: ActionItemV1, input: Value) =
   return { onSubmit, onCancel, ...view };
 }
 
-const text = (name: string | RegExp, value: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.change(scope.getByRole('textbox', { name }), { target: { value } });
+/** A field to type in: a text, or a whole number with its steppers. */
+const typed = (name: string | RegExp, scope: Pick<typeof screen, 'queryByRole' | 'getByRole'> = screen) => scope.queryByRole('textbox', { name }) ?? scope.getByRole('spinbutton', { name });
+const text = (name: string | RegExp, value: string, scope: Pick<typeof screen, 'queryByRole' | 'getByRole'> = screen) => fireEvent.change(typed(name, scope), { target: { value } });
 const select = (root: HTMLElement, name: string, option: string) => {
   const field = within(root).getByRole('combobox', { name });
   const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
@@ -68,8 +70,8 @@ it('prefills the current revision as read-only without binding a nested field of
   render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={() => undefined} />);
 
   expect(screen.getByDisplayValue(revision, { trim: false, collapseWhitespace: false })).toHaveAttribute('readonly');
-  expect(within(screen.getByRole('group', { name: /options/ })).getByRole('textbox', { name: 'expectedSourceRevision' })).toHaveFocus();
-  text('expectedSourceRevision', 'typed', within(screen.getByRole('group', { name: /options/ })));
+  expect(within(screen.getByRole('group', { name: /Options/ })).getByRole('textbox', { name: 'Expected source revision' })).toHaveFocus();
+  text('Expected source revision', 'typed', within(screen.getByRole('group', { name: /Options/ })));
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     expectedSourceRevision: { kind: 'string', value: revision },
@@ -91,16 +93,16 @@ it('submits nested tagged input with exact signed and unsigned bounds, false and
     },
   });
   const dialog = screen.getByRole('dialog');
-  text(/^low/, '-9223372036854775808');
-  text(/^high/, '18446744073709551614');
-  select(dialog, 'enabled', 'false');
-  select(dialog, 'mode', '(empty)');
+  text(/^Low/, '-9223372036854775808');
+  text(/^High/, '18446744073709551614');
+  fireEvent.click(within(within(dialog).getByRole('radiogroup', { name: 'Enabled' })).getByRole('radio', { name: 'Off' }));
+  select(dialog, 'Mode', '(empty)');
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox', { name: /^high/ })).toHaveAccessibleDescription(/minimum/);
-  expect(screen.getByRole('textbox', { name: /^high/ })).toHaveFocus();
-  text(/^high/, '18446744073709551615');
-  fireEvent.keyDown(screen.getByRole('textbox', { name: /^high/ }), { key: 'Enter' });
+  expect(typed(/^High/)).toHaveAccessibleDescription(/minimum/);
+  expect(typed(/^High/)).toHaveFocus();
+  text(/^High/, '18446744073709551615');
+  fireEvent.keyDown(typed(/^High/), { key: 'Enter' });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     bounds: { kind: 'map', value: {
       low: { kind: 'int64', value: '-9223372036854775808' }, high: { kind: 'uint64', value: '18446744073709551615' },
@@ -115,17 +117,17 @@ it('reports nonfinite values and checks decimal bounds against the transmitted d
       ratio: { type: 'number', maximum: '0.1' }, note: { type: 'string', minLength: '2' },
     },
   });
-  text(/^ratio/, '1e309');
-  text(/^note/, '🧩');
+  text(/^Ratio/, '1e309');
+  text(/^Note/, '🧩');
   click('Test input');
-  expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/finite/);
-  expect(screen.getByRole('textbox', { name: /^note/ })).toHaveAccessibleDescription(/2 characters/);
-  text(/^ratio/, '0.1');
-  text(/^note/, '🧩a');
+  expect(screen.getByRole('textbox', { name: /^Ratio/ })).toHaveAccessibleDescription(/finite/);
+  expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveAccessibleDescription(/2 characters/);
+  text(/^Ratio/, '0.1');
+  text(/^Note/, '🧩a');
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/maximum/);
-  text(/^ratio/, '0.0625');
+  expect(screen.getByRole('textbox', { name: /^Ratio/ })).toHaveAccessibleDescription(/maximum/);
+  text(/^Ratio/, '0.0625');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     ratio: { kind: 'double', value: 0.0625 }, note: { kind: 'string', value: '🧩a' },
@@ -134,18 +136,18 @@ it('reports nonfinite values and checks decimal bounds against the transmitted d
 
 it('takes an integer only as an integer literal, sent as an exact integer and never as a double', () => {
   const { onSubmit } = mount({ type: 'object', properties: { revision: { type: 'integer', minimum: '0' } } });
-  text(/^revision/, '18446744073709551616');
+  text(/^Revision/, '18446744073709551616');
   click('Test input');
-  expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/64-bit range/);
+  expect(typed(/^Revision/)).toHaveAccessibleDescription(/64-bit range/);
   // A Helm rollback reads only an int64: `2e0` would reach it as a double and pick revision zero.
   for (const written of ['2e0', '1.5', '2.0', '1e24', '1.00010e2']) {
-    text(/^revision/, written);
+    text(/^Revision/, written);
     click('Test input');
-    expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/whole number/);
+    expect(typed(/^Revision/)).toHaveAccessibleDescription(/whole number/);
     expect(onSubmit).not.toHaveBeenCalled();
   }
 
-  text(/^revision/, '2');
+  text(/^Revision/, '2');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { revision: { kind: 'int64', value: '2' } } });
 });
@@ -153,22 +155,22 @@ it('takes an integer only as an integer literal, sent as an exact integer and ne
 it('refuses a decimal or an exponent that a double cannot keep, rather than rounding it', () => {
   const { onSubmit } = mount({ type: 'object', properties: { ratio: { type: 'number' } } });
   for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001']) {
-    text(/^ratio/, lossy);
+    text(/^Ratio/, lossy);
     click('Test input');
-    expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/cannot be sent exactly/);
+    expect(screen.getByRole('textbox', { name: /^Ratio/ })).toHaveAccessibleDescription(/cannot be sent exactly/);
     expect(onSubmit).not.toHaveBeenCalled();
   }
 
-  text(/^ratio/, '0.1');
+  text(/^Ratio/, '0.1');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { ratio: { kind: 'double', value: 0.1 } } });
 });
 
 it('gives enum values that would read alike labels that do not', () => {
   const { onSubmit } = mount({ type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty)'] } } });
-  const options = within(screen.getByRole('combobox', { name: /^mode/ })).getAllByRole('option').map((option) => option.textContent);
+  const options = within(screen.getByRole('combobox', { name: /^Mode/ })).getAllByRole('option').map((option) => option.textContent);
   expect(options).toEqual(['""', '"(empty)"']);
-  select(screen.getByRole('dialog'), 'mode', '"(empty)"');
+  select(screen.getByRole('dialog'), 'Mode', '"(empty)"');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value: '(empty)' } } });
 });
@@ -178,7 +180,7 @@ it('sends a pasted command of several lines exactly as it was typed', () => {
     type: 'object', additionalProperties: false, required: ['command'], properties: { command: { type: 'array', items: { type: 'string' } } },
   });
   const pasted = 'set -e\ntool list items  -A\n\techo "done"';
-  click('Add command');
+  click('Add Command');
   text('Item 1', pasted);
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { command: { kind: 'list', value: [{ kind: 'string', value: pasted }] } } });
@@ -190,16 +192,16 @@ it('enters the free-form members of an open object, such as Helm values or a deb
       name: { type: 'string' }, values: { type: 'object', description: 'Override values' }, env: { type: 'object' },
     },
   });
-  text('name', 'web');
-  click('Add values member');
-  text('values member 1 name', 'replicaCount');
-  text('values member 1 value', '3');
-  click('Add values member');
-  text('values member 2 name', 'image');
-  text('values member 2 value', '{"tag": "1.2", "pull": null, "ratio": 0.5}');
-  click('Add env member');
-  text('env member 1 name', 'HOME');
-  text('env member 1 value', '"/root"');
+  text('Name', 'web');
+  click('Add Values member');
+  text('Values member 1 name', 'replicaCount');
+  text('Values member 1 value', '3');
+  click('Add Values member');
+  text('Values member 2 name', 'image');
+  text('Values member 2 value', '{"tag": "1.2", "pull": null, "ratio": 0.5}');
+  click('Add Env member');
+  text('Env member 1 name', 'HOME');
+  text('Env member 1 value', '"/root"');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     name: { kind: 'string', value: 'web' },
@@ -217,12 +219,12 @@ it('sends an explicit empty string, and the elements of a list that names no ele
       resourceVersion: { type: 'string' }, group: { type: 'string' }, groups: { type: 'array' }, filters: { type: 'array' },
     },
   });
-  text('resourceVersion', '7');
-  text('group', 'apps');
-  text('group', '');
-  click('Add groups');
+  text('Resource version', '7');
+  text('Group', 'apps');
+  text('Group', '');
+  click('Add Groups');
   text('Item 1', '""');
-  click('Add groups');
+  click('Add Groups');
   text(/Item 2/, '"apps"');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
@@ -236,8 +238,8 @@ it('leaves out an optional list that was added to and emptied again, as if nobod
   const { onSubmit } = mount({
     type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' }, command: { type: 'array', items: { type: 'string' } } },
   });
-  text('name', 'debugger');
-  click('Add command');
+  text('Name', 'debugger');
+  click('Add Command');
   click('Remove Item 1');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { name: { kind: 'string', value: 'debugger' } } });
@@ -247,7 +249,7 @@ it.each([['(empty)', ''], ['(empty string)', '(empty string)']])('distinguishes 
   const { onSubmit } = mount({
     type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty string)'] } },
   });
-  select(screen.getByRole('dialog'), 'mode', option);
+  select(screen.getByRole('dialog'), 'Mode', option);
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value } } });
 });
@@ -258,11 +260,11 @@ it('keeps array values in order and distinguishes removing an optional field fro
       items: { type: 'array', items: { type: 'integer' } }, note: { type: 'string' }, removed: { type: 'string' },
     },
   });
-  text('note', 'kept');
-  text('removed', 'not sent');
-  click('Unset removed');
-  click('Add items');
-  click('Add items');
+  text('Note', 'kept');
+  text('Removed', 'not sent');
+  click('Unset Removed');
+  click('Add Items');
+  click('Add Items');
   text('Item 1', '37');
   text('Item 2', '42');
   click('Remove Item 1');
@@ -287,11 +289,11 @@ it('sends an empty list for a required list nobody added to, and an empty object
 
 it('takes a required name the schema does not describe as any JSON value, and asks for it', () => {
   const { onSubmit } = mount({ type: 'object', required: ['unconstrained'], properties: { declared: { type: 'string' } } });
-  text('declared', 'declared');
+  text('Declared', 'declared');
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox', { name: /^unconstrained/ })).toHaveAccessibleDescription(/Required/);
-  text(/^unconstrained/, '[1, "two"]');
+  expect(screen.getByRole('textbox', { name: /^Unconstrained/ })).toHaveAccessibleDescription(/Required/);
+  text(/^Unconstrained/, '[1, "two"]');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     declared: { kind: 'string', value: 'declared' },
@@ -313,7 +315,7 @@ it('keeps the form open when tagged nesting exceeds the actual unary envelope de
       lane: 'unary', request: { route: ref.target.route, action: ref.action, expectedDescriptor: { ...descriptor, paramsSchema: undefined }, input },
     }); 
   });
-  click('Add node');
+  click('Add Node');
   text('Item 1', 'keep my draft');
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
@@ -338,12 +340,12 @@ it('keeps a shared draft open when a bulk envelope exceeds the actual UTF-8 byte
     });
   });
   const draft = 'é'.repeat(340_000);
-  text(/^note/, draft);
+  text(/^Note/, draft);
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent(/action request limit/i);
-  expect(screen.getByRole('textbox', { name: /^note/ })).toHaveValue(draft);
-  text(/^note/, 'short');
+  expect(screen.getByRole('textbox', { name: /^Note/ })).toHaveValue(draft);
+  text(/^Note/, 'short');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledOnce();
 });
@@ -351,22 +353,22 @@ it('keeps a shared draft open when a bulk envelope exceeds the actual UTF-8 byte
 it('cancels through the dialog without submitting or keeping the prior draft', () => {
   const schema: Schema = { type: 'object', required: ['token'], properties: { token: { type: 'string' } } };
   const { onCancel, onSubmit, unmount } = mount(schema);
-  text(/^token/, 'private draft');
+  text(/^Token/, 'private draft');
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
   expect(onCancel).toHaveBeenCalledOnce();
   expect(onSubmit).not.toHaveBeenCalled();
   unmount();
   mount(schema);
-  expect(screen.getByRole('textbox', { name: /^token/ })).toHaveValue('');
+  expect(screen.getByRole('textbox', { name: /^Token/ })).toHaveValue('');
 });
 
-it('sends what the form holds when Ctrl+Enter is pressed in a text field of several lines, as the command does', () => {
+it('sends what the form holds when Enter is pressed in a parameter\'s text field, as the command does, and breaks the line with Shift', () => {
   const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
-  const field = screen.getByRole('textbox', { name: /^reason/ });
+  const field = screen.getByRole('textbox', { name: /^Reason/ });
   fireEvent.change(field, { target: { value: 'Rotate certificates' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
   expect(onSubmit).not.toHaveBeenCalled();
-  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(field, { key: 'Enter' });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } });
 });
 
@@ -374,8 +376,8 @@ it('holds a required field back with a sentence on the field and puts the focus 
   const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox', { name: /^reason/ })).toHaveAccessibleDescription(/Required/);
-  expect(screen.getByRole('textbox', { name: /^reason/ })).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: /^Reason/ })).toHaveAccessibleDescription(/Required/);
+  expect(screen.getByRole('textbox', { name: /^Reason/ })).toHaveFocus();
 });
 
 it('sends nothing, and offers no command that does, when the schema cannot be drawn as a form', () => {
@@ -397,7 +399,7 @@ it('draws what a plugin wrote as visible escapes, never as the characters', () =
 
 it('says an action takes nothing to enter when no field of its schema is one a person can fill', () => {
   const { onSubmit } = mount({ type: 'object', additionalProperties: false });
-  expect(screen.getByText('This action has no parameters.')).toBeVisible();
+  expect(screen.queryByText('This action has no parameters.')).toBeNull();
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {} });
 });
@@ -406,10 +408,10 @@ it('keeps what was typed readable and the command off while the action cannot be
   const action = item({ type: 'object', properties: { key: { type: 'string' } } });
   const onSubmit = vi.fn();
   const view = render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={vi.fn()} />);
-  text('key', 'team');
+  text('Key', 'team');
   view.rerender(<ActionParameters item={action} blocked="This action is no longer offered for this resource." onSubmit={onSubmit} onCancel={vi.fn()} />);
   expect(screen.getByRole('alert')).toHaveTextContent('This action is no longer offered for this resource.');
-  expect(screen.getByRole('textbox', { name: 'key' })).toHaveValue('team');
+  expect(screen.getByRole('textbox', { name: 'Key' })).toHaveValue('team');
   click('Test input');
   expect(onSubmit).not.toHaveBeenCalled();
 });
@@ -417,7 +419,7 @@ it('keeps what was typed readable and the command off while the action cannot be
 it('tells of every edit, so that a submit which waits is dropped', () => {
   const onEdit = vi.fn();
   render(<ActionParameters item={item({ type: 'object', properties: { key: { type: 'string' } } })} onEdit={onEdit} onSubmit={vi.fn()} onCancel={vi.fn()} />);
-  text('key', 'team');
+  text('Key', 'team');
   expect(onEdit).toHaveBeenCalledOnce();
 });
 
@@ -429,11 +431,11 @@ it('says that the resource changed when the bound revision moves under an open f
   const at = (expectedSourceRevision: string): ActionItemV1 => ({ ...action, descriptor: { ...action.descriptor, scope: 'instance' }, expectedSourceRevision });
   const onSubmit = vi.fn();
   const view = render(<ActionParameters item={at('1')} onSubmit={onSubmit} onCancel={vi.fn()} />);
-  text('chart', 'nginx');
+  text('Chart', 'nginx');
   expect(screen.queryByText('This resource changed after the form opened. Check what you typed.')).toBeNull();
   view.rerender(<ActionParameters item={at('2')} onSubmit={onSubmit} onCancel={vi.fn()} />);
   expect(screen.getByText('This resource changed after the form opened. Check what you typed.')).toBeVisible();
-  expect(screen.getByRole('textbox', { name: /^expectedSourceRevision/ })).toHaveValue('2');
+  expect(screen.getByRole('textbox', { name: /^Expected source revision/ })).toHaveValue('2');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledWith({ kind: 'map', value: { chart: { kind: 'string', value: 'nginx' }, expectedSourceRevision: { kind: 'string', value: '2' } } });
 });
@@ -460,6 +462,28 @@ it('says how many objects a batch runs on, and the name of none of them', () => 
   expect(screen.getByRole('dialog', { name: 'Resize: 3 resources' })).toBeVisible();
 });
 
+it('says keys as words, draws a whole number with steppers and a yes-or-no as its answers, and sends nothing that was not touched', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false,
+    properties: { gracePeriodSeconds: { type: 'integer', minimum: '-1' }, ignoreDaemonSets: { type: 'boolean' }, 'app.example/note': { type: 'string' } },
+  });
+  expect(screen.getByRole('spinbutton', { name: 'Grace period seconds' })).toHaveAttribute('placeholder', 'Default');
+  expect(screen.getByRole('button', { name: 'Increase Grace period seconds' })).toBeVisible();
+  expect(within(screen.getByRole('radiogroup', { name: 'Ignore daemon sets' })).getByRole('radio', { name: 'Default' })).toBeChecked();
+  expect(screen.getByRole('textbox', { name: 'app.example/note' })).toHaveAttribute('placeholder', 'Default');
+  expect(screen.queryByText('Not set')).toBeNull();
+  click('Test input');
+  expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: {} });
+  // A step invents no start: from "Default" it would have sent 0, or the minimum, which nobody asked for.
+  for (const name of ['Increase Grace period seconds', 'Decrease Grace period seconds']) {
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+
+  click('Test input');
+  expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: {} });
+});
+
 it.each([
   ['Cancel', 'Cancel web'],
   [' preview ', 'preview web'],
@@ -481,4 +505,174 @@ it('reads where the action runs as part of the description of the form', () => {
   const action = item({ type: 'object', properties: { note: { type: 'string' } } });
   render(<QueryClientProvider client={new QueryClient()}><ActionParameters item={{ ...action, ref: { ...action.ref, target: { pluginID: 'test', route: { connection: 'c-1' } } } }} names={names} onSubmit={vi.fn()} onCancel={vi.fn()} /></QueryClientProvider>);
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
+});
+
+it('names the button "Run Cancel" where an action labelled Cancel has no object to be named with', () => {
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  render(<ActionParameters item={{ ...action, descriptor: { ...action.descriptor, label: 'Cancel' } }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Run Cancel' })).toBeVisible();
+  expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+});
+
+const standing = (replicas: string, most = '8'): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {
+  replicas: { kind: 'map', value: {
+    current: { kind: 'int64', value: replicas }, minimum: { kind: 'int64', value: '2' }, maximum: { kind: 'int64', value: most },
+    unit: { kind: 'string', value: 'replicas' }, setBy: { kind: 'string', value: 'web-hpa' },
+  } },
+  grace: { kind: 'map', value: { current: { kind: 'int64', value: '30' } } },
+} } } });
+const counts = () => item({
+  type: 'object', additionalProperties: false, required: ['replicas'],
+  properties: { replicas: { type: 'integer', minimum: '0' }, grace: { type: 'integer', minimum: '0' } },
+});
+
+it('shows what stands now, sends the required field with it and leaves an optional one empty', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('3'));
+  const onSubmit = vi.fn();
+  const view = render(<ActionParameters item={counts()} state={{ version: '1', read }} onSubmit={onSubmit} onCancel={() => undefined} />);
+  expect(await screen.findByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  expect(typed('Grace')).toHaveProperty('value', '');
+  expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).max).toBe('8');
+  click('Test input');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } });
+  view.unmount();
+  expect(read.mock.calls[0]?.[0].aborted).toBe(true);
+});
+
+// The object was changed by somebody else meanwhile: the person's number stays in the field, and what stands is said beside it.
+it('keeps the number of a form opened anew, and says the one that stands now', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('9', '12'));
+  render(<ActionParameters item={counts()} typed={{ replicas: '5' }} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  expect(await screen.findByText(/Now 9 replicas/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '5');
+});
+
+it('gets a state from an object that changes faster than the read answers, one read at a time, and calls nothing current that is older than the object', async () => {
+  const answers = [Promise.withResolvers<Value>(), Promise.withResolvers<Value>(), Promise.withResolvers<Value>()];
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>();
+  for (const answer of answers) {
+    read.mockReturnValueOnce(answer.promise);
+  }
+
+  const action = counts();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const answer = async (at: number, value: Value) => {
+    await act(async () => {
+      answers[at]?.resolve(value);
+    });
+  };
+
+  const view = render(form('1'));
+  view.rerender(form('2'));
+  // The read in flight is left to answer: a change is not a reason to lose it.
+  expect(read).toHaveBeenCalledTimes(1);
+  await answer(0, standing('3'));
+  expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  expect(screen.queryByText(/Now 3/)).toBeNull();
+  expect(typed('Replicas')).toHaveProperty('value', '');
+  expect(read).toHaveBeenCalledTimes(2);
+  view.rerender(form('3'));
+  await answer(1, standing('4'));
+  expect(screen.getByText(/4 replicas when read/)).toBeDefined();
+  expect(read).toHaveBeenCalledTimes(3);
+  await answer(2, standing('5'));
+  expect(screen.getByText(/Now 5 replicas/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '5');
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('keeps the last answer when a later read fails, says when a number is outside the bounds, and calls nothing current once nothing can be sent', async () => {
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockRejectedValue(new Error('gone'));
+  const action = counts();
+  const form = (version: string, blocked?: string) => <ActionParameters item={action} state={{ version, read }} blocked={blocked} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  await act(async () => {
+    view.rerender(form('2'));
+  });
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+  expect(screen.getByText(/3 replicas when read · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  // What the host knows, and nothing of what will follow: at 0 an autoscaler may well stand still.
+  for (const outside of ['20', '1', '0']) {
+    text('Replicas', outside);
+    expect(screen.getByText(/3 replicas when read · Outside 2 to 8, set by web-hpa/)).toBeDefined();
+  }
+
+  view.rerender(form('2', 'This resource was deleted.'));
+  expect(screen.queryByText(/replicas/)).toBeNull();
+});
+
+it('calls nothing current from the moment the object moves on, and keeps the last answer when a later one cannot be read', async () => {
+  const later = Promise.withResolvers<Value>();
+  const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(standing('3')).mockReturnValue(later.promise);
+  const action = counts();
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read }} onSubmit={() => undefined} onCancel={() => undefined} />;
+  const view = render(form('1'));
+  await waitFor(() => {
+    expect(typed('Replicas')).toHaveProperty('value', '3');
+  });
+  view.rerender(form('2'));
+  expect(screen.queryByText(/Now 3/)).toBeNull();
+  expect(screen.getByText(/3 replicas when read/)).toBeDefined();
+  await act(async () => {
+    later.resolve({ kind: 'null' });
+  });
+  expect(screen.getByText(/3 replicas when read · 2 to 8/)).toBeDefined();
+  expect(typed('Replicas')).toHaveProperty('value', '3');
+});
+
+it('keeps the form without state for an answer it cannot hold to the schema', async () => {
+  const action = item({ type: 'object', additionalProperties: false, required: ['replicas'], properties: { replicas: { type: 'integer' } } });
+  const bad: Value = { kind: 'map', value: { fields: { kind: 'map', value: { replicas: { kind: 'map', value: { current: { kind: 'string', value: 'three' } } } } } } };
+  const read = vi.fn(async () => bad);
+  render(<ActionParameters item={action} state={{ version: '1', read }} onSubmit={() => undefined} onCancel={() => undefined} />);
+  await act(async () => {
+    await read.mock.results[0]?.value;
+  });
+  expect(typed('Replicas')).toHaveProperty('value', '');
+  expect(screen.queryByText(/Now /)).toBeNull();
+});
+
+it('takes no Enter that is still held from before the form was there for the press of its button', () => {
+  const { onSubmit } = mount({ type: 'object', additionalProperties: false, properties: { replicas: { type: 'integer' } } });
+  text(/^Replicas/, '3');
+  expect(fireEvent.keyDown(typed(/^Replicas/), { key: 'Enter', repeat: true })).toBe(false);
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.keyDown(typed(/^Replicas/), { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+it('submits a form whose run destroys from no field and no switch, only by its button, and a form that writes from its number', () => {
+  const schema: Schema = {
+    type: 'object',
+    properties: { wipe: { type: 'boolean', default: 'true' }, grace: { type: 'integer' }, reason: { type: 'string' } },
+  };
+  const press = (effect: 'write' | 'destructive') => {
+    const onSubmit = vi.fn();
+    const view = render(<ActionParameters item={{ ...item(schema), descriptor: { ...item(schema).descriptor, effect } }} onSubmit={onSubmit} onCancel={() => undefined} />);
+    text(/^Grace/, '5');
+    for (const control of [screen.getByRole('switch', { name: 'Wipe' }), typed(/^Grace/), typed(/^Reason/)]) {
+      for (const chord of [{}, { ctrlKey: true }, { metaKey: true }]) {
+        fireEvent.keyDown(control, { key: 'Enter', ...chord });
+      }
+    }
+
+    return { onSubmit, view };
+  };
+
+  const destroys = press('destructive');
+  expect(destroys.onSubmit).not.toHaveBeenCalled();
+  click('Test input');
+  expect(destroys.onSubmit).toHaveBeenCalledOnce();
+  destroys.view.unmount();
+
+  const writes = press('write');
+  writes.onSubmit.mockClear();
+  fireEvent.keyDown(typed(/^Grace/), { key: 'Enter' });
+  expect(writes.onSubmit).toHaveBeenCalledOnce();
 });

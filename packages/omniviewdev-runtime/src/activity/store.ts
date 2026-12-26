@@ -31,7 +31,7 @@ export type ActivityView = {
 const attribution = ['actor', 'origin'] as const;
 const hostFields = [
   ...attribution, 'retryRootId', 'attempt', 'retrySuperseded', 'typeTarget',
-  'batchSize', 'batchChild', 'batchSkipped',
+  'batchSize', 'batchChild', 'batchSkipped', 'unanswered', 'declined', 'unfollowed',
 ] as const;
 
 function fillHostFields(record: ActivityRecord, view: ActivityRecord, fields: readonly (typeof hostFields)[number][] = hostFields): ActivityRecord {
@@ -57,11 +57,22 @@ function keepSessionLabel(record: ActivityRecord, ...seen: (ActivityRecord | und
   return record;
 }
 
+/** A call for texts that is not answered by then has failed. */
+const TEXTS_LIMIT_MS = 10_000;
+
+/** The host takes no message without a title: what it wrote was left out, as it is where the call with the texts failed. */
+const isBare = ({ kind, presentation }: ActivityRecord) => kind === 'message' && presentation.title === '';
+
 function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): ActivityRecord {
+  if (isBare(current) && !isBare(view)) return view;
+
   let next = fillHostFields(current, view);
   if (current.retryEligible === undefined && view.retryEligible !== undefined) {
     next = { ...next, retryEligible: view.retryEligible };
   }
+
+  // The host takes the log out of a run without a durable write: the run has a new revision, and the record has not.
+  if (view.run !== undefined && view.run.revision > (current.run?.revision ?? -1)) next = { ...next, run: view.run };
 
   // Retirement can withdraw a plugin's proposal at the same durable revision.
   // Never accept new proposals from an equal-revision frame: it could be a
@@ -140,6 +151,9 @@ export class ActivityStore {
   private snapshotRequest = 0;
   private listeners = new Set<() => void>();
   private diagnostics = new Map<string, DiagnosticAction[]>();
+  /** The messages whose texts are missing, and how they are asked for. */
+  private bare = new Set<string>();
+  private texts?: { readonly read: () => Promise<void>; asking: boolean; failures: number; pause: number };
   private view: ActivityView = {
     records: [],
     centerOpen: false,
@@ -159,6 +173,8 @@ export class ActivityStore {
     const current = this.records.get(id);
     if (next) this.records.set(id, next);
     else this.records.delete(id);
+    if (next && isBare(next)) this.bare.add(id);
+    else this.bare.delete(id);
     if (current && next && current.createdAt === next.createdAt) {
       ordered[placeOf(ordered, current)] = next;
       return;
@@ -182,6 +198,38 @@ export class ActivityStore {
     }
     for (const listener of this.listeners) listener();
   }
+  /** How missing texts are asked for, for as long as a subscription lives. */
+  connectTexts = (read: () => Promise<void>) => {
+    const texts = { read, asking: false, failures: 0, pause: 0 };
+    this.texts = texts;
+    return () => {
+      if (this.texts === texts) this.texts = undefined;
+    };
+  };
+  /** Asks for the texts that are missing. */
+  readTexts = () => {
+    const { texts } = this;
+    if (!texts || texts.asking || this.bare.size === 0) return;
+    texts.asking = true;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const unanswered = new Promise<never>((_, fail) => {
+      limit = setTimeout(() => fail(new Error('No answer')), TEXTS_LIMIT_MS);
+    });
+    void Promise.race([texts.read(), unanswered]).then(() => {
+      texts.failures = 0;
+      texts.pause = 0;
+    }, () => {
+      texts.pause = Math.min(2 ** texts.failures++ - 1, 63);
+    }).finally(() => {
+      clearTimeout(limit);
+      texts.asking = false;
+    });
+  };
+  /** Asks at a change, and more and more seldom while that fails: a gateway refuses the texts for good. */
+  readTextsAtChange = () => {
+    if (this.texts && this.texts.pause > 0) this.texts.pause--;
+    else this.readTexts();
+  };
   applyChange = ({ revision, records, removedIds }: ActivityChange) => {
     let changed = false;
     if (removedIds && revision > this.snapshotRevision) {
@@ -369,15 +417,17 @@ export class ActivityStore {
 /** Subscribe, install listener, then arm: no mutation can fall between snapshot and listener. */
 export async function connectActivityStore(
   store: ActivityStore,
-  client: Pick<ActivityClient, 'subscribe' | 'listen' | 'attach' | 'unsubscribe'>,
+  client: Pick<ActivityClient, 'subscribe' | 'listen' | 'attach' | 'unsubscribe'> & { attachText?: (id: string) => Promise<ActivitySnapshot> },
   signal: AbortSignal,
 ) {
   const applySubscription = store.captureSnapshot();
   const subscription = await client.subscribe();
   let stop: (() => void) | undefined;
+  let stopTexts: (() => void) | undefined;
   const dispose = () => {
     stop?.();
     stop = undefined;
+    stopTexts?.();
     void client.unsubscribe(subscription.id).catch(() => undefined);
   };
   if (signal.aborted) {
@@ -387,10 +437,23 @@ export async function connectActivityStore(
   signal.addEventListener('abort', dispose, { once: true });
   try {
     applySubscription(subscription.snapshot);
-    stop = client.listen(subscription.id, store.applyChange);
+    stop = client.listen(subscription.id, (change) => {
+      store.applyChange(change);
+      store.readTextsAtChange();
+    });
     const applyAttachment = store.captureSnapshot();
     const snapshot = await client.attach(subscription.id);
-    if (!signal.aborted) applyAttachment(snapshot);
+    if (signal.aborted) return;
+    applyAttachment(snapshot);
+    const { attachText } = client;
+    if (attachText) {
+      // The host sends the texts from then on too.
+      stopTexts = store.connectTexts(async () => {
+        const apply = store.captureSnapshot();
+        const whole = await attachText(subscription.id);
+        if (!signal.aborted) apply(whole);
+      });
+    }
   } catch (error) {
     signal.removeEventListener('abort', dispose);
     dispose();

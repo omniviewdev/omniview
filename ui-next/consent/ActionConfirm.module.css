@@ -57,6 +57,11 @@
     padding-inline: var(--ov-spacing-8);
   }
 
+  .also {
+    padding-block: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-8);
+  }
+
   /* The only scroller of the page. It takes what the header and footer leave. */
   .scroll {
     flex: 1 1 0;
@@ -151,6 +156,11 @@
     color: var(--ov-fg-muted);
   }
 
+  /* The room of a glyph, where a row has none. */
+  .noGlyph {
+    flex: 0 0 var(--ov-spacing-16);
+  }
+
   .row > dd {
     display: flex;
     flex-wrap: wrap;
@@ -164,6 +174,38 @@
   .row > dd > * {
     min-inline-size: 0;
     max-inline-size: 100%;
+  }
+
+  /* Each value of a row of the host's has a line of its own, with what is said of it beside it. */
+  .row > dd > .fact {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .fact > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* A parameter's name and value are whole, with their spaces: what an action runs with is what a person approves. */
+  .name,
+  .value {
+    min-inline-size: 0;
+    white-space: pre-wrap;
+  }
+
+  .value {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
   }
 
   /* A long name gives way after two lines, and a label or a type after one. */
@@ -184,8 +226,14 @@
     white-space: pre-wrap;
   }
 
+  /* A line of the host's that wraps is indented, so that no name that wraps starts a line that reads as one of the host's. */
+  .message[data-lines] > p {
+    padding-inline-start: var(--ov-spacing-12);
+    text-indent: calc(-1 * var(--ov-spacing-12));
+  }
+
   /* A title with values is never clipped: what it says of the last one is as much a part of the question as the first. */
-  .title:not([data-parts]) > *,
+  .title:not([data-parts], [data-whole]) > *,
   .clip {
     display: -webkit-box;
     overflow: hidden;
@@ -295,15 +343,6 @@
     border-inline-start: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
-  }
-
-  /* One parameter of a borrowed run to a line, its spaces kept. */
-  .given {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
   }
 
   .quote + * {

@@ -56,6 +56,70 @@ export interface ActionPin {
   scope: ActionScope;
   digest: string;
 }
+export type ActivityRunState = 'waiting' | 'running' | 'blocked' | 'done' | 'failed' | 'unknown' | 'skipped';
+export type ActivityPhase = {
+  id: string;
+  title: string;
+  state: ActivityRunState;
+  reason?: string;
+  started?: string;
+  ended?: string;
+  /** When the work gives up on what the phase waits for. */
+  until?: string;
+};
+export type ActivityGroup = {
+  id: string;
+  /** The id of its phase. */
+  phase?: string;
+  title: string;
+  kind?: string;
+  state: ActivityRunState;
+  reason?: string;
+  message?: string;
+  done?: number;
+  failed?: number;
+  /** Absent when it is not known. */
+  total?: number;
+  /** Items of what the run replaces that are still there. */
+  old?: number;
+  resource?: ResourceReference;
+};
+export type ActivityItem = {
+  id: string;
+  group?: string;
+  title: string;
+  state: ActivityRunState;
+  /** It is of what the run replaces. */
+  old?: boolean;
+  reason?: string;
+  message?: string;
+  resource?: ResourceReference;
+};
+/** How a run stands now. A newer one replaces it whole; `morePhases`, `moreGroups` and `moreItems` count what was left out. */
+export type ActivityRun = {
+  phases?: ActivityPhase[];
+  groups?: ActivityGroup[];
+  items?: ActivityItem[];
+  morePhases?: number;
+  moreGroups?: number;
+  moreItems?: number;
+  /** The last lines of the producer's log, for this window only: never store, log or send them. */
+  log?: string[];
+};
+/** Says in a record that there is a run to read with `activityClient.readRun`; `revision` changes with every new one. */
+export type ActivityRunSummary = {
+  revision: number;
+  phase?: string;
+  /** What failed so far. */
+  failed?: number;
+  /** A part of it waits for something that does not come by itself. */
+  blocked?: boolean;
+  /** A part of it is held up and may go on by itself. */
+  stalled?: boolean;
+  /** A part of it got no answer. */
+  unknown?: boolean;
+};
+export type ActivityRunDetail = { revision: number; run?: ActivityRun };
 export type ActivityRecord = {
   id: string;
   revision: number;
@@ -79,6 +143,25 @@ export type ActivityRecord = {
   readonly batchSize?: number;
   readonly batchChild?: boolean;
   readonly batchSkipped?: boolean;
+  /** The run never began: nobody answered its question in time. */
+  readonly unanswered?: boolean;
+  /** The run never began: the person who started it said no to its question. */
+  readonly declined?: boolean;
+  /** A person stopped following it, and its work goes on. Its state is `cancelled`. */
+  readonly unfollowed?: boolean;
+  readonly run?: ActivityRunSummary;
+  /** The run waits for the answer to its question. */
+  readonly asking?: boolean;
+  /** When that question was answered, RFC 3339: the work began then. */
+  readonly answeredAt?: string;
+  /** How often a message was told, where that is more than once. */
+  readonly count?: number;
+  /** When it was told last, RFC 3339, where that is more than once. */
+  readonly repeatedAt?: string;
+  /** Where a message comes from. What a page says has no source, for a page proves none. */
+  readonly via?: 'host' | 'process' | 'page';
+  /** The plugin that the page of a message says it is of. */
+  readonly page?: string;
   data?: Value;
   task?: {
     state: TaskState;

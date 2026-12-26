@@ -86,6 +86,8 @@ export interface ResourceType {
   writeOnly?: WriteOnlyValues;
   /** What the plugin declared of the type's history. `sensitive`: the values of its objects are not to be recorded or shown where the host draws them on its own. */
   history?: { readonly sensitive?: boolean };
+  /** The type is a container of separate things that people put there, which deleting one deletes with it: a person types a name before such a delete. */
+  deletesContents?: boolean;
 }
 /** Plain keys from the root of a record's body: no wildcard, filter or index. */
 export type FieldPath = readonly string[];
@@ -104,7 +106,10 @@ export interface ColumnHint {
 export interface ConditionsHint {
   path: FieldPath;
   type: string;
-  status: string;
+  /** Absent where `withoutStatus` says that the conditions have none. */
+  status?: string;
+  /** The conditions of the type have no status member: each is listed while it holds, and is drawn with no verdict of its own. */
+  withoutStatus?: boolean;
   reason?: string;
   message?: string;
   time?: string;
@@ -219,3 +224,12 @@ export type ActionRequest = {
   | { reference: ResourceReference; typeTarget?: never }
   | { reference?: never; typeTarget: TypeActionTarget }
 );
+/**
+ * An action of the plugin itself: it is on no resource and no type, and reads no connection. The empty connection is said, so that a request that lost its connection is never taken for one.
+ * The plugin lists such actions apart from those of its connections, and its handler is given no client of any connection.
+ */
+export type PluginActionRequest = Omit<ActionRequest, 'route' | 'reference' | 'typeTarget'> & {
+  route: { connection: '' };
+  reference?: never;
+  typeTarget?: never;
+};

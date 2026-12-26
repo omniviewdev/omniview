@@ -133,6 +133,15 @@ export const entries = {
       'Normal text stays inline and inherits its type. Use mono for identifiers. In a constrained row, wrap a long name in MiddleEllipsis to keep its suffix visible and its full text accessible.',
     ],
   },
+  ExternalLink: {
+    summary: 'ExternalLink is a link that leaves the app, and always shows the host it opens.',
+    guidance: [
+      'Use it for every web address outside the app: it opens through LinkProvider’s external, and no page starts a browser by itself. Use Link for a page of the app.',
+      'Give it words when there are better ones than the address. The host then stands beside them, whole and as it is opened: a look-alike letter shows as xn--. The rest of the address is in the tip.',
+      'Why an address did not open is said beside the link, and its context menu copies the address. Do not add a second Copy button.',
+      'Where the app cannot open addresses it is text with the same menu, so a page needs no second form for that.',
+    ],
+  },
   PageHeader: {
     summary: 'PageHeader lays out the page heading, optional breadcrumb and identity details, and a responsive command lane.',
     guidance: [

@@ -11,7 +11,7 @@ import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAu
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
-import { sameReference } from './availability';
+import { sameObject, sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -47,6 +47,8 @@ export type ActionHost = {
   applyRecord(): AppliedRecord | undefined;
   /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
   pin(): () => boolean;
+  /** Whether the person is where they are now: the same tab and place on screen. Unlike `pin`, it holds while the page there is not run, as one of a held connection, and again once they come back to it. */
+  stays(): () => boolean;
   /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
   markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
   /** Whether the page of the tab on screen says the item's object is not there. */
@@ -116,6 +118,8 @@ type HostDeps = {
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
   readonly loadHost?: Parameters<typeof createActionStore>[2];
+  /** The window is one of the app's own (`createActionRunner`). */
+  readonly native?: boolean | undefined;
 };
 
 type Lease = {
@@ -199,7 +203,7 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost, native }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
     // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
@@ -259,7 +263,20 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
-    return { store, runner: createActionRunner({ ...store, subscribe }) };
+    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf, native) };
+  }
+
+  /** The host marks a connection that moved with the id of its last move: another id than the one a form found, or a move that waits for a person, is another system. */
+  function movesOf(pluginID: string, connection: string) {
+    const listed = () => connections?.getSnapshot().connections.find((one) => one.plugin === pluginID && one.key === connection);
+    const found = listed()?.latest;
+    return {
+      moved: () => {
+        const now = listed();
+        return now !== undefined && (now.moved !== undefined || now.latest !== found);
+      },
+      watch: (notify: () => void) => connections?.subscribe(notify) ?? (() => undefined),
+    };
   }
 
   let runtime = services();
@@ -346,16 +363,20 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
   }
 
-  function syncForeground() {
-    const next = readForeground();
-    if (next === foreground) {
-      return;
-    }
-
+  /** Keeps what the page on screen last said in sight, as it goes out of it: what it publishes from then on was not seen. */
+  function keepSeen() {
     // The page is not asked whether it is current: a page says it is not while the document is hidden.
-    if (document.hidden && foreground !== undefined && publication?.foreground === foreground && publication.stood) {
+    if (foreground !== undefined && publication?.foreground === foreground && publication.stood) {
       const value = valueOf(publication, foreground);
       covered = value === undefined ? covered : { location: foreground.location, value };
+    }
+  }
+
+  function syncForeground() {
+    // Out of sight is no change of place: what the page holds is kept, so that what runs on it goes on. `readForeground` offers nothing of it meanwhile.
+    const next = readPlace();
+    if (next === foreground) {
+      return;
     }
 
     foreground = next;
@@ -439,7 +460,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return undefined;
     }
 
-    return readForeground() === current ? current : undefined;
+    // A page out of sight is still the page of its visit, and goes on publishing what it shows.
+    return readPlace() === current ? current : undefined;
   }
 
   function retain(owner: Ready, connection: string): Lease {
@@ -671,6 +693,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     return () => pinned !== undefined && readForeground() === pinned;
   }
 
+  function stays() {
+    const at = facts()?.active;
+    return () => {
+      const now = facts()?.active;
+      return at !== undefined && now?.tabId === at.tabId && now.location === at.location;
+    };
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -738,6 +768,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     },
     visit: livePage,
     pin,
+    stays,
     markGone(slot, tabId, what) {
       if (what === undefined) {
         absent.delete(slot);
@@ -754,7 +785,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       for (const { tabId, what } of absent.values()) {
-        if (tabId === foreground.tabId && (what === true || sameReference(what, reference))) {
+        if (tabId === foreground.tabId && (what === true || sameObject(what, reference))) {
           return true;
         }
       }
@@ -808,8 +839,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       update(() => {
-        // The page says again what it is: what was kept of it is over.
-        covered = undefined;
+        // The page says again what it is, in sight: what was kept of it is over.
+        if (!document.hidden) {
+          covered = undefined;
+        }
+
         const previous = publication?.slot === slot ? publication : undefined;
         if (!previous) {
           releasePage();
@@ -894,11 +928,21 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         lifecycle.store.retryFailedDiscovery();
       };
 
-      document.addEventListener('visibilitychange', placeChanged);
+      // Those who held off while the window was out of sight are told when it shows.
+      const sightChanged = () => {
+        if (document.hidden) {
+          keepSeen();
+        }
+
+        placeChanged();
+        changed();
+      };
+
+      document.addEventListener('visibilitychange', sightChanged);
       window.addEventListener('focus', retryCatalogs);
       window.addEventListener('online', retryCatalogs);
       stops.push(() => {
-        document.removeEventListener('visibilitychange', placeChanged);
+        document.removeEventListener('visibilitychange', sightChanged);
         window.removeEventListener('focus', retryCatalogs);
         window.removeEventListener('online', retryCatalogs);
       });

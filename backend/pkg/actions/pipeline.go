@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -40,12 +43,16 @@ type Hub struct {
 	consentLifetime  context.Context
 	stopConsent      context.CancelFunc
 	consentMu        sync.Mutex
-	pendingConsent   sync.WaitGroup
-	activeBatches    sync.WaitGroup
-	pageDeclines     pageDeclines
-	pageRefusals     pageDeclines
-	pageApplies      pageApplyFlights
-	pageStreams      pageStreams
+	// bursts is when each window made its last changes, which decides whether the next one is asked.
+	bursts pageBursts
+	// unbackedUI says that an enabled plugin runs code in the window and has no backend of its own ([Hub.SetUnbackedUI]).
+	unbackedUI     func() bool
+	pendingConsent sync.WaitGroup
+	activeBatches  sync.WaitGroup
+	pageDeclines   pageDeclines
+	pageRefusals   pageDeclines
+	pageApplies    pageApplyFlights
+	pageStreams    pageStreams
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration
@@ -54,6 +61,7 @@ type Hub struct {
 	providerCalls sync.WaitGroup
 	delegator     Delegator
 	borrowing     Borrowing
+	pluginNames   func(pluginID string) string
 	grants        liveGrants
 	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
 	changeListConsent bool
@@ -69,9 +77,9 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
-		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, borrowing: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}
 }
 
@@ -83,6 +91,10 @@ func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
 
 // SetBroker installs the consent broker before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
+
+// SetPluginNames installs what the host's records call a plugin, before the hub begins serving requests. A question about a plugin itself says that
+// name, or the id where there is none.
+func (h *Hub) SetPluginNames(name func(pluginID string) string) { h.pluginNames = name }
 
 // SetTraceStageFilter configures stage tracing before the hub serves requests.
 func (h *Hub) SetTraceStageFilter(filter TraceStageFilter) { h.traceStageFilter = filter }
@@ -135,7 +147,7 @@ type preparedActioner interface {
 	ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error)
 }
 
-const actionExecutionDeadline = 600 * time.Second
+const ExecutionDeadline = 600 * time.Second
 
 func (a preparedAction) writes() bool {
 	effect := a.Request.ExpectedDescriptor.Effect
@@ -146,7 +158,7 @@ func (a preparedAction) deadline() time.Duration {
 	if seconds := a.Request.ExpectedDescriptor.DeadlineSeconds; seconds != 0 {
 		return time.Duration(seconds) * time.Second
 	}
-	return actionExecutionDeadline
+	return ExecutionDeadline
 }
 
 // detachedContext keeps the admitted invocation and route but transfers ownership
@@ -164,6 +176,9 @@ func (a preparedAction) detachedLifetime() (context.Context, context.CancelFunc)
 }
 
 func (h *Hub) admitActionPolicy(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	if err := h.runs.refusesEnding(target); err != nil {
+		return ctx, err
+	}
 	checkCtx, span := startActionStage(ctx, actionPolicySpan)
 	admitted, err := h.host.Admit(checkCtx, operation, target)
 	endActionStage(span, err)
@@ -178,8 +193,12 @@ func recheckActionPolicy(ctx context.Context) error {
 }
 
 func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction) error {
-	if h.runs.Blocked(pluginID) {
-		return unavailableAction()
+	owner := ""
+	if a.Request.ExpectedDescriptor != nil {
+		owner = a.Request.ExpectedDescriptor.ConnectionOwner
+	}
+	if err := h.runs.refuses(pluginID, owner, a.Request.Route.Connection); err != nil {
+		return err
 	}
 	if err := a.Check(ctx); err != nil {
 		return err
@@ -349,12 +368,11 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		observation = &unaryObservation{delivered: sync.Once{}, requestID: request.ID(), recording: recording, observer: observer}
 	}
 	prepared, ok := action.source.Provider.(preparedActioner)
-	var admissionErr error
+	send, answered, admissionErr := ctx, func() {}, ErrCannotRunActions
 	if ok {
-		admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, proof)
-	} else {
-		admissionErr = ErrCannotRunActions
+		send, answered, admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, recording, proof)
 	}
+	defer answered()
 	if admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
@@ -368,7 +386,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		defer stop()
 	}
 
-	value, dispatched, replyErr := h.callUnary(ctx, pluginID, action, prepared, func() { markDispatched(recording) })
+	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {
@@ -402,7 +420,12 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	return value, true, nil
 }
 
-func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action preparedAction, proof *bulkChildProof) error {
+// commitUnaryDispatch passes the last gates before the one call to the provider. It answers the context the call is made under, and what is called once it
+// has answered.
+func (h *Hub) commitUnaryDispatch(
+	ctx context.Context, pluginID string, action preparedAction, recording Recording, proof *bulkChildProof,
+) (context.Context, func(), error) {
+	send, answered := ctx, func() {}
 	admissionCtx := ctx
 	if proof != nil {
 		// Batch preparation already refreshed the native evidence under a
@@ -410,15 +433,26 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 		admissionCtx = action.Context
 	}
 	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
-		return err
+		return send, answered, err
+	}
+	if err := keepWrite(ctx, action); err != nil {
+		return send, answered, err
+	}
+	// Before the commit: a write that an end refuses here was not sent, and is recorded so.
+	if action.writes() {
+		descriptor := action.Request.ExpectedDescriptor
+		var err error
+		if send, answered, err = h.AwaitWrite(ctx, pluginID, descriptor.ConnectionOwner, descriptor.Label, recording); err != nil {
+			return send, answered, err
+		}
 	}
 	if err := action.consent.commit(); err != nil {
-		return err
+		return send, answered, err
 	}
 	if proof != nil {
-		return proof.consume(ctx, admissionCtx, action.Request)
+		return send, answered, proof.consume(ctx, admissionCtx, action.Request)
 	}
-	return nil
+	return send, answered, nil
 }
 
 // callUnary is the one call to the provider. onDispatch runs as the call is about to reach it. It answers whether the call was made:
@@ -517,6 +551,13 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		event.Error.Code = actionResetRequired
 	}
+	// The transport to a plugin is a pipe on this machine: it is unavailable once the plugin's process is gone. A plugin that answers has an error of its own.
+	var reply *resourcev2.ResourceOperationError
+	if status.Code(err) == codes.Unavailable && !errors.As(err, &reply) {
+		event.Error.Detail = hostactivity.PluginStopped
+	} else if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+		event.Error.Detail = hostactivity.TimedOut
+	}
 	return event
 }
 
@@ -544,7 +585,7 @@ type activityLaunch struct {
 }
 
 // StartResourceAction runs an advertised mutation with its host-owned activity.
-// Unary actions return after admission and consent; streams also wait for readiness.
+// A window is answered after admission and consent; a stream started for another caller also waits for readiness.
 func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
 	if input.ParentID != "" {
 		return sdkactivity.Record{}, resourcev2.NewError("INVALID_REQUEST", "Action activity parents are assigned by the host.")
@@ -638,7 +679,12 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		tellNeverStarted(action.Context, recording, observer, err)
 		return launch, err
 	}
-	if err = action.Context.Err(); err == nil {
+	// The run is on its way from here, and the window is answered: the end of its call, which the answer is, ends it no more. Where the call had ended
+	// before, nothing is sent.
+	if err = keepWrite(ctx, action); err == nil {
+		err = action.Context.Err()
+	}
+	if err == nil {
 		err = action.consent.detachCaller()
 	}
 	// A shutdown waits for a fix run until the observer was told how it ended.
@@ -680,14 +726,63 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 		return launch, err
 	}
 	action.Context = streamCtx
-	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, publication, nil)
-	launch.recording = recording
-	if err != nil {
-		h.host.Finish(streamCtx, &err)
-	} else {
-		launch.cancel = func() error { return h.runs.requestCancellation(id) }
+	open := func(ctx context.Context, action preparedAction) (activityLaunch, error) {
+		id, recording, openErr := h.openStream(ctx, pluginID, action, presentation, parentID, observer, publication, nil)
+		opened := activityLaunch{recording: recording, cancel: nil, start: nil}
+		if openErr != nil {
+			h.host.Finish(ctx, &openErr)
+		} else {
+			opened.cancel = func() error { return h.runs.requestCancellation(id) }
+		}
+		return opened, openErr
 	}
+	if publication == streamTracked && parentID == "" && observer == nil && windowRun(streamCtx) {
+		return answerAtAdmission(streamCtx, action, open)
+	}
+	launch, err = open(streamCtx, action)
 	return launch, err
+}
+
+// windowRun says whether a call is a run that the person's own window asked for and waits for.
+func windowRun(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.Principal().Kind() == invocation.KindWindow && pageLaneOf(ctx) == ""
+}
+
+// answerAtAdmission runs open and answers as soon as the run is admitted: asked and approved where it is asked, recorded, and about to be sent. A stream's
+// first event may be far off, and a window that waited for it would take a page left meanwhile for the end of an action that goes on. From the admission on
+// the record tells what becomes of the run, as for a write that is one call.
+func answerAtAdmission(call context.Context, action preparedAction, open func(context.Context, preparedAction) (activityLaunch, error)) (activityLaunch, error) {
+	ctx, release := FollowCaller(call)
+	admitted := make(chan Recording, 1)
+	action.Context = ctx
+	action.admitted = func(recording Recording) {
+		// A call that ended by now takes the run with it: open says so.
+		if KeepRunning(ctx) == nil {
+			admitted <- recording
+		}
+	}
+	type opened struct {
+		launch activityLaunch
+		err    error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		defer release()
+		launch, err := open(ctx, action)
+		done <- opened{launch, err}
+	}()
+	select {
+	case recording := <-admitted:
+		return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
+	case result := <-done:
+		select {
+		case recording := <-admitted:
+			return activityLaunch{recording: recording, cancel: nil, start: nil}, nil
+		default:
+			return result.launch, result.err
+		}
+	}
 }
 
 func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) {

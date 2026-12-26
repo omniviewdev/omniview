@@ -25,6 +25,6 @@ export function oneAtATime(client: DatasourcesClient): DatasourcesClient {
     remove: async (target, id) => after([target], async () => client.remove(target, id)),
     test: async (target, datasource, signal) => after([target], async () => client.test(target, datasource, signal)),
     trySource: async (target, datasource, signIn, signal) => after([target], async () => client.trySource(target, datasource, signIn, signal)),
-    setUp: async (target, datasource, signIn, share) => after([target, ...share.map((each) => each.about)], async () => client.setUp(target, datasource, signIn, share)),
+    setUp: async (target, datasource, signIn, share, signal) => after([target, ...share.map((each) => each.about)], async () => client.setUp(target, datasource, signIn, share, signal)),
   };
 }

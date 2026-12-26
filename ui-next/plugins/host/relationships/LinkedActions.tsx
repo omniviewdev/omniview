@@ -1,6 +1,7 @@
 import { useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
 import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { preloadDialogPart } from '../actions/dialogPart';
 import { useActionHost } from '../actions/context';
 import type { ActionHost } from '../actions/host';
 import { joinRowMenu, projectRowMenu } from '../actions/project/rowMenu';
@@ -300,6 +301,8 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
     if (hold.askOnce(() => store.requestAccess(target))) {
       items = store.items(target);
     }
+
+    preloadDialogPart();
 
     // A condition on a field that was not read (a sensitive kind's, or one past what a read takes) cannot be judged here. A disabled item runs nothing.
     items = items.map((item) => (item.descriptor.availability?.when?.some(({ field }) => !fields.has(pointerOf(field))) ? { ...item, disabledReason: ACTIONS.openAction } : item));

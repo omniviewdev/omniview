@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/devsdk/sdktest"
 	"github.com/omniviewdev/omniview/internal/devsource"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +34,7 @@ func cloneSDKSelectionFixture(t *testing.T, source, target string) {
 func managedSDKSelection(t *testing.T) managedSDKSelectionFixture {
 	t.Helper()
 	_, seed, revision, goPath := sdkSourceFixture(t)
-	root, home := t.TempDir(), t.TempDir()
+	root, home := t.TempDir(), sdktest.Home(t)
 	root, err := filepath.EvalSymlinks(root)
 	require.NoError(t, err)
 	t.Setenv("HOME", home)

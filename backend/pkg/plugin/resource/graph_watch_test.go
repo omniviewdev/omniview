@@ -402,16 +402,27 @@ func TestGraphWatchResetsWhenOnlyEdgeFactsWereRemovedInTheFinalStep(t *testing.T
 }
 
 func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatchAsAReset(t *testing.T) {
+	synctest.Test(t, testGraphWatchIngestResets)
+}
+
+func testGraphWatchIngestResets(t *testing.T) {
 	rig := newWatchHostRig(t)
 	watched, err := rig.a.service.Watch(rig.a.ctx, watchOf("busy", "load-a"))
 	require.NoError(t, err)
 	cursor := watched.Cursor
 	told := 0
+	// nudged lets an interval pass and answers how many nudges came since the last answer.
+	nudged := func() int {
+		// The registry arms its timer for what is left of the interval from the time its turn began: the clock moves once that turn is over.
+		synctest.Wait()
+		rig.clock.advance(graphquery.WatchInterval)
+		synctest.Wait()
+		before := told
+		told = len(rig.a.window.nudges())
+		return told - before
+	}
 	reads := func(cause graphquery.ResetCause) {
 		t.Helper()
-		told++
-		rig.clock.advance(graphquery.WatchInterval)
-		require.Len(t, rig.a.told(t, told), told, "one nudge for what the ingest said")
 		delta, readErr := rig.a.service.WatchNext(rig.a.ctx, watched.Token, cursor)
 		require.NoError(t, readErr)
 		require.NotNil(t, delta.Reset, "the window reads again what it follows")
@@ -421,15 +432,20 @@ func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatch
 
 	// Maintenance removed the older details of a type the connection observes.
 	rig.ingest.maintained(graphhistory.Population{Environment: rig.busy, Type: "pods", Scope: ""})
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetExpired)
 	// The person cleared the history of the environment.
 	rig.ingest.environmentCleared(rig.busy)
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetCleared)
 	// The expiry of old history moved where the history starts.
 	rig.ingest.historyMoved()
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetExpired)
 	// The connection stopped: what the window may read of it is another.
 	rig.ingest.connectionStopped("p1", "busy")
+	// A stop reaches the watch by more than one way (its sessions, what it reaches), and what comes after the first nudge is told when the interval ends.
+	require.Contains(t, []int{1, 2}, nudged(), "the window is told of the stop")
 	reads(graphquery.ResetReach)
 	assert.Empty(t, rig.b.window.nudges(), "a window that follows nothing is told nothing of any of it")
 }

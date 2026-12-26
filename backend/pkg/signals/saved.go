@@ -100,6 +100,8 @@ type Saved struct {
 	set     routeSet
 	setups  []setup
 	damaged bool
+	// hidden is what a person hid of what was found in connections (found.go).
+	hidden []hiddenFound
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
@@ -217,9 +219,10 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		setups: nil, setupsOwed: false, setupsDamaged: false,
+		setups: nil, setupsOwed: false, setupsDamaged: false, hidden: nil,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
+	hidden := s.loadHidden()
 	set, err := s.loadRoutes()
 	var owed []erasure
 	if err == nil {
@@ -227,7 +230,7 @@ func NewSaved(store SavedStore) (*Saved, error) {
 	}
 	if err != nil {
 		s.damaged = true
-		return s, err
+		return s, errors.Join(err, hidden)
 	}
 	s.set = set
 	// Against the routes as they were saved: an erasure that is owed takes bindings away, which unfinishes nothing.
@@ -238,7 +241,7 @@ func NewSaved(store SavedStore) (*Saved, error) {
 		s.set, _ = set.without(owed)
 		s.version, s.owedClear = 1, true
 	}
-	return s, errors.Join(err, s.flush())
+	return s, errors.Join(err, hidden, s.flush())
 }
 
 // decodeExact reads a document that is exactly what the host writes: anything else, a member that it does not know or knows twice among it, is damage.
@@ -479,18 +482,6 @@ func (s *Saved) Bindings(subject access.Key) []Binding {
 		if b.Subject == subject {
 			b.Values = slices.Clone(b.Values)
 			out = append(out, b)
-		}
-	}
-	return out
-}
-
-func (s *Saved) preferences(subject access.Key) []Preference {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out []Preference
-	for _, p := range s.set.preferences {
-		if p.Subject == subject {
-			out = append(out, p)
 		}
 	}
 	return out
@@ -863,6 +854,33 @@ func (s *Saved) remove(binding Binding) (bool, error) {
 	return true, nil
 }
 
+// prune takes out what names one datasource of the provider's connection. It answers the subjects whose bindings it took, and whether it took anything.
+func (s *Saved) prune(provider access.Key, datasource string) ([]access.Key, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.damaged {
+		return nil, false
+	}
+	var subjects []access.Key
+	next := s.set.clone()
+	next.bindings = slices.DeleteFunc(next.bindings, func(b Binding) bool {
+		out := b.Provider == provider && b.Datasource == datasource
+		if out {
+			subjects = append(subjects, b.Subject)
+		}
+		return out
+	})
+	next.preferences = slices.DeleteFunc(next.preferences, func(p Preference) bool {
+		return p.Source == provider && p.Datasource == datasource
+	})
+	if len(next.bindings) == len(s.set.bindings) && len(next.preferences) == len(s.set.preferences) {
+		return nil, false
+	}
+	s.set = next
+	s.version++
+	return subjects, true
+}
+
 // prefer saves a preference, or with no source removes that of the signal.
 func (s *Saved) prefer(fence uint64, preference Preference) error {
 	defer s.lockWriting()()
@@ -908,9 +926,11 @@ func (s *Saved) erase(erased erasure) []access.Key {
 
 // persistErasure saves an erasure. One that cannot be written at all is kept, and written at the next change or [Hub.FlushSaved].
 func (s *Saved) persistErasure(erased erasure) error {
-	defer s.lockWriting()()
-	s.pending = append(s.pending, erased)
-	return s.flush()
+	return errors.Join(s.forgetHidden(erased), func() error {
+		defer s.lockWriting()()
+		s.pending = append(s.pending, erased)
+		return s.flush()
+	}())
 }
 
 // ErrNoSignals is a binding that could do nothing: the subject's own plugin serves no signals, and the hub reaches further sources through it.
@@ -1114,6 +1134,34 @@ func (h *Hub) ListBindings(caller invocation.Principal, subject access.Key) ([]B
 	return slices.DeleteFunc(h.saved.Bindings(subject), func(b Binding) bool { return !h.policy.Permits(caller, b.Provider) }), nil
 }
 
+// ListSaved is every binding and preference of whose two connections the caller may read both: one look at the host's own store, so that a page that shows every
+// connection asks no provider and reads nothing per connection.
+func (h *Hub) ListSaved(caller invocation.Principal) ([]Binding, []Preference, error) {
+	if caller.Kind() != invocation.KindWindow {
+		return nil, nil, denied()
+	}
+	if h.saved == nil {
+		return nil, nil, NewError(ClassUnsupported)
+	}
+	held, damaged := h.saved.current()
+	if damaged {
+		// An erasure that could not be written is tried again at each change.
+		_ = h.saved.persist()
+		return nil, nil, NewError(ClassFailed)
+	}
+	// What is filtered is a copy: the store's own is shared by its readers.
+	set := held.clone()
+	permitted := func(subject, other access.Key) bool {
+		return h.policy.Permits(caller, subject) && h.policy.Permits(caller, other)
+	}
+	bindings := slices.DeleteFunc(set.bindings, func(b Binding) bool { return !permitted(b.Subject, b.Provider) })
+	for i := range bindings {
+		bindings[i].Values = slices.Clone(bindings[i].Values)
+	}
+	preferences := slices.DeleteFunc(set.preferences, func(p Preference) bool { return !permitted(p.Subject, p.Source) })
+	return bindings, preferences, nil
+}
+
 // SetPreference saves which source serves a signal of the subject's connection, or with no source removes that choice. It asks no person: it adds no reach. It takes
 // effect at the next read or watch, and ends nothing that runs.
 func (h *Hub) SetPreference(_ context.Context, caller invocation.Principal, preference Preference) error {
@@ -1138,14 +1186,6 @@ func (h *Hub) SetPreference(_ context.Context, caller invocation.Principal, pref
 		return NewError(ClassInvalid)
 	}
 	return h.saved.prefer(fence, preference)
-}
-
-// ListPreferences are the preferences of the subject's connection whose source the caller may read.
-func (h *Hub) ListPreferences(caller invocation.Principal, subject access.Key) ([]Preference, error) {
-	if err := h.routesFor(caller, subject); err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(h.saved.preferences(subject), func(p Preference) bool { return !h.policy.Permits(caller, p.Source) }), nil
 }
 
 // EraseSaved removes every saved record that names the plugin, on either side, for a plugin that is uninstalled: a new plugin under the same id inherits nothing. A

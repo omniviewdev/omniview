@@ -33,8 +33,9 @@
 //   virtual.last     with the keyboard on the table's region, End shows the last row and Home the first
 //   geometry.row     a row is the mock's 24 px, and rows are 24 px apart
 //   geometry.head    the header row is the mock's 25 px
-//   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer at its bottom (it was below it, out of the panel, with 200 rows)
-//   geometry.foot    the footer is the mock's 33 px, says `N problems` / `N operations`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
+//   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer (Operations has none: the table) at its bottom (it was below it, out of the panel, with 200 rows)
+//   geometry.whole   a scrolled list of Operations rests on a whole row: the header cuts none
+//   geometry.foot    the footer is the mock's 33 px, says `N problems`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
 //   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's warning and error roles (the mock's recorded error red predates the contrast change)
@@ -47,9 +48,10 @@
 //   layout.premise   the scene did what it says: words that are longer than their cell were in the table, in EACH column the premise names (the Condition, Source and Target of Problems; the Operation, Source, Target and Progress of
 //                    Operations), counted in the cells of the body, a header is none: a column with no long word in it is a column where a clipping defect would not be seen
 //   a11y             axe-core on the panel: no violation (the violations axe RETURNS; a scene that could not run axe is a failure of `scene`) with rows, with nothing to list, and with the dot of a failure nobody read (the tab's name carries the count and the dot's words)
-//   keys.stops       every control of the body is a Tab stop and nothing else is: the table's region, then each button of each row in the order of the rows (Cancel, Open), a button with no page (aria-disabled) among them; no row is a stop
-//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
-//   keys.cancel      Enter on a row's Cancel calls the host's cancel once, for that task
+//   keys.stops       the Tab stops of the body are its filters, the table's region and the rows' controls as one stop (the arrows move between them); no row is a stop
+//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; in Problems a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
+//   keys.cancel      Enter on a row's Stop asks, and its answer calls the host's cancel once, for that task
+//   keys.run         Enter on a run shows it beside the list, and Escape closes it and gives the focus back
 //   keys.scroll      PageDown on the table's region scrolls it (its rows are reachable by the arrows' own scrolling)
 //   bar.place        the popover of the status bar, open under a pointer that does not move: when a failure arrives or running work fails, the same press clears, or opens, the row it was aimed at; a double click clears one; the row keeps its place
 //   bar.focus        the focused control of a row is still there after a push, and the focus is in the popover, not on the body
@@ -232,6 +234,8 @@ const url = (origin, query) => {
 async function openPage(browser, origin, viewport, query) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
+  // A run says how long it goes on, by the second: the clock of the page stands still, so that a commit is one of what the scene does.
+  await page.clock.setFixedTime(new Date());
   const errors = [];
   page.on('pageerror', (error) => errors.push(`page error: ${error.message.slice(0, 200)}`));
   page.on('console', (message) => {
@@ -344,10 +348,10 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
         await until(page, ([name, total]) => window.__po.rows(name).length >= total, [kind, SEED + BULK]);
         await quiet(page, SETTLED, 500);
         const after = await page.evaluate(READ_COMMITS);
-        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent ?? null, mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
+        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
         const total = SEED + BULK;
         report.commits[`${where} ${kind}`] = { arrive: { root: after.root - before.root, body: after[kind] - before[kind], other: after[OTHER[kind]] - before[OTHER[kind]], phases: read.phases, footer: read.footer, mounted: read.mounted } };
-        check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the footer says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);
+        check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the tool says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);
         check('commits.arrive', where, after.root - before.root === 1 && after[kind] - before[kind] === 1 && after[OTHER[kind]] === before[OTHER[kind]], () => `${String(BULK)} ${kind} arrived at a table of ${String(SEED)} rows that was on screen: ${String(after.root - before.root)} commits of the window (${read.phases.join(', ') || 'none'}) and ${String(after[kind] - before[kind])} of the body, wanted ONE of each`);
         await tick(page, kind, where);
       },
@@ -385,7 +389,7 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
 /** One row of 230 changes, in a page where the list has arrived: the commits, the cells that rendered, the nodes that changed. */
 async function tick(page, kind, where) {
   const target = await page.evaluate(([name]) => {
-    const rows = window.__po.rows(name);
+    const rows = window.__po.drawn(name);
     const at = rows.findIndex((row, index) => index >= 3 && row.key.startsWith('bulk'));
     return { key: rows[at].key, index: at };
   }, [kind]);
@@ -500,8 +504,8 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
           }, kind);
           await page.waitForSelector(regionOf(kind), { timeout: WAIT });
           const total = await page.evaluate((k) => window.__po.rows(k).length, kind);
-          const said = await until(page, ([text]) => document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent === text, [`${String(total)} ${kind}`]);
-          check('hidden.back', where, said, () => `${name}: back on screen the footer does not read "${String(total)} ${kind}"`);
+          const said = await until(page, ([text, name]) => window.__po.said(name) === text, [`${String(total)} ${kind}`, kind]);
+          check('hidden.back', where, said, () => `${name}: back on screen the tool does not say "${String(total)} ${kind}"`);
         },
       });
     }
@@ -582,7 +586,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
         await quiet(page, SETTLED, 500);
         await plant(page, 'read');
         await quiet(page, SETTLED, 500);
-        const rows = await page.evaluate((name) => window.__po.rows(name), kind);
+        const rows = await page.evaluate((name) => window.__po.drawn(name), kind);
         const read = () => page.evaluate((label) => {
           const region = document.querySelector(`[role="region"][aria-label="${label}"]`);
           const names = [...document.querySelectorAll('tbody > tr:not([aria-hidden])')].map((row) => row.getAttribute('data-ov-index'));
@@ -590,7 +594,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
         }, LABEL[kind]);
         const top = await read();
         report.virtual[`${where} ${kind}`] = { rows: rows.length, top };
-        check('premise', where, rows.length === BULK && top.rowcount === String(BULK + 1), () => `${kind} virtual: the model holds ${String(rows.length)} rows and the table says aria-rowcount ${String(top.rowcount)}, wanted ${String(BULK)} and ${String(BULK + 1)}`);
+        check('premise', where, rows.length === BULK + (kind === 'operations' ? 1 : 0) && top.rowcount === String(rows.length + 1), () => `${kind} virtual: ${String(rows.length)} rows are to be drawn and the table says aria-rowcount ${String(top.rowcount)}, wanted ${String(BULK)} (Operations: and one heading) and one more`);
         check('virtual.rows', where, top.mounted > 0 && top.mounted <= MAX_MOUNTED, () => `${kind}: ${String(top.mounted)} of ${String(BULK)} rows are mounted at the top (wanted 1 to ${String(MAX_MOUNTED)}): the table is not windowed`);
 
         // The keyboard on the region: End shows the last row, Home the first; the mounted rows stay a few.
@@ -625,6 +629,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
 // geometry: the rectangles of the mock the reading can be trusted for.
 /** The height of the search row of Problems: the kit's search field and 4 px of the pane's spacing around it. */
 const SEARCH_ROW = 36;
+/** The height of the filters of Operations. */
 
 const READ_BODY = () => {
   const round2 = (value) => Math.round(value * 100) / 100;
@@ -652,7 +657,10 @@ const READ_BODY = () => {
     panel: rect(document.querySelector('[data-shell-part="panel"]')),
     deck: rect(deck),
     search: rect(deck.querySelector('[data-shell-part="problemsSearch"]')),
+    // Operations' filters: one line where there is room, else two (#2045).
+    filters: rect(deck.querySelector('[role="group"][aria-label="Filters"]')),
     region: rect(table?.parentElement),
+    view: rect(table?.closest('[data-ov-view]')),
     head: rect(table?.querySelector('thead tr')),
     rows: [...(table?.querySelectorAll('tbody > tr:not([aria-hidden])') ?? [])].map(rect),
     footer: rect(footer),
@@ -714,13 +722,32 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         // The lanes tile the body: the header at its top, the first row under the header, the footer at its bottom and under the table.
         const [, deckTop, , deckHeight] = read.deck;
         // Problems has its search row above the table (PT1 has none; C4): it is the pane's first lane, and the header is under it.
-        const above = kind === 'problems' ? SEARCH_ROW : 0;
+        const above = kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0);
         if (kind === 'problems') {
           near('geometry.fill', where, `${kind} search row top against the body's`, deckTop, read.search?.[1]);
           near('geometry.fill', where, `${kind} search row height`, SEARCH_ROW, read.search?.[3]);
         }
         near('geometry.fill', where, `${kind} header top against the body's and what is above the table`, deckTop + above, read.head?.[1]);
         near('geometry.fill', where, `${kind} first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), rows[0]?.[1]);
+        // Operations has no footer: its headings count, and the view of its table is the last lane.
+        if (kind === 'operations') {
+          const box = await page.locator(regionOf(kind)).boundingBox();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          for (const by of [35, 61, 100]) {
+            await page.mouse.wheel(0, by);
+            await quiet(page, () => document.querySelector('[role="region"][aria-label="Operations"]').scrollTop, 500);
+            const cut = await page.evaluate(() => {
+              const table = document.querySelector('[data-shell-part="panelDeck"] table');
+              const under = table.querySelector('th').getBoundingClientRect().bottom;
+              return { top: table.parentElement.scrollTop, off: Math.min(...[...table.querySelectorAll('tbody > tr:not([aria-hidden])')].map((row) => Math.abs(row.getBoundingClientRect().top - under))) };
+            });
+            check('geometry.whole', where, cut.top > 0 && cut.off <= 1, () => `operations: after a wheel of ${String(by)} px the list is at ${String(cut.top)} and the header cuts the row under it by ${String(round(cut.off))} px`);
+          }
+
+          near('geometry.fill', where, 'operations view bottom against the body\'s bottom', deckTop + deckHeight, (read.view?.[1] ?? 0) + (read.view?.[3] ?? 0), 1);
+          return;
+        }
+
         near('geometry.fill', where, `${kind} footer bottom against the body's bottom (the footer is the pane's last lane)`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         near('geometry.fill', where, `${kind} footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
         near('geometry.foot', where, `${kind} footer height`, MOCK.foot.height, read.footer?.[3]);
@@ -755,8 +782,13 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await plant(page, 'read');
           const read = await page.evaluate(READ_BODY);
           const [, deckTop, , deckHeight] = read.deck;
-          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : 0), read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0)), read.head?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
+          if (kind === 'operations') {
+            near('geometry.fill', where, `operations, one row, panel ${String(size)}: view bottom against the body's`, deckTop + deckHeight, (read.view?.[1] ?? 0) + (read.view?.[3] ?? 0), 1);
+            continue;
+          }
+
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer bottom against the body's`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         }
@@ -1047,9 +1079,9 @@ async function layoutSection({ browser, engine, vpName, viewport, production }) 
         await quiet(page, SETTLED, 300);
         const read = await page.evaluate(READ_LAYOUT);
         report.layout[`${where} ${kind}`] = { rows: read.rows, texts: read.texts, heads: read.heads, long: read.long, cut: read.cut, widths: read.widths, region: read.region, cutNoEllipsis: read.cutNoEllipsis.length, spills: read.spills.length, overlaps: read.overlaps.length };
-        // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Source,
-        // Target and Progress of Operations. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
-        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Source', 'Target', 'Progress'];
+        // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Connection,
+        // Plugin and Progress of Operations, where the width has room for them. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
+        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Connection', 'Plugin', 'Progress'].filter((column) => read.heads.includes(column));
         const longIn = (column) => read.long[read.heads.indexOf(column)] ?? 0;
         const lacking = named.filter((column) => longIn(column) === 0);
         check('layout.premise', where, lacking.length === 0 && read.rows >= 5, () => `${kind}: the cells of the body with a word longer than their cell, by column: ${named.map((column) => `${column} ${String(longIn(column))}`).join(', ')} (in ${String(read.rows)} rows), wanted at least one in each${lacking.length === 0 ? '' : ` (none in ${lacking.join(', ')})`} and 5 rows: the long words are not in each of those columns, so a clipping defect there would not be seen`);
@@ -1127,11 +1159,11 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
         await page.waitForSelector(regionOf(kind), { timeout: WAIT });
         await quiet(page, SETTLED, 500);
         await plant(page, 'read');
-        const rows = await page.evaluate((name) => window.__po.rows(name), kind);
-        const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelDeck"] tbody button')].map((button) => ({ name: button.getAttribute('aria-label'), index: Number(button.closest('tr').getAttribute('data-ov-index')), disabled: button.getAttribute('aria-disabled') === 'true', tab: button.tabIndex })));
+        const rows = await page.evaluate((name) => window.__po.drawn(name), kind);
+        const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelDeck"] tbody button')].map((button) => ({ name: button.getAttribute('aria-label') ?? (button.textContent ?? '').trim().slice(0, 40), index: Number(button.closest('tr').getAttribute('data-ov-index')), disabled: button.getAttribute('aria-disabled') === 'true', tab: button.tabIndex })));
 
         // The Tab stops of the body, from the tool's own tab to the end of the panel. Safari's default (macOS: "Press Tab to highlight each item" off) skips a button that has no `tabindex` attribute, and the kit's buttons carry none
-        // (the panel's own tabs and Hide do): WebKit on macOS reaches every control with Option+Tab, and that is the traversal read there; everywhere else Tab reaches each one (the notices and palette probes read it the same way). What does not depend on the engine is read for each button: it is a stop (`tabIndex` 0), whatever key reaches it.
+        // (the panel's own tabs and Hide do): WebKit on macOS reaches every control with Option+Tab, and that is the traversal read there; everywhere else Tab reaches each one (the notices and palette probes read it the same way).
         await page.locator(`[data-shell-part="panelTools"] [role="tab"][data-tab-id="${kind}"]`).focus();
         const stops = [];
         const key = engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
@@ -1142,10 +1174,10 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           if (stop.inBody) stops.push(stop);
         }
 
-        const want = [...(kind === 'problems' ? ['Search problems'] : []), 'region', ...buttons.map((button) => button.name)];
+        const want = [...(kind === 'problems' ? ['Search problems'] : ['All', 'Search operations', 'Plugin', 'Connection']), 'region', buttons[0]?.name];
         const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
-        check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row) && buttons.every((button) => button.tab >= 0), () => `${kind}: the Tab stops of the body (${buttons.filter((button) => button.tab < 0).length} of the buttons have a tabindex under 0) are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and the ${String(buttons.length)} buttons of its rows in order: ${JSON.stringify(want.slice(0, 8))}${want.length > 8 ? `... (${String(want.length)})` : ''}`);
+        check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row), () => `${kind}: the Tab stops of the body are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and one stop for the controls of its rows: ${JSON.stringify(want)}`);
 
         // Enter and Space on a row's Open button; a click on the row and a shift-click; a click on the button. Each opens ONCE, with the row's subject.
         const reset = () => page.evaluate(() => { window.__po.opened.length = 0; window.__po.cancelled.length = 0; });
@@ -1163,14 +1195,18 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
         check('keys.open', where, byEnter.length === 1 && same(byEnter[0].subject, rows[open[0].index].subject) && byEnter[0].modifiers === '', () => `${kind}: Enter on "${open[0].name}" called open ${String(byEnter.length)} times with ${JSON.stringify(byEnter)}, wanted once with ${JSON.stringify(rows[open[0].index].subject)}`);
         const bySpace = await press(open[1], ' ');
         check('keys.open', where, bySpace.length === 1 && same(bySpace[0].subject, rows[open[1].index].subject), () => `${kind}: Space on "${open[1].name}" called open ${String(bySpace.length)} times with ${JSON.stringify(bySpace)}, wanted once with ${JSON.stringify(rows[open[1].index].subject)}`);
-        await reset();
-        await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click();
-        const byRow = await opened();
-        check('keys.open', where, byRow.length === 1 && same(byRow[0].subject, rows[open[2].index].subject) && byRow[0].modifiers === '', () => `${kind}: a click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`);
-        await reset();
-        await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click({ modifiers: ['Shift'] });
-        const byShift = await opened();
-        check('keys.open', where, byShift.length === 1 && byShift[0].modifiers === 'shift' && same(byShift[0].subject, rows[open[2].index].subject), () => `${kind}: a shift-click on the row of "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`);
+        // A row of Problems is its page; a row of Operations is the run beside the list (below).
+        if (kind === 'problems') {
+          await reset();
+          await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click();
+          const byRow = await opened();
+          check('keys.open', where, byRow.length === 1 && same(byRow[0].subject, rows[open[2].index].subject) && byRow[0].modifiers === '', () => `${kind}: a click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`);
+          await reset();
+          await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click({ modifiers: ['Shift'] });
+          const byShift = await opened();
+          check('keys.open', where, byShift.length === 1 && byShift[0].modifiers === 'shift' && same(byShift[0].subject, rows[open[2].index].subject), () => `${kind}: a shift-click on the row of "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`);
+        }
+
         await reset();
         await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[0].index)}"] button[aria-label="${open[0].name}"]`).click();
         const byButton = await opened();
@@ -1178,7 +1214,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
 
         // A row with no page of its own (a button that says why it does nothing, or no button) opens nothing.
         const none = rows.findIndex((row) => row.subject === undefined);
-        if (none >= 0) {
+        if (kind === 'problems' && none >= 0) {
           const row = page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(none)}"]`);
           await reset();
           if ((await row.count()) === 1) {
@@ -1194,18 +1230,29 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           }
         }
 
-        // Cancel.
+        // Stop asks, and a row is shown beside the list and closed by Escape, which gives the focus back.
         if (kind === 'operations') {
-          const cancel = buttons.find((button) => button.name.startsWith('Cancel ') && !button.disabled);
-          if (cancel === undefined) {
-            fail('premise', where, 'operations: no Cancel button is on screen');
+          const stop = buttons.find((button) => button.name.startsWith('Stop ') && !button.disabled);
+          if (stop === undefined) {
+            fail('premise', where, 'operations: no Stop button is on screen');
           } else {
             await reset();
-            await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(cancel.index)}"] button[aria-label="${cancel.name}"]`).focus();
+            await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(stop.index)}"] button[aria-label="${stop.name}"]`).focus();
             await page.keyboard.press('Enter');
+            const before = await page.evaluate(() => window.__po.cancelled.slice());
+            await page.getByRole('dialog').getByRole('button', { name: 'Stop', exact: true }).click();
             const asked = await page.evaluate(() => window.__po.cancelled.slice());
-            check('keys.cancel', where, asked.length === 1 && asked[0] === rows[cancel.index].key, () => `operations: Enter on "${cancel.name}" asked the host to cancel ${JSON.stringify(asked)}, wanted ["${rows[cancel.index].key}"]`);
+            check('keys.cancel', where, before.length === 0 && same(asked, [rows[stop.index].key]), () => `operations: Enter on "${stop.name}" asked the host to stop ${JSON.stringify(before)} before the answer and ${JSON.stringify(asked)} after it, wanted [] and ["${rows[stop.index].key}"]`);
           }
+
+          await page.locator('[data-run="l7"]').press('Enter');
+          const beside = await page.getByRole('region', { name: 'Cleaning up' }).count();
+          await page.keyboard.press('Escape');
+          const back = await page.evaluate(() => document.activeElement?.getAttribute('data-run'));
+          check('keys.run', where, beside === 1 && back === 'l7' && (await page.getByRole('region', { name: 'Cleaning up' }).count()) === 0, () => `operations: Enter on a run showed ${String(beside)} of it, and after Escape the focus is on ${JSON.stringify(back)}, wanted 1 and "l7"`);
+          // Nobody in the list, so that what arrives is listed.
+          await page.mouse.move(4, 4);
+          await page.evaluate(() => document.activeElement?.blur());
         }
 
         // The arrows' own scrolling: the region is a stop and PageDown scrolls it.

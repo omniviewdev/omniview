@@ -25,6 +25,10 @@ import (
 // frame it took, so a test can tell which child served which prompt.
 //
 //	serve:     take one frame, approve it
+//	freeze:    take one frame, then nothing more
+//	show:      show it, approve it once a change raised the window
+//	show-then-freeze, crash: show it, then hang, or lose the page
+//	raise:     take one frame, approve it once its window is asked for
 //	hold:      take one frame, then wait for EOF and leave without a proof
 //	die:       leave at once
 //	die-first: the first child ever started leaves at once; the others serve
@@ -65,6 +69,31 @@ func runFakeChild(rest string) int {
 	})
 	if marshalErr != nil || os.WriteFile(name+".served", served, 0o600) != nil {
 		return exitFailure
+	}
+	switch mode {
+	case "freeze":
+		select {}
+	case "show-then-freeze", "show", "crash":
+		_, _ = os.Stdout.Write(beat[:])
+		if mode == "show-then-freeze" {
+			select {}
+		}
+		if mode == "crash" {
+			return 0
+		}
+		var change access.EndChange
+		if readPacket(os.Stdin, maxPromptBytes, &change) != nil || !change.Raise || change.Title != "two" {
+			return exitFailure
+		}
+	}
+	if mode == "raise" {
+		var asked [1]byte
+		if n, _ := os.Stdin.Read(asked[:]); n != 1 || asked[0] != raise {
+			return exitFailure
+		}
+		if isMeant, readErr := readRaise(os.Stdin, frame.Request.ID); readErr != nil || !isMeant {
+			return exitFailure
+		}
 	}
 	if mode == "hold" {
 		_, _ = io.Copy(io.Discard, os.Stdin)
@@ -379,4 +408,71 @@ func TestHostShutdownEndsEveryChild(t *testing.T) {
 	allowed, err := askFor(t, p, "after-shutdown")
 	require.ErrorIs(t, err, errUnavailable)
 	require.False(t, allowed)
+}
+
+func askEnd(t *testing.T, web, system string, stopping bool, changes chan access.EndChange) (bool, map[string]servedFrame, error) {
+	t.Helper()
+	p, dir := fakePresenter(t, web, nil)
+	if web != "show" {
+		p.silenceLimit = 500 * time.Millisecond
+	}
+	systemDir := t.TempDir()
+	if system != "" {
+		p.system = fakeChildArgument + system + ":" + systemDir
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	begun := time.Now()
+	allowed, err := p.ApproveEnd(ctx, access.Confirmation{ID: "end", Kind: "window", Title: "one", Stopping: stopping}, changes)
+	require.Less(t, time.Since(begun), 30*time.Second)
+	require.Len(t, served(t, dir), 1)
+	return allowed, served(t, systemDir), err
+}
+
+func TestAnEndIsAskedInTheSystemsDialogWhereTheWindowShowsNothing(t *testing.T) {
+	for _, web := range []string{"freeze", "show-then-freeze", "crash"} {
+		t.Run(web, func(t *testing.T) {
+			allowed, asked, err := askEnd(t, web, "serve", false, nil)
+			require.NoError(t, err)
+			require.True(t, allowed)
+			require.Len(t, asked, 1)
+
+			allowed, _, err = askEnd(t, web, "die", false, nil)
+			require.Error(t, err, "nobody could be asked, which is no answer")
+			require.False(t, allowed)
+		})
+	}
+}
+
+func TestAWaitThatLostItsWindowAsksNothing(t *testing.T) {
+	_, asked, err := askEnd(t, "freeze", "serve", true, nil)
+	require.Error(t, err)
+	require.Empty(t, asked)
+}
+
+func TestAnOpenQuestionHearsWhatChanged(t *testing.T) {
+	changes := make(chan access.EndChange, 1)
+	changes <- access.EndChange{Raise: true, Title: "two", Operations: nil}
+	allowed, asked, err := askEnd(t, "show", "die", false, changes)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	require.Empty(t, asked)
+}
+
+func TestTheOpenQuestionComesToTheFront(t *testing.T) {
+	p, _ := fakePresenter(t, "raise", nil)
+	front := func(question string) [2]bool {
+		shown, another := p.Front(question)
+		return [2]bool{shown, another}
+	}
+	require.Equal(t, [2]bool{false, false}, front("one"), "nothing is asked")
+	answered := make(chan bool, 1)
+	go func() {
+		allowed, err := askFor(t, p, "one")
+		answered <- allowed && err == nil
+	}()
+	require.Eventually(t, func() bool { return front("two") == [2]bool{false, true} }, time.Minute, time.Millisecond, "another one is open, and stays where it is")
+	require.Equal(t, [2]bool{true, false}, front("one"))
+	require.True(t, <-answered)
+	require.Equal(t, [2]bool{false, false}, front("one"), "it is answered")
 }

@@ -3,7 +3,7 @@ import type { RecentsStore } from './recents';
 import type { SignInsStore } from './signIn';
 import type { ConnectionsStore } from './store';
 
-export { createConnectionActions } from './actions';
+export { createConnectionActions, PAGE_SOURCE } from './actions';
 export type { ActionResult, ConnectionActions } from './actions';
 export { productionApi } from './api';
 export type { ConnectionsApi } from './api';
@@ -12,7 +12,6 @@ export { createSignIns } from './signIn';
 export type { SignInsStore } from './signIn';
 export { SignInPrompt } from './SignInPrompt';
 export { pickerOf } from './picker';
-export { reachOf } from './reach';
 export { createRecents, RECENTS_MAX, usesOf } from './recents';
 export type { RecentConnection, RecentsStore } from './recents';
 export { createConnectionsStore } from './store';

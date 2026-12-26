@@ -4,11 +4,12 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify }
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
-import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
+import { provideNoConnectionGate } from './noConnectionGate';
+import { APPLY_ACTION, providePageApplyGate, providePageFront, providePageRuns, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
 
 // The runtime's lane of a page's apply (`runPageApply`, `withdrawPageApply`), as the loader reaches it: what is sent, and nothing else, is observed.
-const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn() }));
-vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run }));
+const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn(), front: vi.fn() }));
+vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run, runFrontAction: pageApply.front }));
 vi.mock('../../../packages/omniviewdev-runtime/src/ui/callAction', async (original) => ({ ...await original<Record<string, unknown>>(), withdrawPageApply: pageApply.withdraw }));
 import { pluginOfScript, sourceTelemetryKind } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
@@ -110,6 +111,41 @@ describe('importBundle', () => {
     }
   });
 
+  it('lets a call with no connection go only while the window shows a page of this plugin that declares it is read in none', async () => {
+    const { pluginID } = actionOptions;
+    const call = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ callAction: call, runAction: run });
+    const request = { route: { connection: '' }, action: 'items.touch.v1', input: { kind: 'null' } } as const;
+    let declares = '';
+    const refused = async (page: ActionPage & RunPage) => {
+      await expect(page.act({ pluginID, request })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      // Nobody was asked, so it is no decline: a person can leave the page while a run of it goes on, whose next call is refused so.
+      await expect(page.run({ pluginID, request })).resolves.toMatchObject({ status: 'error', code: 'FORBIDDEN' });
+    };
+
+    files[entryUrl(pluginID)] = { body: 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("act",m.callAction);e("run",m.runAction)}],execute:function(){}}});' };
+    try {
+      const page = await importBundle(pluginID) as ActionPage & RunPage;
+      await refused(page);
+      const stop = provideNoConnectionGate((asked) => asked === declares);
+      try {
+        await refused(page);
+        declares = 'other';
+        await refused(page);
+        expect([call, run].map((lane) => lane.mock.calls.length)).toEqual([0, 0]);
+        declares = pluginID;
+        await expect(page.act({ pluginID, request })).resolves.toBe(touched);
+        await expect(page.run({ pluginID, request })).resolves.toBe(ran);
+        expect(run.mock.lastCall?.[0].request).toEqual(request);
+      } finally {
+        stop();
+      }
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
   it('binds runAction to the plugin the page belongs to: another plugin\'s id is a denial, and nothing is asked', async () => {
     const { pluginID } = actionOptions;
     const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
@@ -125,6 +161,61 @@ describe('importBundle', () => {
       // The plugin is the one the loader loaded, and the request is the page's own: no member of the call names a flag, an approval or another plugin.
       expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
     } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('runs a page in front on the lane whose question the window draws, and any other on the host\'s', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    pageApply.front.mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    const ask = vi.fn(async () => true);
+    let inFront = true;
+    const gate = vi.fn(() => (inFront ? ask : undefined));
+    const stop = providePageFront(gate);
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      await page.run(actionOptions);
+      await page.run({ ...actionOptions, reviewed: true });
+      expect(run).not.toHaveBeenCalled();
+      expect(pageApply.front.mock.calls.map(([options, approval]) => [options.request, approval])).toEqual([
+        [actionOptions.request, { ask, reviewed: false }], [actionOptions.request, { ask, reviewed: true }],
+      ]);
+      expect(gate).toHaveBeenCalledWith(pluginID, actionOptions.request, expect.any(AbortSignal));
+      inFront = false;
+      await page.run({ ...actionOptions, reviewed: true });
+      expect(pageApply.front).toHaveBeenCalledTimes(2);
+      expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
+    } finally {
+      stop();
+      clearBundle(pluginID);
+    }
+  });
+
+  it('tells the window that a run of a page is out, until the host has answered it', async () => {
+    const { pluginID } = actionOptions;
+    const answer = Promise.withResolvers<Runtime.ActionOutcome>();
+    const run = vi.fn<typeof Runtime.runAction>().mockReturnValue(answer.promise);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    const done = vi.fn();
+    const out = vi.fn(() => done);
+    const stop = providePageRuns(out);
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      const running = page.run(actionOptions);
+      await vi.waitFor(() => {
+        expect(run).toHaveBeenCalledOnce();
+      });
+      expect(out).toHaveBeenCalledWith(pluginID, actionOptions.request.route.connection);
+      expect(done).not.toHaveBeenCalled();
+      answer.resolve(ran);
+      await running;
+      expect(done).toHaveBeenCalledOnce();
+    } finally {
+      stop();
       clearBundle(pluginID);
     }
   });
@@ -273,8 +364,9 @@ describe('importBundle', () => {
       });
       const deep: Record<string, unknown> = { kind: 'map', value: {} };
       (deep.value as Record<string, unknown>).self = deep;
+      // One member more than the copy's bound of 262,144 values (`pageApplyGate.ts`): many times more says nothing further, and takes a loaded machine past the time of a test.
       const wide: Record<string, unknown> = {};
-      for (let index = 0; index < 1_000_000; index++) {
+      for (let index = 0; index <= 262_144; index++) {
         wide[`m${String(index)}`] = { kind: 'null' };
       }
 
@@ -285,7 +377,7 @@ describe('importBundle', () => {
         ['a typed array as a map', { kind: 'map', value: new Uint8Array([1, 2, 3]) }],
         ['an object of a class', { kind: 'map', value: new Members() }],
         ['a cyclic object', deep],
-        ['a million members', { kind: 'map', value: wide }],
+        ['more members than the bound', { kind: 'map', value: wide }],
       ];
       try {
         const page = await load(run);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Muted } from '../core/notices';
+import { foldsOf, type Muted } from '../core/notices';
 import { view } from '../core/notices/testing';
-import { dayAge, dayLabel, listOf, nameOfSource, SHOWN, sourcesOf, startOfDay, startOfNextDay, type CentreList, type Item } from './centreList';
+import { dayAge, dayLabel, listOf, nameOfSource, openingOf, SHOWN, sourcesOf, startOfDay, startOfNextDay, type CentreList, type Item } from './centreList';
 import { ZONES } from './testing';
 
 // The list of the notification centre from the model's history (ch16 S80; the mock's `centerModel` and `listHtml`, shell-feedback.js): the records the source filter leaves, the first fifty of them, and the
@@ -18,10 +18,10 @@ const NOW = at(21, 12);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const record = (id: string, time: number, extra: Parameters<typeof view>[0] = {}) => view({ id, createdAt: time, finishedAt: time, updatedAt: time, ...extra });
+const record = (id: string, time: number, extra: Parameters<typeof view>[0] = {}) => view({ id, createdAt: time, finishedAt: time, updatedAt: time, unread: false, ...extra });
 
 /** The list as it reads: a heading as `# words` (a day's by what it says at `now`), a row as its id. */
-const outline = (list: CentreList, now: number): string[] => list.items.map((item) => (item.kind === 'label' ? `# ${item.text}` : item.kind === 'day' ? `# ${dayLabel(item.day, now)}` : item.record.id));
+const outline = (list: CentreList, now: number): string[] => list.items.map((item) => (item.kind === 'label' ? `# ${item.text}` : item.kind === 'day' ? `# ${dayLabel(item.day, now)}` : item.kind === 'pile' ? `${item.records[0].id} ×${String(item.records.length)}` : item.record.id));
 
 describe.each(ZONES)('dayLabel in %s', (zone) => {
   beforeEach(() => {
@@ -130,12 +130,45 @@ describe('listOf', () => {
 
   it('gives each heading and row a key that is stable for the same content, and one for each day', () => {
     const rows = [record('a', at(21, 11)), record('b', at(20, 10))];
-    const keys = (list: CentreList) => list.items.map((item) => (item.kind === 'row' ? `row:${item.record.id}` : item.key));
+    const keys = (list: CentreList) => list.items.map((item) => (item.kind === 'row' ? `row:${item.record.id}` : item.kind === 'pile' ? item.id : item.key));
     const first = keys(listOf(rows, { source: '', more: false }));
     expect(new Set(first).size).toBe(first.length);
     expect(keys(listOf(rows, { source: '', more: false }))).toEqual(first);
     // A newer record of a day that is already there leaves its heading's key as it was.
     expect(keys(listOf([record('n', at(21, 12)), ...rows], { source: '', more: false }))).toEqual([first[0], first[1], 'row:n', ...first.slice(2)]);
+  });
+
+  it('has the open questions under a heading of their own, whatever their day', () => {
+    const list = listOf([record('q', at(20, 9), { asks: true, run: 'q' }), record('a', at(21, 11)), record('b', at(20, 22))], { source: '', more: false });
+    expect(outline(list, NOW)).toEqual(['# Needs an answer', 'q', '# Recent', '# Today', 'a', '# Yesterday', 'b']);
+  });
+
+  it('has what is unread above everything that was read, whatever its time and whose it is', () => {
+    const list = listOf([record('read', at(21, 11)), record('message', at(21, 10), { unread: true }), record('mine', at(20, 9), { unread: true, rank: 1 })], { source: '', more: false });
+    expect(outline(list, NOW)).toEqual(['# Unread', 'mine', 'message', '# Recent', '# Today', 'read']);
+  });
+
+  it('folds no unread record away', () => {
+    const read = Array.from({ length: 60 }, (_, index) => record(`r${String(index)}`, at(21, 11), { rank: 1 }));
+    const first = listOf([...read, record('new', at(21, 12), { unread: true })], { source: '', more: false });
+    expect([first.shown[0]?.id, first.shown.length, first.older]).toEqual(['new', SHOWN, 11]);
+    const many = Array.from({ length: 70 }, (_, index) => record(`u${String(index)}`, at(21, 11), { unread: true }));
+    const all = listOf([...many, ...read], { source: '', more: false });
+    expect([all.shown.length, all.older, all.shown.every(({ unread }) => unread)]).toEqual([70, 60, true]);
+  });
+
+  it('keeps a row that was unread when the list was opened, past the first fifty too, once it is read', () => {
+    const before = Array.from({ length: 60 }, (_, index) => record(`u${String(index)}`, at(21, 11) - index, { unread: true }));
+    const after = before.map((one, index) => (index === 55 ? record(one.id, at(21, 11) - index) : one));
+    const list = listOf(after, { source: '', more: false, opened: openingOf(before) });
+    expect([list.shown.length, list.shown[55]?.id, list.older]).toEqual([60, 'u55', 0]);
+  });
+
+  it('keeps every row where it was when the list was opened, and has what comes after that above it', () => {
+    const before = [record('q', at(21, 9), { asks: true, run: 'q', unread: true }), record('a', at(21, 11), { unread: true }), record('b', at(21, 10), { unread: true }), record('c', at(20, 9))];
+    const opened = openingOf(before);
+    const after = [record('late', at(21, 12), { unread: true }), record('q', at(21, 12)), record('a', at(21, 11)), record('b', at(21, 10), { unread: true }), record('c', at(21, 12), { unread: true })];
+    expect(outline(listOf(after, { source: '', more: false, opened }), NOW)).toEqual(['# New', 'late', 'q', '# Unread', 'a', 'b', '# Recent', '# Yesterday', 'c']);
   });
 
   it('keeps only the records of the chosen source, and counts nothing for another', () => {
@@ -305,7 +338,7 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
       const list = listOf(times.map((time, index) => record(`r${String(index)}`, time)), { source: '', more: true });
       const days = list.items.filter((item): item is Extract<Item, { kind: 'day' }> => item.kind === 'day');
       expect(days.map((item) => civil(item.day, zone))).toEqual([...new Set(times.map((time) => civil(time, zone)))]);
-      expect(new Set(list.items.map((item) => (item.kind === 'row' ? item.record.id : item.key))).size).toBe(list.items.length);
+      expect(new Set(list.items.map((item) => (item.kind === 'row' ? item.record.id : item.kind === 'pile' ? item.id : item.key))).size).toBe(list.items.length);
       let heading = '';
       for (const item of list.items) {
         if (item.kind === 'day') {
@@ -413,5 +446,55 @@ describe('nameOfSource', () => {
 
   it('is the id of a source that has neither', () => {
     expect(nameOfSource(rows, muted, 'bank')).toBe('bank');
+  });
+});
+
+describe('many messages of one plugin', () => {
+  const told = (id: string, minute: number, extra: Parameters<typeof view>[0] = {}) => record(id, at(21, 9, minute), { unread: true, rank: 4, run: id, pile: 'acme|error|process', ...extra });
+  const noise = (count: number) => Array.from({ length: count }, (_, index) => told(`n${String(index)}`, index));
+  const lines = (recent: Parameters<typeof listOf>[0], options: Partial<Parameters<typeof listOf>[1]> = {}) => outline(listOf(recent, { source: '', more: false, ...options }), NOW);
+
+  it('take one line when the list opens, where the newest of them stands, after what a person did', () => {
+    const recent = [...noise(4), told('other', 2, { pile: 'beta|error|process' }), told('mine', 0, { rank: 1, pile: undefined })];
+    expect(lines(recent)).toEqual(['# Unread', 'mine', 'n3 ×4', 'other']);
+    expect(lines(recent, { open: new Set(['acme|error|process']) })).toEqual(['# Unread', 'mine', 'n3 ×4', 'n3', 'n2', 'n1', 'n0', 'other']);
+  });
+
+  it('stand by themselves up to three, and when they were read', () => {
+    expect(lines(noise(3))).toEqual(['# Unread', 'n2', 'n1', 'n0']);
+    expect(lines([...noise(4).map((one) => ({ ...one, unread: false })), told('new', 30)])).toEqual(['# Unread', 'new', '# Recent', '# Today', 'n3', 'n2', 'n1', 'n0']);
+  });
+
+  it('are listed as seen only once their line is open, and are not counted as older', () => {
+    const recent = noise(60);
+    const closed = listOf(recent, { source: '', more: false });
+    expect([closed.shown, closed.older, closed.matched.length]).toEqual([[], 0, 60]);
+    expect(listOf(recent, { source: '', more: false, open: new Set(['acme|error|process']) }).shown).toHaveLength(60);
+  });
+
+  it('keep the line, or the rows, that they had when the list opened', () => {
+    const later = (before: ReturnType<typeof noise>, now: ReturnType<typeof noise>) => lines(now, { opened: openingOf(before), folds: foldsOf(now, foldsOf(before)) });
+    expect(later(noise(3), noise(5))).toEqual(['# New', 'n4', 'n3', '# Unread', 'n2', 'n1', 'n0']);
+    expect(later(noise(4), [...noise(4).map((one) => ({ ...one, unread: false })), told('n4', 4)])).toEqual(['# New', 'n4', '# Unread', 'n3 ×4']);
+  });
+
+  it('gather in one new line, from the fourth that comes while the list is open', () => {
+    const mine = told('mine', 0, { rank: 1, pile: undefined });
+    const before = [mine];
+    const opened = openingOf(before);
+    let folds = foldsOf(before);
+    const come = (count: number, more: Parameters<typeof lines>[1] = {}) => {
+      const now = [...noise(count), mine];
+      folds = foldsOf(now, folds);
+      return lines(now, { opened, folds, ...more });
+    };
+
+    expect(come(3)).toEqual(['# New', 'n2', 'n1', 'n0', '# Unread', 'mine']);
+    expect(come(60)).toEqual(['# New', 'n59 ×57', 'n2', 'n1', 'n0', '# Unread', 'mine']);
+    expect(come(61, { open: new Set(['new|acme|error|process']) }).slice(0, 4)).toEqual(['# New', 'n60 ×58', 'n60', 'n59']);
+    // One of the first three that goes takes none out of the line.
+    const left = noise(61).filter(({ id }) => id !== 'n1');
+    folds = foldsOf(left, folds);
+    expect(lines(left, { opened, folds })).toEqual(['# New', 'n60 ×58', 'n2', 'n0']);
   });
 });

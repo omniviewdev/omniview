@@ -1,9 +1,11 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { preloadDialogPart } from './dialogPart';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
-import { actionPendingKey, followActive, triggerAction } from './run';
+import { places, sameAction, type Take } from './places';
+import { actionPendingKey, followActive, triggerAction, type Typed } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
@@ -28,13 +30,13 @@ function catalogReader(store: ActionStore, target: ActionTargetV1) {
 }
 
 function createHeaderAuthority() {
-  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean } | undefined;
+  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean; capture: Capture } | undefined;
   // The window runner has at most one invocation.
   let observer: (() => void) | undefined;
 
   return {
-    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean) {
-      committed = host === undefined ? undefined : { host, target, lost };
+    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean, capture: Capture) {
+      committed = host === undefined ? undefined : { host, target, lost, capture };
     },
     unbind() {
       committed = undefined;
@@ -43,6 +45,21 @@ function createHeaderAuthority() {
     changed() {
       // Filter/readiness evidence can change without replacing the action target.
       observer?.();
+    },
+    /** How the action of a lapsed form is opened anew on this page, where the page is on screen and offers it on the same object. */
+    find(item: ActionItemV1): Take | 'gone' | undefined {
+      const now = committed;
+      if (now !== undefined && item.ref.target.reference !== undefined && now.host.gone(item)) {
+        return 'gone';
+      }
+
+      const next = now?.target === undefined ? undefined : now.host.store.items(now.target).find((one) => sameAction(one, item));
+      return now === undefined || next === undefined ? undefined : () => {
+        const still = now.capture();
+        return !still?.() ? undefined : (typed) => {
+          this.run(now.host, next, still, typed);
+        };
+      };
     },
     select(host: ActionHost, target: ActionTargetV1, item: ActionItemV1, capture: Capture) {
       const binding = committed;
@@ -60,7 +77,12 @@ function createHeaderAuthority() {
         return;
       }
 
+      this.run(host, item, stillHere, undefined);
+    },
+    run(host: ActionHost, item: ActionItemV1, stillHere: () => boolean, draft: Typed | undefined) {
       const newest = followActive(host, item);
+      // A page that is not run for a while, as one of a held connection or of a tab that is behind, has let go of its binding: the person has not left it.
+      const stays = host.stays();
       triggerAction(host.runner, item, {
         current: () => committed?.host === host && stillHere(),
         follow: () => committed?.lost === true ? 'gone' : newest(),
@@ -72,6 +94,8 @@ function createHeaderAuthority() {
             observer = undefined;
           };
         },
+        draft,
+        stays,
       });
     },
   };
@@ -100,18 +124,42 @@ export function useActionHeader(
   }
 
   const offered = target !== undefined ? items : kept?.[0] === shown ? kept?.[1] : undefined;
+  // The part that draws a dialog is asked for as soon as the header offers an action.
+  const offers = offered !== undefined && offered.length > 0;
+  useEffect(() => {
+    if (offers) {
+      preloadDialogPart();
+    }
+  }, [offers]);
+
+  // The provider is asked of the actions the header draws, for as long as it draws them: without an answer such an action is never on. An answer is of one version of the object, so a new one is asked of again.
+  const armed = offered?.some(({ descriptor }) => descriptor.availability?.provider !== undefined) === true;
+  const held = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A page that names no target for a moment keeps the answer it has; the new hold is taken before the old one goes, so that the same version is not asked of twice.
+    if (target !== undefined) {
+      const next = armed ? store?.requestAccess(target) : undefined;
+      held.current?.();
+      held.current = next;
+    }
+  }, [armed, store, target]);
+  useLayoutEffect(() => () => {
+    held.current?.();
+    held.current = undefined;
+  }, []);
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
   useLayoutEffect(() => {
-    authority.bind(host, target, lost);
-  }, [authority, host, target, lost]);
+    authority.bind(host, target, lost, capture);
+  }, [authority, host, target, lost, capture]);
   useLayoutEffect(() => () => {
     authority.unbind();
   }, [authority]);
   useLayoutEffect(() => {
     authority.changed();
   });
+  useLayoutEffect(() => places.stand((item) => authority.find(item)));
 
   return useMemo(() => {
     if (host === undefined || offered === undefined) {

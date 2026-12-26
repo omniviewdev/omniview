@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -40,6 +41,10 @@ type PluginUpdate struct {
 	// Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
 	// offered for.
 	Release RegistryRelease `json:"release"`
+	// WaitsFor is how many running operations the automatic update of the plugin waits for, and WaitsForTabs how many tabs with unsaved
+	// changes. Both zero: it does not wait.
+	WaitsFor     int `json:"waitsFor,omitempty"`
+	WaitsForTabs int `json:"waitsForTabs,omitempty"`
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -84,7 +89,8 @@ type pluginSyncResults struct {
 	mu      sync.Mutex
 	applied map[string]PluginAutoUpdate
 	failed  map[string]PluginUpdateFailure
-	changed bool // since the last takeChanged
+	waiting map[string]updateWait // What each waiting update waits for.
+	changed bool                  // since the last takeChanged
 }
 
 func (r *pluginSyncResults) recordApplied(update PluginAutoUpdate) {
@@ -106,6 +112,16 @@ func (r *pluginSyncResults) recordFailed(failure PluginUpdateFailure) {
 	}
 	r.failed[failure.PluginID] = failure
 	r.changed = true
+}
+
+// updateWait is what an automatic update waits for.
+type updateWait struct{ operations, tabs int }
+
+func (r *pluginSyncResults) recordWaiting(waiting map[string]updateWait) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.changed = r.changed || !maps.Equal(r.waiting, waiting)
+	r.waiting = waiting
 }
 
 func (r *pluginSyncResults) takeChanged() bool {
@@ -141,6 +157,8 @@ func pluginUpdateMessage(err error) string {
 		return "The registry did not answer in time."
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return "The registry changed while the update was being checked."
+	case errors.Is(err, errPluginNeverIdle):
+		return "It was in use each time. The next start tries again."
 	case errors.As(err, &problem):
 		// The host's own words; the title says which release is needed.
 		if problem.Type == apperror.TypePluginNeedsNewerOmniview {
@@ -162,6 +180,8 @@ type pluginUpdateCandidate struct {
 	// What an install binds to: the installation that was asked about.
 	revision string
 	dataOnly bool
+	// process reports that a process of the plugin runs, or that its manifest does not say what it is.
+	process bool
 }
 
 // release is the selection of one offered release for this installation. A pinned plugin stays pinned.
@@ -273,7 +293,9 @@ func offeredTarget(
 	if target.Channel == releasechannel.Stable && !stableVersion(target.Version) {
 		return none, false
 	}
-	if !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
+	// An answer to an update check names no capabilities: the installation says whether a process runs.
+	older := plugin.process && client.HostReleaseChannel() != "nightly" && registry.OlderFormat(target.Channel, target.MinIDEVersion)
+	if older || !client.Compatible(target.MinIDEVersion, target.MaxIDEVersion) || !validChannelVersion(target.Channel, target.Version) ||
 		!semver.IsValid(next) || semver.Compare(next, installed) <= 0 {
 		return none, false
 	}
@@ -321,6 +343,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 			candidates = append(candidates, pluginUpdateCandidate{
 				id: id, name: names[id], version: record.Metadata.Version, pinned: record.ReleaseChannel, channel: "",
 				revision: record.Revision, dataOnly: record.Metadata.IsDataOnly(),
+				process: len(record.Metadata.Capabilities) == 0 || slices.ContainsFunc(record.Metadata.Capabilities, registry.RunsProcess),
 			})
 		}
 	}
@@ -338,6 +361,12 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	for id, failure := range pm.syncResults.failed {
 		if _, installed := names[id]; installed {
 			failed[id] = failure
+		}
+	}
+	if pm.installsUpdatesAutomatically() {
+		for i := range result.Available {
+			wait := pm.syncResults.waiting[result.Available[i].PluginID]
+			result.Available[i].WaitsFor, result.Available[i].WaitsForTabs = wait.operations, wait.tabs
 		}
 	}
 	pm.syncResults.mu.Unlock()

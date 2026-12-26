@@ -4,6 +4,7 @@ import { restoreFocus } from '../../shared/restoreFocus';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { Icon } from '../Icon';
 import type { PipelineStage } from '../Pipeline';
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import styles from './PipelineTree.module.css';
@@ -120,7 +121,7 @@ const Item = memo(function Item({ row, level, index, siblings, open, selected, l
       aria-selected={selected} aria-expanded={open} className={styles.row}>
       <span className={styles.indent} style={{ '--_depth': level - 1 }} />
       <span className={styles.arrow}>{open === undefined ? null : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />}</span>
-      <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'}
+      <ResourceGlyph visual={row.visual?.visual} type={row.visual?.type} fallback={row.visual ? fallbackOf(row.visual) : 'workflow'} marked={row.visual?.marked}
         size={16} tone={level === 1 ? 'blue' : 'neutral'} label={row.label} />
       <span className={styles.name} data-ov-clip="">{row.label}</span>
       {hidden ? <span className={styles.issues}>{hidden} {hidden === 1 ? 'issue' : 'issues'}</span> : null}
@@ -340,7 +341,17 @@ export function PipelineTree({ label, rows, selectedId, onSelect, collapsedIds, 
         // Live selection can advance while the user explores another row. Wait until they leave the tree to scroll.
         if (!event.currentTarget.contains(event.relatedTarget)) {
           if (heldId !== undefined) {
-            setHeldId(undefined);
+            const tree = event.currentTarget;
+            const letGo = () => {
+              setHeldId(undefined);
+            };
+
+            // The row that is held is drawn only while it has the focus.
+            if (event.relatedTarget === null) {
+              closeAfterBlur({ holdsFocus: () => tree.contains(document.activeElement), isOpen: () => tree.isConnected, close: letGo });
+            } else {
+              letGo();
+            }
           } else if (found && selected && !selected.isSameNode(event.target)) {
             reveal(selected);
           }

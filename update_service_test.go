@@ -23,11 +23,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	feed "github.com/omniviewdev/omniview/internal/updater"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // feedRequestCounts counts and steers requests to a signed feed fixture.
@@ -167,6 +169,15 @@ func newModeTestService(t *testing.T, mode *atomic.Value) (*UpdateService, *feed
 	return s, requests
 }
 
+// shutDownWithTest ends the service with the test and waits for its running check: ServiceShutdown only cancels, and a download writes into the test's directory until it returns.
+func shutDownWithTest(t *testing.T, s *UpdateService) {
+	t.Helper()
+	t.Cleanup(func() {
+		_ = s.ServiceShutdown()
+		s.flow.Lock() // A check or a download holds it for as long as it writes.
+	})
+}
+
 func TestScheduledCheckFollowsUpdateMode(t *testing.T) {
 	tests := []struct {
 		mode             string
@@ -258,7 +269,7 @@ func TestModeChangeStartsCheck(t *testing.T) {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	shutDownWithTest(t, s)
 	time.Sleep(200 * time.Millisecond)
 	if got := requests.manifest.Load(); got != 0 {
 		t.Fatalf("manual mode made %d manifest requests", got)
@@ -606,7 +617,7 @@ func TestModeChangeWaitsForRunningOperation(t *testing.T) {
 	if err := s.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	shutDownWithTest(t, s)
 	mode.Store(coresettings.UpdateModeAutomatic)
 	s.settingsChanged()
 	time.Sleep(300 * time.Millisecond)
@@ -686,5 +697,81 @@ func TestCheckIntervalFallsBackToTheDefault(t *testing.T) {
 		if got := checkIntervalOf(map[string]any{"check_interval_hours": bad}); got != scheduledCheckInterval {
 			t.Fatalf("%v: %v", bad, got)
 		}
+	}
+}
+
+func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T) {
+	s := &UpdateService{
+		prepareEnd: func(context.Context) (func(), error) {
+			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
+		},
+		restartApp: func(context.Context) error { t.Error("the app was restarted"); return nil },
+		ready:      true,
+	}
+	var problem *apperror.AppError
+	if err := s.Restart(true); !errors.As(err, &problem) || problem.Code != apperror.CodeDeclined {
+		t.Fatalf("a restart that the person took back: %v", err)
+	}
+	if s.phase != "" || s.restarting {
+		t.Fatal("a restart that the person took back left the updater busy")
+	}
+}
+
+// The windows stay in use while the update is unpacked: what a yes did not cover is asked about before the app is replaced.
+func TestRestartAsksAgainBeforeTheSwapAndKeepsRunningOnNo(t *testing.T) {
+	asked, resumed := 0, 0
+	s, _, _ := newCachedTestService(t)
+	restarted := false
+	s.restartApp = func(context.Context) error {
+		restarted = true
+		return nil
+	}
+	s.prepareEnd = func(context.Context) (func(), error) {
+		if asked++; asked > 1 {
+			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
+		}
+		return func() { resumed++ }, nil
+	}
+	var problem *apperror.AppError
+	if err := s.Restart(true); !errors.As(err, &problem) || problem.Code != apperror.CodeDeclined {
+		t.Fatalf("a restart taken back after the unpacking: %v", err)
+	}
+	if asked != 2 || restarted || resumed != 1 || s.restarting {
+		t.Fatalf("asked %d times, restarted %v, resumed %d, restarting %v", asked, restarted, resumed, s.restarting)
+	}
+}
+
+// The quit that the restart makes can be declined, when it asks about an edit typed after the last question. The helper gives up after a while, so
+// the restart is given up: what it held runs again, and the update can be tried again.
+func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
+	for _, when := range []string{"before the restart call returns", "after it"} {
+		t.Run(when, func(t *testing.T) {
+			s, _, _ := newCachedTestService(t)
+			resumed := 0
+			s.prepareEnd = func(context.Context) (func(), error) { return func() { resumed++ }, nil }
+			s.restartApp = func(context.Context) error {
+				if when == "before the restart call returns" {
+					s.abandonRestart()
+				}
+				return nil
+			}
+			if err := s.Restart(true); err != nil {
+				t.Fatal(err)
+			}
+			if when == "after it" {
+				s.abandonRestart()
+			}
+			status := s.Status()
+			if resumed != 2 || s.restarting || status.State != string(wailsupdater.StateReady) {
+				t.Fatalf("resumed %d, restarting %v, %s", resumed, s.restarting, status.State)
+			}
+			// The updater cannot start a second restart in this process, so it is not offered as one that could be tried again.
+			if again := s.Restart(true); status.Error != restartGivenUp || again == nil || again.Error() != restartGivenUp {
+				t.Fatalf("says %q, then %v", status.Error, again)
+			}
+			if _, err := os.Stat(filepath.Join(s.root, restartTargetFile)); !os.IsNotExist(err) {
+				t.Fatalf("the restart that was given up would count as a failed start: %v", err)
+			}
+		})
 	}
 }

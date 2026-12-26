@@ -44,7 +44,14 @@ func put(t *testing.T, form signals.Form, request signals.ConfigureRequest, list
 	_, err := b.do(t, request)
 	require.ErrorIs(t, err, hub.ErrNotConfirmed)
 	require.Len(t, b.person.got, 1)
-	return b.person.got[0]
+	got := b.person.got[0]
+	// Every question names the window that asks, and carries the form where one was read, by which its settings are said in words.
+	assert.NotEmpty(t, got.Session)
+	if got.Fields != nil {
+		assert.Equal(t, form.Fields, got.Fields)
+	}
+	got.Session, got.Fields = "", nil
+	return got
 }
 
 // refused is what a request answers to a plugin that holds the form and the datasources, when nobody is to be asked.

@@ -34,9 +34,12 @@ import { ColumnLayoutsContext, type ColumnLayouts } from '../../page/columnLayou
 import { createWindowLayouts } from '../../plugins/host/layout/windowLayouts';
 import { memoryLayoutHost } from '../../plugins/host/layout/testing';
 import { badgesOf } from '../../plugins/host/panelTools';
+import { activity } from '../activity';
+import { isSection, keyOf, rowsOf, runsOf } from '../activity/rows';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
 import { createProblems } from '../panel/problems/testing';
@@ -129,6 +132,7 @@ function task(id: string, { title = `Work ${id}`, state = 'running', cancellatio
     severity,
     createdAt: startedAt(index),
     source: { pluginID: plugin, connectionID: connection },
+    via: (plugin ?? '') === '' ? 'host' : 'process',
     presentation: { title, message, progress },
     task: { state, cancellation },
     visibility: { read },
@@ -209,11 +213,11 @@ const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
   },
-  markRead: async (id) => {
-    read.push(id);
+  markRead: async (ids) => {
+    read.push(...ids);
     if (APPLY_READ) {
       // The host's answer: the record comes back read, through the feed.
-      control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
+      control.push(control.feed.getSnapshot().map((record) => (ids.includes(record.id) ? { ...record, visibility: { read: true } } : record)));
     }
   },
   clear: async (id) => {
@@ -534,6 +538,20 @@ const api = {
     kind === 'problems'
       ? problems.getSnapshot().rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
       : operations.getSnapshot().rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
+  /** The rows as the tool draws them: those of Operations with their headings among them. */
+  drawn: (kind: Kind): Array<{ readonly key: string; readonly name: string; readonly subject: Subject | undefined }> =>
+    kind === 'problems'
+      ? api.rows(kind)
+      : rowsOf(runsOf(operations.getSnapshot(), activity.getSnapshot()), 'all', new Date().setHours(0, 0, 0, 0)).map((row) => ({ key: keyOf(row), name: row.title, subject: isSection(row) ? undefined : row.subject })),
+  /** How many the tool on screen says it lists: Problems in its footer, Operations in its headings (all of the table's rows but the headings, which are in view only where it is scrolled to). */
+  said: (kind: Kind): string | null => {
+    if (kind === 'problems') {
+      return document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent ?? null;
+    }
+
+    const count = document.querySelector('[data-shell-part="panelDeck"] table')?.getAttribute('aria-rowcount');
+    return count === null || count === undefined ? null : `${String(Number(count) - 1 - api.drawn(kind).filter(({ key }) => key.startsWith('section:')).length)} operations`;
+  },
   subscribers: (): Record<keyof typeof tallies, Tally> => ({ problems: { ...tallies.problems }, operations: { ...tallies.operations }, feed: { ...tallies.feed } }),
   /** Tasks as the bar's scenes tell them, newest last: `[id, state]`. */
   tell: (tasks: ReadonlyArray<readonly [id: string, state: TaskState]>): void => {

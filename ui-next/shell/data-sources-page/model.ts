@@ -5,6 +5,8 @@ import type { Datasource, Form, Health, Provider, SettingField, SourceType, Targ
 // What the page says of a source and of a product, from what the host answers. Pure: no call and no component.
 
 export const nameOf = (text: string): string => plain(text, BOUNDS.label);
+/** A host, an address or a place, whole: its end says whose it is, and is never cut. */
+export const wholeOf = (text: string): string => plain(text, 4096);
 export const keyOf = (target: Target): string => `${target.plugin}\n${target.connection}`;
 
 /** A connection that sources can be kept on: the one the host fixes for a plugin, or one of the plugin's own. */
@@ -33,9 +35,11 @@ export const typeOf = (form: Form, datasource: Datasource): SourceType | undefin
 
 export const productName = (product: Pick<Product, 'keeper' | 'type'>): string => nameOf(product.type?.name ?? product.keeper.provider.name);
 
-/** Whose a product is, said only where another plugin offers one of the same name: a plugin's name under a product reads as the product's maker. */
-export const makerOf = (products: readonly Product[], product: Product): string | undefined =>
-  products.some((other) => other.keeper.target.plugin !== product.keeper.target.plugin && productName(other) === productName(product)) ? nameOf(product.keeper.provider.name) : undefined;
+/**
+ * Which plugin a product is from, for everything an installed one offers: its names and marks are claims, so it is said wherever one is shown. A built-in,
+ * whose connections the host fixes, is the host's own word and says nothing. The plugin's name is cleaned and kept apart from the words around it.
+ */
+export const makerOf = ({ keeper }: Pick<Product, 'keeper'>): string | undefined => (keeper.fixed ? undefined : `from the plugin \u2068${nameOf(keeper.provider.name)}\u2069`);
 
 export type ProductField = SettingField & { readonly example: string };
 
@@ -135,6 +139,9 @@ export type Seen = {
 };
 
 const WANTED: Standing = { role: 'attention', word: 'Sign-in needed' };
+
+/** What the page lists as needing a person, above its sources: one that has no sign-in, or whose reads fail. The top row's button counts the same. */
+export const needsPerson = (health: Health | undefined, signInMissing: boolean): boolean => signInMissing || health !== undefined && health.since !== 0;
 
 export function standingOf({ health, signsIn, tested, savedUntested, signInMissing }: Seen): Standing {
   if (signInMissing) {

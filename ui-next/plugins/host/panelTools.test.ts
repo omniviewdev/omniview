@@ -3,7 +3,7 @@ import { loadNewer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
-import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
+import { createActivityFeed, HOST_SOURCE, subjectOf, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
 import { createProblems } from '../../shell/panel/problems/testing';
@@ -131,7 +131,7 @@ describe('fixes offered by firing alerts', () => {
     const alpha = ready('alpha', 'Alpha Cloud');
     const panel = mount(entries ?? [alpha], [connection], undefined, undefined, {
       store: catalog,
-      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
+      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), askPage: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
       connectionReady: link.getSnapshot,
       subscribe(listener) {
         const stopLink = link.subscribe(listener);
@@ -680,13 +680,9 @@ describe('a cancel the host did not do', () => {
     expect(store.getSnapshot().toasts.items[0]?.sticky).toBe(true);
   });
 
-  it('says the work had already finished once it had, with no Retry (it would ask for nothing: the row is no longer cancellable), and not a word of the error', () => {
-    const { store, record } = told(false);
-    expect(record).toMatchObject({ severity: 'error', title: 'Couldn\'t cancel Reindexing the catalogue', text: 'The work had already finished.' });
-    expect(JSON.stringify(record)).not.toContain('still running');
-    expect(record?.actions).toEqual([]);
-    expect(JSON.stringify(store.getSnapshot())).not.toMatch(/Users|token|exec/);
-    expect(store.getSnapshot().toasts.items).toHaveLength(1);
+  it('is nothing once the work has ended: nobody has to do anything', () => {
+    const { store } = told(false);
+    expect([store.getSnapshot().recent, store.getSnapshot().toasts.items]).toEqual([[], []]);
   });
 });
 
@@ -821,6 +817,15 @@ describe('choosing a row', () => {
       await settle();
       expect(store.getSnapshot().recent.reduce((count, record) => count + record.count, 0)).toBe(2);
     });
+  });
+
+  it('names a plugin that is turned off, and offers nothing to open of it', () => {
+    const plugins = { ...source([ready('alpha', 'Alpha Cloud')]), nameOf: (id: string) => ({ alpha: 'Alpha', beta: 'Beta Works' })[id] };
+    const resolve = resolverOf(plugins, undefined);
+    expect(resolve.plugin('beta')).toEqual({ id: 'beta', name: 'Beta Works' });
+    expect(resolve.plugin('alpha').name).toBe('Alpha Cloud');
+    expect(subjectOf({ pluginID: 'beta' }, resolve)).toBeUndefined();
+    expect(subjectOf({ pluginID: 'alpha' }, resolve)).toEqual({ kind: 'plugin', plugin: 'alpha' });
   });
 
   describe('a plugin that cannot be opened', () => {

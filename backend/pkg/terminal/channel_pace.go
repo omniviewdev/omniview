@@ -38,6 +38,12 @@ func (s *session) backlog(holder *channelConn) uint64 {
 func (m *Manager) waitChannelRoom(s *session) {
 	ch := s.channel
 	for {
+		// A session on its way out is read whether or not its page takes it: see startClose.
+		if s.ending.Load() {
+			ch.paused, ch.stalled = false, false
+			return
+		}
+
 		holder := ch.holderPtr.Load()
 		if holder == nil {
 			if ch.paused {

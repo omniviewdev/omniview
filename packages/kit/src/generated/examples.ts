@@ -16,6 +16,7 @@ import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
 import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
 import * as choiceCardsModule from '../components/ChoiceCards/ChoiceCards.examples';
+import * as chooserPanelModule from '../components/ColumnChooser/ChooserPanel.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as columnChooserModule from '../components/ColumnChooser/ColumnChooser.examples';
@@ -32,6 +33,7 @@ import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
 import * as eventListModule from '../components/EventList/EventList.examples';
+import * as externalLinkModule from '../components/ExternalLink/ExternalLink.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
@@ -155,6 +157,7 @@ export const partExamples = {
   Chip: chipModule,
   ChipRow: chipRowModule,
   ChoiceCards: choiceCardsModule,
+  ChooserPanel: chooserPanelModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ColumnChooser: columnChooserModule,
@@ -171,6 +174,7 @@ export const partExamples = {
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
   EventList: eventListModule,
+  ExternalLink: externalLinkModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,

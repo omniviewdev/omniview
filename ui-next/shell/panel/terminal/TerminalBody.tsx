@@ -509,7 +509,9 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
   // The marks of the shell's integration: the tooltip of a command's mark, and what a jump or a selection did said in the live region.
   const gutter = useCommandGutter({ screen, say });
 
-  const lane = view.error === undefined ? laneOf(status) : { words: 'The terminal view could not be loaded.', note: `${view.error}.` };
+  const own = view.error === undefined ? laneOf(status) : { words: 'The terminal view could not be loaded.', note: `${view.error}.` };
+  // A shell that its connection's move ended says that, and not only that it ended.
+  const lane = session.moved !== undefined && (session.state === 'ended' || session.state === 'failed') ? { words: own.words, note: session.moved } : own;
   const tier = integrationWords(status);
   const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' && toggle !== undefined ? `, or ${toggle.text} to hide the panel` : ''}. ${screenReaderWords(reading, platform)} ${accessibleViewWords(platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;

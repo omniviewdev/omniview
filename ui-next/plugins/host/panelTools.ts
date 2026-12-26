@@ -4,7 +4,7 @@ import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../she
 import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
-import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
+import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Fixes } from '../../shell/panel/problems';
 import type { HostProblems } from './problems/store';
 import type { WindowActionHost } from './actions/host';
@@ -33,9 +33,9 @@ import type { PluginEntry } from './pluginStore';
 // name; a change of the records is read by the tool that reads them: a task's progress tick wakes the Operations model and nothing else.
 
 /** The name of a plugin the window shows: its contribution's name once it is ready, else the name its manifest gives it, else its id (an installed plugin the window has not been told of). */
-function nameOf(entries: readonly PluginEntry[], id: string): string {
-  const entry = entries.find((candidate) => candidate.id === id);
-  return entry === undefined ? id : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
+function nameOf(plugins: PluginSource, id: string): string {
+  const entry = plugins.getSnapshot().find((candidate) => candidate.id === id);
+  return entry === undefined ? (plugins.nameOf?.(id) ?? id) : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }
 
 /** The host's own work is `Omniview`: a record that names no plugin. */
@@ -72,7 +72,8 @@ export function resolverOf(plugins: PluginSource, connections: Pick<ConnectionsS
   let listed: readonly HostConnection[] | undefined;
   let names: ConnectionNames = new Map();
   return {
-    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins.getSnapshot(), id) }),
+    plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: HOST_NAME } : { id, name: nameOf(plugins, id) }),
+    opens: (id) => plugins.getSnapshot().some((entry) => entry.id === id),
     connection: (plugin, key) => {
       if (connections === undefined) {
         return undefined;
@@ -433,19 +434,36 @@ export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe
 
 /**
  * What the person is told when the host did not stop a task they asked it to stop (S84: Cancel never claims more than the producer did): an error notice of the host, which stays until they have seen it, as every error does (S78). While the
- * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work had finished (it ended
- * while the request was on its way, or the host dropped it) the row is no longer cancellable and a Retry would ask for nothing, so the notice says that the work had already finished and offers none. The words are the host's own: nothing
+ * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work has ended there is
+ * nothing to stop, and nothing is said: its row says how it ended. The words are the host's own: nothing
  * of the error's text is drawn (the host's refusals are plain Go errors whose text holds what the producer wrote).
  */
 export function cancelFailed(store: NoticesStore, { title, error, running, retry }: CancelFailure): void {
+  if (!running) {
+    return;
+  }
+
   console.error(`[operations] the host did not cancel "${title}"`, error);
   store.notify({
     severity: 'error',
     title: `Couldn't cancel ${title}`,
-    detail: running ? 'The work is still running.' : 'The work had already finished.',
+    detail: 'The work is still running.',
     initiator: 'user',
-    actions: running ? [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }] : [],
+    actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }],
   });
+}
+
+/** Says that the question of an operation could not be brought to the front. */
+export function questionNotShown(store: NoticesStore, title: string, another?: AnotherQuestion): void {
+  if (another !== undefined) {
+    store.notify({
+      severity: 'info', title: 'Another question is open', detail: another.title === undefined ? undefined : `“${another.title}”`, initiator: 'user',
+      actions: another.answer === undefined ? [] : [{ id: 'answer', label: 'Answer', primary: true, run: another.answer }],
+    });
+    return;
+  }
+
+  store.notify({ severity: 'warning', title: `Couldn't show the question of ${title}`, detail: 'It may have been answered.', initiator: 'user' });
 }
 
 export type SubjectOpenerDeps = {
@@ -482,7 +500,7 @@ export function subjectOpener({ tabs, resourceRoute, contributions, connections,
     const how = dispositionOf(event, { platform });
     if (subject.kind === 'host') {
       // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
-      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: {} } }, { how, source });
+      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: subject.params ?? {} } }, { how, source });
       return;
     }
 

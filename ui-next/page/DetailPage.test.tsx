@@ -354,3 +354,46 @@ describe('a not-found state (K2c-2): the title and the message say the one thing
     expect(screen.getByText('Widget lathe-4 doesn\'t exist in north. It may have been deleted.')).toBeInTheDocument();
   });
 });
+
+describe('a page that nothing keeps current', () => {
+  const NOW = Date.parse('2026-12-20T12:00:00Z');
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  it('says how long ago it was read, and nothing where the source gives no time', () => {
+    const { rerender } = render(page(source({ kind: 'ready' })));
+    expect(screen.queryByText(/^Read .* ago$/)).toBeNull();
+    rerender(page(source({ kind: 'ready' }, view, { readAt: NOW - 5 * 60_000 })));
+    expect(screen.getByText('Read 5m ago')).toBeVisible();
+  });
+
+  it('reads again when a person comes back to it and it is older than a minute', () => {
+    const refresh = vi.fn(async () => undefined);
+    const { rerender } = render(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + 31_000);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The same read, drawn again, is not asked for again by itself.
+    rerender(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once for one return, however many times the window says it', () => {
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    render(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    vi.setSystemTime(NOW + 31_000);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});

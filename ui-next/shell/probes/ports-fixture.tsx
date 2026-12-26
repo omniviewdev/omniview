@@ -71,6 +71,7 @@ const commits: Array<{ phase: string; actualDuration: number }> = [];
 /** The ids of the connections, as the page knows them, for the names a row says. `?control=names-ids` says the id for every name. */
 const names: NonNullable<PortsDeps['names']> = {
   of: (plugin, connection) => (control === 'names-ids' ? connection : known.get(JSON.stringify([plugin, connection]))),
+  connected: () => true,
   subscribe: (listener) => {
     heard.add(listener);
     return () => {
@@ -123,6 +124,7 @@ const client: PortsDeps['client'] = {
 
     return Promise.resolve([...sessions]);
   },
+  RestartPortForwardSession: async () => null,
   ClosePortForwardSession: async (id) => {
     closes.ids.push(control === 'close-other' ? idOf(sessions[0]) : id);
     if (control === 'close-twice') {

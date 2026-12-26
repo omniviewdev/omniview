@@ -1,9 +1,14 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, ConsentDetails, cut, dependentsFact, dependentsRollup, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
+import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
+import { useArmed } from './armed';
+import { EndOperations } from './EndOperations';
+import { useContentHeight } from './contentHeight';
+import { worded } from './words';
 
 // A plugin's message, and a parameter's value and name, are cut where they are long, and the cut is said. The whole text is in Details.
 const MESSAGE_LIMIT = 300;
@@ -24,20 +29,18 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
 const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
-// The command that approves does nothing for this long after the page is first drawn: an Enter or a click that was already on its way when the window appeared lands on a command that is not armed yet.
-const ARMING_MS = 500;
-// What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
+// What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
 function Cutoff({ hidden }: { readonly hidden: number }) {
   return hidden === 0 ? null : <Text variant="caption" tone="muted" data-cut="">{`…${String(hidden)} more characters`}</Text>;
 }
 
-/** One fact: the label with its glyph, and the value beside it. */
-function Row({ icon, label, children }: { readonly icon: IconName; readonly label: ReactNode; readonly children: ReactNode }) {
+/** One fact: the label with its glyph, and the value beside it. A row of a group whose heading says what its rows are has no glyph, and its label stands where the others' do. */
+function Row({ icon, label, children }: { readonly icon?: IconName; readonly label: ReactNode; readonly children: ReactNode }) {
   return (
     <div className={styles.row}>
-      <dt><Icon name={icon} />{label}</dt>
+      <dt>{icon === undefined ? <span className={styles.noGlyph} /> : <Icon name={icon} />}{label}</dt>
       <dd>{children}</dd>
     </div>
   );
@@ -70,6 +73,18 @@ function HostId({ id }: { readonly id: string }) {
 function Known({ fact: { text, isUnknown } }: { readonly fact: Fact }) {
   return isUnknown ? <span className={styles.unknown}><Icon name="circle-help" />{text}</span> : <span className={styles.number}>{text}</span>;
 }
+
+// Of a person's own question, what a plugin's action reaches is a row only where it is known: nothing there was read and failed. The host's own deletion says what it could not learn. The details say both.
+function reachOf(fact: Fact | undefined, isPersonal: boolean, isOfPlugin: boolean): Fact | undefined {
+  if (!isPersonal || fact?.isUnknown !== true) {
+    return fact;
+  }
+
+  return isOfPlugin ? undefined : { ...fact, text: fact.text.replace(/^Unknown/, 'Not known') };
+}
+
+/** A name when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is typed; empty otherwise. */
+const typable = (name = '') => (name.length > NAME_LIMIT || visibleText(name) !== name ? '' : name.trim());
 
 /** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
 function Quote({ text, label }: { readonly text: string; readonly label: string }) {
@@ -116,7 +131,7 @@ function titleInRoom(parts: Request['titleParts']) {
 
 type Request = ActionConfirmProps['request'];
 type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
-type Parameters = NonNullable<Borrowed['given']>;
+type Parameters = NonNullable<Request['parameters']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
 
@@ -245,12 +260,12 @@ function Names({ names, all }: { readonly names: ReadonlyArray<{ readonly text: 
 
 // What depends on the one target the question is about, as the graph counted it. Why a number is not known, and every type, are in the details. A question about several targets
 // carries these with each target, in the details, and says them together here.
-function Dependents({ counts }: { readonly counts: DependentCounts }) {
+function Dependents({ fact, counts }: { readonly fact: Fact; readonly counts: DependentCounts }) {
   const { byType = [], omittedTypes = 0 } = counts;
   // A least number of a type is in the details: beside a name that gives way it could be cut to a smaller one.
   return (
     <Row icon="workflow" label="Dependents">
-      <Known fact={dependentsFact(counts)} />
+      <Known fact={fact} />
       <Names names={byType.map(({ type, n, atLeast }) => ({ text: type, count: atLeast === true ? undefined : n }))} all={byType.length + omittedTypes} />
     </Row>
   );
@@ -325,43 +340,111 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   );
 }
 
-// One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
+// Each parameter is called as its form calls it: by the title its schema gives it, else by the words of its name. The exact name stands beside a title
+// that could pass for another: two that read alike, or one with a letter that could be drawn as another.
+type Called = Parameters[number] & { readonly label: string; readonly alike: boolean };
+
+// What is written of a parameter's name, and how much of it was cut.
+function nameOf({ name, label, alike }: Called) {
+  const title = cut(label, NAME_LIMIT);
+  const exact = cut(alike && label !== name ? name : '', NAME_LIMIT);
+  return { title: visibleText(title.text), exact: visibleText(exact.text), hidden: title.hidden + exact.hidden };
+}
+
+// One group of the parameters, each a row as the facts above are: the name in the label's track and the value in its own, so that a title that reads as "name: value" is not taken for one. A title is the
+// plugin's: one that reads as a label of the host's says that it is a parameter's. A line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function ParameterRows({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
   return (
-    <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
-      <ul className={styles.given}>
-        {parameters.map(({ name, value }) => {
-          const named = cut(name, NAME_LIMIT);
-          const shown = cut(value, VALUE_LIMIT);
+    <section aria-label={label}>
+      <dl className={styles.rows}>
+        {parameters.map(parameter => {
+          const { title, exact, hidden } = nameOf(parameter);
+          const shown = cut(parameter.value, VALUE_LIMIT);
           return (
-            <li key={name}>
-              <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
-              <Cutoff hidden={named.hidden + shown.hidden} />
-            </li>
+            <Row key={parameter.name} label={(
+              <span className={styles.name}>
+                <bdi>{HOST_LABELS.has(title.trim().replace(/\s+/g, ' ').toLowerCase()) ? `Parameter: ${title}` : title}</bdi>
+                {exact !== '' && <>{' '}<code className={styles.path}><bdi>{exact}</bdi></code></>}
+              </span>
+            )}>
+              <span className={styles.value}><bdi>{visibleText(shown.text)}</bdi></span>
+              <Cutoff hidden={hidden + shown.hidden} />
+              {/* A part of its own, so that no value passes for the host's mark. */}
+              {parameter.default === true && <>{' '}<span><Chip size="small" tone="neutral">default</Chip></span></>}
+            </Row>
           );
         })}
-      </ul>
-    </blockquote>
+      </dl>
+    </section>
+  );
+}
+
+// The glyph of each row of a question of the host's, by its label.
+const FACT_ICONS: Readonly<Record<string, IconName>> = {
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
+  'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
+};
+
+/** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
+function FactLine({ label, value: { text, was, note = '', help = '', warn = '', address } }: { readonly label: string; readonly value: HostFact['values'][number] }) {
+  return (
+    <span className={styles.fact}>
+      {/* The arrow is the host's, and each side an element of its own: no value writes a change that is not one. */}
+      {was !== undefined && <><bdi>{visibleText(was)}</bdi><Icon name="arrow-right" /><span className={styles.said}>is now</span></>}
+      {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><bdi>{visibleText(text)}</bdi></Text>}
+      {note !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(note)}</bdi></Text>}
+      {warn !== '' && <Chip size="small" tone="warning">{warn}</Chip>}
+      {help !== '' && <Badge icon="circle-help" label={`About ${label}`} detail={help} />}
+    </span>
   );
 }
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ parameters }: { readonly parameters: Parameters }) {
+function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
-  const taken = parameters.filter(parameter => parameter.filled);
-  const given = parameters.filter(parameter => !parameter.filled);
+  const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
+  // Spaces are collapsed where a title is drawn, so they are collapsed where it is compared.
+  const alike = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+  const often = new Map<string, number>();
+  for (const label of labels) {
+    often.set(alike(label), (often.get(alike(label)) ?? 0) + 1);
+  }
+
+  const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 || !/^[ -~]*$/.test(labels[at]) }));
+  const taken = called.filter(parameter => parameter.filled);
+  const given = called.filter(parameter => !parameter.filled && parameter.unset !== true);
+  const unset = called.filter(parameter => parameter.unset === true);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
       {taken.length > 0 && <>
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterList label="Parameters taken from the object" parameters={taken} />
+        <ParameterRows label="Parameters taken from the object" parameters={taken} />
       </>}
       {given.length > 0 && <>
-        <Text as="h3" variant="body">Given to the action</Text>
-        <ParameterList label="Parameters given" parameters={given} />
+        {lent && <Text as="h3" variant="body">Given to the action</Text>}
+        <ParameterRows label="Parameters given" parameters={given} />
       </>}
+      {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
+      {unset.length > 0 && <dl className={styles.rows}>
+        <Row label="Not set">
+          {/* A box of their own, which wraps: a row holds a number and its names to one line, and no name here gives way. */}
+          <span className={styles.chips}>
+            {unset.map(parameter => {
+              const { title, exact, hidden } = nameOf(parameter);
+              return (
+                <Fragment key={parameter.name}>
+                  {' '}
+                  <Chip size="small" tone="neutral">{exact === '' ? title : `${title} ${exact}`}</Chip>
+                  <Cutoff hidden={hidden} />
+                </Fragment>
+              );
+            })}
+          </span>
+        </Row>
+      </dl>}
     </section>
   );
 }
@@ -384,14 +467,18 @@ function Said({ text }: { readonly text: string }) {
   const why = at < 0 ? '' : visibleText(text.slice(at + EXPLAINS.length));
   return lines.map((line, index) => (
     <Text key={index} as="p">
-      <bdi>{visibleText(line)}</bdi>
+      <bdi>{isolatedText(line, false, breakableAfterDots)}</bdi>
       {why !== '' && index === lines.length - 1 && <>{' '}<Badge icon="circle-help" label="About this request" detail={why} /></>}
     </Text>
   ));
 }
 
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
-export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
+export function ActionConfirm({ request, ...rest }: ActionConfirmProps) {
+  return request.stage === 'end-operations' ? <EndOperations request={request} {...rest} /> : <Question request={request} {...rest} />;
+}
+
+function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
@@ -405,43 +492,16 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // The window is as tall as this page's content. The scroller takes whatever the header and footer leave, so the
-  // content's height is the page's own height less the scroller's slack: more than the viewport when the details do
-  // not fit, less when they do. It is read after every commit that can change it, and again once fonts are in, as
-  // they change where lines break. The content is everything in the scroller, from the top of its first element to the bottom of its last.
-  useLayoutEffect(() => {
-    const frame = root.current;
-    const area = scroller.current;
-    const top = header.current;
-    const first = area?.firstElementChild;
-    const last = area?.lastElementChild;
-    if (frame === null || area === null || top === null || !first || !last || !onContentHeight) {
-      return undefined;
-    }
-
-    let isCurrent = true;
-    const report = () => {
-      // A header that the window is too short for scrolls, and what it does not show counts as well.
-      const height = Math.ceil(frame.clientHeight + Math.max(0, top.scrollHeight - top.clientHeight) - area.clientHeight + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top);
-      // Without a layout there is nothing to say.
-      if (isCurrent && height > 0) {
-        onContentHeight(height);
-      }
-    };
-
-    report();
-    void document.fonts?.ready.then(report);
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [open, isMore, onContentHeight]);
+  const isArmed = useArmed();
+  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        onDecision(false);
+        if (isArmed) {
+          onDecision(false);
+        }
       }
     };
 
@@ -449,28 +509,25 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [onDecision]);
+  }, [isArmed, onDecision]);
 
-  // The command that approves is armed once, a moment after the page is first drawn.
-  const [isArmed, setArmed] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setArmed(true);
-    }, ARMING_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, []);
-
-  const { subject, context, pageOf, borrowed } = request;
+  const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
+  // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
+  const isPersonal = request.kind === 'window' && borrowed === undefined;
+  // The host puts them on one of the two.
+  const allParameters = request.parameters ?? borrowed?.given;
+  // What was not given is in the details of a person's own question, and not among what was.
+  const parameters = isPersonal && allParameters !== undefined && allParameters.length > 0 ? allParameters.filter(parameter => parameter.unset !== true) : allParameters;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
-  const dependentsTogether = batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined;
+  const dependents = reachOf(dependentCounts && dependentsFact(dependentCounts), isPersonal, request.providerDeclared);
+  const dependentsTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined, isPersonal, request.providerDeclared);
   const linkedEvidence = request.linkedEvidence ?? only?.evidence?.linkedEvidence ?? only?.linkedEvidence;
-  const linkedTogether = batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined;
+  const linked = reachOf(linkedEvidence && linkedFact(linkedEvidence), isPersonal, request.providerDeclared);
+  const linkedTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined, isPersonal, request.providerDeclared);
   // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
-  const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
+  const hasReach = dependents !== undefined || dependentsTogether !== undefined || linked !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
   const titled = titleInRoom(request.titleParts);
   const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
@@ -481,12 +538,16 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   // A question that names no subject (an agent's) is about the target that the host bound to it.
   const isBound = subject === undefined && (request.stage === 'group' || request.stage === 'exact');
   const typeName = request.typeTarget === undefined || request.typeTarget.name === '' ? request.target.ResourceType : request.typeTarget.name;
-  const target = subject?.name ?? (isBound ? request.target.Object || typeName : '');
+  // An action of the plugin itself: the plugin is its target, and it has no connection.
+  const isOfPlugin = request.stage === 'exact' && request.providerDeclared && [request.target.Connection, request.target.ResourceType, request.target.Object].every(part => part === '');
+  const plugin = isOfPlugin ? { name: request.pluginName || request.target.Provider, kind: 'Plugin' } : undefined;
+  const target = (subject ?? plugin)?.name ?? (isBound ? request.target.Object || typeName : '');
   // An agent's object is called by its type too: by its id, as the question binds no name for it.
-  const targetKind = subject?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
-  // An id that stands under a name: of a type that shares its name, and of a plugin that a file brings, which may call itself anything.
-  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : '');
+  const targetKind = (subject ?? plugin)?.kind ?? (!isBound ? '' : request.typeTarget !== undefined ? 'Type' : request.target.Object === '' ? '' : request.target.ResourceType);
   const connection = subject?.meta ?? (isBound ? request.connectionName || request.target.Connection : '');
+  // An id that stands under a name: of a type that shares its name, and of a plugin, which may call itself anything.
+  const pluginID = targetKind === 'Plugin' && connection === '' && target !== request.target.Provider ? request.target.Provider : '';
+  const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
     : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])
@@ -494,18 +555,36 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
-  // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
-  // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
-  const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
-  const name = subject === undefined || subject.name.length > NAME_LIMIT || visibleText(subject.name) !== subject.name ? '' : subject.name.trim();
-  const phrase = !isDestructive ? undefined : !isBatch && name !== '' ? name : hostVerb(request.effect);
+  // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
+  // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
+  const isBatch = batch !== undefined && batch.targets.length > 1;
+  const asked = isPersonal || isBatch ? request.typedName : subject?.name;
+  const phrase = isPersonal && asked === undefined ? undefined : isPersonal || isDestructive ? typable(asked) || hostVerb(request.effect) : undefined;
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
+
+  // A delete asked again says what changed since the yes: that is read before the facts, in the smallest window too. Every other message follows the facts, so
+  // that no message, whoever writes it, ever pushes one of them out of view. A delete's words are the host's.
+  const changedFirst = request.stage === 'resource-delete';
+  const said = message !== '' && (
+    <div id={messageId} className={styles.message} data-lines={request.providerDeclared ? undefined : ''}>
+      {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
+        setMore(!isMore);
+      }} />
+        // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
+        : changedFirst ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
+    </div>
+  );
 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={[factsId, hasReach && reachId, message !== '' && messageId, titled.whole.length > 0 && wholeId].filter(Boolean).join(' ')}>
       <header ref={header} className={styles.header} role="group" aria-label="Question" data-ov-scroll-region="">
-        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''}>
-          <Text as="h1" variant="heading"><Titled title={title} parts={titled.parts} unseen={styles.said} /></Text>
+        {/* A title about settings says where they send, at its end: it is never cut. */}
+        <div id={titleId} className={styles.title} data-parts={titled.parts === undefined ? undefined : ''} data-whole={request.stage === 'settings' && !request.providerDeclared ? '' : undefined}>
+          <Text as="h1" variant="heading">
+            {titled.parts === undefined && !request.providerDeclared && request.title.trim() !== ''
+              ? <bdi>{isolatedText(request.title.trim())}</bdi>
+              : <Titled title={title} parts={titled.parts} unseen={styles.said} />}
+          </Text>
         </div>
         <dl id={factsId} className={styles.rows}>
           {borrowed !== undefined ? <>
@@ -530,38 +609,38 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
               {connectionID !== '' && <HostId id={connectionID} />}
             </Row>
           )}
+          {isOfPlugin && <Row icon="server" label="Connection">None</Row>}
           <ScopeRows parts={scope} />
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
-          <Row icon="user" label="Asked by">
+          {facts.map(({ label, values }) => (
+            <Row key={label} icon={FACT_ICONS[label] ?? 'info'} label={label}>
+              {values.map((value, at) => <FactLine key={at} label={label} value={value} />)}
+            </Row>
+          ))}
+          {!facts.some(fact => fact.label === 'Asked by') && <Row icon="user" label="Asked by">
             {isAgent ? <Chip tone="warning">External agent</Chip> : pageOf === undefined ? 'IDE window' : <>
               <Chip tone="warning">Plugin page</Chip>
-              <Named text={pageOf} />
+              <Plugin name={pageName} id={pageOf} />
             </>}
-          </Row>
-          {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          </Row>}
+          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || borrowed?.given !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+        {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
-          {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
+          {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
-          {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
+          {linked !== undefined && <Row icon="link" label="Linked"><Known fact={linked} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
-        {/* It follows the facts, so that no message, whoever writes it, ever pushes one of them out of view. */}
-        {message !== '' && <div id={messageId} className={styles.message}>
-          {request.providerDeclared ? <PluginMessage text={message} isOpen={isMore} onToggle={() => {
-            setMore(!isMore);
-          }} />
-            // What changed since a deletion was asked names what a plugin named: no line of it is the host's to give away.
-            : request.stage === 'resource-delete' ? <Text as="p"><bdi>{visibleText(message)}</bdi></Text> : <Said text={message} />}
-        </div>}
+        {!changedFirst && said}
         {titled.whole.length > 0 && <dl id={wholeId} className={styles.reach}>
           {titled.whole.map(({ text, name = '' }) => (
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
           ))}
         </dl>}
-        {borrowed?.given !== undefined && borrowed.given.length > 0 && <Given parameters={borrowed.given} />}
+        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
@@ -579,7 +658,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         )}
         <FormActions
           cancel={{ label: 'Cancel', onSelect: () => {
-            onDecision(false); 
+            if (isArmed) {
+              onDecision(false);
+            }
           } }}
           primary={{
             label: confirmLabel,

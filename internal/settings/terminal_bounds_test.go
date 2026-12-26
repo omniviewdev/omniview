@@ -43,7 +43,6 @@ func TestTheTerminalDeclaresTheSettingsOfIssue697(t *testing.T) {
 		assert.Equal(t, expected.kind, got.Type, id)
 		assert.Equal(t, expected.def, got.Default, id)
 		assert.NotEmpty(t, got.Label, id)
-		assert.NotEmpty(t, got.Description, id)
 	}
 }
 

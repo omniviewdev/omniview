@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -644,16 +645,36 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if err = stillCleared(); err != nil {
 		return _result, err
 	}
+	// Nothing else ends a write that no window's call ends.
+	write, stop := context.WithTimeout(ctx, actions.ExecutionDeadline)
+	defer stop()
+	write, answered, err := c.AwaitWrite(write, pluginID, "", writeLabel(request), nil)
+	defer answered()
+	if err != nil {
+		return _result, err
+	}
+	// From here the window's call ends it no more; a call that ended before this sends nothing.
+	if err = actions.KeepRunning(ctx); err != nil {
+		return _result, err
+	}
 	sent = true
 	if request.Operation == string(resourcev2.OperationDelete) {
 		actions.MarkDeleteDispatched(ctx, consent)
 	}
-	result, err := c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	result, err := c.dispatchMutation(write, source, mutator, request, descriptor)
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
 		actions.BindDeleteResultReference(ctx, consent, result.Reference)
 	}
 	return result, err
+}
+
+// writeLabel names a mutation in the question of an end.
+func writeLabel(request resourcev2.MutationRequest) string {
+	if request.Operation == "" {
+		return request.Reference.Address.ID
+	}
+	return strings.ToUpper(request.Operation[:1]) + request.Operation[1:] + " " + request.Reference.Address.ID
 }
 
 // mutationCaller says whether a mutation is a person's, held to the consent and the recheck of a window. The host's own
@@ -673,7 +694,7 @@ func mutationCaller(kind invocation.Kind) (bool, error) {
 func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
-		return resourcev2.Record{}, err
+		return resourcev2.Record{}, actions.MarkRefused(err)
 	}
 	if err := resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
 		return resourcev2.Record{}, err
@@ -747,7 +768,7 @@ func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSour
 		return input, descriptor, nil, err
 	}
 	generation := source.admission.generation
-	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, descriptor.DisplayName, stamp.Changes, input)
+	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, descriptor.DisplayName, descriptor.DeletesContents, stamp.Changes, input)
 	if err != nil {
 		return input, descriptor, nil, err
 	}

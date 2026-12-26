@@ -1,8 +1,8 @@
 package visualassets
 
 import (
+	"bytes"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -35,16 +35,15 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(d.path(id))
-	if err != nil {
+	data, whole := d.read(id)
+	if !whole {
 		http.NotFound(w, r)
 		return
 	}
-	defer file.Close()
 	header := w.Header()
 	header.Set("Content-Type", "image/png")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Cache-Control", "public, max-age=31536000, immutable")
 	header.Set("ETag", `"`+id+`"`)
-	http.ServeContent(w, r, "", time.Time{}, file)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

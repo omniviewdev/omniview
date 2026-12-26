@@ -3,6 +3,8 @@ import type { DetailKvRow, DetailListRow, DetailSection } from '@omniviewdev/run
 import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
+import { COVERED } from './conceal';
+import { nameWords } from './words';
 import { cellAt, conditionRole, conditionWord, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
 
 // What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the
@@ -19,7 +21,7 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
   const rows: DetailKvRow[] = [
     { id: 'name', label: 'Name', cell: textCell(named) },
     ...(named === address.id ? [] : [{ id: 'id', label: 'ID', cell: textCell(address.id) }]),
-    ...address.scope.map(({ dimension, value }) => ({ id: `scope:${dimension}`, label: clipText(dimension, CELL_LIMITS.word), cell: textCell(value) })),
+    ...address.scope.map(({ dimension, value }) => ({ id: `scope:${dimension}`, label: clipText(nameWords(dimension), CELL_LIMITS.word), cell: textCell(value) })),
   ];
   if (body !== undefined && presentation?.createdField !== undefined) {
     rows.push({ id: 'age', label: 'Age', cell: cellAt(valueAt(body, presentation.createdField), 'age') ?? DASH });
@@ -27,6 +29,17 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
 
   if (body !== undefined && hasStatus(presentation)) {
     rows.push({ id: 'status', label: 'Status', cell: statusCell((path) => valueAt(body, path), presentation) ?? DASH });
+  }
+
+  // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.
+  // The status field is said by the status only where no condition's word stands for it.
+  const stated = body !== undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
+  const said = [presentation?.createdField, stated].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
+  for (const { id, title, path, cell, priority } of body === undefined ? [] : presentation?.columns ?? []) {
+    // A covered value is said once, in its tree, which is where it can be revealed.
+    if (priority === 0 && !said.includes(JSON.stringify(path)) && scalarText(valueAt(body, path)) !== COVERED.value) {
+      rows.push({ id: `field:${id}`, label: clipText(title, CELL_LIMITS.word), cell: cellAt(valueAt(body, path), cell, presentation?.statusRoles) ?? DASH });
+    }
   }
 
   return { id: 'identity', kind: 'kv', title: 'Identity', rows };
@@ -59,10 +72,13 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
     // What the row may cut and the card holds whole.
     const note = message || reason;
     const time = hint.time === undefined ? undefined : cellAt(valueAt(item, [hint.time]), 'age');
+    // A condition with no status member is listed while it holds: its name is what there is to say, with no verdict and no colour of the host's.
+    const said = hint.withoutStatus === true
+      ? { title: textCell(type), ...(reason === '' ? {} : { detail: clipText(reason, CELL_LIMITS.text) }) }
+      : { lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) } as const, title: textCell([status, reason].filter(Boolean).join(' \u00b7 ')) };
     return {
       id: `${String(nth)}:${type}`,
-      lead: { kind: 'status', label: type || '\u2014', role: conditionRole(presentation, type, status) },
-      title: textCell([status, reason].filter(Boolean).join(' \u00b7 ')),
+      ...said,
       ...(time === undefined ? {} : { meta: time }),
       ...(message === '' ? {} : { tip: message }),
       ...(note === '' ? {} : { note }),
@@ -76,16 +92,4 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
 export function overviewSections(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): readonly DetailSection[] {
   const listed = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation, presentation.conditionsField);
   return [identity(address, displayName, body, presentation), ...(listed === undefined ? [] : [listed])];
-}
-
-/** The top-level fields of the body that no section of cells draws whole, in the order the record holds them. */
-export function treeFields(body: Value | undefined, presentation: TypePresentation | undefined): ReadonlyArray<readonly [string, Value]> {
-  if (body?.kind !== 'map') {
-    return [];
-  }
-
-  // A status field that a condition's word stands in for is drawn by no section of cells.
-  const status = conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
-  const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
-  return Object.entries(body.value).filter(([name]) => !drawn.some((path) => path?.length === 1 && path[0] === name));
 }

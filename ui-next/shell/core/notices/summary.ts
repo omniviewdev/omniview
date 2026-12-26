@@ -1,12 +1,15 @@
 import { maxSeverity } from './policy';
-import { line } from './text';
+import { name } from './text';
 import type { Activity, ActivityBar, Bell, Counts, RecordView, Severity } from './types';
 
 // What the bell and the status area show (ch16 S81, S90, S94; ch05 167, 177; the mock's `summary` and `opsFace` and `trackOf`). The bell is a dot and a name that carries the counts, never a number
 // (A12). The status area says one operation by its title and its own track, or several as a count and the worst severity; a bar only when one operation or every one that runs counts the same
 // unit, and then it is their sum, never an average. Everything here reads views: it does what it is told by the records, and invents nothing.
 
-const plural = (count: number, noun: string): string => `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+/** A count as every mark of what is unread says it. */
+export const capped = (count: number): string => (count > 99 ? '99+' : String(count));
+
+const plural = (count: number, noun: string): string => `${capped(count)} ${noun}${count === 1 ? '' : 's'}`;
 
 const figure = (value: number): string => String(Math.round(value * 100) / 100);
 
@@ -36,7 +39,7 @@ export function bellOf(views: readonly RecordView[]): Bell {
 
   const label = ['Notifications'];
   if (unread > 0) {
-    label.push(`${String(unread)} unread`);
+    label.push(`${capped(unread)} unread`);
   }
 
   if (errors > 0) {
@@ -137,7 +140,7 @@ export function activityOf(active: readonly RecordView[]): Activity {
     queued,
     paused,
     worst,
-    text: one ? line(only.title, 24) : `${String(active.length)} operations`,
+    text: one ? name(only.title, 24) : `${String(active.length)} operations`,
     tooltip: one ? `${only.title}${only.text === '' ? '' : `\n${only.text}`}` : active.map((record) => record.title).join('\n'),
     bar: barOf(active),
     cancel: cancel === undefined ? undefined : Object.freeze({ id: only.id, label: cancel.label, disabled: cancel.disabled }),

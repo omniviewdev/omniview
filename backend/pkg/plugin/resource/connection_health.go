@@ -49,6 +49,10 @@ const (
 	healthLostAfter = 15 * time.Second
 	// healthSuspectSpacing is the least time between two checks that sources ask for (healthSuspect).
 	healthSuspectSpacing = time.Second
+	// certificateErrorCode is a server whose certificate is not verified, which may be another server than the one that was trusted: it is said without the wait a silent
+	// server gets. providerErrorCode is a check that failed otherwise, on an answer.
+	certificateErrorCode = "CERTIFICATE_ERROR"
+	providerErrorCode    = "PROVIDER_ERROR"
 )
 
 type healthKey struct{ plugin, connection string }
@@ -299,6 +303,14 @@ func (c *controller) healthPruneLocked(pluginID string) {
 	}
 }
 
+// connectionLost reports whether a connection is told as lost.
+func (c *controller) connectionLost(pluginID, connectionID string) bool {
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	entry := c.health.entries[healthKey{pluginID, connectionID}]
+	return entry != nil && entry.lost != nil
+}
+
 // withHealth says that a connection the plugin reports CONNECTED is not answering, where the plugin's own report cannot: it
 // reads FAILED with the public error of what the last checks found, and since when. It runs after withStartFailure, which
 // leaves a CONNECTED connection alone.
@@ -352,6 +364,8 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 			return healthFinding{healthDown, unauthorizedCode, 0}
 		case errorCodeForbidden:
 			return healthFinding{healthDown, errorCodeForbidden, 0}
+		case certificateErrorCode:
+			return healthFinding{healthDown, certificateErrorCode, 0}
 		}
 		return healthFinding{healthDown, sourceReadUnavailableCode, 0}
 	}
@@ -364,8 +378,10 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 		return healthFinding{healthDown, errorCodeForbidden, 0}
 	case types.ConnectionStatusDisconnected, types.ConnectionStatusPending, types.ConnectionStatusUnknown:
 		return healthFinding{verdict: healthSkip, code: "", waited: 0}
-	default:
+	case types.ConnectionStatusTimeout, types.ConnectionStatusUnavailable:
 		return healthFinding{healthDown, sourceReadUnavailableCode, 0}
+	default: // the server answered, or was never asked for a reason that is not silence
+		return healthFinding{healthDown, providerErrorCode, 0}
 	}
 }
 
@@ -408,6 +424,7 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	var status types.ConnectionStatus
 	if err == nil {
 		status, err = provider.CheckConnection(ctx, key.connection)
+		c.noteReplaced(key.plugin, key.connection, err)
 	}
 	end(&err)
 	finding := healthFindingOf(status, err)
@@ -493,7 +510,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		}
 		entry.failures++
 		entry.shown = entry.shown || token == 0
-		entry.offline = finding.code == sourceReadUnavailableCode
+		entry.offline = finding.code != unauthorizedCode && finding.code != errorCodeForbidden // the connection cannot be read
 		entry.outage = entry.outage || entry.offline && entry.failures >= healthFailuresShown
 		if now := m.clock(); finding.code != unauthorizedCode {
 			entry.refusals = 0
@@ -502,7 +519,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 			entry.refusedAt = now
 		}
 		quiet = entry.offline && (entry.failures >= healthFailuresShown || finding.waited >= healthRetryFirst)
-		if entry.failures >= healthFailuresShown && (!entry.offline || entry.lost != nil || m.clock().Sub(entry.failing) >= healthLostAfter) {
+		if entry.failures >= healthFailuresShown && (!entry.offline || finding.code == certificateErrorCode || entry.lost != nil || m.clock().Sub(entry.failing) >= healthLostAfter) {
 			failure := apperror.ForResource(resource.NewError(finding.code, ""), "")
 			failure.Err = nil
 			if entry.lost == nil || entry.lost.Code != failure.Code {

@@ -184,7 +184,7 @@ function run() {
 
 async function fillForm() {
   const dialog = await screen.findByRole('dialog', { name: /^Restart/ });
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'reason' }), { target: { value: 'Rotate certificates' } });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Rotate certificates' } });
   return within(dialog).getByRole('button', { name: 'Restart' });
 }
 
@@ -380,6 +380,46 @@ describe('list bulk actions', () => {
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 
+  it.each(['its form is open', 'the batch is on its way'] as const)('keeps a batch while the window is out of sight and %s', async at => {
+    const approval = Promise.withResolvers<never>();
+    const cancel = vi.fn();
+    native.runBulkAction.mockReturnValue(Object.assign(approval.promise, { cancel }));
+    scenario(deployments, at === 'its form is open' ? withParameters : restart);
+    await selectAll();
+    run();
+    const proceed = at === 'its form is open' ? await fillForm() : undefined;
+    if (proceed === undefined) {
+      await waitFor(() => {
+        expect(native.runBulkAction).toHaveBeenCalledOnce();
+      });
+    }
+
+    const cover = async (hidden: boolean) => {
+      await act(async () => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      await cover(true);
+      await cover(false);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+
+    if (proceed !== undefined) {
+      expect(proceed).toBeInTheDocument();
+      fireEvent.click(proceed);
+      await waitFor(() => {
+        expect(native.runBulkAction).toHaveBeenCalledOnce();
+      });
+    }
+
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('cancels an outstanding native prompt when membership changes', async () => {
     const approval = Promise.withResolvers<never>();
     const cancel = vi.fn(() => {
@@ -449,7 +489,7 @@ describe('list bulk actions', () => {
     const proceed = await fillForm();
 
     connection.expireIdle();
-    expect(screen.getByRole('textbox', { name: 'reason' })).toHaveValue('Rotate certificates');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Rotate certificates');
     fireEvent.click(proceed);
 
     await waitFor(() => {

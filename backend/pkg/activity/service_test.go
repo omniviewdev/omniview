@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -101,8 +105,8 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Visibility.Collapsed || !r.Visibility.ToastDismissed || !r.Visibility.Read {
-		t.Fatal("terminal update reset presentation")
+	if !r.Visibility.Collapsed || r.Visibility.ToastDismissed || r.Visibility.Read {
+		t.Fatal("what was read and closed before the end is not the end")
 	}
 	if r.Task.State != "succeeded" {
 		t.Fatal("cancel request replaced real outcome")
@@ -226,10 +230,9 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	}
 }
 
-func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
+func TestANewMessageIsKeptThoughTheClockWentBack(t *testing.T) {
 	s, _ := testService(t)
-	// Retained history may have a later timestamp after a wall clock rollback.
-	for i := 1; i <= historyLimit; i++ {
+	for i := 1; i <= messageLimit; i++ {
 		id := fmt.Sprintf("%032x", i)
 		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i), Kind: "message", Severity: "info",
@@ -237,15 +240,15 @@ func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
 			Presentation: taskSpec("history").Presentation,
 		}}
 	}
-	s.state.Revision = historyLimit
+	s.state.Revision = messageLimit
 	var changes []Change
 	watchActionBaseline(t, s, func(_ string, c Change) { changes = append(changes, c) })
-	record, err := s.publishMessage("ui", taskSpec("pruned"))
+	record, err := s.publishMessage("ui", taskSpec("new"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(changes) != 1 || changes[0].Revision != record.Revision ||
-		len(changes[0].Records) != 0 || len(changes[0].RemovedIDs) != 1 || changes[0].RemovedIDs[0] != record.ID {
+		len(changes[0].Records) != 1 || len(changes[0].RemovedIDs) != 1 || changes[0].RemovedIDs[0] != fmt.Sprintf("%032x", 1) {
 		t.Fatalf("change did not reflect final retention state: %+v", changes)
 	}
 }
@@ -256,10 +259,9 @@ func TestRestartAndBoundedTerminalRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range historyLimit + 3 {
-		if _, err = s.publishMessage("ui", taskSpec(fmt.Sprint(i))); err != nil {
-			t.Fatal(err)
-		}
+	fillHistory(s, "native:alpha", historyLimit, stateSucceeded, "")
+	for i := range 3 {
+		endedTask(t, s, "native:alpha", strconv.Itoa(i), stateSucceeded)
 	}
 	snapshot := s.Snapshot()
 	if len(snapshot.Records) != historyLimit+1 {
@@ -424,4 +426,50 @@ func TestFailedClearHistoryDoesNotPublishOrRemoveRecords(t *testing.T) {
 	if after.Records[0].ID != before.Records[0].ID {
 		t.Fatal("failed history clear replaced record")
 	}
+}
+
+func TestWorkThatWasStoppedKeepsHowFarItWas(t *testing.T) {
+	s, _ := testService(t)
+	for state, kept := range map[string]bool{stateCancelled: true, stateFailed: true, stateUnknown: true, stateSucceeded: false} {
+		spec := taskSpec("Copy")
+		record, err := s.BeginOwnedTask(checkpointOwner, spec, nil)
+		mustRecord(t, record, err)
+		spec.Presentation.Progress = &resourcev2.ActivityProgress{Kind: "units", Current: "3", Total: "5", Unit: "items"}
+		_, err = s.ReportOwnedTask(checkpointOwner, sdk.ReportTaskRequest{ID: record.ID, Presentation: spec.Presentation})
+		require.NoError(t, err)
+		final := taskSpec("Copy").Presentation
+		record, err = s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: record.ID, State: state, Presentation: &final})
+		mustRecord(t, record, err)
+		require.Equal(t, kept, record.Presentation.Progress != nil, state)
+	}
+}
+
+func TestAQuestionIsShownOnlyForTheRunThatWaits(t *testing.T) {
+	s, _ := testService(t)
+	front, raised := "question-2", []string{}
+	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow), Front: func(question string) (bool, bool) {
+		if front == "" || question != front {
+			return false, front != ""
+		}
+		raised = append(raised, question)
+		return true, false
+	}}
+	first, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Copy"), nil)
+	mustRecord(t, first, err)
+	second, err := s.BeginOwnedTask(checkpointOwner, taskSpec("Move"), nil)
+	mustRecord(t, second, err)
+	show := func(id string) QuestionShown {
+		shown, showErr := frontend.ShowQuestion(frontendCaller(1), id)
+		require.NoError(t, showErr)
+		return shown
+	}
+	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: ""}, show(first.ID), "the question is of no run, such as an end")
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2"))
+	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: second.ID}, show(first.ID), "the open one is another run's")
+	require.Empty(t, raised, "and is not brought up in its place")
+	require.Equal(t, QuestionShown{Shown: true, Another: false, Other: ""}, show(second.ID))
+	require.Equal(t, []string{"question-2"}, raised)
+	front = ""
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, ""))
+	require.Equal(t, QuestionShown{Shown: false, Another: false, Other: ""}, show(second.ID), "it is answered")
 }

@@ -19,6 +19,7 @@ import {
 } from './demand';
 import { maxSignals, maxSubjects, type SignalSubjectRequest } from './request';
 import type { LastSignal } from './lastSeen';
+import { paced, useLiveSignals } from './live';
 import { lastSignal, useHeardSignalQuery, type QuerySnapshot, type SignalRange, type SignalResult } from './useSignalQuery';
 
 /** How often a table's signals are read again where the caller says nothing: a drawer says 15 seconds. */
@@ -58,6 +59,8 @@ export interface TableSignalDemand {
   readonly register: (body: object) => () => void;
   /** The token the values of a body are held under: a recreated resource keeps its token, and is given none while what is held under it is its previous incarnation's. */
   readonly tokenFor: (body: object) => string | undefined;
+  /** The person switched live values off: nothing is watched and no cell waits. `lastOf` has what was read before, or since at a person's asking. */
+  readonly off: boolean;
   /** Nothing has been answered yet. Cells ask `isLoadingFor`. */
   readonly isLoading: boolean;
   /** Whether one cell still awaits its first answer. */
@@ -169,6 +172,14 @@ function coveredBy(answered: AnsweredRequest | null, scope: string, requested: R
 /** What is said of each signal of a row past the rows that one watch reads. */
 const PAST_THE_BOUND: SignalResult = Object.freeze({ status: 'missing', message: `A table reads at most ${String(maxSubjects)} rows at once.`, series: [], truncated: true });
 
+/** `lastOf` of a table: another function after each answer of its query (`lastQueried`, a parameter for that alone, which the compiler's memoisation then keeps). */
+function lastRows(recordOf: (body: object) => HostRecord | undefined, plugin: string, off: boolean, _lastQueried: unknown): TableSignalDemand['lastOf'] {
+  return (body, signalID) => {
+    const record = recordOf(body);
+    return record && lastSignal({ pluginId: plugin, route: record.route, reference: record.record.reference as ResourceReference }, plugin, signalID, off);
+  };
+}
+
 export function useTableSignalDemand(options: UseTableSignalDemandOptions): TableSignalDemand {
   const { ownerPluginID, ownerConnectionID, resourceKey, recordsByBody, signalIDs, loading, window: range, intervalMs } = options;
   const owner = JSON.stringify([ownerPluginID, ownerConnectionID, resourceKey]);
@@ -186,7 +197,11 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const selectedKey = JSON.stringify([...new Set(signalIDs)].sort().slice(0, maxSignals));
   const selected = useMemo(() => new Set<string>(JSON.parse(selectedKey) as string[]), [selectedKey]);
   const scope = JSON.stringify([owner, range?.range.durationMs ?? null, range?.range.stepMs ?? null]);
-  const baseMs = intervalMs ?? TABLE_INTERVAL_MS;
+  // With no row there is nothing to read: a table that could not be loaded offers no choice of how live its values are.
+  const reads = options.enabled !== false && !!ownerConnectionID && selected.size > 0 && resolved.targets.length > 0;
+  const { cadence } = useLiveSignals(reads ? intervalMs ?? TABLE_INTERVAL_MS : undefined);
+  const off = cadence === 'off';
+  const baseMs = paced(intervalMs ?? TABLE_INTERVAL_MS, cadence);
   const under = JSON.stringify([scope, selectedKey, baseMs]);
   // What the watch asks for. It follows the demand once it has answered; a replaced map that admits the same targets keeps the targets it had, so nothing downstream is recomputed.
   const [admitted, setAdmitted] = useState(() => ({ of: resolved, under, intervalMs: baseMs }));
@@ -201,8 +216,10 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     // A target's reference is the admitted record's own (`targetOf`), which the metric bindings name by another type.
     token: target.token, pluginId: ownerPluginID, route: target.route ?? { connection: ownerConnectionID }, reference: target.reference as ResourceReference,
   })), [targets, ownerPluginID, ownerConnectionID]);
-  const allowed = options.enabled !== false && !!ownerConnectionID && selected.size > 0;
-  const enabled = allowed && !options.error && subjects.length > 0;
+  const readable = options.enabled !== false && !!ownerConnectionID && selected.size > 0;
+  // Off, no value is held and no cell waits; the query still says what it would read, so that a person's asking reads it once.
+  const allowed = readable && !off;
+  const enabled = readable && !options.error && subjects.length > 0;
   const [kept, setKept] = useState(NOTHING);
   const heard = useCallback((snapshot: QuerySnapshot) => {
     if (snapshot.data === undefined) {
@@ -210,7 +227,7 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     }
   }, []);
   const query = useHeardSignalQuery({ subjects, signals: [...selected], window: range, intervalMs: watched.intervalMs, enabled }, heard);
-  const { resultOf, phase, answeredAt, tookMs } = query;
+  const { resultOf, phase, answeredAt, tookMs, lastOf: lastQueried } = query;
   if (!sameTargets(watched.of, resolved)) {
     const unanswered = enabled && phase === 'loading' && query.error === undefined;
     if (!unanswered || resolved.targets.length === 0 || [...resolved.requested].some(([token, identity]) => (requested.get(token) ?? identity) !== identity)) {
@@ -292,12 +309,10 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
     return unusable(record) ? allowed && !error && selected.has(signalID) : isAwaiting(inputs, record, sampleOf(inputs, record, signalID) !== undefined, signalID);
   }, [inputs, recordOf, unusable, allowed, error, selected]);
   const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(holding, requested, selected)));
-  const lastOf = useCallback((body: object, signalID: string) => {
-    const record = recordOf(body);
-    return record && lastSignal({ pluginId: ownerPluginID, route: record.route, reference: record.record.reference as ResourceReference }, ownerPluginID, signalID);
-  }, [recordOf, ownerPluginID]);
+  // `lastQueried` is another function after each answer, and so is this one: off, that is how a cell hears of a read.
+  const lastOf = useMemo(() => lastRows(recordOf, ownerPluginID, off, lastQueried), [recordOf, ownerPluginID, off, lastQueried]);
   const { refresh: again } = query;
   const refresh = useCallback(async () => { again(); }, [again]);
-  return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh, lastOf }),
-    [metrics, demand, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh, lastOf]);
+  return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, off, refresh, lastOf }),
+    [metrics, demand, tokenFor, error, isLoading, isLoadingFor, isFetching, off, refresh, lastOf]);
 }

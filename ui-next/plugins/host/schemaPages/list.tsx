@@ -1,4 +1,4 @@
-import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn } from '@omniviewdev/kit';
+import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn, HiddenValue } from '@omniviewdev/kit';
 import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   exactAt, listSourceStateOf, typeVisualKey, useBinding,
@@ -12,7 +12,10 @@ import { pointerOf } from '../pointer';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { nameWords } from './words';
+import type { Route } from '../../../shell';
+import type { PageFrames } from '../frameLifetime';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
@@ -77,7 +80,7 @@ function nameColumn(plugin: string, connection: string): DataTableColumn<HostRec
 }
 
 function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
-  const header = clipText(dimension, CELL_LIMITS.word);
+  const header = clipText(nameWords(dimension), CELL_LIMITS.word);
   return {
     id: `scope:${dimension}`, header, fit: 'flex', width: 140,
     text: (row) => scopeOf(row, dimension) ?? '', sortKey: (row) => scopeOf(row, dimension),
@@ -91,6 +94,9 @@ function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
 /** A column of a value of the body: its id, and the cell it draws of a row, which is nothing where the row has no such value. */
 type ValueColumn = Pick<ColumnHint, 'title' | 'cell'> & { readonly id: string; readonly read: (row: HostRecord) => Cell | undefined };
 
+/** What a column reads of a value the host left out: a cell of no words, so that no search finds it and hidden rows sort together. It is drawn as dots. */
+const LEFT_OUT: Cell = Object.freeze({ kind: 'text', text: '' });
+
 function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: boolean): DataTableColumn<HostRecord> {
   const header = clipText(title, CELL_LIMITS.word);
   const width = FIXED_WIDTHS[cell];
@@ -103,6 +109,10 @@ function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: bool
     ...(cell === 'number' || cell === 'age' || cell === 'time' ? { sortKind: 'number' } : {}),
     cell: (row) => {
       const drawn = read(row);
+      if (drawn === LEFT_OUT) {
+        return <HiddenValue label="Hidden: may be secret" />;
+      }
+
       return drawn === undefined ? <MissingValue name={header} /> : <CellView cell={drawn} />;
     },
   };
@@ -136,6 +146,14 @@ function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide };
 }
 
+/** A status that the host left out is said to be hidden: a dash would say the object has none. */
+function hiddenStatus(row: HostRecord, { statusField, conditionsField }: Status): Cell | undefined {
+  const field = statusField === undefined ? undefined : pointerOf(statusField);
+  const conditions = conditionsField === undefined ? undefined : `${pointerOf(conditionsField.path)}/`;
+  const left = row.covered?.some((pointer) => pointer === field || conditions !== undefined && pointer.startsWith(conditions)) === true;
+  return left ? LEFT_OUT : undefined;
+}
+
 /** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
 function projectionOf({ hints, status, created }: Visit): BindingProjection {
   const fields = new Set<string>();
@@ -151,7 +169,8 @@ function projectionOf({ hints, status, created }: Visit): BindingProjection {
     }
   }
 
-  return { noBody: true, displayName: true, ...(fields.size === 0 ? {} : { fields: [...fields] }) };
+  // The host covers what may be secret before it sends it: it judges by the whole record, of which the view is told these fields alone.
+  return { noBody: true, displayName: true, ...(fields.size === 0 ? {} : { fields: [...fields], conceal: true }) };
 }
 
 /** What the data hook of the page is made of. */
@@ -231,16 +250,28 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
     const { status, created } = visit;
     const identifying: readonly ValueColumn[] = [
-      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) : undefined) } as const]),
+      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) ?? hiddenStatus(row, status) : undefined) } as const]),
       ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(exactAt(row.record, created), 'age', roles) } as const]),
     ];
-    const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
-      id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
-      read: (row) => (readWhole(row) ? cellAt(exactAt(row.record, path), cell, roles) : undefined),
-    }));
+    const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => {
+      // Made once for the column: a cell is read for every row that is drawn, searched or sorted.
+      const pointer = pointerOf(path);
+      return {
+        id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
+        read: (row) => {
+          if (!readWhole(row)) {
+            return undefined;
+          }
+
+          // The value is not here to draw, copy, search or sort by: it is read on the object's page, where a person can reveal it.
+          return row.covered?.includes(pointer) === true ? LEFT_OUT : cellAt(exactAt(row.record, path), cell, roles);
+        },
+      };
+    });
     return {
       title,
-      nouns: { one: title, other: `${title} items` },
+      // A type gives no plural and the host guesses none: several are counted as `2 × <name>`.
+      nouns: { one: title, other: `× ${title}` },
       tile: { icon: 'box', type: typeVisualKey(target.provider, type.type) },
       columns: [
         nameColumn(plugin, connection),
@@ -286,16 +317,19 @@ export type SchemaListProps = {
   /** The connection the page is read in, and the name the host says it by. */
   readonly connection: string | undefined;
   readonly connectionName: string | undefined;
+  /** The window's published faces, and the route this list is at: what titles the tab of a type that is gone. */
+  readonly frames: PageFrames;
+  readonly route: Route;
   /** Draws the list page that the host made for the type. */
   readonly children: (page: ListPageV1<HostRecord>) => ReactElement;
 };
 
 /** The list the host serves for a type of a plugin's catalog, or what the host says where it serves none. */
-export function SchemaList({ plugin, contribution, type: name, connection, connectionName, children }: SchemaListProps) {
+export function SchemaList({ plugin, contribution, type: name, connection, connectionName, frames, route, children }: SchemaListProps) {
   const read = useSchemaType(plugin, connection, name);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} frames={frames} route={route} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

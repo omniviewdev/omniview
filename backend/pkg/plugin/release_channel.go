@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -90,7 +91,37 @@ func (pm *pluginManager) installPluginChannelVersion(
 	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate, person)
 }
 
-type hostChannelCandidate struct{ id, version, revision string }
+type hostChannelCandidate struct {
+	id, version, revision string
+	update                *automaticUpdate
+}
+
+// automaticUpdateTries is how often one automatic update unpacks its package and then finds the plugin in use again.
+const automaticUpdateTries = 5
+
+// automaticUpdate is the package of an automatic update: it is downloaded and verified once, and kept while the plugin is in use.
+type automaticUpdate struct {
+	release      registry.VersionInfo
+	path         string // Empty until it is downloaded.
+	verification archiveVerification
+	tries        int
+}
+
+// kept says whether the package is there. The system may have cleaned it up in a long wait.
+func (u *automaticUpdate) kept() bool {
+	if u == nil || u.path == "" {
+		return false
+	}
+	_, err := os.Stat(u.path)
+	return err == nil
+}
+
+func (u *automaticUpdate) drop() {
+	if u.path != "" {
+		_ = os.Remove(u.path)
+		u.path = ""
+	}
+}
 
 func followsHostChannel(record *plugintypes.PluginRecord) bool {
 	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin && !record.DevMode &&
@@ -135,7 +166,23 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 	return pm.installHostChannelRelease(ctx, plugin, version)
 }
 
+// errPluginInUse means that an automatic update changed nothing, because an operation runs that it would cut off.
+var errPluginInUse = errors.New("an operation runs in the plugin")
+
+// errPluginNeverIdle ends an automatic update that found the plugin in use automaticUpdateTries times.
+var errPluginNeverIdle = errors.New("the plugin was in use each time")
+
+// replaceIdle is prepareReplace for an update that nobody asked for.
+func (pm *pluginManager) replaceIdle(_ context.Context, pluginID, _, _ string) (func(), error) {
+	release, _, _, _ := pm.replaceWhenIdle(pluginID)
+	if release == nil {
+		return nil, errPluginInUse
+	}
+	return release, nil
+}
+
 func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin hostChannelCandidate, version registry.VersionInfo) error {
+	plugin.update.release = version
 	installMu := pm.installOpsLock(plugin.id)
 	if !installMu.TryLock() {
 		return nil // A user operation already owns this installation. Check again next launch.
@@ -175,7 +222,7 @@ func (pm *pluginManager) recordHostChannelInstall(plugin hostChannelCandidate, v
 	switch {
 	case applied:
 		pm.syncResults.recordApplied(PluginAutoUpdate{PluginID: plugin.id, Name: name, FromVersion: plugin.version, Version: version})
-	case err != nil && !errors.Is(err, context.Canceled):
+	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errPluginInUse):
 		pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err)})
 	}
 }
@@ -191,7 +238,7 @@ func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, 
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
 		Version: version.Version, Channel: version.Channel, PinChannel: false,
 		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
-		RequireDataOnly: current.Metadata.IsDataOnly(), Unreviewed: true,
+		RequireDataOnly: current.Metadata.IsDataOnly(), Unreviewed: true, automatic: plugin.update,
 	}, true
 }
 
@@ -220,7 +267,7 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	for id, record := range pm.records {
 		borrows[id] = ownersOf(record.Metadata)
 		if followsHostChannel(record) {
-			candidates = append(candidates, hostChannelCandidate{id: id, version: record.Metadata.Version, revision: record.Revision})
+			candidates = append(candidates, hostChannelCandidate{id: id, version: record.Metadata.Version, revision: record.Revision, update: new(automaticUpdate)})
 		}
 	}
 	pm.recordsMu.RUnlock()
@@ -234,21 +281,79 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	// Bound discovery across the whole pass, not per plugin. A signed install
 	// uses the manager lifetime and normal transaction limits.
 	const discoveryBudget = 30 * time.Second
-	install := ctx
-	ctx, cancel := context.WithTimeout(ctx, discoveryBudget)
-	defer cancel()
-	pm.syncDiscovered(ctx, install, host, candidates)
-	if pm.syncResults.takeChanged() {
-		pm.emitter.Emit(EventUpdatesChanged)
+	defer func() {
+		for _, plugin := range candidates {
+			plugin.update.drop()
+		}
+	}()
+	for ready := slices.Clone(candidates); ; {
+		if len(ready) != 0 {
+			discovery, cancel := context.WithTimeout(ctx, discoveryBudget)
+			inUse := pm.syncDiscovered(discovery, ctx, host, ready, borrows)
+			cancel()
+			candidates = slices.DeleteFunc(candidates, func(plugin hostChannelCandidate) bool {
+				done := slices.Contains(ready, plugin) && !slices.Contains(inUse, plugin)
+				if done {
+					plugin.update.drop()
+				}
+				return done
+			})
+		}
+		var changed <-chan struct{}
+		ready, changed = pm.idleUpdates(candidates, borrows)
+		if pm.syncResults.takeChanged() {
+			pm.emitter.Emit(EventUpdatesChanged)
+		}
+		if len(candidates) == 0 {
+			return
+		}
+		if len(ready) != 0 {
+			continue
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 
+// idleUpdates is which of the waiting updates can go on now, and the channel that closes when that may have changed. A borrower waits until
+// the update of its owner is done. What the others wait for is kept for the list of updates.
+func (pm *pluginManager) idleUpdates(waiting []hostChannelCandidate, borrows map[string][]string) ([]hostChannelCandidate, <-chan struct{}) {
+	var ready []hostChannelCandidate
+	var first <-chan struct{}
+	inUse := make(map[string]updateWait)
+	before := make(map[string]bool)
+	for _, plugin := range waiting {
+		release, operations, tabs, changed := pm.replaceWhenIdle(plugin.id)
+		if first == nil {
+			first = changed
+		}
+		if release != nil {
+			release()
+		}
+		if operations+tabs != 0 {
+			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs}
+		} else if !slices.ContainsFunc(borrows[plugin.id], func(owner string) bool { return before[owner] }) {
+			ready = append(ready, plugin)
+		}
+		before[plugin.id] = true
+	}
+	pm.syncResults.recordWaiting(inUse)
+	return ready, first
+}
+
 // syncDiscovered asks each registry once about its plugins, then installs one at
-// a time. A registry without the batch check is asked plugin by plugin.
-func (pm *pluginManager) syncDiscovered(ctx, install context.Context, host string, plugins []hostChannelCandidate) {
+// a time. A registry without the batch check is asked plugin by plugin. It returns the plugins that are in use, and their borrowers: their
+// updates wait.
+func (pm *pluginManager) syncDiscovered(
+	ctx, install context.Context, host string, plugins []hostChannelCandidate, borrows map[string][]string,
+) []hostChannelCandidate {
+	var inUse []hostChannelCandidate
 	candidates := make([]pluginUpdateCandidate, 0, len(plugins))
 	for _, plugin := range plugins {
-		if semver.IsValid("v" + strings.TrimPrefix(plugin.version, "v")) {
+		if !plugin.update.kept() && semver.IsValid("v"+strings.TrimPrefix(plugin.version, "v")) {
 			candidates = append(candidates, pluginUpdateCandidate{
 				id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: "", revision: plugin.revision, dataOnly: false,
 			})
@@ -267,11 +372,17 @@ func (pm *pluginManager) syncDiscovered(ctx, install context.Context, host strin
 
 	for _, plugin := range plugins {
 		if !pm.installsUpdatesAutomatically() {
-			return
+			return inUse
+		}
+		if slices.ContainsFunc(inUse, func(owner hostChannelCandidate) bool { return slices.Contains(borrows[plugin.id], owner.id) }) {
+			inUse = append(inUse, plugin)
+			continue
 		}
 		answer, ok := found[plugin.id]
 		var err error
 		switch {
+		case plugin.update.kept():
+			err = pm.installHostChannelRelease(install, plugin, plugin.update.release)
 		case !ok:
 			continue
 		case errors.Is(answer.err, regclient.ErrUpdateCheckUnsupported):
@@ -282,10 +393,14 @@ func (pm *pluginManager) syncDiscovered(ctx, install context.Context, host strin
 		case answer.err == nil:
 			err = pm.installDiscoveredRelease(install, host, plugin, answer.group, answer.answers[plugin.id])
 		}
-		if err != nil {
+		switch {
+		case errors.Is(err, errPluginInUse):
+			inUse = append(inUse, plugin)
+		case err != nil:
 			warn(err, "pluginID", plugin.id)
 		}
 	}
+	return inUse
 }
 
 // hostDiscovery is what one registry answered for the group of one plugin.

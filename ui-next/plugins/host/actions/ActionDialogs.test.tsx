@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { NoticesProvider } from '../../../shell/notices/context';
+import type { NoticesBindings } from '../../../shell/notices/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
 import { ActionDialogs } from './ActionDialogs';
@@ -20,7 +22,7 @@ beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-function setup(names?: ConnectionNames) {
+function setup(names?: ConnectionNames, notices: NoticesBindings | null = null) {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
@@ -30,7 +32,7 @@ function setup(names?: ConnectionNames) {
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
-  render(<QueryClientProvider client={new QueryClient()}><ActionDialogs runner={runner} names={names} /></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient()}><NoticesProvider notices={notices}><ActionDialogs runner={runner} names={names} /></NoticesProvider></QueryClientProvider>);
   const action: ActionItemV1 = {
     ref: {
       action: 'preview', target: { pluginID: 'fixture', route: { connection: '' } },
@@ -49,7 +51,7 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
   await act(async () => runner.runAction(action));
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
-  expect(within(dialog).getByText(`{"sample":"${payload}"}`)).toBeVisible();
+  expect(within(dialog).getByText(payload)).toBeVisible();
   expect(dialog.querySelector('img')).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -97,6 +99,17 @@ it('shows fixed failure text without an inline retry or provider detail', async 
   });
 });
 
+it('draws a result of plain values as named facts, and an absent one as absent', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { currentReplicas: { kind: 'int64', value: '3' }, note: { kind: 'null' } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(within(dialog).getByText('Current replicas')).toBeVisible();
+  expect(within(dialog).getByText('3')).toBeVisible();
+  expect(within(dialog).getByLabelText('No note')).toBeInTheDocument();
+  expect(dialog.querySelector('pre')).toBeNull();
+});
+
 it('says which action failed and on what', async () => {
   const { runner, action } = setup();
   const reference = { address: { provider: 'fixture', authority: 'a', type: 'gadgets', scope: [], id: 'pump' }, incarnation: '1' };
@@ -123,3 +136,34 @@ it.each(['result', 'failure'] as const)('reads where the action ran as part of t
   });
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
 });
+
+it('keeps the lines of a text in a result, says an empty one is empty, and keys that read alike as they are', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { note: { kind: 'string', value: 'one\ntwo' }, blank: { kind: 'string', value: '' }, a_b: { kind: 'bool', value: true }, aB: { kind: 'bool', value: false } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(within(dialog).getByText((_, element) => element?.textContent === 'one\ntwo' && element.children.length === 0)).toBeVisible();
+  expect(within(dialog).getByText('Empty')).toBeVisible();
+  expect(within(dialog).queryByLabelText('No blank')).toBeNull();
+  expect(within(dialog).getByText('a_b')).toBeVisible();
+  expect(within(dialog).getByText('aB')).toBeVisible();
+});
+
+it('draws a tab in a result as the space it stands for', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { row: { kind: 'string', value: 'a\tb' } } });
+  await act(async () => runner.runAction(action));
+  expect(within(screen.getByRole('dialog', { name: 'Preview' })).getByText('a b')).toBeVisible();
+});
+
+it('says a result with nothing to show in a quiet notice, and opens no dialog', async () => {
+  const notify = vi.fn();
+  const bindings = { store: { notify } } as unknown as NoticesBindings;
+  const { runner, action } = setup(undefined, bindings);
+  native.callHostAction.mockResolvedValue({ kind: 'null' });
+  await act(async () => runner.runAction(action));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'The action finished.', detail: 'Preview', severity: 'success' }));
+  runner.dispose();
+});
+

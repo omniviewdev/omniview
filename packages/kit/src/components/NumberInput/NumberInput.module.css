@@ -59,7 +59,7 @@
     --_fg: var(--ov-fg-disabled);
   }
 
-  /* The field itself has no face: the group has it. 6 characters of the code face, in tabular figures, centred, without the browser's spin buttons. */
+  /* The field itself has no face: the group has it. 6 characters of the code face (10 where its placeholder is longer, so that it is read whole), in tabular figures, centred, without the browser's spin buttons. */
   .field {
     flex: 0 1 6ch;
     box-sizing: border-box;
@@ -80,8 +80,15 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: center;
+    /* A number longer than the widest field, a default of 19 digits, ends in a sign that there is more. */
+    text-overflow: ellipsis;
     outline: 0;
     appearance: textfield;
+  }
+
+  .field[data-ov-wide] {
+    flex-basis: 13ch;
+    width: 13ch;
   }
 
   .field::placeholder {

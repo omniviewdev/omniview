@@ -1,4 +1,4 @@
-/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 96 px, then the
+/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 136 px (decisions.md A34), then the
    scroller scrolls; no scroll buttons and no edge shadows. A face is a 1 px ring (an inset shadow, so the face keeps its box), radius 6, 8 px to its text, a 16 px glyph, a 4 px gap and
    a close control that is always drawn: 24 px, 8 px in from the face's right edge. */
 @layer ov.shell {
@@ -36,7 +36,7 @@
     display: none;
   }
 
-  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 96 px floor is where it starts to scroll. */
+  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 136 px floor, under which the end of a generated name is cut, is where it starts to scroll. */
   .item {
     position: relative;
     display: flex;
@@ -44,7 +44,7 @@
     align-items: stretch;
     box-sizing: border-box;
     inline-size: 208px;
-    min-inline-size: 96px;
+    min-inline-size: 136px;
     max-inline-size: 208px;
     block-size: 32px;
     border-radius: var(--ov-radius-tab);
@@ -191,6 +191,11 @@
     text-overflow: ellipsis;
   }
 
+  /* A head of a few letters keeps no floor: three characters' room is wider than it ("ska", "ill"), and would open a space inside a name that fits. */
+  .head[data-short] {
+    min-inline-size: 0;
+  }
+
   .tail {
     display: flex;
     flex: 0 1 auto;
@@ -203,6 +208,35 @@
   .tail > span {
     flex: 0 0 auto;
   }
+
+  /* A resource's name, `checkout-669569fd-2zw55`: its beginning says which app it is and its last characters tell siblings apart. Those few are never cut through: only the beginning gives way. */
+  .tail[data-named] {
+    flex-shrink: 0;
+  }
+
+  /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
+     The name is cut in its middle, and its end stays whole. */
+  .title:has(> .kind) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    block-size: 1lh;
+  }
+
+  .name {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  .name > .tail {
+    flex-shrink: 0;
+  }
+
+
+  .kind {
+    flex: 0 0 auto;
+  }
+
 
   /* The qualifier that tells twin tabs apart: it gives way first, and from a content width of 64 px keeps room for about five characters. Those five are characters of ITS type, 12 px as the mock's `.tab__scope` has it
      (`font-size: 12px`): measured in the face's 13 px they were 36.1 px against the mock's 33.4, which took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins` section). */
@@ -219,6 +253,25 @@
     .qualifier {
       min-inline-size: min(100%, 5ch);
     }
+  }
+
+  /* A twin's short name comes first and whole: the qualifier has what is left, and where that is under two letters and an ellipsis it wraps to a second line, which the one line of height clips. */
+  .content:has(> .title[data-whole]) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    block-size: 1lh;
+    overflow: hidden;
+  }
+
+  .title[data-whole] {
+    flex-shrink: 0;
+    max-inline-size: 100%;
+  }
+
+  .title[data-whole] ~ .qualifier {
+    flex: 1 1 0;
+    min-inline-size: 3ch;
+    max-inline-size: max-content;
   }
 
   .close {
@@ -241,6 +294,16 @@
 
   .close:hover {
     background-color: var(--ov-hover-toolbar);
+  }
+
+  .dot {
+    display: grid;
+  }
+
+  /* A tab with unsaved changes shows a dot where the cross is, until the pointer is on the tab: then the cross, which closes it and asks. The control keeps its box. */
+  .item:not(:hover) .close[data-unsaved] > .dot + *,
+  .item:hover .close[data-unsaved] > .dot {
+    display: none;
   }
 
   .close:active {

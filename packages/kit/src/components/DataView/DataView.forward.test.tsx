@@ -34,6 +34,7 @@ const layout: DataTableLayout = { order: ['name'], hidden: [], widths: { name: 2
 type Forwarded = Exclude<keyof DataTableProps<Item>, 'label' | `data-${string}`>;
 const table = {
   rows: ITEMS,
+  nest: { children: () => undefined, open: new Set<string>(), onOpenChange: () => undefined },
   getRowKey: (row: Item) => row.key,
   columns,
   lines: 2,
@@ -48,6 +49,7 @@ const table = {
   maxHeight: 300,
   rowMenu: 'row-menu',
   rowMenuLabel: (row) => `Actions for ${row.name}`,
+  rowButtons: { items: [{ id: 'logs', label: 'Logs' }], rowName: (row) => row.name, onPress: () => undefined },
   pending: false,
   groupStart: (row: Item) => row.key === 'b',
   layout,

@@ -52,7 +52,7 @@ const WORDS: Readonly<Record<PortForwardErrorCodeV1, string>> = {
   INVALID_REQUEST: 'The request is invalid.',
   UNSUPPORTED: 'This operation is not supported.',
   FORBIDDEN: 'The operation is not permitted.',
-  UNAUTHORIZED: 'The provider requires authentication.',
+  UNAUTHORIZED: 'The connection needs you to sign in.',
   NOT_FOUND: 'The requested resource was not found.',
   CONFLICT: 'The operation conflicts with current state.',
   CANCELLED: 'The operation was cancelled.',
@@ -87,7 +87,7 @@ function setup(over: Setup = {}) {
   const reveal = vi.fn<() => void>(over.reveal ?? (() => undefined));
   const activation = vi.fn<() => boolean | undefined>(over.activation ?? (() => true));
   const world = ledgerWorld();
-  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, revealPortsTool: reveal, userActivation: activation };
+  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, ends: world.deps.ends, revealPortsTool: reveal, userActivation: activation };
   const ledger = createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW });
   const ports = portsOf(forwarding, ledger, over.plugin ?? 'acme', over.connection ?? 'north');
   return { ports, start, stop, reveal, activation, world };
@@ -257,7 +257,7 @@ describe('the route of a forward', () => {
 describe('the forward a page is answered', () => {
   it('is the host\'s session as the page needs it: its id, the port it listens on, and a way to stop it', async () => {
     const { ports } = setup({ start: async () => started('forward-7', 41_999) });
-    await expect(ports.forward(request())).resolves.toStrictEqual({ sessionId: 'forward-7', localPort: 41_999, stop: expect.any(Function) });
+    await expect(ports.forward(request())).resolves.toStrictEqual({ sessionId: 'forward-7', localPort: 41_999, stop: expect.any(Function), ended: expect.any(Promise) });
   });
 
   it('says the port the host chose when the page asked for a free one: the answer is how a page learns it', async () => {
@@ -275,7 +275,7 @@ describe('the forward a page is answered', () => {
   it.each(['127.0.0.1', '::1', 'localhost', '0.0.0.0', 'fe80::1%en0'])('says where the forward listens when the session states it, as it states it (%s): the host reads nothing into it and adds nothing to it', async (host) => {
     const { ports } = setup({ start: async () => ({ id: 'forward-1', local_port: 9_191, local_host: host }) });
     const answer = await ports.forward(request());
-    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9_191, localHost: host, stop: expect.any(Function) });
+    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9_191, localHost: host, stop: expect.any(Function), ended: expect.any(Promise) });
   });
 
   it.each([undefined, ''])('says no address when the session states none (%j): the member is absent rather than a guess', async (stated) => {
@@ -316,7 +316,7 @@ describe('the forward a page is answered', () => {
     const error = await refused(ports.forward(request()));
     expect(error).toMatchObject({ name: 'PortForwardError', code: 'UNKNOWN', message: REFUSED.noPort });
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith('forward-9');
+    expect(stop).toHaveBeenCalledWith('forward-9', 0);
     expect(reveal).not.toHaveBeenCalled();
   });
 
@@ -351,7 +351,13 @@ describe('stopping the forward a page holds', () => {
     expect(stop).not.toHaveBeenCalled();
     await expect(answer.stop()).resolves.toBeUndefined();
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith('forward-3');
+    expect(stop).toHaveBeenCalledWith('forward-3', 0);
+  });
+
+  it('names to the host when the forward was made, so that a later forward that was given its id is not closed', async () => {
+    const { ports, stop } = setup({ start: async () => ({ id: 'forward-3', local_port: 41_001, created_at: '2026-11-24T10:00:00.123456789Z' }) });
+    await (await ports.forward(request())).stop();
+    expect(stop).toHaveBeenCalledWith('forward-3', Date.parse('2026-11-24T10:00:00.123Z'));
   });
 
   it('closes the forward it came with and no other: each answer stops its own', async () => {
@@ -359,9 +365,9 @@ describe('stopping the forward a page holds', () => {
     const first = await ports.forward(request());
     const second = await ports.forward(request());
     await second.stop();
-    expect(stop.mock.calls).toEqual([['second']]);
+    expect(stop.mock.calls).toEqual([['second', 0]]);
     await first.stop();
-    expect(stop.mock.calls).toEqual([['second'], ['first']]);
+    expect(stop.mock.calls).toEqual([['second', 0], ['first', 0]]);
   });
 
   it('asks the host once, however often it is called: a second call is the first\'s outcome, and a call that comes while the host is still closing it waits for the same answer', async () => {

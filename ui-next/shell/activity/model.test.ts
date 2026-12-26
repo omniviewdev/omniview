@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActivity, type WindowActivity } from '../activity';
 import type { ActivityRecordLike, TaskState } from '../panel/activity';
+import { byNeed } from '../core/notices/order';
 import { createActivityFeed } from '../panel/activity';
 import { createOperations } from '../panel/operations';
 import { names, stamp, T0, task, units, type TaskOptions } from '../panel/operations/testing';
-import { countOf, endedWhen, faceOf, hold, listed, nameOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, type ActivityClass } from './model';
+import { classOf, listedAs } from './notice/model';
+import { countOf, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, reachedOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, whyOf, type ActivityClass } from './model';
+import { rankOf } from './order';
+import { rowsOf } from './rows';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -51,21 +55,42 @@ describe('the class of an activity', () => {
 });
 
 describe('a failure', () => {
-  it.each(['failed', 'unknown'] as const)('that ended %s stays until it is cleared, though it was read', (state) => {
-    expect(counts(read([run('a', { state, read: true })]))).toEqual({ [state]: 1 });
+  it.each(['failed', 'unknown'] as const)('that ended %s is counted until it was seen, and stays in the list until it is cleared', (state) => {
+    expect(counts(read([run('a', { state })]))).toEqual({ [state]: 1 });
+    const seen = read([run('a', { state, read: true })]);
+    expect([counts(seen), said(seen), seen[state].map(isOpenFailure)]).toEqual([{}, [], [true]]);
     const cleared = read([run('a', { state, read: true, cleared: true })]);
     expect(counts(cleared)).toEqual({ ended: 1 });
     expect(faceOf(cleared.ended[0]).role).toBe('stopped');
   });
 
-  it('is repaired by a later success of the same action on the same object, and by nothing else', () => {
+  it('is not what a question nobody answered, or that was refused, came to: neither is counted', () => {
+    const all = read([{ ...run('a', { state: 'failed' }), unanswered: true }, run('b', { object: 'b', state: 'denied' })]);
+    expect(counts(all)).toEqual({ ended: 2 });
+    expect(all.ended.map((row) => [faceOf(row), isOpenFailure(row)])).toEqual([[{ role: 'stopped', word: 'Not answered' }, false], [{ role: 'stopped', word: 'Denied' }, false]]);
+  });
+
+  it('gives way to a later success on the same object, whatever the action, and to nothing else', () => {
     const failed = run('a', { state: 'failed', at: 10 });
     const kept = { failed: 1, ended: 1 };
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 20 })]))).toEqual({ ended: 2 });
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 5 })])), 'an earlier success').toEqual(kept);
     expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, object: 'api' })])), 'another object').toEqual(kept);
-    expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, action: 'scale' })])), 'another action').toEqual(kept);
+    expect(counts(read([failed, run('b', { state: 'succeeded', at: 20, action: 'rollback' })])), 'another action').toEqual({ ended: 2 });
+    const looked = run('b', { state: 'succeeded', at: 20, action: 'view' });
+    expect(counts(read([failed, { ...looked, action: { id: 'view', label: 'View', scope: 'instance', effect: 'read', digest: '' } }])), 'one that changes nothing').toEqual(kept);
     expect(counts(read([failed, run('b', { at: 20 })])), 'a run that goes on').toEqual({ failed: 1, running: 1 });
+  });
+});
+
+describe('runs that ask', () => {
+  it('stand with the one whose question is on the screen first, in the glance, the tool and the bell', () => {
+    const asks = (id: string, minute: number, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => ({ ...run(id, { title: id, state: 'starting' }), createdAt: stamp(minute), asking: true, ...more });
+    const all = read([asks('mine', 1), asks('shown', 2, { front: true, actor: { kind: 'agent' } }), asks('agent', 3, { actor: { kind: 'agent' } })]);
+    expect(listed(all).map((row) => row.id)).toEqual(['shown', 'mine', 'agent']);
+    expect(rowsOf(listed(all).toReversed(), 'all', 0).flatMap((row) => ('id' in row ? [row.id] : []))[0]).toBe('shown');
+    const needs = listed(all).toReversed().map((row) => ({ id: row.id, asks: true, unread: true, rank: rankOf(row), time: row.startedAt }));
+    expect(needs.sort(byNeed).map(({ id }) => id)).toEqual(['shown', 'mine', 'agent']);
   });
 });
 
@@ -80,10 +105,38 @@ describe('a batch', () => {
     expect(trackOf(all.running[0])).toMatchObject({ total: 300, parts: expect.arrayContaining([{ role: 'good', count: 218, label: 'succeeded' }, { role: 'near', count: 82, label: 'running' }]) as unknown });
   });
 
+  it('that a person stopped is no failure, and says how much of it was done', () => {
+    const all = read([{ ...parent('cancelled'), batchSize: 9 }, ...Array.from({ length: 9 }, (_, index) => (index < 4 ? member(index, 'succeeded') : { ...member(index, 'cancelled'), batchSkipped: index > 4 }))]);
+    expect(counts(all)).toEqual({ ended: 1 });
+    expect([faceOf(all.ended[0]), reachedOf(all.ended[0]), whyOf(all.ended[0]), classOf(all.ended[0]), listedAs(all.ended[0])]).toEqual([{ role: 'stopped', word: 'Stopped' }, '4 of 9 done', '4 of 9 done', undefined, undefined]);
+  });
+
+  it('that a person stopped says what still goes on', () => {
+    const all = read([{ ...parent('cancelled'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'running'), member(3, 'running')]);
+    expect(whyOf(all.ended.find((row) => row.batch?.kind === 'parent') ?? all.ended[0])).toBe('1 of 9 done, 2 running');
+  });
+
+  it('that failed says first how many of it did', () => {
+    const all = read([{ ...parent('failed'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'failed'), member(3, 'failed')]);
+    expect(reachedOf(all.failed[0])).toBe('2 failed, 1 succeeded, 6 left');
+  });
+
+  it('is counted as failed where a member ran, or where not all are known, and not where none ran', () => {
+    const failed = { ...parent('failed'), batchSize: 2 };
+    const skipped = (index: number) => ({ ...member(index, 'cancelled'), batchSkipped: true });
+    expect(counts(read([failed, skipped(1), skipped(2)]))).toEqual({});
+    expect(counts(read([failed, member(1, 'succeeded'), skipped(2)]))).toEqual({ failed: 1 });
+    expect(counts(read([failed]))).toEqual({ failed: 1 });
+  });
+
   it('needs a look while it runs and a member failed', () => {
     const all = read([parent('running'), member(1, 'failed'), member(2, 'running')]);
     expect(counts(all)).toEqual({ look: 1 });
     expect(said(all)).toEqual(['Restart 300 services north 1 failed']);
+  });
+
+  it('is said by the fact beside others: some of it failed', () => {
+    expect(said(read([run('x', { state: 'failed' }), parent('running'), member(1, 'failed'), member(2, 'running')]))).toEqual(['Restart web north failed', '1 failing']);
   });
 
   it('counts a member whose batch the window no longer holds as itself', () => {
@@ -101,27 +154,71 @@ describe('the words of the bar', () => {
   it('puts the worst first and counts the rest', () => {
     const all = read([run('a'), run('b', { object: 'b' }), task('c'), run('d', { object: 'd', state: 'unknown' }), run('e', { object: 'e', state: 'failed' }), run('f', { object: 'f', state: 'failed' })]);
     expect(said(all)).toEqual(['2 failed', '1 unknown', '2 running', '1 Alpha Cloud']);
-    expect(listed(all).map((row) => row.id).slice(0, 3).sort()).toEqual(['d', 'e', 'f']);
   });
 
   it('says that work of several plugins is by plugins', () => {
     expect(said(read([task('a'), task('b', { source: { pluginID: 'beta' } })]))).toEqual(['2 by plugins']);
   });
 
-  it('takes the colour of failures only when every one was looked at', () => {
-    const quiet = (second: boolean) => segmentsOf(read([run('a', { state: 'failed', read: true }), run('b', { object: 'b', state: 'failed', read: second })]))[0]?.quiet;
-    expect([quiet(false), quiet(true)]).toEqual([false, true]);
+  it('names the one failure that is new beside those that were seen', () => {
+    expect(said(read([run('a', { state: 'failed', read: true }), run('b', { object: 'b', state: 'failed' })]))).toEqual(['Restart b north failed']);
   });
 
-  it('names the last success when nothing else is there, and never a plugin\'s own', () => {
-    const all = read([run('a', { state: 'succeeded', ended: 10 }), run('b', { object: 'b', state: 'succeeded', ended: 20 }), task('c', { state: 'succeeded', at: 90 })]);
-    expect(said(all)).toEqual(['Restart b north succeeded']);
+  it('says the step a producer is at, and no second count', () => {
+    const all = read([run('a', { progress: { kind: 'steps', current: '7', total: '9', label: 'Readiness' } })]);
+    expect(said(all)).toEqual(['Restart web north Readiness']);
+    expect(trackOf(all.running[0])?.text).toBe('Readiness');
+  });
+
+  it('names the run that ended last when nothing else is there, and never a plugin\'s own', () => {
+    const done = run('a', { state: 'succeeded', ended: 10 });
+    const own = task('c', { state: 'succeeded', at: 90 });
+    expect(said(read([done, run('b', { object: 'b', state: 'succeeded', ended: 20 }), own]))).toEqual(['Restart b north succeeded']);
+    expect(said(read([done, run('b', { object: 'b', state: 'cancelled', ended: 20 }), own])), 'a person stopped it').toEqual(['Restart b north stopped']);
+    expect(said(read([done, run('b', { object: 'b', state: 'failed', read: true, ended: 20 })])), 'a failure that was seen is not named again, and nothing older in its place').toEqual([]);
+  });
+
+  it('does not name a run that the person said no to: nothing was run, and what ended before it still is the last', () => {
+    const declined = { ...run('b', { object: 'b', state: 'denied', ended: 20 }), declined: true };
+    expect(said(read([run('a', { state: 'succeeded', ended: 10 }), declined]))).toEqual(['Restart web north succeeded']);
+    expect(said(read([declined]))).toEqual([]);
+    expect(faceOf(read([declined]).ended[0])).toEqual({ role: 'stopped', word: 'Canceled' });
+  });
+
+  it('says the same after a restart, which keeps no work of the window', () => {
+    const records = [run('b', { state: 'cancelled', ended: 20 })];
+    const window = createActivity();
+    window.start('Read the list', 'c-1').finish('done');
+    expect(said(read(records, window.getSnapshot()))).toEqual(said(read(records)));
+    expect(said(read(records))).toEqual(['Restart web north stopped']);
   });
 
   it('says a name once, and cuts a long one in its middle', () => {
     expect(nameOf({ ...read([run('a', { title: 'Restart web' })]).running[0] })).toBe('Restart web');
     const [text] = said(read([run('a', { object: `payments-${'x'.repeat(60)}-eu-1` })]));
     expect(text).toMatch(/^Restart payments-x+…x+-eu-1 north$/);
+  });
+});
+
+describe('the rows of a list', () => {
+  it('are what needs an answer, what runs, then what ended, the newest first', () => {
+    const all = read([
+      run('old', { object: 'old', state: 'failed', at: 1, ended: 300 }), { ...run('waits', { object: 'waits', state: 'starting', at: 5 }), asking: true }, run('runs', { object: 'runs', at: 90 }), run('runs-long', { object: 'runs-long', at: 2 }),
+      run('done', { object: 'done', state: 'succeeded', at: 3, ended: 400 }), run('lost', { object: 'lost', state: 'unknown', at: 4, ended: 200 }), task('own', { at: 50 }),
+    ]);
+    expect(listed(all).map((row) => row.id)).toEqual(['waits', 'runs', 'own', 'runs-long', 'done', 'old', 'lost']);
+  });
+
+  it('say where the object is, by the values of its scope and never their names', () => {
+    const scoped = (scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>) => {
+      const record = run('a');
+      const resource = record.source.resource!;
+      return read([{ ...record, source: { ...record.source, resource: { ...resource, reference: { address: { ...resource.reference.address, scope } } } } }]).running[0].scope;
+    };
+
+    expect([scoped([{ dimension: 'zone', value: 'dock' }]), scoped([])]).toEqual(['dock', undefined]);
+    const ofType = { ...task('a'), typeTarget: { provider: 'p', authority: '', type: 'service', scope: [{ dimension: 'zone', match: 'oneOf', values: ['dock'] }, { dimension: 'rack', match: 'any' }] } } as const;
+    expect(read([ofType]).plugin[0].scope).toBe('dock');
   });
 });
 
@@ -132,7 +229,7 @@ describe('the rows of an open list', () => {
   it('keep their order whatever becomes of them, and what is new comes at the end', () => {
     const opened = hold(read([...failed('a', 'b'), run('c', { object: 'c' })]));
     const later = hold(read([...failed('new', 'b', 'c'), run('a', { object: 'a', state: 'failed', cleared: true }), run('d', { object: 'd' })]), opened);
-    expect(idsOf(later)).toEqual([...idsOf(opened), 'new', 'd']);
+    expect(idsOf(later)).toEqual([...idsOf(opened), 'd', 'new']);
     expect(later.rows.find((row) => row.id === 'a')?.dealt).toBe(true);
     expect(later.rows.find((row) => row.id === 'c')?.state).toBe('failed');
     expect(later.opened).toBe(3);

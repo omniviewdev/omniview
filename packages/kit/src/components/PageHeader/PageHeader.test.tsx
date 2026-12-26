@@ -9,7 +9,7 @@ import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { STALE_GRACE_MS } from '../StaleIndicator';
-import { PageHeader, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
+import { PageHeader, PageLiveProvider, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -1444,5 +1444,67 @@ describe('the path in WebKit', () => {
   it('makes each part that goes somewhere a Tab stop', () => {
     render(<PageHeader title="Main" level={2} path={[{ label: 'Sources', onSelect: () => undefined }, { label: 'Main' }]} />);
     expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('tabindex')).toBe('0');
+  });
+});
+
+describe('the choice of how live the page is', () => {
+  const chosen = vi.fn();
+  const choice = {
+    label: 'Live metrics',
+    value: 'normal',
+    options: [{ id: 'normal', label: 'Normal', face: 'Live' }, { id: 'off', label: 'Off', face: 'Off' }],
+    onChange: chosen,
+  };
+  const withChoice = (props: Partial<PageHeaderProps> = {}) => <PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>;
+  const refresh: PageHeaderCommands = { utility: { id: 'refresh', label: 'Refresh machines', onSelect: () => undefined } };
+
+  it('stands before Refresh, says what is chosen, and offers the others in a menu', async () => {
+    render(withChoice({ commands: refresh }));
+    const control = screen.getByRole('button', { name: 'Live' });
+
+    expect([...screen.getByRole('group', { name: 'orders-api commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh machines']);
+    expect(control.getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
+    await act(async () => {
+      fireEvent.click(control);
+    });
+    expect(screen.getByRole('menuitemradio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Off' }));
+    });
+    expect(chosen).toHaveBeenCalledWith('off');
+  });
+
+  it('hears of a press of Refresh, which the page reads again for as well', () => {
+    const [pressed, again] = [vi.fn(), vi.fn()];
+    render(<PageLiveProvider choice={{ ...choice, onRefresh: pressed }}>{header({ commands: { utility: { ...refresh.utility!, onSelect: again } } })}</PageLiveProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh machines' }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on the title\'s row with Refresh beside it, however narrow the page is', () => {
+    render(withChoice({ commands: refresh }));
+    expect(document.querySelector('[data-ov-lane]')?.getAttribute('data-ov-lane')).toBe('icon-only');
+  });
+
+  it('is on no header without a choice to offer, and on no header below the page\'s own', () => {
+    const { rerender } = render(header({ commands: refresh }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+
+    rerender(withChoice({ level: 2 }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+});
+
+describe('a reason that is the tip of its command', () => {
+  it('is said by the switched-off command and written under no title, and leaves the reason of another to be written', () => {
+    const quiet = { id: 'add', label: 'Add', onSelect: () => undefined, disabledReason: 'Nothing takes one.', tipReason: true };
+    const { rerender } = render(header({ commands: { primary: quiet } }));
+    const add = screen.getByRole('button', { name: 'Add' });
+    expect(add.getAttribute('data-ov-tip')).toBe('Nothing takes one.');
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(document.querySelector('[data-ov-reason]')).toBeNull();
+    rerender(header({ commands: { primary: quiet, secondary: [{ id: 'run', label: 'Run', onSelect: () => undefined, disabledReason: 'Not now.' }] } }));
+    expect(document.querySelector('[data-ov-reason]')?.textContent).toBe('Not now.');
   });
 });

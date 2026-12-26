@@ -59,21 +59,24 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
-	if err != nil {
-		return actions.NativeDeletePlan{}, err
-	}
-	// No question is asked about a target that is already gone or replaced.
-	for i := range requests {
-		if review.Lost[i] != nil {
-			return actions.NativeDeletePlan{}, review.Lost[i]
+	// Where the yes came with the call no question follows, and each target is read right before its own DELETE instead.
+	review := actions.DeleteRecheck{Evidence: make([]*actions.DeleteEvidence, len(requests)), Lost: nil}
+	if !actions.YesHolds(ctx, digest) {
+		if review, err = c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests, false); err != nil {
+			return actions.NativeDeletePlan{}, err
+		}
+		// No question is asked about a target that is already gone or replaced.
+		for i := range requests {
+			if review.Lost[i] != nil {
+				return actions.NativeDeletePlan{}, review.Lost[i]
+			}
 		}
 	}
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, Revision: stamp.Changes, Evidence: review.Evidence,
+		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence,
 		TypeName: func(typ string) string {
 			for _, declared := range catalog.Types {
 				if declared.Type == typ && declared.DisplayName != "" {
@@ -82,8 +85,9 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 			}
 			return typ
 		},
-		Recheck: func(ctx context.Context) (actions.DeleteRecheck, error) {
-			return c.recheckDeleteBatch(ctx, source, stamp, digest, requests)
+		Lost: func() bool { return c.connectionLost(pluginID, first.Route.Connection) },
+		Recheck: func(ctx context.Context, place int) (actions.DeleteRecheck, error) {
+			return c.recheckDeleteTarget(ctx, source, stamp, digest, requests[place])
 		},
 		Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 			return c.dispatchBatchDelete(ctx, source, mutator, stamp, digest, request, commit)
@@ -92,7 +96,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	}, nil
 }
 
-func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, requests []resourcev2.MutationRequest, forSend bool) (actions.DeleteRecheck, error) {
 	var none actions.DeleteRecheck
 	relationshipObservation, err := deleteRelationshipObservation(ctx, source, catalog, descriptor)
 	if err != nil {
@@ -116,7 +120,7 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 		}
 	}
 	// Mutation admission is mandatory even when the optional reads run out of time. Each read has its own admission as the caller.
-	review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: relationshipObservation}
+	review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: relationshipObservation, forSend: forSend}
 	return review.read(ctx, requests)
 }
 
@@ -137,9 +141,10 @@ func deleteRelationshipObservation(ctx context.Context, source actionCatalogSour
 	return Observation{admission: source.admission, plugin: source.plugin, route: source.route, digest: sha256.Sum256(encoded), discovery: nil}, nil
 }
 
-// recheckDeleteBatch reads the whole review again after an answer, for the host to compare with what its question showed.
-func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+// recheckDeleteTarget reads one target again right before its DELETE, for the host to compare with what its question showed of it.
+func (c *controller) recheckDeleteTarget(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, request resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
 	var none actions.DeleteRecheck
+	requests := []resourcev2.MutationRequest{request}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
 	ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
 	if err := invocation.Recheck(ctx); err != nil {
@@ -161,7 +166,7 @@ func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalo
 	if _, err = resourcev2.AdmitCatalogOperation(catalog, requests[0]); err != nil {
 		return none, err
 	}
-	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
+	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests, true)
 	if err != nil {
 		return none, err
 	}

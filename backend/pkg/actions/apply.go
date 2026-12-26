@@ -176,6 +176,8 @@ type ApplyPlan struct {
 	Representation resourcev2.Representation
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
 	Privacy ApplyScope
+	// Covered lists the places of an object that may be secret, each by the steps to it: the host's one rule of what is not shown unasked.
+	Covered func(resourcev2.Value) ([][]string, error)
 	// ReadOnly are the places the type says the server owns.
 	ReadOnly []resourcev2.FieldPath
 	// WriteOnly are the places the type's schema says hold values that can only be written.
@@ -192,6 +194,8 @@ type ApplyPlan struct {
 	Recheck  func(context.Context, resourcev2.MutationRequest) error
 	Dispatch func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	Release  func()
+	// unasked says that the write runs with no window: what bounds a question does not bound it.
+	unasked bool
 }
 
 // applyDiff is the host's own change list of an apply, in path order: at most maxApplyChanges changes, and the count of the rest.
@@ -294,8 +298,8 @@ func (h *Hub) admitApply(ctx context.Context, pluginID, operation string, reques
 	if originOf(ctx) != nil {
 		return ctx, invalidApply("An apply cannot have a run origin.")
 	}
-	if h.runs.Blocked(pluginID) {
-		return ctx, unavailableAction()
+	if err = h.runs.refuses(pluginID, "", request.Route.Connection); err != nil {
+		return ctx, err
 	}
 	return ctx, nil
 }
@@ -343,7 +347,17 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err != nil {
 		return record, err
 	}
-	if !h.changeListConsent {
+	// The person's own window saves without being asked. A page's save runs with no window only behind the rails (see pageRunsUnasked), and is asked otherwise.
+	// As on every lane, a burst is asked, and so is any save while a plugin with no process of its own runs code in the window. The rails count each change once.
+	var asks bool
+	if pageLaneOf(ctx) == "" {
+		asks = h.burst(ctx)
+	} else {
+		asks = !h.pageRunsUnasked(ctx)
+	}
+	// A caller of the plain run is asked as before: only a window that calls the asking way ([Service.RunAsking], [Service.RunApproved]) saves with no window.
+	asks = asks || h.unbacked() || !hasDialog(ctx)
+	if asks && !h.changeListConsent {
 		return record, resourcev2.NewError("UNSUPPORTED", applyNotShown)
 	}
 	if h.recorder == nil {
@@ -354,6 +368,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer plan.Release()
+	plan.unasked = !asks
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
 		return record, err
 	}
@@ -363,12 +378,14 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	if err != nil {
 		return record, err
 	}
-	// The question's place is held before the plugin is asked anything for it, and a page's apply can be withdrawn from here on.
-	seat, err := h.reserveQuestion(plan.Context)
-	if err != nil {
-		return record, err
+	// A question's place is held before the plugin is asked anything for it; a page's apply can be withdrawn from here on.
+	var place *seat
+	if asks {
+		if place, err = h.reserveQuestion(plan.Context); err != nil {
+			return record, err
+		}
+		defer place.release()
 	}
-	defer seat.release()
 	pending, err := h.beginApplyQuestion(plan)
 	if err != nil {
 		return record, err
@@ -383,19 +400,35 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	asked, write, review := question.write, question.write, question.review
-	err = h.askApply(pending, seat, plan, write, &review)
-	if err == nil {
-		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
+	if asks {
+		err = h.askApply(pending, recording, place, plan, write, &review)
 		if err == nil {
-			err = plan.Recheck(pending.ctx, write.sent)
+			reread, cancel := context.WithTimeout(pending.ctx, ExecutionDeadline)
+			write, err = settleApply(reread, plan, asked, request.Input, &review)
+			if err == nil {
+				err = plan.Recheck(reread, write.sent)
+			}
+			cancel()
+			err = unsaved(err, applyUnsavedSentence)
 		}
-		err = unsaved(err, applyUnsavedSentence)
+	} else {
+		// The plan was just read: the write is checked as it goes.
+		err = unsaved(plan.Recheck(pending.ctx, write.sent), applyUnsavedSentence)
 	}
-	if err == nil && h.runs.Blocked(pluginID) {
-		err = unavailableAction()
+	if err == nil {
+		err = h.runs.refuses(pluginID, "", request.Route.Connection)
 	}
+	answered := func() {}
+	if err == nil {
+		plan.Context, answered, err = h.AwaitWrite(plan.Context, pluginID, "", plan.DisplayName, recording)
+	}
+	defer answered()
 	if err == nil {
 		err = pending.commit()
+	}
+	// What is about to be sent is not cut by the window that sent it going out of sight; a call that ended before sends nothing.
+	if err == nil {
+		err = KeepRunning(pending.ctx)
 	}
 	if err != nil {
 		recordPredispatchFailure(pending.ctx, recording, err)
@@ -450,18 +483,30 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
 	var presentation *resourcev2.ActivityPresentation
-	if pageOf(plan.Context, caller.Target()) != "" {
+	if page := pageOf(plan.Context, caller.Target()) != ""; page || plan.unasked {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))
-		presentation.Message = applyPageRecord
+		switch {
+		case !page:
+			presentation.Message = applySheetRecord
+		case plan.unasked:
+			presentation.Message = applyUnaskedRecord
+		default:
+			presentation.Message = applyPageRecord
+		}
 	}
 	return h.recorder.Begin(recordCtx, caller.Target().Provider, applyRunRequest(request), presentation, "")
 }
 
 const (
-	// applyPageQuestion is the title of a page's apply, and applyPageRecord what its activity operation says of where it came from.
-	applyPageQuestion = "A page of %s asks to apply changes"
-	applyPageRecord   = "Started by a page of the plugin."
+	// applyTitle is the title of an apply, whoever asks: the action and the object first, and who asks on the line under it (PageOf).
+	applyTitle = "Apply changes to " + namePlaceholder + "?"
+	// applyPageRecord is what the activity operation of a page's apply says of where it came from.
+	applyPageRecord = "Started by a page of the plugin."
+	// applyUnaskedRecord is what it says where nobody was asked in a window.
+	applyUnaskedRecord = "Started from the page."
+	// applySheetRecord is what it says of the window's own save that nobody was asked about: the edit sheet's, the one caller of an apply in the window.
+	applySheetRecord = "Started from the edit sheet."
 )
 
 // pageOf is the plugin whose page started this run, or empty for the window's own.
@@ -474,7 +519,7 @@ func pageOf(ctx context.Context, target invocation.Target) string {
 
 // askApply puts the question to the person, in the place held for it. It always carries every change that is sent, host-built, and after a dry run every
 // difference of the server's.
-func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, write applyWrite, review *applyReview) error {
+func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat, plan ApplyPlan, write applyWrite, review *applyReview) error {
 	caller, _ := invocation.FromContext(plan.Context)
 	target := caller.Target()
 	sent := write.sent
@@ -496,21 +541,21 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 		return invalidApply("The apply cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: "Apply changes", Message: review.message(write), Label: applyLabel}
-	page := pageOf(plan.Context, target)
-	if page != "" {
-		text.Title = fmt.Sprintf(applyPageQuestion, page)
-	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(argumentsJSON), plan.Revision, sdkaction.EffectWrite, text, sent.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
-	confirmation.PageOf = page
+	SetPlainTitle(&confirmation, applyTitle, text.Title, confirmation.Subject.Name)
+	confirmation.PageOf = pageOf(plan.Context, target)
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
 		Changes: applyRows(review.sent.changes), OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
 		ServerChanges: applyRows(review.server.changes), OmittedServerChanges: review.server.unlisted(),
 	}
 	confirmation.Context = &reason
-	err = h.askSeated(pending.ctx, place, confirmation)
+	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
+	if err == nil {
+		err = KeepRunning(pending.ctx)
+	}
 	return err
 }
 
@@ -678,6 +723,8 @@ type ApplyScope interface {
 	Hidden() bool
 	// Declares says that the type's schema declares a member of this name here, set or not.
 	Declares(name string) bool
+	// Secret says that the name of this member, or of one on the way to it, is a secret's: a key of a value beneath it may be the secret itself.
+	Secret() bool
 }
 
 // diffApply compares the stored body with the edited copy. Objects are compared member by member and lists element by element, in order, with what a list
@@ -694,16 +741,18 @@ func diffApply(stored, draft resourcev2.Value, scope ApplyScope) applyDiff {
 // diff is diffApply under the plan's privacy.
 func (plan ApplyPlan) diff(before, after resourcev2.Value) applyDiff {
 	var diff applyDiff
-	diff.sensitive = plan.Sensitive
-	diff.walk("", plan.Privacy, before, after)
+	scope, sensitive := plan.scope(before, after)
+	diff.sensitive = sensitive
+	diff.walk("", scope, before, after)
 	return diff
 }
 
 // serverDiff is diff of what was asked for and what the server would store.
 func (plan ApplyPlan) serverDiff(asked, would resourcev2.Value) applyDiff {
 	var diff applyDiff
-	diff.sensitive, diff.server = plan.Sensitive, true
-	diff.walk("", plan.Privacy, asked, would)
+	scope, sensitive := plan.scope(asked, would)
+	diff.sensitive, diff.server = sensitive, true
+	diff.walk("", scope, asked, would)
 	return diff
 }
 
@@ -837,10 +886,22 @@ func (d *applyDiff) member(path string, parent ApplyScope, token string, before,
 		change.Before = d.shown(scope, before)
 		d.list(change, scope, before, noValue())
 	case hidden:
+		d.beneath(before, after)
 		d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "", After: ""})
 	default:
 		d.walk(path, scope, before, after)
 	}
+}
+
+// beneath counts what differs under a hidden field beyond the one row that says it changes.
+func (d *applyDiff) beneath(before, after resourcev2.Value) {
+	if before.Kind != after.Kind || !isContainer(before) {
+		return
+	}
+	var under applyDiff
+	under.server = d.server
+	under.count(0, before, after, true, true)
+	d.merged += max(under.omitted+under.unshown-1, 0)
 }
 
 // count counts the changes the diff would list for a member that differs, at a path of pathLen bytes, by structure alone: no scope is asked, no value

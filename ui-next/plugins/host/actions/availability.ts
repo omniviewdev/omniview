@@ -76,6 +76,15 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
     });
 }
 
+/**
+ * Whether two reads of one plugin's connection name one object, a reconnect between them included: the host names a connection's types under a new authority at
+ * every connect. An object with an identity of its own (`incarnation`) is told by it, with its provider, type, scope and name; one without, by its whole
+ * address. The caller says that plugin and connection are the same. What is written, deleted or approved is held to the exact reference (`sameReference`).
+ */
+export function sameObject(a: ResourceReference, b: ResourceReference): boolean {
+  return sameReference(a, b.incarnation === undefined ? b : { ...b, address: { ...b.address, authority: a.address.authority } });
+}
+
 const isMap = (body: unknown): boolean => typeof body === 'object' && body !== null && !Array.isArray(body);
 
 function equals(value: Value | undefined, expected: ActionScalar): boolean {

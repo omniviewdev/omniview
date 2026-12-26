@@ -76,6 +76,8 @@ export function connectionStore(connections: readonly HostConnection[], over: Pa
     refresh: vi.fn<ConnectionsStore['refresh']>(async () => Promise.resolve()),
     changed: vi.fn<ConnectionsStore['changed']>(async () => Promise.resolve()),
     connect: vi.fn(async () => Promise.resolve({ status: 'connected' as const })),
+    moves: () => undefined,
+    onMoves: () => undefined,
     hold: vi.fn<ConnectionsStore['hold']>(() => ({ ok: false, reason: 'This test does not hold connections.' })),
     reload: vi.fn<ConnectionsStore['reload']>(async () => Promise.resolve()),
     attach: vi.fn(() => () => undefined),
@@ -101,7 +103,8 @@ export function hostConnections(store: FakeStore): FakeHost {
 }
 
 /** The calls of the host's connection API that a verb makes, for a test of another part that gives the window an API and never calls them: each one says so if it is. */
-export const unusedVerbs: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename' | 'load'> = {
+export const unusedVerbs: Pick<ConnectionsApi, 'check' | 'stop' | 'accept' | 'remove' | 'rename' | 'load'> = {
+  accept: async () => Promise.reject(new Error('this test does not answer a moved connection')),
   check: async () => Promise.reject(new Error('this test does not check a connection')),
   stop: async () => Promise.reject(new Error('this test does not stop a connection')),
   remove: async () => Promise.reject(new Error('this test does not remove a connection')),

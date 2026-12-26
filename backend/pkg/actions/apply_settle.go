@@ -82,7 +82,12 @@ func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.Mutati
 	}
 	question.request, question.write = request, write
 	question.review.sent = question.write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), question.review.sent.refusal()); refusal != "" {
+	// Only a question refuses what it could not show whole.
+	shown := question.review.sent.refusal()
+	if plan.unasked {
+		shown = ""
+	}
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), shown); refusal != "" {
 		return question, invalidApply(refusal)
 	}
 	return question, nil
@@ -143,12 +148,15 @@ const (
 // dispatchApply sends the write that was settled. A plugin that answers a conflict wrote nothing: where the object then stands at another revision than
 // the one sent, it moved between the read and the write, and the whole comparison is made again. It says whether a write may have happened.
 func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyWrite, draft resourcev2.Value, review *applyReview) (bool, error) {
+	// Nothing else ends a write that no window's call ends.
+	ctx, cancel := context.WithTimeout(plan.Context, ExecutionDeadline)
+	defer cancel()
 	for settled := 0; ; settled++ {
-		_, err := plan.Dispatch(plan.Context, write.sent)
+		_, err := plan.Dispatch(ctx, write.sent)
 		if resourcev2.ErrorCode(err) != applyConflictCode || settled == applyResettles {
 			return true, err
 		}
-		again, settleErr := settleApply(plan.Context, plan, asked, draft, review)
+		again, settleErr := settleApply(ctx, plan, asked, draft, review)
 		if settleErr != nil {
 			return false, unsaved(settleErr, applyUnsavedSentence)
 		}
@@ -156,7 +164,7 @@ func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyW
 			return true, err
 		}
 		write = again
-		if err = plan.Recheck(plan.Context, write.sent); err != nil {
+		if err = plan.Recheck(ctx, write.sent); err != nil {
 			return false, unsaved(err, applyUnsavedSentence)
 		}
 		if h.runs.Blocked(pluginID) {

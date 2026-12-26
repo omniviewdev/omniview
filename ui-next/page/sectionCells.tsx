@@ -1,4 +1,4 @@
-import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -319,6 +319,11 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
       return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
     }
 
+    // A reference is a name: its text is the list's to cut, in the middle.
+    if (shown.kind === 'ref' && shown.tip === undefined) {
+      return { id, label, value: shown.to === undefined ? shown.text : <Link to={shown.to}><MiddleEllipsis>{shown.text}</MiddleEllipsis></Link>, wide };
+    }
+
     return { id, label, value: <CellView cell={shown} />, wide };
   });
 }
@@ -373,14 +378,15 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     }
 
     const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
-    if (note === undefined) {
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
+    // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
+    if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
       return cells;
     }
 
     const title = admitted(own(row, 'title'), 'list');
-    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     const label = state?.kind === 'status' ? state.label : cells.id;
-    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note} /></Suspense> } };
+    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
   });
 }
 

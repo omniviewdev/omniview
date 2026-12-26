@@ -645,6 +645,24 @@ func TestAPagesRefusedDryRunIsNotRepeated(t *testing.T) {
 	require.Len(t, f.mutations, 1)
 }
 
+// A dry run that was refused for a right is remembered against nothing: the right is no part of the edit, and may be given back a moment later.
+func TestAPagesForbiddenDryRunIsAskedOfThePluginAgain(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	allowed := false
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if !allowed {
+			return resourcev2.Value{}, resourcev2.NewError("FORBIDDEN", "no")
+		}
+		return request.Input, nil
+	}
+	service, window := pageApplyService(t, f)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil))).Code)
+	allowed = true
+	require.NoError(t, f.pageApply(window, t, service, f.request(t, "r1", nil)))
+	require.Len(t, f.mutations, 1)
+}
+
 // A withdrawal cancels a dry run in flight, and is remembered against nothing: the page that comes back saves as before.
 func TestAWithdrawalCancelsThePagesDryRun(t *testing.T) {
 	f := newApplyFixture(t)

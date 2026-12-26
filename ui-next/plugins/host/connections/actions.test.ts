@@ -35,13 +35,13 @@ type World = {
   readonly move: (to: Route | undefined) => void;
 };
 
-function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }, windowed = false): World {
+function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome | (() => Promise<ConnectOutcome>) = { status: 'connected' }, windowed = false): World {
   let current = first;
-  const connect = vi.fn(async () => outcome);
+  const connect = vi.fn(async () => (typeof outcome === 'function' ? outcome() : outcome));
   const navigate = vi.fn(() => ({ status: 'done', id: 't1' }));
   const open = vi.fn(() => ({ status: 'done', id: 't2', focused: true }));
   const tabs = {
-    getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current } } } }),
+    getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current, key: `k:${current.contribution}` } } } }),
     navigate,
     open,
     // Where the app has windows its tab store says so; a browser's has none (`withWindows`).
@@ -59,6 +59,34 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
     },
   };
 }
+
+describe('a press on a connection on the plugin\'s own page or in its sidebar', () => {
+  it('follows the link: says where it was pressed, so that the model knows whether the person is still there, and says nothing of it for any other press', async () => {
+    const w = world(route('landing'));
+    for (const source of ['landing', 'sidebar']) {
+      await w.actions.go('acme', 'south', { how: 'smart', source });
+      expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source, follow: { tab: 't1', key: 'k:landing' } });
+    }
+
+    await w.actions.go('acme', 'south', { how: 'smart', source: 'home' });
+    expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'home' });
+  });
+
+  it('counts a press as left behind when another connection was pressed while its own was starting, and not when the same one was pressed again', async () => {
+    const starts: Array<(outcome: ConnectOutcome) => void> = [];
+    const w = world(route('landing'), async () => new Promise<ConnectOutcome>((resolve) => {
+      starts.push(resolve);
+    }));
+    const presses = ['north', 'north', 'south'].map(async (key) => w.actions.go('acme', key, { how: 'smart', source: 'landing' }));
+    for (const connected of starts) {
+      connected({ status: 'connected' });
+    }
+
+    await Promise.all(presses);
+    const followed = w.open.mock.calls.map(([to, options]) => [(to as { route: Route }).route.params.connection, (options as { follow: { tab: string } }).follow.tab]);
+    expect(followed).toEqual([['north', ''], ['north', ''], ['south', 't1']]);
+  });
+});
 
 describe('switching the tab on screen to another connection', () => {
   it('starts the connection first and then replaces the tab\'s history entry with the same list page in the new connection, unless another tab already shows it (reuse)', async () => {
@@ -197,6 +225,14 @@ describe('going to a connection from anywhere', () => {
     expect(w.open).not.toHaveBeenCalled();
   });
 
+  it('opens the page of a connection that now points elsewhere without it, where a person is told', async () => {
+    const w = world(undefined, { status: 'failed', state: 'failed', reason: 'This connection now points at another cluster.', moved: true });
+
+    await expect(w.actions.go('acme', 'south', { how: 'smart' })).resolves.toEqual({ ok: true });
+
+    expect(w.open).toHaveBeenCalledWith({ route: route('items', 'south') }, { how: 'smart' });
+  });
+
   it('from the palette switches the tab on screen when it is the plugin\'s, and opens a tab when it is another plugin\'s', async () => {
     const mine = world(route('jobs', 'north'));
     await mine.actions.goOrSwitch('acme', 'south');
@@ -225,6 +261,26 @@ describe('going to a connection in a window of its own', () => {
     await expect(w.actions.go('acme', 'north', { how: 'window', source: 'home' })).resolves.toEqual({ ok: true });
     expect(w.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north');
     expect(w.open).toHaveBeenCalledExactlyOnceWith({ route: { plugin: 'acme', contribution: 'items', params: { connection: 'north' } } }, { how: 'window', source: 'home' });
+  });
+});
+
+describe('a connection that now points elsewhere, chosen over a draft', () => {
+  it('is gone to once the person said to discard it, where its page tells them', async () => {
+    const open = vi.fn().mockReturnValueOnce({ status: 'confirm' }).mockReturnValue({ status: 'done', id: 't2', focused: true });
+    const actions = createConnectionActions({
+      tabs: { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore,
+      plugins: { getSnapshot: () => [entry], subscribe: () => () => undefined },
+      connections: {
+        connect: vi.fn(async () => ({ status: 'failed', state: 'failed', reason: 'moved', moved: true })),
+        getSnapshot: () => ({ loaded: true, failed: false, connections: [{ plugin: 'acme', key: 'south', state: 'disconnected', moved: 'move-1' }] }),
+      } as unknown as ConnectionsStore,
+      askDiscard: (_result, confirm) => {
+        confirm();
+      },
+    });
+
+    await expect(actions.go('acme', 'south', { how: 'smart', source: 'palette' })).resolves.toEqual({ ok: true });
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ confirmed: true }));
   });
 });
 

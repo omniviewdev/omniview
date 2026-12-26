@@ -23,6 +23,9 @@ const vendor = vi.hoisted(() => {
   });
   return { model, open };
 });
+vi.mock('monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js', () => ({ StandaloneServices: { get: () => ({ removeElements: () => undefined }) } }));
+// eslint-disable-next-line @typescript-eslint/naming-convention -- the engine's name of its service
+vi.mock('monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js', () => ({ IUndoRedoService: {} }));
 vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
   editor: {
     createModel: vendor.model,

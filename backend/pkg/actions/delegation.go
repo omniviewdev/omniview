@@ -101,18 +101,23 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if err != nil {
 		return ctx, err
 	}
-	var called string
-	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
-		called = names.ConsentConnectionName(descriptor.ConnectionOwner, connection)
-	}
+	called := h.connectionName(descriptor.ConnectionOwner, connection)
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
+		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
 			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
 		},
 	}), nil
+}
+
+// connectionName is what the host's list calls a connection, empty where it has no name for it.
+func (h *Hub) connectionName(plugin, connection string) string {
+	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
+		return names.ConsentConnectionName(plugin, connection)
+	}
+	return ""
 }
 
 // givenTimestampKind is the kind of a value that names an instant.
@@ -130,20 +135,27 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 	}
 	var given []access.Given
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		value := values[name]
-		text := value.String
-		if value.Kind != applyStringKind || text == "" {
-			var out strings.Builder
-			encoder := json.NewEncoder(&out)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(plainValue(value)); err != nil {
-				return nil, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
-			}
-			text = strings.TrimSuffix(out.String(), "\n")
+		text, err := parameterText(values[name])
+		if err != nil {
+			return nil, err
 		}
-		given = append(given, access.Given{Name: name, Value: text, Filled: false})
+		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false, Label: "", Unset: false})
 	}
 	return given, nil
+}
+
+// parameterText is a parameter's value as a question says it: a text as it is, and anything else as JSON writes it.
+func parameterText(value resourcev2.Value) (string, error) {
+	if value.Kind == applyStringKind && value.String != "" {
+		return value.String, nil
+	}
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(plainValue(value)); err != nil {
+		return "", resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+	}
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.

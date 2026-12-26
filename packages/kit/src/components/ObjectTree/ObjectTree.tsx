@@ -62,6 +62,8 @@ export type ObjectTreeProps = {
    * Absent, the tree draws values only. Given, a field it describes shows its type, its tip (description and choices), a mark when it is required and a lock when it is read-only, and a field it does not describe carries a quiet mark.
    */
   readonly field?: ((path: ObjectPath) => ObjectField | undefined) | undefined;
+  /** The words a row says in place of its member's name, or `undefined` for the name. Paths and copies are of the names. Keep the function stable. */
+  readonly labelOf?: ((path: ObjectPath) => string | undefined) | undefined;
   /** A person asked to copy a path or a value (the row's menu, or the copy key on a focused row). The kit reaches no clipboard: the caller writes `text` to it. */
   readonly onCopy: (copy: ObjectCopy) => void;
   /** The groups this many levels from the top start open (default 1: the first level of groups). 0: all closed. */
@@ -160,7 +162,11 @@ function ValueArea({ entry, view, expanded, matcher, onShownChange }: ValueAreaP
               data-ov-undescribed={view.describe !== undefined && fieldOf(view, cell) === undefined ? '' : undefined}
               {...dataAttributes(tip(cellTip(view, cell)))}
             >
-              <Highlight text={shownText(cell)} matcher={matcher} />
+              {cell.secret === undefined ? (
+                <Highlight text={shownText(cell)} matcher={matcher} />
+              ) : (
+                <SensitiveValue label={labelOf(view, cell)} reveal={cell.secret.reveal} resetKey={cell.secret.resetKey} mono />
+              )}
             </span>
           ),
         )}
@@ -288,7 +294,7 @@ type Held = { readonly of: Snapshot; readonly open: ReadonlySet<string>; readonl
  * @category Tables & lists
  * @icon braces
  */
-export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, search = true, height = 'fill', surface = 'pane', ...rest }: ObjectTreeProps): ReactElement {
+export function ObjectTree({ label, value, field, labelOf: words, onCopy, expandDepth = 1, search = true, height = 'fill', surface = 'pane', ...rest }: ObjectTreeProps): ReactElement {
   const viewport = useRef<HTMLDivElement>(null);
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
   const [inView, setInView] = useState(0);
@@ -299,7 +305,7 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
   const pending = useRef<string | undefined>(undefined);
 
   const snapshot = useMemo(() => admit(value), [value]);
-  const view = useMemo(() => viewOf(field, label), [field, label]);
+  const view = useMemo(() => viewOf(field, label, words), [field, label, words]);
   const roots = useMemo(() => rootsOf(snapshot, view), [snapshot, view]);
   const [held, setHeld] = useState<Held>(() => ({ of: snapshot, open: openToDepth(roots, view, expandDepth), stop: undefined }));
   let current = held;
@@ -322,7 +328,7 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
   const asked = useDeferredValue(query);
   const matcher = useMemo(() => (asked === '' ? undefined : (createMatcher(asked) as Matcher)), [asked]);
   const marker = useMemo(() => (matcher === undefined ? undefined : markLimited(matcher)), [matcher]);
-  const found = useMemo(() => (matcher === undefined ? undefined : searchOf(snapshot, matcher)), [snapshot, matcher]);
+  const found = useMemo(() => (matcher === undefined ? undefined : searchOf(snapshot, matcher, view)), [snapshot, matcher, view]);
   // A group the person closed while a search had it open stays closed until the search or the value changes.
   const [shut, setShut] = useState<{ readonly of: Snapshot; readonly asked: string; readonly ids: ReadonlySet<string> }>({ of: snapshot, asked: '', ids: NONE });
   const closed = shut.asked === asked && shut.of === snapshot ? shut.ids : NONE;

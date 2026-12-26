@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
@@ -24,6 +25,18 @@ type ServiceWrapper struct {
 
 	// Mutations cannot use the read-only gateway's fallback window; neither can the private pull of a page's views (viewdata.Service.Pull).
 	MutationWindows invocation.AuthenticatedWindows
+	// PrepareEnd asks the person about the operations that the end of a connection would cut off, and stops them. An error means that the
+	// connection must stay; the returned function follows the end. The bool says whether operations ran, which is when it asked. Nil asks nothing.
+	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error)
+	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said.
+	AlsoEnds func(pluginID, connectionID string) string
+}
+
+func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
+	if s.PrepareEnd == nil {
+		return func() {}, false, nil
+	}
+	return s.PrepareEnd(ctx, pluginID, connectionID, verb, do)
 }
 
 func (s *ServiceWrapper) realmContext(ctx context.Context) context.Context {
@@ -120,13 +133,38 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 	if s.MutationWindows.WindowRealm == nil {
 		return resourcev2.Record{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Resource mutations require an authenticated window."), "")
 	}
-	return s.Ctrl.Mutate(s.MutationWindows.Context(ctx), pluginID, request)
+	ctx, done := actions.FollowCaller(s.MutationWindows.Context(ctx))
+	defer done()
+	return s.Ctrl.Mutate(ctx, pluginID, request)
+}
+func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
+	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
+	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+	if err != nil {
+		return types.Connection{}, err
+	}
+	defer release()
 	return s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
+}
+
+// StopConnectionInUse stops the connection if operations run on it: the host asks about them, and that is the only question. False: none
+// ran, nothing was asked and nothing was done, so the window asks its own question before it calls StopConnection.
+func (s *ServiceWrapper) StopConnectionInUse(ctx context.Context, pluginID string, connectionID string) (bool, error) {
+	release, ran, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if !ran {
+		return false, nil
+	}
+	_, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
+	return err == nil, err
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	return s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
@@ -179,7 +217,26 @@ func (s *ServiceWrapper) ResetConnectionProfile(ctx context.Context, pluginID st
 	return s.Ctrl.ResetConnectionProfile(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, connectionID string) error {
+	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, "Remove connection", "remove")
+	if err != nil {
+		return err
+	}
+	defer release()
 	return s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
+}
+
+// RemoveConnectionInUse is RemoveConnection as StopConnectionInUse is StopConnection.
+func (s *ServiceWrapper) RemoveConnectionInUse(ctx context.Context, pluginID string, connectionID string) (bool, error) {
+	release, ran, err := s.prepareEnd(ctx, pluginID, connectionID, "Remove connection", "remove")
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if !ran {
+		return false, nil
+	}
+	err = s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
+	return err == nil, err
 }
 func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
 	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
@@ -233,7 +290,7 @@ func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded
 }
 
 // ConcealedValues takes {route, type, body} in the text that keeps the kinds of the body's values.
-func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, encoded string) ([][]string, error) {
+func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, encoded string) (Concealed, error) {
 	var args struct {
 		Route resourcev2.AccessRoute `json:"route"`
 		Type  string                 `json:"type"`
@@ -241,7 +298,7 @@ func (s *ServiceWrapper) ConcealedValues(ctx context.Context, pluginID string, e
 	}
 	if err := transportjson.Decode(encoded, &args, pluginID); err != nil {
 		s.h3DecodeFailure(ctx, "resource.ConcealedValues", pluginID, err)
-		return nil, err
+		return Concealed{}, err
 	}
 	return s.Ctrl.ConcealedValues(s.realmContext(ctx), pluginID, args.Route, args.Type, args.Body)
 }

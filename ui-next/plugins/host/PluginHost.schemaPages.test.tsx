@@ -54,7 +54,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => ({
 }));
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async (original) => ({
-  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn().mockResolvedValue(''),
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(), GetHostActions: async () => hostCatalogWithDelete(), GetActions: async () => wire.actions,
@@ -83,13 +83,28 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
   wire.after?.();
   return given;
 };
+
+/** Every member of a transported body, as a host whose schema declares them all says them. */
+function everyName(body: unknown, at: readonly string[] = []): string[][] {
+  if (typeof body !== 'object' || body === null) {
+    return [];
+  }
+
+  const { map, list, value } = body as { readonly map?: Record<string, unknown>; readonly list?: unknown[]; readonly value?: unknown };
+  const members = map ?? (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined);
+  const items = list ?? (Array.isArray(value) ? value : []);
+  return [
+    ...items.flatMap((item, index) => everyName(item, [...at, String(index)])),
+    ...Object.entries(members ?? {}).flatMap(([name, member]) => [[...at, name], ...everyName(member, [...at, name])]),
+  ];
+}
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
@@ -108,14 +123,18 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       const request = args[1] as { readonly type: string };
       return {
         targetId: `target-${request.type}`, catalogRevision: '1', authority: { continuity: 'connectionLocal', limitations: [] },
-        target: { route: { connection: 'north' }, provider: 'acme', authority: 'a1', type: request.type, scope: [{ dimension: 'bay', match: 'any' }], representation: 'raw' },
+        target: { route: { connection: 'north' }, provider: 'acme', authority: wire.authority, type: request.type, scope: [{ dimension: 'bay', match: 'any' }], representation: 'raw' },
       };
     }
 
     case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
-    case 'Run': return wire.run();
-    case 'ConcealedValues': return wire.covered();
+    case 'RunAsking': return wire.run();
+    case 'ConcealedValues': {
+      const { body } = JSON.parse(args[1] as string) as { readonly body: unknown };
+      return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
+    }
+
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -162,6 +181,8 @@ const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => voi
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
+
+const MISSING = 'This connection has no type with the ID \u201cnothing\u201d. It may have been removed.';
 
 const hints: TypePresentation = {
   columns: [
@@ -317,8 +338,10 @@ beforeEach(() => {
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
   wire.types = [...TYPES];
+  wire.authority = 'a1';
   wire.writeOnly = {};
   wire.covered = () => [];
+  wire.declared = everyName;
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -346,7 +369,7 @@ describe('the schema list of a type no page claims', () => {
     }))]);
 
     const region = await table('Sprocket');
-    expect(headers(region)).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
     // The owner is a map and no member is called `constructor`: each is a dash, and nothing of a prototype is drawn.
     const drawn = cellsOf(region, 'alpha').join('|');
     expect(drawn).toContain('alpha|east|');
@@ -356,7 +379,7 @@ describe('the schema list of a type no page claims', () => {
 
     expect(opens()).toEqual([{
       binding: expect.objectContaining({ source: 'resources', plugin: 'acme', connection: 'north', type: 'sprockets' }),
-      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
+      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true, conceal: true },
     }]);
     expect(wire.calls.map((call) => call.method).filter((method) => /schema/i.test(method))).toEqual([]);
   });
@@ -364,7 +387,7 @@ describe('the schema list of a type no page claims', () => {
   it('has the name and the scope with no hints, and asks for no part of a body', async () => {
     show(at('cogs'));
     await rows([record('cogs', 'beta', map({}))]);
-    expect(headers(await table('Cog'))).toEqual(['Name', 'bay']);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'Bay']);
     expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
   });
 
@@ -398,13 +421,28 @@ describe('the schema list of a type no page claims', () => {
     // The host has more to show: the page on screen keeps its columns.
     wire.types = [TYPES[0], typed('cogs', 'Cog', { columns: [{ id: 'teeth', title: 'Teeth', path: ['teeth'], cell: 'number', priority: 0 }] }), ...TYPES.slice(2)];
     await tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'cogs', withdrawn: false });
-    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay']);
+    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay']);
     first.view.unmount();
 
     show(at('cogs'), first.client);
     await waitFor(() => {
-      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay', 'Teeth']);
+      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'Bay', 'Teeth']);
     }, LONG);
+  });
+
+  it('says a value the host left out of a row is hidden, and has no value of it to search or copy', async () => {
+    wire.types = [typed('cogs', 'Cog', { columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([Object.assign(record('cogs', 'beta', map({ config: map({ link: { kind: 'null' } }) })), { covered: ['/config/link'] })]);
+    expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/config/link'], displayName: true, conceal: true });
+  });
+
+  it('says a status the host left out is hidden, and no dash that would say there is none', async () => {
+    wire.types = [typed('cogs', 'Cog', { statusField: ['phase'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([Object.assign(record('cogs', 'beta', map({ phase: { kind: 'null' } })), { covered: ['/phase'] })]);
+    expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
   });
 
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
@@ -427,22 +465,22 @@ describe('the schema list of a type no page claims', () => {
   it('adds the age only where the type says where its creation time is', async () => {
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
-    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Age']);
-    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true });
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'Bay', 'Age']);
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true, conceal: true });
   });
 
   it('draws one age where a hint is the age of the creation time', async () => {
     wire.types = [typed('stamps', 'Stamp', { createdField: ['made'], columns: [{ id: 'since', title: 'Since', path: ['made'], cell: 'age', priority: 0 }] })];
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
-    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Since']);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'Bay', 'Since']);
   });
 
   it('keeps a wide-screen column off a narrow window', async () => {
     window.innerWidth = 1280;
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({}))]);
-    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', 'Ctor']);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'Bay', 'Age', 'Size', 'Phase', 'Ctor']);
   });
 
   it('takes a withdrawn hint away, and draws what the catalog has of the type now', async () => {
@@ -460,17 +498,24 @@ describe('the schema list of a type no page claims', () => {
       expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Phase');
     }, LONG);
     // The new type says no creation time either, so the age goes with it.
-    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size', 'Late']);
+    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'Bay', 'Size', 'Late']);
   });
 
   it.each([
     ['a list page of the plugin names', 'widgets'],
     ['a detail page whose list is a page of the plugin names', 'grouped'],
     ['the plugin says is listed only where it lists it', 'quiet'],
-    ['the plugin does not serve', 'nothing'],
   ])('is not available for a type that %s', async (_case, type) => {
     show(at(type));
     expect(await screen.findByText('This list is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
+  });
+
+  it('is titled in words for a type the catalog does not have, with the ID beside the finding', async () => {
+    show(at('nothing'));
+    expect(await screen.findByText(MISSING, undefined, LONG)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Type not found' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Type not found/ })).toBeVisible();
     expect(opens()).toEqual([]);
   });
 
@@ -566,11 +611,11 @@ describe('the schema page of one object', () => {
     await object(whole('pumps', 'alpha', PUMP));
 
     await waitFor(() => {
-      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:note', 'host/relationships']);
+      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:fields', 'host/relationships']);
     }, LONG);
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
     expect(pair('Name')).toHaveTextContent('alpha');
-    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Bay')).toHaveTextContent('east');
     expect(pair('Status')).toHaveTextContent('Spinning');
     expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
     const conditions = within(section('conditions'));
@@ -603,7 +648,7 @@ describe('the schema page of one object', () => {
       expect(section('host/findings').textContent).toContain('Pump runs dry');
     }, LONG);
     // After what identifies the object and its conditions, before the field by field trees.
-    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:note']);
+    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:fields']);
   });
 
   it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
@@ -656,7 +701,7 @@ describe('the schema page of one object', () => {
     show(objectAt(type), undefined, graph.sources);
     expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
-    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Bay')).toHaveTextContent('east');
     expect(sections()).toEqual(['identity']);
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(opens()).toEqual([]);
@@ -706,9 +751,9 @@ describe('the schema page of one object', () => {
     const { user } = show(objectAt('pumps'));
     await object(whole('pumps', 'alpha', map({ 'a/b~c': map({ replicas: text('two') }), note: text('hand-written') })));
 
-    await copyPath(user, 'a/b~c', /^replicas/);
+    await copyPath(user, 'a/b~c', /^Replicas/);
     expect(await navigator.clipboard.readText()).toBe('/a~1b~0c/replicas');
-    await copyPath(user, 'note', /^note/);
+    await copyPath(user, 'fields', /^Note/);
     expect(await navigator.clipboard.readText()).toBe('/note');
   });
 
@@ -751,7 +796,7 @@ describe('the schema page of one object', () => {
     ['with no id', objectAt('pumps', '')],
   ])('is not available, and reads nothing, for a route %s', async (_case, route) => {
     show(route);
-    expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(await screen.findByText(/A detail page for this type is not available\.|has no type with the ID/, undefined, LONG)).toBeVisible();
     expect(opens()).toEqual([]);
   });
 });
@@ -844,18 +889,38 @@ const type = (editor: HTMLTextAreaElement, from: string, to: string) => {
   fireEvent.change(editor, { target: { value: editor.value.replace(from, to) } });
 };
 
-const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === method).map((call) => ({
+const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === (method === 'Run' ? 'RunAsking' : method)).map((call) => ({
   args: call.args.slice(0, -1),
   request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value; base?: Value } } },
 }));
 
-const preview = (patch: Record<string, unknown> = {}) => () => JSON.stringify({ changes: [{ path: '/label', op: 'replace', before: '"old"', after: '"new"' }], warnings: ['The server has not checked this change.'], blockers: [], ...patch });
 const failure = (code: string, patch: Record<string, unknown> = {}) => (): never => {
   throw Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 409, code, detail: 'The host\'s sentence.', ...patch });
 };
 
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole('button', { name }, LONG));
-const says = async (words: RegExp | string) => expect(await screen.findByText(words, undefined, LONG)).toBeInTheDocument();
+// What is said on the page, and not the description a command carries of why it is off.
+const says = async (words: RegExp | string) => expect(await screen.findByText(words, { ignore: 'script, style, [hidden]' }, LONG)).toBeInTheDocument();
+/** Confirms that the draft is to be thrown away. */
+const discardIt = async (user: ReturnType<typeof userEvent.setup>) => user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).getByRole('button', { name: 'Discard' }));
+/** The form of a valve with a number, a group and a list. */
+const FORM_SCHEMA = {
+  $ref: '#/definitions/n1',
+  definitions: {
+    n1: { type: 'object', properties: { bore: { $ref: '#/definitions/n2' }, spec: { $ref: '#/definitions/n3' }, tags: { $ref: '#/definitions/n5' } } },
+    n2: { type: 'integer' }, n3: { type: 'object', properties: { note: { $ref: '#/definitions/n4' } } }, n4: { type: 'string' }, n5: { type: 'array', items: { $ref: '#/definitions/n4' } },
+  },
+};
+const FORMED = map({ bore: int('3'), spec: map({ note: text('kept') }), tags: list([text('a'), text('b')]) });
+async function editForm() {
+  const opened = await openValve(FORMED);
+  await opened.user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+  await answerSchema(FORM_SCHEMA);
+  await screen.findByRole('textbox', { name: /^Note/ }, LONG);
+  return opened;
+}
+
+const note = () => screen.queryByRole<HTMLInputElement>('textbox', { name: /^Note/ });
 const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
   const editor = await editYaml(user, document);
   type(editor, 'label: old', 'label: new');
@@ -864,7 +929,6 @@ const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: un
 
 describe('an edit on the schema page of one object', () => {
   beforeEach(() => {
-    wire.preview = preview();
     wire.run = () => ({ record: { id: 'run-1' } });
     wire.cancelled.length = 0;
   });
@@ -891,36 +955,37 @@ describe('an edit on the schema page of one object', () => {
   });
 
   it.each([
-    ['a path the type names', 'uid: u-1', 'uid: u-2', /changes \/uid, which the server owns/],
-    ['a field the schema marks', 'label: old', 'label: old\nseal: mine', /changes \/seal, which the server owns/],
+    ['a path the type names', 'uid: u-1', 'uid: u-2', /changes uid, which the server owns/],
+    ['a field the schema marks', 'label: old', 'label: old\nseal: mine', /changes seal, which the server owns/],
   ])('refuses a change of %s before the host is asked, and names the path', async (_case, from, to, refusal) => {
     const { user } = await openValve();
     type(await editYaml(user, SCHEMA), from, to);
-    await press(user, 'Review');
+    await press(user, 'Save');
     await says(refusal);
-    expect(sent('Preview')).toEqual([]);
     expect(sent('Run')).toEqual([]);
   });
 
-  it('says a review of an object that changed in the host\'s words alone', async () => {
-    wire.preview = failure('CONFLICT', { detail: 'The object changed. Review again.' });
+  it('says a save of an object that changed in the host\'s words', async () => {
+    wire.run = failure('CONFLICT', { detail: 'The object changed.', notDispatched: true });
     const { user } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await says('The object changed. Review again. Your draft is kept.');
+    await press(user, 'Save');
+    await says('The object changed. Save again.');
   });
 
-  it('asks the host once per review, for the object read, at its revision, and draws the changes and warnings', async () => {
+  it('saves at once, the object read with the one place changed, at its revision, and asks the host nothing before', async () => {
     const { user } = await openValve();
     const editor = await typedLabel(user);
+    expect(sent('Run')).toEqual([]);
+    await press(user, 'Save');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
     expect(sent('Preview')).toEqual([]);
-    await press(user, 'Review');
-    await says('The server has not checked this change.');
-    expect(screen.getByLabelText('Changes of this edit')).toHaveTextContent('/label');
-    const asked = sent('Preview');
+    const asked = sent('Run');
     expect(asked).toHaveLength(1);
-    expect(asked[0]?.args).toEqual(['acme']);
-    expect(asked[0]?.request).toMatchObject({ action: 'omniview/resource.apply.v1', reference: { incarnation: 'alpha-1' } });
+    expect(asked[0]?.args).toEqual(['acme', 'apply']);
+    expect(asked[0]?.request).toMatchObject({ reference: { incarnation: 'alpha-1' } });
     expect(asked[0]?.request.input.value.expectedRevision).toEqual(text('41'));
     // And the object as it was read: the host tells the edit from what the cluster writes meanwhile.
     expect(asked[0]?.request.input.value.base).toEqual(VALVE);
@@ -928,71 +993,51 @@ describe('an edit on the schema page of one object', () => {
     expect(asked[0]?.request.input.value.representation).toEqual(map({ id: text('raw'), revision: text('1') }));
     // The whole object, with the one place changed and the whole number as it was.
     expect(asked[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
-    expect(editor.value).toContain('label: new');
-    expect(sent('Run')).toEqual([]);
+    expect(editor.isConnected).toBe(false);
   });
 
-  it('cannot be continued past a blocker', async () => {
-    wire.preview = preview({ blockers: ['This edit changes more than can be shown for approval. Make a smaller edit.'] });
-    const { user } = await openValve();
-    await typedLabel(user);
-    await press(user, 'Review');
-    await says(/more than can be shown/);
-    await press(user, 'Continue');
-    expect(sent('Run')).toEqual([]);
-  });
-
-  it('runs the apply lane once, says nothing is saved until the host does, then shows the stored object', async () => {
+  it('saves once, and closes only when the host has saved', async () => {
     const answered = Promise.withResolvers<unknown>();
     wire.run = async () => answered.promise;
-    const { user, later } = await openValve();
+    const { user } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
-    await says('Waiting for approval in the confirmation window.');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await press(user, 'Save');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toHaveAttribute('aria-busy', 'true');
+    await user.click(save);
     expect(sent('Run')).toHaveLength(1);
-    expect(sent('Run')[0]?.args).toEqual(['acme', 'apply']);
-    expect(screen.queryByText(/^Saved/)).toBeNull();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     await act(async () => {
       answered.resolve({ record: { id: 'run-1' } });
       await answered.promise;
     });
-    await says('Saved.');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    // The page still holds the object from before the write: it claims nothing of it, and offers no edit of it.
-    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    await later(valve(map({ label: text('stored') }), '42'));
-    await says('Saved. The object is shown as the plugin stores it.');
-    expect(section('field:label')).toHaveTextContent('stored');
-    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Show current object' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText(/stored something else/)).toBeNull();
   });
 
-  it('gives back Edit on the person\'s word where the object does not change after a write', async () => {
-    const { user } = await openValve();
+  it('says where the server stored something else than was sent, and nothing where it only added what it keeps', async () => {
+    const { user, later } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
-    await says('Saved.');
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    await press(user, 'Show current object');
-    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
-    expect(screen.getByText('Saved.')).toBeVisible();
-    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
+    await press(user, 'Save');
+    await later(valve(map({ size: int('9007199254740993'), label: text('NEW'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await says('The server stored something else: label.');
   });
 
-  it.each(['Review', 'Continue'])('brings what refused %s to the person, whose press was at the foot of the form', async (refused) => {
-    wire[refused === 'Review' ? 'preview' : 'run'] = failure('UNSUPPORTED', { notDispatched: true });
+  it('gives back Edit once the page has read again, where the object does not change after a write', async () => {
     const { user } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    if (refused === 'Continue') {
-      await press(user, 'Continue');
-    }
+    await press(user, 'Save');
+    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
+  });
 
+  it('brings what refused the save to the person, whose press was at the foot of the form', async () => {
+    wire.run = failure('UNSUPPORTED', { notDispatched: true });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Save');
     await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'));
   });
 
@@ -1014,25 +1059,25 @@ describe('an edit on the schema page of one object', () => {
     return opened;
   };
 
-  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name });
-  const numbers = () => screen.getAllByRole('spinbutton', { name: 'number' });
+  const fieldNamed = (name: string) => screen.getByRole(name === 'label' ? 'textbox' : 'spinbutton', { name: `${name.charAt(0).toUpperCase()}${name.slice(1)}` });
+  const numbers = () => screen.getAllByRole('spinbutton', { name: 'Number' });
   const retype = async (user: ReturnType<typeof userEvent.setup>, field: HTMLElement, value: string) => {
     await user.clear(field);
     await user.type(field, value);
   };
 
-  const refusedBy = () => failure('INVALID_REQUEST');
+  const refusedBy = () => failure('INVALID_REQUEST', { notDispatched: true });
 
   it('goes to the first field a refusal is about, and says each limit at its field, until the field is within it', async () => {
-    wire.preview = refusedBy();
+    wire.run = refusedBy();
     const { user } = await openForm();
     await retype(user, fieldNamed('size'), '11');
     await retype(user, fieldNamed('label'), 'thirteen char');
     await retype(user, numbers()[1], '70000');
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
     await retype(user, fieldNamed('depth'), '0');
-    await press(user, 'Review');
+    await press(user, 'Save');
 
     await waitFor(() => {
       expect(document.activeElement).toBe(fieldNamed('size'));
@@ -1041,7 +1086,7 @@ describe('an edit on the schema page of one object', () => {
     expect(fieldNamed('label')).toHaveAccessibleDescription(expect.stringContaining('At most 12 characters.'));
     expect(numbers()[1]).toHaveAccessibleDescription(expect.stringContaining('At most 65535.'));
     expect(numbers()[0]).not.toHaveAttribute('aria-invalid');
-    expect(screen.getByRole('group', { name: 'tags' })).toHaveTextContent('At most 2 rows.');
+    expect(screen.getByRole('group', { name: 'Tags' })).toHaveTextContent('At most 2 rows.');
     expect(fieldNamed('depth')).toHaveAccessibleDescription(expect.stringContaining('At least 1.'));
 
     await retype(user, fieldNamed('size'), '9');
@@ -1050,21 +1095,21 @@ describe('an edit on the schema page of one object', () => {
   });
 
   it('goes to a list that is too long, at a row of it', async () => {
-    wire.preview = refusedBy();
+    wire.run = refusedBy();
     const { user } = await openForm();
-    await user.click(screen.getByRole('button', { name: 'Add tags' }));
+    await user.click(screen.getByRole('button', { name: 'Add Tags' }));
     await user.type(screen.getByRole('textbox', { name: 'Item 3' }), 'c');
-    await press(user, 'Review');
+    await press(user, 'Save');
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Item 1' }));
     }, LONG);
   });
 
   it('keeps to the notice where no limit of the schema is broken', async () => {
-    wire.preview = refusedBy();
+    wire.run = refusedBy();
     const { user } = await openForm();
     await retype(user, fieldNamed('label'), 'new');
-    await press(user, 'Review');
+    await press(user, 'Save');
     await waitFor(() => {
       expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
     }, LONG);
@@ -1073,13 +1118,13 @@ describe('an edit on the schema page of one object', () => {
 
   it('marks the field of a late refusal and leaves the person in the field they went to', async () => {
     const answered = Promise.withResolvers<unknown>();
-    wire.preview = async () => answered.promise;
+    wire.run = async () => answered.promise;
     const { user } = await openForm();
     await retype(user, fieldNamed('size'), '11');
-    await press(user, 'Review');
+    await press(user, 'Save');
     await user.click(fieldNamed('depth'));
     await act(async () => {
-      answered.reject(Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 422, code: 'INVALID_REQUEST', detail: 'The host\'s sentence.' }));
+      answered.reject(Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 422, code: 'INVALID_REQUEST', detail: 'The host\'s sentence.', notDispatched: true }));
       await answered.promise.catch(() => undefined);
     });
     await says(/The host's sentence\./);
@@ -1107,10 +1152,10 @@ describe('an edit on the schema page of one object', () => {
     };
 
     const refusedReview = async () => {
-      wire.preview = refusedBy();
+      wire.run = refusedBy();
       const opened = await openForm();
       await retype(opened.user, fieldNamed('size'), '11');
-      await press(opened.user, 'Review');
+      await press(opened.user, 'Save');
       await says(/The host's sentence\./);
       await waitFor(() => {
         expect(document.activeElement).toHaveTextContent('The host\'s sentence.');
@@ -1141,40 +1186,38 @@ describe('an edit on the schema page of one object', () => {
         throw new Error('no file');
       });
       const { user } = await refusedReview();
-      await press(user, 'Review');
+      await press(user, 'Save');
       await waitFor(() => {
-        expect(sent('Preview')).toHaveLength(2);
+        expect(sent('Run')).toHaveLength(2);
       }, LONG);
       expect(fieldNamed('size')).not.toHaveAttribute('aria-invalid');
     });
   });
 
   it.each([
-    ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
-    ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],
-    ['cancelled before it was sent', failure('CANCELLED', { notDispatched: true }), 'Cancelled before anything was sent. Your draft is kept.'],
+    ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved.'],
+    ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'The host\'s sentence.'],
+    ['cancelled before it was sent', failure('CANCELLED', { notDispatched: true }), 'Cancelled before anything was sent.'],
     ['of unknown outcome', failure('TIMEOUT'), /the change may have been saved/],
   ])('keeps the draft of a write that was %s, and says so', async (_case, run, words) => {
     wire.run = run;
     const { user } = await openValve();
     const editor = await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
+    await press(user, 'Save');
     await says(words);
     expect(screen.queryByText(/^Saved/)).toBeNull();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(editor.value).toContain('label: new');
   });
 
-  it('keeps the draft of a write that conflicts, and names what changed since it was read', async () => {
+  it('keeps the draft of a write that conflicts, and says it once', async () => {
     const { user, later } = await openValve();
     wire.run = failure('CONFLICT', { notDispatched: true });
     const editor = await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
-    await says(/The edit was not made\. Your draft is kept\./);
+    await press(user, 'Save');
+    await says('The object changed. Save again.');
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
-    await says('Changed since you read it: /phase');
+    expect(screen.queryByText(/Changed since you read it/)).toBeNull();
     expect(editor.value).toContain('label: new');
     expect(editor.value).toContain('phase: Open');
   });
@@ -1182,10 +1225,8 @@ describe('an edit on the schema page of one object', () => {
   it('puts only the changed places onto a record that moved elsewhere', async () => {
     const { user, later } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
-    await press(user, 'Continue');
+    await press(user, 'Save');
     await waitFor(() => {
       expect(sent('Run')).toHaveLength(1);
     }, LONG);
@@ -1200,16 +1241,120 @@ describe('an edit on the schema page of one object', () => {
     const { user, later } = await openValve();
     await typedLabel(user);
     await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
-    await press(user, 'Review');
-    await says('/label changed underneath.');
-    // The place is named, never what either side holds there.
-    expect(screen.getByRole('list', { name: 'Changed underneath' }).textContent).not.toMatch(/theirs|new/);
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    // The place, what the person typed and what is there now.
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/label.*Mine.*new.*Theirs.*theirs/);
+    }, LONG);
+    expect(sent('Run')).toEqual([]);
     await press(user, 'Keep my value');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+  });
+
+  const changedUnderneath = async () => {
+    const page = await openValve();
+    await typedLabel(page.user);
+    await page.later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Save');
+    return page;
+  };
+
+  it('puts their value into the draft when the person takes it', async () => {
+    const { user } = await changedUnderneath();
+    await press(user, 'Take theirs');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: theirs');
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    await press(user, 'Save');
+    await says('The object already has your changes. There is nothing to save.');
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it('draws neither side of a place that may be secret', async () => {
+    wire.covered = () => [['label']];
+    await changedUnderneath();
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(within(both).queryByText('new')).toBeNull();
+    expect(within(both).queryByText('theirs')).toBeNull();
+  });
+
+  it('says why Save is off at the command: in a word at the foot and whole in its tip', async () => {
+    await changedUnderneath();
+    const review = await screen.findByRole('button', { name: 'Save' }, LONG);
+    await waitFor(() => {
+      expect(review).toHaveAttribute('data-ov-tip', 'Answer what changed underneath first.');
+    }, LONG);
+    expect(within(review.closest<HTMLElement>('[data-ov-part="actions"]')!).getByText('1 conflict')).toBeVisible();
+  });
+
+  it('offers no answer to a conflict of an object that was replaced', async () => {
+    const { later } = await changedUnderneath();
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await later(valve(VALVE, '50', 'alpha-2'));
+    await says('The object was replaced since you started editing, so this draft cannot be saved.');
+    expect(screen.queryByRole('button', { name: 'Keep my value' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    expect(screen.getByText('Object replaced')).toBeVisible();
+  });
+
+  /** The draft has `mine` as the label, the object `theirs`, and Save has said so. */
+  const inConflict = async (mine: string, theirs: Value) => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'label: old', `label: ${JSON.stringify(mine)}`);
+    await page.later(valve(theirs, '42'));
+    await press(page.user, 'Save');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(within(both).getByRole('button', { name: 'Keep my value' })).not.toHaveAttribute('aria-disabled');
+    }, LONG);
+    return { ...page, both };
+  };
+
+  const labelled = (label: string) => map({ size: int('9007199254740993'), label: text(label), phase: text('Open'), uid: text('u-1') });
+
+  it('cuts two long sides just before they first differ, and opens them whole', async () => {
+    const lead = 'x'.repeat(400);
+    const { user, both } = await inConflict(`${lead}-mine`, labelled(`${lead}-theirs`));
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-mine`);
+    expect(both.textContent).toContain(`\u2026${'x'.repeat(39)}-theirs`);
+    await user.click(within(both).getByRole('button', { name: 'Show whole' }));
+    expect(within(both).getByText(`${lead}-mine`)).toBeVisible();
+    expect(within(both).getByText(`${lead}-theirs`)).toBeVisible();
+  });
+
+  it('shows a character that would reorder a value as its escape, and a text that says Removed apart from a removed member', async () => {
+    const { both } = await inConflict('Removed', labelled('a\u202egpj.exe'));
+    expect(both.textContent).toContain('a\\u{202e}gpj.exe');
+    expect(within(both).getByText('Removed').closest('em')).toBeNull();
+  });
+
+  it('draws a whole number beyond what a double holds', async () => {
+    const page = await openValve();
+    type(await editYaml(page.user, undefined), 'size: 9007199254740993', 'size: 9007199254740995');
+    await page.later(valve(map({ size: int('9007199254740997'), label: text('old'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(page.user, 'Save');
+    const both = await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*9007199254740995.*Theirs.*9007199254740997/);
+    }, LONG);
+  });
+
+  it('takes no answer to a value the person has not been shown, and says at Take theirs that the text is rewritten', async () => {
+    const { later, both } = await inConflict('mine', labelled('theirs'));
+    expect(within(both).getByRole('button', { name: 'Take theirs' })).toHaveAttribute('data-ov-tip', 'Rewrites the text');
+    // The host has not yet said which of the newer values may be secret.
+    wire.covered = async () => Promise.withResolvers<unknown>().promise;
+    await later(valve(labelled('newer'), '43'));
+    for (const name of ['Keep my value', 'Take theirs']) {
+      expect(within(both).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    expect(both.textContent).not.toMatch(/theirs\b|newer/);
   });
 
   it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
@@ -1220,32 +1365,32 @@ describe('an edit on the schema page of one object', () => {
     const told = valve(VALVE);
     await later({ ...told, record: { ...told.record, representation: { id: 'raw', revision: '2' } } });
     await says('The object is now read in another form than this draft was made from, so this draft cannot be saved.');
-    await press(user, 'Review');
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    expect(sent('Run')).toEqual([]);
   });
 
   it.each([
-    ['before the review', false],
-    ['after the review', true],
-  ])('sends nothing when the object comes to hold every change %s, and offers the object', async (_case, reviewed) => {
+    ['before a save', false],
+    ['after a save that conflicted', true],
+  ])('sends nothing when the object comes to hold every change %s, and offers the object', async (_case, tried) => {
+    wire.run = failure('CONFLICT', { notDispatched: true });
     const { user, later } = await openValve();
     await typedLabel(user);
-    if (reviewed) {
-      await press(user, 'Review');
-      await screen.findByRole('button', { name: 'Continue' }, LONG);
+    if (tried) {
+      await press(user, 'Save');
+      await says('The object changed. Save again.');
     }
 
     await later(valve(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }), '42'));
-    if (!reviewed) {
-      await press(user, 'Review');
+    if (!tried) {
+      await press(user, 'Save');
     }
 
     await says('The object already has your changes. There is nothing to save.');
-    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
-    expect(sent('Preview')).toHaveLength(reviewed ? 1 : 0);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     await press(user, 'Show current object');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(sent('Run')).toEqual([]);
+    expect(sent('Run')).toHaveLength(tried ? 1 : 0);
   });
 
   it.each([
@@ -1257,17 +1402,16 @@ describe('an edit on the schema page of one object', () => {
   ])('sends a list with %s, each element not changed as it was typed in the record', async (_case, from, to, slots) => {
     const { user } = await openRack();
     type(await editYaml(user, RACK_SCHEMA), from, to);
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), slots: list(slots), mark: text('m') }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ label: text('old'), slots: list(slots), mark: text('m') }));
   });
 
   it('refuses a change of what one branch of a union says is the server\'s', async () => {
     const { user } = await openRack();
     type(await editYaml(user, RACK_SCHEMA), 'mark: m', 'mark: mine');
-    await press(user, 'Review');
-    await says(/changes \/mark, which the server owns/);
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    await says(/changes mark, which the server owns/);
+    expect(sent('Run')).toEqual([]);
   });
 
   it('offers no form of a schema it cannot read whole, says so, and still holds the paths of the type', async () => {
@@ -1280,21 +1424,20 @@ describe('an edit on the schema page of one object', () => {
     // Said under the switch, and as why Form cannot be chosen.
     expect(screen.getAllByText('The schema of this type is too complex to read whole, so there is no form and the page may miss a read-only field. Edit the object as YAML.')).not.toHaveLength(0);
     type(editor, 'uid: u-1', 'uid: u-2');
-    await press(user, 'Review');
-    await says(/changes \/uid, which the server owns/);
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    await says(/changes uid, which the server owns/);
+    expect(sent('Run')).toEqual([]);
   });
 
   it('saves a form edit of another field where a required write-only value is not read, and sends no secret', async () => {
     const { user } = await openRack();
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(RACK_SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ label: text('new'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') }));
   });
 
   it('edits an object with a large double as YAML only', async () => {
@@ -1302,9 +1445,8 @@ describe('an edit on the schema page of one object', () => {
     const editor = await editYaml(user, SCHEMA);
     expect(screen.getByRole('radio', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true');
     type(editor, 'label: old', 'label: new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: { kind: 'double', value: 1e18 }, label: text('new'), uid: text('u-1') }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ bore: { kind: 'double', value: 1e18 }, label: text('new'), uid: text('u-1') }));
   });
 
   it.each<[string, (client: QueryClient) => Promise<void>, (client: QueryClient) => Promise<void>]>([
@@ -1316,13 +1458,13 @@ describe('an edit on the schema page of one object', () => {
       wire.types = [...TYPES];
       await act(async () => client.invalidateQueries());
     }],
-  ])('keeps the draft while %s, with Review off until the object is read again', async (_case, lose, back) => {
+  ])('keeps the draft while %s, with Save off until the object is read again', async (_case, lose, back) => {
     const { user, client } = await openValve();
     await typedLabel(user);
     await lose(client);
     await says('The object is not being read, as while a connection is lost. Your draft is kept until you close it.');
-    await press(user, 'Review');
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    expect(sent('Run')).toEqual([]);
 
     await back(client);
     await object(valve(VALVE));
@@ -1330,8 +1472,7 @@ describe('an edit on the schema page of one object', () => {
       expect(screen.queryByText(/is not being read/)).toBeNull();
     }, LONG);
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    await press(user, 'Save');
   });
 
   /** Drops the connection of the page and brings it back, then tells the object view that opens then the record as it is by then. */
@@ -1366,21 +1507,32 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await blip(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '43'));
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    await press(user, 'Save');
     expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }));
-    expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('43'));
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }));
+    expect(sent('Run')[0]?.request.input.value.expectedRevision).toEqual(text('43'));
+  });
+
+  it('goes on with the draft on the same object when the host names it under a new authority after the reconnect', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    // A host issues a new authority at every connect (`connectionLocal`): the object's own identity is what stays.
+    wire.authority = 'a2';
+    const told = valve(VALVE);
+    await blip({ ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, authority: 'a2' } } } });
+    expect(screen.queryByText(/was replaced since/)).toBeNull();
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request).toMatchObject({ reference: { incarnation: 'alpha-1', address: { authority: 'a2' } } });
   });
 
   it('is a conflict only where an edited place changed while the connection was away', async () => {
     const { user } = await openValve();
     await typedLabel(user);
     await blip(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Shut'), uid: text('u-1') }), '43'));
-    await press(user, 'Review');
-    await says('/label changed underneath.');
+    await press(user, 'Save');
+    await screen.findByRole('list', { name: 'Changed underneath' }, LONG);
     expect(within(screen.getByRole('list', { name: 'Changed underneath' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(sent('Preview')).toEqual([]);
+    expect(sent('Run')).toEqual([]);
   });
 
   it('takes an element away from a list and one from a list inside another of it', async () => {
@@ -1394,18 +1546,17 @@ describe('an edit on the schema page of one object', () => {
     const holding = (name: string, ...serials: string[]) => map({ name: text(name), ports: list(serials.map((serial) => map({ serial: text(serial) }))) });
     const { user } = await openRack(map({ slots: list([holding('a', 's1'), holding('b', 's2', 's3')]) }));
     type(await editYaml(user, nested), '  - name: a\n    ports:\n      - serial: s1\n  - name: b\n    ports:\n      - serial: s2\n', '  - name: b\n    ports:\n');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ slots: list([holding('b', 's3')]) }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ slots: list([holding('b', 's3')]) }));
   });
 
   it('still says a write may have been saved after the plugin recovers', async () => {
     wire.run = async () => Promise.withResolvers<unknown>().promise;
     const { user } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
+    await press(user, 'Save');
     await press(user, 'Cancel');
+    await discardIt(user);
     await says('The change may have been saved. Check the object before you try again.');
     await pluginIs('loading');
     await pluginIs('ready');
@@ -1413,36 +1564,19 @@ describe('an edit on the schema page of one object', () => {
     await says('The change may have been saved. Check the object before you try again.');
   });
 
-  it('keeps the person\'s answer off while a write is on its way', async () => {
+  it('keeps the person\'s answer off and the draft still while a save is on its way', async () => {
     wire.run = async () => Promise.withResolvers<unknown>().promise;
     const { user, later } = await openValve();
-    await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
-    await says('Waiting for approval in the confirmation window.');
-    expect(screen.getByText('Waiting for approval in the confirmation window.').closest('[role="status"]')).not.toBeNull();
+    const editor = await typedLabel(user);
+    await press(user, 'Save');
+    expect(editor.closest('[inert]')).not.toBeNull();
     await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
     const keep = await screen.findByRole('button', { name: 'Keep my value' }, LONG);
     expect(keep).toHaveAttribute('aria-disabled', 'true');
-    await user.click(keep);
-    await says('Waiting for approval in the confirmation window.');
     await press(user, 'Cancel');
-    expect(wire.cancelled).toEqual(['Run']);
+    await discardIt(user);
+    expect(wire.cancelled).toEqual(['RunAsking']);
     await says('The change may have been saved. Check the object before you try again.');
-  });
-
-  it('drops the review in flight when the person keeps their value, and reviews again', async () => {
-    wire.preview = async () => Promise.withResolvers<unknown>().promise;
-    const { user, later } = await openValve();
-    await typedLabel(user);
-    await press(user, 'Review');
-    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
-    await press(user, 'Keep my value');
-    expect(wire.cancelled).toEqual(['Preview']);
-    wire.preview = preview();
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')).toHaveLength(2);
   });
 
   it('discards the changes on command, and only then lets the person switch', async () => {
@@ -1450,11 +1584,56 @@ describe('an edit on the schema page of one object', () => {
     const editor = await typedLabel(user, SCHEMA);
     const formChoice = () => screen.getByRole('radio', { name: 'Form' });
     expect(formChoice()).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByText('Comments in the YAML are not saved.')).toBeVisible();
+    // The choice of how to edit stands at the end of the sheet's head, and Discard with the commands at its foot.
+    expect(formChoice().closest('[data-ov-part="header"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Discard changes' }).closest('[data-ov-part="footer"]')).not.toBeNull();
     await press(user, 'Discard changes');
     expect(editor.value).toContain('label: old');
     expect(formChoice()).not.toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo discard' })).toBeVisible();
+  });
+
+  it('keeps Discard at the start of the foot, and takes it back until the next edit', async () => {
+    const { user } = await editForm();
+    await user.type(screen.getByRole('textbox', { name: /^Note/ }), ' more');
+    const discard = screen.getByRole('button', { name: 'Discard changes' });
+    expect(discard.closest('[data-ov-part="lead"]')).not.toBeNull();
+    await user.click(discard);
+    expect(note()?.value).toBe('kept');
+    await press(user, 'Undo discard');
+    expect(note()?.value).toBe('kept more');
+    await press(user, 'Discard changes');
+    await user.type(screen.getByRole('textbox', { name: /^Note/ }), '!');
+    expect(screen.queryByRole('button', { name: 'Undo discard' })).toBeNull();
+  });
+
+  it('brings back a group that its cross took away', async () => {
+    const { user } = await editForm();
+    await press(user, 'Unset Spec');
+    expect(note()?.value).toBe('');
+    await press(user, 'Undo removal');
+    expect(note()?.value).toBe('kept');
+    expect(screen.queryByRole('button', { name: 'Undo removal' })).toBeNull();
+  });
+
+  it('moves the focus to the next row, or to Add, when a removal takes its button away', async () => {
+    const { user } = await editForm();
+    await press(user, 'Remove Item 1');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Item 1/ }));
+    await press(user, 'Remove Item 1');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add Tags' }));
+  });
+
+  it('counts a half-typed number as a change: it is asked about, and the text is not offered over it', async () => {
+    const { user } = await editForm();
+    const bore = screen.getByRole('spinbutton', { name: /^Bore/ });
+    await user.clear(bore);
+    await user.type(bore, '-');
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
+    }, LONG);
+    await press(user, 'Cancel');
+    expect(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).toBeInTheDocument();
   });
 
   it('asks before Escape throws a changed draft away, and not for one with no change', async () => {
@@ -1482,14 +1661,15 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await later(valve(VALVE, '50', 'alpha-2'));
     await says('The object was replaced since you started editing, so this draft cannot be saved.');
-    await press(user, 'Review');
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    expect(sent('Run')).toEqual([]);
   });
 
-  it('throws the draft away on Cancel', async () => {
+  it('asks on Cancel as on Escape before a changed draft is thrown away', async () => {
     const { user } = await openValve();
     await typedLabel(user);
     await press(user, 'Cancel');
+    await discardIt(user);
     expect(screen.queryByRole('dialog')).toBeNull();
     await press(user, 'Edit');
     await user.click(await screen.findByRole('radio', { name: 'YAML' }, LONG));
@@ -1500,38 +1680,36 @@ describe('an edit on the schema page of one object', () => {
     wire.run = async () => Promise.withResolvers<unknown>().promise;
     const { user } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
-    await press(user, 'Continue');
-    await says('Waiting for approval in the confirmation window.');
+    await press(user, 'Save');
     await press(user, 'Cancel');
-    expect(wire.cancelled).toEqual(['Run']);
+    await discardIt(user);
+    expect(wire.cancelled).toEqual(['RunAsking']);
     await says('The change may have been saved. Check the object before you try again.');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('cancels the review in flight when the page goes', async () => {
-    wire.preview = async () => Promise.withResolvers<unknown>().promise;
+  it('cancels the save in flight when the page goes', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
     const { user, view } = await openValve();
     await typedLabel(user);
-    await press(user, 'Review');
+    await press(user, 'Save');
     await waitFor(() => {
-      expect(sent('Preview')).toHaveLength(1);
+      expect(sent('Run')).toHaveLength(1);
     }, LONG);
     view.unmount();
-    expect(wire.cancelled).toContain('Preview');
+    expect(wire.cancelled).toContain('RunAsking');
   });
 
   it('edits writable fields in a form, and sends only what was typed there', async () => {
     const { user } = await openValve(map({ bore: int('3'), label: text('old'), seal: text('s'), uid: text('u-1') }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(SCHEMA);
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(screen.queryByRole('textbox', { name: /^seal/ })).toBeNull();
     await user.clear(label);
     await user.type(label, 'new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: int('3'), label: text('new'), seal: text('s'), uid: text('u-1') }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ bore: int('3'), label: text('new'), seal: text('s'), uid: text('u-1') }));
   });
 });
 
@@ -1558,17 +1736,17 @@ describe('the status of a type that reads it from conditions', () => {
     ]);
 
     const region = await table('Cog');
-    expect(headers(region)).toEqual(['Name', 'bay', 'Status']);
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Status']);
     expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
     expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
-    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true, conceal: true });
   });
 
   it('draws one status where a hint is the status field', async () => {
     wire.types = [typed('cogs', 'Cog', { statusField: ['phase'], columns: [{ id: 'phase', title: 'Phase', path: ['phase'], cell: 'status', priority: 0 }] })];
     show(at('cogs'));
     await rows([record('cogs', 'one', map({ phase: text('Open') }))]);
-    expect(headers(await table('Cog'))).toEqual(['Name', 'bay', 'Phase']);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'Bay', 'Phase']);
   });
 
   it('says the same word on the page of one object', async () => {
@@ -1668,7 +1846,7 @@ describe('a schema page of a connection that is not started', () => {
       expect(opens()).toHaveLength(1);
     }, LONG);
     await shows(user, /nothing/);
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
 
     wire.checked = 'DISCONNECTED';
     await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
@@ -1848,7 +2026,7 @@ describe('the first visit of a list whose schema is not read yet', () => {
     wire.types = [typed('sprockets', 'Sprocket')];
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({ state: text('Up'), made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' } }))]);
-    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay']);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'Bay']);
 
     wire.writeOnly = {};
     wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['state'] })];
@@ -1858,7 +2036,7 @@ describe('the first visit of a list whose schema is not read yet', () => {
     }, LONG);
     // The view with the new fields has told nothing yet: the rows of the last one stand, and draw what they hold.
     const drawn = () => screen.getByRole('region', { name: 'Sprocket' });
-    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'bay', 'Status', 'Age']);
+    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'Bay', 'Status', 'Age']);
     expect(cellsOf(drawn(), 'alpha')[2]).toBe('Up');
     expect(cellsOf(drawn(), 'alpha')[3]).toMatch(/\d/);
 
@@ -1915,7 +2093,7 @@ describe('a type the catalog did not hold', () => {
     const user = userEvent.setup();
     wire.types = TYPES.filter(({ type }) => type !== 'cogs');
     reopen({ one: at('cogs'), two: at('sprockets') }, 'one');
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByRole('heading', { name: 'Type not found' }, LONG);
     await settled();
     expect(catalogs()).toBe(2);
     await user.click(screen.getAllByRole('tab', { name: /Sprocket|sprockets/ })[0]);
@@ -1923,7 +2101,7 @@ describe('a type the catalog did not hold', () => {
 
     // The type is installed while the tab is hidden.
     wire.types = [...TYPES];
-    await user.click(screen.getAllByRole('tab', { name: /cogs|Cog/ })[0]);
+    await user.click(screen.getAllByRole('tab', { name: /^Type not found/ })[0]);
 
     expect(await table('Cog')).toBeInTheDocument();
     await settled();
@@ -1933,7 +2111,7 @@ describe('a type the catalog did not hold', () => {
   it('is read again once, and then is not available', async () => {
     show(at('nothing'));
 
-    await screen.findByText('This list is not available.', undefined, LONG);
+    await screen.findByText(MISSING, undefined, LONG);
     await settled();
     expect(catalogs()).toBe(2);
   });
@@ -1979,11 +2157,53 @@ describe('values that may be secret on the host page of one object', () => {
     expect(held()).toContain('(hidden: may be secret)');
     expect(held()).not.toMatch(PLANTED);
 
-    await user.click(screen.getByRole('button', { name: 'Reveal password' }));
-    expect(await screen.findByRole('textbox', { name: 'password' })).toHaveTextContent('planted-password');
+    await user.click(screen.getByRole('button', { name: 'Reveal Password' }));
+    expect(await screen.findByRole('textbox', { name: 'Password' })).toHaveTextContent('planted-password');
     expect(held()).not.toMatch(/planted-(key|copy|message)/);
-    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    await user.click(screen.getByRole('button', { name: 'Hide Password' }));
     expect(held()).not.toMatch(PLANTED);
+  });
+
+  it('lets a covered condition message be revealed, in the field it is of', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    await openEveryGroup(user);
+    await user.click(screen.getByRole('button', { name: 'Reveal Note' }));
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveTextContent('planted-message');
+  });
+
+  it('draws nothing of the object that was there for one made again at its address', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    wire.types = [addressed('safes', 'Safe')];
+    const of = (incarnation: string, body: Value) => {
+      const told = safeOf(body);
+
+      return { ...told, record: { ...told.record, reference: { ...told.record.reference, incarnation } } };
+    };
+
+    const shown = await openValve(SAFE, 'safes', of('one', map({ spec: map({ plain: text('of-the-old') }) })));
+    await waitFor(() => {
+      expect(answers).toHaveLength(1);
+    }, LONG);
+    await act(async () => {
+      answers[0].resolve([]);
+      await answers[0].promise;
+    });
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await shown.later(of('two', map({ spec: map({ plain: text('of-the-new') }) })));
+    expect(sections()).not.toContain('field:spec');
   });
 
   it('writes no covered value to the clipboard with the object that holds it', async () => {
@@ -1991,7 +2211,7 @@ describe('values that may be secret on the host page of one object', () => {
     const user = userEvent.setup();
     const written = vi.spyOn(navigator.clipboard, 'writeText');
     await openSafe();
-    const row = await screen.findByRole('treeitem', { name: /^keys/ }, LONG);
+    const row = await screen.findByRole('treeitem', { name: /^Keys/ }, LONG);
     fireEvent.contextMenu(row);
     await user.click(await screen.findByRole('menuitem', { name: 'Copy value' }));
     await waitFor(() => {
@@ -2000,7 +2220,7 @@ describe('values that may be secret on the host page of one object', () => {
     expect(written.mock.calls[0]?.[0]).not.toMatch(PLANTED);
     expect(written.mock.calls[0]?.[0]).toContain('"apiKey": "••••••••"');
 
-    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Password, hidden' }));
     await screen.findByRole('menuitem', { name: 'Copy path' });
     expect(screen.queryByRole('menuitem', { name: 'Copy value' })).toBeNull();
   });
@@ -2078,7 +2298,6 @@ describe('write-only values on the host pages of one object', () => {
 
   const inputs = () => [...document.querySelectorAll('input, textarea')].map((input) => (input as HTMLInputElement).value).join('\n');
   const editing = async () => {
-    wire.preview = preview();
     const shown = await openSafe();
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema(SAFE_SCHEMA);
@@ -2110,7 +2329,7 @@ describe('write-only values on the host pages of one object', () => {
     wire.writeOnly = { safes: { everything: true } };
     await openSafe();
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     expect(document.body.textContent).not.toMatch(HELD);
     expect(document.body.textContent).not.toContain('old');
@@ -2130,7 +2349,7 @@ describe('write-only values on the host pages of one object', () => {
     wire.writeOnly = { safes: VERDICT };
     await changed('safes');
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     expect(document.body.textContent).toContain('old');
     expect(document.body.textContent).not.toMatch(HELD);
@@ -2151,48 +2370,115 @@ describe('write-only values on the host pages of one object', () => {
 
   it('puts none of them into the form, offers no YAML, and saves another field with each as it was', async () => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     expect(inputs()).not.toMatch(HELD);
     expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
     expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
     await user.clear(label);
     await user.type(label, 'new');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ label: text('new'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
   });
 
   it('sends a new value typed into a write-only field', async () => {
     await editing();
-    await user.type(await screen.findByLabelText('token', { selector: 'input' }, LONG), 'typed');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await user.type(await screen.findByLabelText('Token', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('stands a conflict at its field, and the count at the foot takes the person to it', async () => {
+    const { later } = await editing();
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'new');
+    const changed = safe(map({ label: text('theirs'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+    await press(user, 'Save');
+    const at = await screen.findByRole('group', { name: 'Label changed underneath' }, LONG);
+    expect(at.closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe(label.closest('[data-ov-at]')?.getAttribute('data-ov-at'));
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    await press(user, '1 conflict');
+    expect(within(at).getByRole('button', { name: 'Keep my value' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    // The answer is gone with its conflict: the next row has the focus, not the page.
+    expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveFocus();
+  });
+
+  it('keeps the height of the sheet while a conflict is answered, so that nothing moves, and scrolls to it', async () => {
+    const scrolled: Element[] = [];
+    // The test page lays nothing out: every box is given one height.
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 284 });
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this);
+    };
+
+    try {
+      const { later } = await editing();
+      const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
+      await user.clear(label);
+      await user.type(label, 'new');
+      const frame = label.closest('[data-ov-part="body"]')?.parentElement;
+      expect(frame?.style.height).toBe('');
+      const changed = safe(map({ label: text('theirs'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+      await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+      await press(user, 'Save');
+      const at = await screen.findByRole('group', { name: 'Label changed underneath' }, LONG);
+      expect(frame?.style.height).toBe('284px');
+      expect(scrolled).toContain(at);
+      await press(user, 'Keep my value');
+      expect(frame?.style.height).toBe('');
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight');
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('says at a write-only field that it is unchanged, and nothing of it above the form', async () => {
+    await editing();
+    const token = await screen.findByLabelText<HTMLInputElement>('Token', { selector: 'input' }, LONG);
+    expect(token.placeholder).toBe('Unchanged');
+    expect(screen.queryByText(/Write-only values are not shown/)).toBeNull();
+  });
+
+  it('draws neither side of a write-only value in a conflict, and taking theirs takes the typed one out', async () => {
+    const { later } = await editing();
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
+    await user.type(token, 'typed');
+    const changed = safe(map({ label: text('old'), token: text('hush-changed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+    await later({ ...changed, record: { ...changed.record, sourceRevision: '42' } });
+    await press(user, 'Save');
+    const both = await screen.findByRole('group', { name: 'Token changed underneath' }, LONG);
+    await waitFor(() => {
+      expect(both.textContent).toMatch(/Mine.*Hidden.*Theirs.*Hidden/);
+    }, LONG);
+    expect(both.textContent).not.toMatch(/typed|hush/);
+    await press(user, 'Take theirs');
+    expect(screen.getByLabelText('Token', { selector: 'input' })).toHaveValue('');
+    expect(sent('Run')).toEqual([]);
   });
 
   it('keeps the stored value when a typed one is cleared again', async () => {
     await editing();
-    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    const token = await screen.findByLabelText('Token', { selector: 'input' }, LONG);
     await user.type(token, 'x');
     await user.clear(token);
-    await press(user, 'Review');
-    await says('There are no changes to review.');
-    expect(sent('Preview')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
+    expect(sent('Run')).toEqual([]);
   });
 
   it('sends no change that would write over a list which holds one', async () => {
     await editing();
-    const name = await screen.findByRole('textbox', { name: /^name/ }, LONG);
+    const name = await screen.findByRole('textbox', { name: /^Name/ }, LONG);
     await user.clear(name);
     await user.type(name, 'dev');
-    await press(user, 'Review');
-    await says('Not sent: this edit would write over /accounts, which holds a write-only value that is not shown here.');
-    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Save');
+    await says('Not sent: this edit would write over Accounts, which holds a write-only value that is not shown here.');
+    expect(sent('Run')).toEqual([]);
   });
 
   it('changes one member of a write-only object and keeps the others', async () => {
     wire.writeOnly = { safes: { paths: [[field('creds')]] } };
-    wire.preview = preview();
     await openSafe(PATCHED, map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('hush-pass') }) }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
     await answerSchema({ definitions: {
@@ -2200,10 +2486,9 @@ describe('write-only values on the host pages of one object', () => {
       n2: { type: 'string' },
       n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
     } });
-    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
+    await user.type(await screen.findByLabelText('Password', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Save');
+    expect(sent('Run')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
   });
 
   const withdrawn = async () => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'safes', withdrawn: true });
@@ -2213,7 +2498,7 @@ describe('write-only values on the host pages of one object', () => {
     ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
   ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
     await editing();
-    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    const label = await screen.findByRole('textbox', { name: /^Label/ }, LONG);
     await user.clear(label);
     await user.type(label, 'typed-here');
 
@@ -2222,14 +2507,14 @@ describe('write-only values on the host pages of one object', () => {
 
     await within(screen.getByRole('dialog')).findByText('What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.', undefined, LONG);
     expect(within(screen.getByRole('dialog')).queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
-    expect(sent('Preview')).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(sent('Run')).toEqual([]);
   });
 
   it('reads the schema for a Raw tab that has no answer of what is write-only, and says there that it failed', async () => {
     const shown = await openSafe();
     await waitFor(() => {
-      expect(sections()).toContain('field:label');
+      expect(sections()).toContain('field:fields');
     }, LONG);
     await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
     await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
@@ -2311,9 +2596,11 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    type DeletedRecord = Awaited<ReturnType<typeof runDeleteBatch>>['record'];
+    const deleted: Partial<DeletedRecord> = { id: 'deleted' };
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
-      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+      record: deleted as DeletedRecord, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
     }));
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>

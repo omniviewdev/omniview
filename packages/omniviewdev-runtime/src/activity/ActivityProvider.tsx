@@ -1,7 +1,7 @@
 import React from 'react';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
-import { activityClient } from './client';
+import { activityClient, stopRun } from './client';
 import {
   ActivityActionsContext,
   ActivityContext,
@@ -156,7 +156,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
     applySnapshot(await activityClient.snapshot());
   }, [store]);
   const notify = React.useCallback(
-    async ({ title, severity, details, actions }: NotificationOptions) => {
+    async ({ title, severity, details, actions }: NotificationOptions, plugin?: string) => {
       try {
         const typedActions = actions?.filter(
           (action): action is ActivityAction => 'kind' in action,
@@ -171,6 +171,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
             ...(typedActions?.length ? { actions: typedActions } : {}),
           },
           severity,
+          ...(plugin === undefined ? {} : { source: { pluginID: plugin } }),
         });
         if (diagnostics?.length) store.setDiagnosticActions(record.id, diagnostics);
         store.applyRecord(record);
@@ -219,8 +220,13 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
           const callback = store.getDiagnosticActions(record.id)[action];
           if (!callback) throw new Error('Diagnostic action is no longer available');
           await callback.onClick();
-        } else if (action.kind === 'cancel-task') await requestCancellation(action.taskId);
-        else {
+        } else if (action.kind === 'cancel-task') {
+          // A card stops its own run from any window. What a plugin wrote in it about another run gets no more than the plugin has.
+          if (action.taskId === record.id) {
+            const stopped = await stopRun(record.id);
+            if (stopped) store.applyRecord(stopped);
+          } else await requestCancellation(action.taskId);
+        } else {
           if (!onAction) throw new Error('Activity action handler is not mounted');
           await onAction(action, record);
         }

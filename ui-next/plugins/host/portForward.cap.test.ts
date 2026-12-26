@@ -80,7 +80,7 @@ function windowOf() {
   });
   const stop = vi.fn<PortForwardStop>(async () => undefined);
   const reveal = vi.fn<() => void>();
-  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, revealPortsTool: reveal, userActivation: () => inside };
+  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, ends: world.deps.ends, revealPortsTool: reveal, userActivation: () => inside };
   const ledger = createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW });
   return {
     world,
@@ -311,7 +311,7 @@ describe('a place', () => {
     await forwardTimes(ports, MAX_FORWARDS_PER_CONNECTION - 1);
     start.mockImplementationOnce(async () => Promise.resolve({ id: 'portless', local_port: 0 }));
     await refused(ports.forward(request));
-    expect(stop).toHaveBeenCalledWith('portless');
+    expect(stop).toHaveBeenCalledWith('portless', 0);
     await starts(ports);
   });
 

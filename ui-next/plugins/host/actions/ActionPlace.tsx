@@ -4,12 +4,12 @@ import { useCallback, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
-import { drawnText } from './title';
+import { drawnText } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
 import styles from './ActionPlace.module.css';
 
-/** The name of a type in the catalogs the window already holds of a route. Nothing is read for it: a dialog opens over a page that has read them, or says no type. */
-function useHeldTypeName(plugin: string, route: ActionItemV1['ref']['target']['route'], type: string | undefined): string | undefined {
+/** A type in the catalogs the window already holds of a route. Nothing is read for it: a dialog opens over a page that has read them, or says no type. */
+export function useHeldType(plugin: string, route: ActionItemV1['ref']['target']['route'], type: string | undefined): Catalog['types'][number] | undefined {
   const client = useQueryClient();
   if (type === undefined) {
     return undefined;
@@ -17,7 +17,7 @@ function useHeldTypeName(plugin: string, route: ActionItemV1['ref']['target']['r
 
   // The key ends in the connection's generation: every generation the window holds is looked at, and the last one that names the type says it.
   const held = client.getQueriesData<Catalog>({ queryKey: catalogQueryKey(plugin, route, undefined).slice(0, -1) });
-  return held.flatMap(([, catalog]) => catalog?.types ?? []).findLast((one) => one.type === type)?.displayName;
+  return held.flatMap(([, catalog]) => catalog?.types ?? []).findLast((one) => one.type === type);
 }
 
 /** The most values of a scope that the tip and the name of its count list before they count the rest. */
@@ -59,7 +59,7 @@ export function ActionPlace({ id, items, names }: { readonly id?: string | undef
   const owner = descriptor.connectionOwner ?? pluginID;
   const subscribe = useCallback((changed: () => void) => names.onListed(changed), [names]);
   const name = useSyncExternalStore(subscribe, () => (connection === '' ? undefined : connectionNameOf(undefined, names, owner, connection)));
-  const type = useHeldTypeName(owner, target.route, reference?.address.type);
+  const type = useHeldType(owner, target.route, reference?.address.type)?.displayName;
   return (
     <div id={id} className={styles.place} data-ov-action-place="">
       {connection === '' ? null : chip('connection', name === undefined ? 'Connection not known' : drawnText(name))}

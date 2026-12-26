@@ -114,7 +114,7 @@ describe('stateWord', () => {
   it('names the states that need a word', () => {
     expect(stateWord(phrase({ state: 'queued' }))).toBe('Queued');
     expect(stateWord(phrase({ state: 'paused' }))).toBe('Paused');
-    expect(stateWord(phrase({ state: 'cancelled' }))).toBe('Canceled');
+    expect(stateWord(phrase({ state: 'cancelled' }))).toBe('Stopped');
     expect(stateWord(phrase({ state: 'unknown' }))).toBe('Outcome unknown.');
   });
 
@@ -164,9 +164,9 @@ describe('present: the one place every rendering reads', () => {
   it('reads the same everywhere: the title, the word, the text and the phase are one answer', () => {
     const read = present(phrase({ state: 'cancelled', detail: 'Stopped after 20 of 40 GiB' }), []);
     expect(read.title).toBe('Restarting api-gateway');
-    expect(read.word).toBe('Canceled');
+    expect(read.word).toBe('Stopped');
     expect(read.text).toBe('Stopped after 20 of 40 GiB');
-    expect(read.phase).toBe('Canceled · Stopped after 20 of 40 GiB');
+    expect(read.phase).toBe('Stopped · Stopped after 20 of 40 GiB');
   });
 
   it('gives a group no state word: its note says what it stands for', () => {

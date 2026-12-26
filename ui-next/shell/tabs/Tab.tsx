@@ -1,7 +1,7 @@
 import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { splitTitle } from '../core/title';
-import type { TabId } from '../core/tabs';
+import { splitName, splitTitle } from '../core/title';
+import type { TabId, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
@@ -25,6 +25,30 @@ type TabProps = {
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
 
+/** The glyph of a tab's face, and of its row in the list of all tabs: what the tab is about, else its page's. */
+export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined } }) {
+  const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
+  return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
+}
+
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. The tail of a resource's name (`named`) is its last few characters and is never cut. */
+function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
+  return (
+    <>
+      <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
+        <Text>{head}</Text>
+      </span>
+      {tail === '' ? null : (
+        <span className={styles.tail} data-named={named ? '' : undefined}>
+          <span>
+            <Text>{tail}</Text>
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * One tab of the strip: a face (32 px, equal width with its neighbours), the page's glyph, its title cut in the middle when it does not fit, the qualifier that tells it from a twin,
  * and a close control that is always there (ch16 S17, S17b). It subscribes to its own slice of the model and renders when that changes: a title changing in another tab does not
@@ -43,8 +67,16 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   }
 
   const { identity } = item;
-  const [head, tail] = splitTitle(labels === 'short' ? identity.shortTitle : identity.title);
-  const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
+  const title = labels === 'short' ? identity.shortTitle : identity.title;
+  // A title that says "{name} · {Kind}", whoever made it (the host of a resource's page, a page that publishes its own, a saved tab): the name is cut keeping its end, which tells it from its siblings, and the kind,
+  // which the glyph says too, is drawn whole beside a whole name or not at all.
+  const at = title.lastIndexOf(' · ');
+  const [name, kind] = at > 0 ? [title.slice(0, at), title.slice(at)] : [title, ''];
+  // A twin's short name is one part and comes whole, before its qualifier: its kind, the same on every twin, is left to the glyph.
+  const whole = identity.qualifier !== '' && splitTitle(name)[1] === '';
+  // A resource's own name, which the short label is, keeps the same end.
+  const named = !whole && (kind !== '' || title !== identity.title);
+  const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
   const closeLabel = `Close ${identity.title}`;
   return (
     <div
@@ -103,7 +135,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         }}
       >
         <span className={styles.lead}>
-          {item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />}
+          <TabGlyph item={item} />
         </span>
         {item.pinned || item.preview ? (
           <span className={styles.mark}>
@@ -112,16 +144,16 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         ) : null}
         {labels === 'icon' ? null : (
           <span className={styles.content}>
-            <span className={styles.title} dir="auto">
-              <span className={styles.head}>
-                <Text>{head}</Text>
-              </span>
-              {tail === '' ? null : (
-                <span className={styles.tail}>
-                  <span>
-                    <Text>{tail}</Text>
+            <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
+              {whole || kind === '' ? <TitleParts head={head} tail={tail} named={named} /> : (
+                <>
+                  <span className={styles.name}>
+                    <TitleParts head={head} tail={tail} named={named} />
                   </span>
-                </span>
+                  <span className={styles.kind}>
+                    <Text>{kind}</Text>
+                  </span>
+                </>
               )}
             </span>
             {identity.qualifier === '' ? null : (
@@ -137,11 +169,13 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         className={styles.close}
         tabIndex={-1}
         aria-hidden="true"
+        data-unsaved={item.unsaved ? '' : undefined}
         {...tip(closeLabel)}
         onClick={() => {
           store.close(id);
         }}
       >
+        {item.unsaved ? <span className={styles.dot}><Icon name="dot" /></span> : null}
         <Icon name="close" />
       </button>
     </div>

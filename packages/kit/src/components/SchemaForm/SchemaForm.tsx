@@ -1,16 +1,21 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
 import { Button } from '../Button';
 import { Field, type FieldMessage } from '../Field';
 import { FormActions, type FormCancel } from '../FormActions';
+import { FieldContext } from '../FormControl/fieldContext';
 import { IconButton } from '../IconButton';
 import { Notice } from '../Notice';
 import { NumberInput } from '../NumberInput';
 import { clipText, pointerOf } from '../ObjectTree/model';
 import { SecretInput } from '../SecretInput';
+import { SegmentedControl, type SegmentedOption } from '../SegmentedControl';
 import { Select, type SelectOption } from '../Select';
+import { Slider } from '../Slider';
 import { TextArea } from '../TextArea';
 import { TextInput } from '../TextInput';
+import { Toggle } from '../Toggle';
 import {
   NO_ERRORS,
   REMOVE,
@@ -39,11 +44,60 @@ import {
   type SchemaFormObject,
   type SchemaFormValue,
 } from './draft';
-import { HELP_AT, SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField, type SchemaFormItem } from './model';
+import { SCHEMA_FORM_BUDGETS, admitModel, type FieldNode, type FormModel, type FormPath, type SchemaFormField, type SchemaFormItem } from './model';
 import styles from './SchemaForm.module.css';
 
 /** What the lane of a field says before it cuts the sentence: 80 characters; the whole sentence is the control's description. */
 const LANE_AT = 80;
+
+/** The widest span of bounds that a slider still says anything about. */
+const SLIDER_SPAN = 100;
+
+/** The caller's word for a field with no value (`unsetLabel`). */
+const UnsetLabel = createContext<string | undefined>(undefined);
+
+/** What is true of a field now, which its schema cannot say (`live`). */
+export type SchemaFormLive = {
+  /** What stands now, as one line of plain words; it is said with the field's description. */
+  readonly status?: string | undefined;
+  /** Bounds that hold now: the steppers and the slider of a whole number keep them where they are narrower than the schema's. */
+  readonly minimum?: number | undefined;
+  readonly maximum?: number | undefined;
+  /** The number that stands now, as text: what a step of an empty number starts from, before a default. */
+  readonly start?: string | undefined;
+  /** What is said in place of `status` while a whole number stands under `minimum` or over `maximum`. */
+  readonly outside?: string | undefined;
+};
+
+/** The status of a field with the value it has: its own line for a number outside the bounds that hold now. */
+function statusAt(live: SchemaFormLive | undefined, value: SchemaFormValue | undefined): string | undefined {
+  if (live === undefined) {
+    return undefined;
+  }
+
+  const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : undefined;
+  const outside = number !== undefined && ((live.minimum !== undefined && number < live.minimum) || (live.maximum !== undefined && number > live.maximum));
+  return outside ? live.outside ?? live.status : live.status;
+}
+
+type Bounds = { readonly minimum?: number | undefined; readonly maximum?: number | undefined };
+
+/** The bounds of a whole number now: the schema's, narrowed by those that hold now where the two overlap; a step between bounds that do not would leave the schema's. */
+function boundsNow(node: Bounds, live: Bounds | undefined): Bounds {
+  const minimum = live?.minimum === undefined ? node.minimum : Math.max(live.minimum, node.minimum ?? live.minimum);
+  const maximum = live?.maximum === undefined ? node.maximum : Math.min(live.maximum, node.maximum ?? live.maximum);
+  return minimum !== undefined && maximum !== undefined && minimum > maximum ? node : { minimum, maximum };
+}
+
+/** Keys that move through a form or hold another, and edit nothing. */
+const NOT_EDITING: ReadonlySet<string> = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'CapsLock']);
+/** The pointer of the field that `at` stands in. */
+const fieldOf = (at: EventTarget | null): string | undefined => (at instanceof Element ? at.closest('[data-ov-at]')?.getAttribute('data-ov-at') ?? undefined : undefined);
+
+const Live = createContext<Readonly<Record<string, SchemaFormLive>> | undefined>(undefined);
+
+/** What the caller says at fields (`notes`). */
+const Notes = createContext<Readonly<Record<string, ReactNode>> | undefined>(undefined);
 
 export type SchemaFormSubmit = {
   /** The label of the command that reports the draft: a verb in sentence case ("Save", "Run"). */
@@ -93,14 +147,34 @@ export type SchemaFormProps = {
    */
   readonly errors?: Readonly<Record<string, string>> | undefined;
   /**
+   * What the caller says at fields, by JSON Pointer: drawn under the field's control (what stands against its value, with the commands that answer it), inside an element with `data-ov-at`. One whose field is not drawn
+   * stands above the form, outside any such element, so it names its place itself. Pass the same object until it changes.
+   */
+  readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
+  /**
    * The draft is complete and the person asked to send it: Enter in a field, or the submit command, through one gate. Called only when the command is available
    * (no `disabledReason`, not `busy`) and nothing the form can check stands in the way among the fields that are drawn.
    */
   readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+  /** Whether Enter, also with Ctrl or Cmd, submits from a field (default). Off for a run that destroys: only a press of its command sends it. */
+  readonly enterSubmits?: boolean | undefined;
   /** The submit command, in a lane at the end of the form. Without it the form draws none and the caller puts its own. */
   readonly submit?: SchemaFormSubmit | undefined;
   /** The command that leaves without sending anything. */
   readonly cancel?: FormCancel | undefined;
+  /**
+   * What a field with no value is called where the word is not "Not set": an action's form says "Default", since what is not sent is left to what runs it. A required field then has no placeholder, as it cannot be left.
+   */
+  readonly unsetLabel?: string | undefined;
+  /** The draft was made without what the secrets hold, and one left empty keeps what is stored: an empty secret says "Unchanged", not "Not set", unless the draft holds null there. */
+  readonly secretsWithheld?: boolean | undefined;
+  /** What is true of fields now, by JSON Pointer. It changes nothing of the draft: an empty field stays empty. */
+  readonly live?: Readonly<Record<string, SchemaFormLive>> | undefined;
+  /**
+   * Values that stand now, by JSON Pointer, to take into the draft (and report) where the person is to send what stands: each goes into a field that has no value
+   * and follows a later `fill` until the person changes the field; one that `fill` no longer names is taken out again. Pass the same object until it changes.
+   */
+  readonly fill?: Readonly<Record<string, string | boolean>> | undefined;
 } & DataAttributes;
 
 /** What a row does to the draft. Stable for the life of the form, so that a row that did not change is not drawn again. */
@@ -312,36 +386,28 @@ function idsOf(rows: ReadonlyMap<string, readonly string[]>, pointer: string, le
 const memberAt = (value: SchemaFormValue | undefined, name: string): SchemaFormValue | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, name) ? (value as SchemaFormObject)[name] : undefined;
 
-function describedBy(node: FieldNode): { readonly help: string | undefined; readonly info: string | undefined } {
-  const text = node.description;
-  if (text === undefined) {
-    return { help: undefined, info: undefined };
-  }
-
-  return text.length <= HELP_AT ? { help: text, info: undefined } : { help: undefined, info: text };
-}
-
 type SlotProps = {
   readonly node: FieldNode;
   readonly label: string;
   readonly message: FieldMessage | undefined;
   readonly secret?: boolean | undefined;
+  readonly status?: string | undefined;
   readonly children: ReactNode;
 };
 
 /** The field around a control: its label, its description and its lane. */
-function Slot({ node, label, message, secret, children }: SlotProps) {
-  const { help, info } = describedBy(node);
+function Slot({ node, label, message, secret, status, children }: SlotProps) {
   return (
     <Field
       label={label}
       required={node.required}
       aside={node.deprecated ? 'deprecated' : undefined}
-      help={help}
-      info={info}
+      // What is true of the field now is on the page; what it is for is behind the mark beside its label.
+      help={status}
+      info={node.description}
       message={message}
       lane
-      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: 'Its value is never shown.' } : undefined}
+      mark={secret === true ? { icon: 'lock', label: 'Secret', detail: `Its value is never shown.${node.withheld ? ' Leave it empty to keep it.' : ''}` } : undefined}
     >
       {children}
     </Field>
@@ -362,12 +428,121 @@ type LeafProps = {
   readonly actions: Actions;
 };
 
+/** A control with the word for what it shows beside it. The word's room is kept while it is not said, so that nothing moves; while it is, the control is described by it. */
+function Stands({ word, shown, children }: { readonly word: string; readonly shown: boolean; readonly children: ReactNode }) {
+  const field = useContext(FieldContext);
+  const id = useId();
+  const context = useMemo(() => field && { ...field, describedBy: [field.describedBy, shown ? id : undefined].filter(Boolean).join(' ') || undefined }, [field, shown, id]);
+  return (
+    <div className={styles.stands}>
+      <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
+      <span id={id} className={styles.word} data-ov-unsaid={shown ? undefined : ''}>{word}</span>
+    </div>
+  );
+}
+
+/** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
+function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
+  const unsetLabel = useContext(UnsetLabel);
+  const status = useContext(Live)?.[pointerOf(path)]?.status;
+  const fallback = node.placeholder === 'true' ? true : node.placeholder === 'false' ? false : undefined;
+  const optional = !node.required && !element;
+  // With a default the switch shows it until it is pressed. A form whose unset value has a word (`unsetLabel`) says which it is: the word stands beside the switch while nothing is sent for it, and pressing back to the default takes it away again.
+  if (fallback !== undefined) {
+    const stands = value === undefined && unsetLabel !== undefined;
+    const toggle = (
+      <Toggle
+        checked={typeof value === 'boolean' ? value : fallback}
+        onCheckedChange={(next) => {
+          actions.set(path, next === fallback && optional && unsetLabel !== undefined ? REMOVE : next);
+        }}
+      />
+    );
+    return (
+      <Slot node={node} label={label} message={message} status={status}>
+        {unsetLabel === undefined ? toggle : <Stands word={unsetLabel.toLowerCase()} shown={stands}>{toggle}</Stands>}
+      </Slot>
+    );
+  }
+
+  const options: SegmentedOption[] = [...(optional ? [{ value: '', label: unsetLabel ?? 'Not set' }] : []), { value: 'true', label: 'On' }, { value: 'false', label: 'Off' }];
+  return (
+    <Slot node={node} label={label} message={message} status={status}>
+      <SegmentedControl
+        label={label}
+        options={options}
+        value={typeof value === 'boolean' ? String(value) : ''}
+        onValueChange={(next) => {
+          actions.set(path, next === '' ? REMOVE : next === 'true');
+        }}
+      />
+    </Slot>
+  );
+}
+
+/** A whole number that the draft keeps as its text: a field with steppers, and a slider under it where the bounds are near and there is a number to show. */
+function Numeral({ node, label, path, value, element, message, actions, placeholder }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined; readonly placeholder: string | undefined }) {
+  const text = typeof value === 'string' ? value : '';
+  const live = useContext(Live)?.[pointerOf(path)];
+  const { minimum, maximum } = boundsNow(node, live);
+  const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
+  const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
+  // In a form whose unset value has a word, an empty number shows the default itself with the word beside it: a number is too narrow for both.
+  const marked = useContext(UnsetLabel);
+  const stated = marked === undefined ? undefined : node.placeholder;
+  const input = (
+    <NumberInput
+      value={text}
+      min={minimum}
+      max={maximum}
+      placeholder={stated !== undefined && value === undefined ? stated : placeholder}
+      start={live?.start ?? node.placeholder}
+      invalid={message !== undefined}
+      onValueChange={(next) => {
+        actions.set(path, next === '' && !element ? REMOVE : next);
+      }}
+      onEnter={actions.submit}
+    />
+  );
+  const field = stated === undefined ? input : <Stands word={marked!.toLowerCase()} shown={value === undefined}>{input}</Stands>;
+  return (
+    <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
+      {/* The field keeps its place whether or not a slider stands under it: bounds that come or go never mount it again. */}
+      <div className={styles.numeral}>
+        {field}
+        {slides ? (
+          // Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number.
+          <div className={styles.slider}>
+            {number === undefined || number < minimum || number > maximum ? null : (
+              <FieldContext.Provider value={undefined}>
+                <Slider
+                  label={label}
+                  value={number}
+                  min={minimum}
+                  max={maximum}
+                  onValueChange={(next) => {
+                    actions.set(path, String(next));
+                  }}
+                />
+              </FieldContext.Provider>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </Slot>
+  );
+}
+
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
+  const unsetLabel = useContext(UnsetLabel);
+  const live = useContext(Live)?.[pointerOf(path)];
+  const status = live?.status;
   const message = messageOf(sentence);
   // An optional field that has a value can be taken away: an empty text is a value, so emptying a field does not.
   const unset = !node.required && !element && value !== undefined ? (
     <div className={styles.fieldActions} data-ov-part="field-actions">
       <IconButton
+        size="row" variant="ghost"
         icon="close"
         label={`Unset ${label}`}
         onClick={() => {
@@ -376,7 +551,10 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       />
     </div>
   ) : null;
-  const placeholder = value === undefined ? (node.placeholder ?? 'Not set') : undefined;
+  // An element of a list that is empty is not left out, and is asked for: only a default it states is said of it.
+  const stated = node.placeholder === undefined || unsetLabel === undefined ? node.placeholder : `${unsetLabel} (${node.placeholder})`;
+  const blank = stated ?? (element || (node.required && unsetLabel !== undefined) ? undefined : (unsetLabel ?? 'Not set'));
+  const placeholder = value === undefined ? blank : undefined;
 
   switch (node.control) {
     case 'secret': {
@@ -384,9 +562,11 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       const saved = typeof original === 'string';
       return (
         <>
-          <Slot node={node} label={label} message={message} secret>
+          <Slot node={node} label={label} message={message} status={status} secret>
             <SecretInput
               presence={saved && state !== 'cleared' ? 'set' : 'unset'}
+              // A null is no value and is given to the form: it alone is known to be empty.
+              unsetLabel={node.withheld && original !== null ? 'Unchanged' : undefined}
               changed={state === 'typed'}
               invalid={message !== undefined}
               onValueChange={(text) => {
@@ -402,6 +582,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
             <div className={styles.fieldActions} data-ov-part="field-actions">
               {state === 'cleared' ? (
                 <IconButton
+                  size="row" variant="ghost"
                   icon="undo"
                   label={`Keep saved ${label}`}
                   onClick={() => {
@@ -410,6 +591,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
                 />
               ) : (
                 <IconButton
+                  size="row" variant="ghost"
                   icon="eraser"
                   label={`Clear saved ${label}`}
                   onClick={() => {
@@ -426,10 +608,11 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     case 'number': {
       const text = held?.text ?? (typeof value === 'number' ? numberText(value) : '');
       return (
-        <Slot node={node} label={label} message={message}>
+        <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
           <NumberInput
             value={text}
-            placeholder={node.placeholder}
+            placeholder={stated}
+            start={live?.start ?? node.placeholder}
             invalid={message !== undefined}
             onValueChange={(next) => {
               actions.number(path, node.integer, next, element);
@@ -440,14 +623,24 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     }
 
     case 'choice': {
+      if (node.boolean) {
+        return (
+          <>
+            <YesNo node={node} label={label} path={path} value={value} element={element} message={message} actions={actions} />
+            {node.placeholder === undefined || unsetLabel !== undefined ? null : unset}
+          </>
+        );
+      }
+
       const choices = node.choices ?? [];
       const at = choices.findIndex((choice) => Object.is(choice.value, value));
-      const unset: SelectOption = { value: '', label: node.placeholder === undefined ? 'Not set' : `Not set (default: ${node.placeholder})` };
+      const word = unsetLabel ?? 'Not set';
+      const none: SelectOption = { value: '', label: node.placeholder === undefined ? word : `${word} (${node.placeholder})` };
       // An element of a list has no way back to nothing: it goes with Remove.
       const optional = !node.required && !element;
-      const options: SelectOption[] = [...(optional ? [unset] : []), ...choices.map((choice, index) => ({ value: String(index), label: choice.label }))];
+      const options: SelectOption[] = [...(optional ? [none] : []), ...choices.map((choice, index) => ({ value: String(index), label: choice.label }))];
       return (
-        <Slot node={node} label={label} message={message}>
+        <Slot node={node} label={label} message={message} status={status}>
           <Select
             value={at < 0 ? '' : String(at)}
             options={options}
@@ -463,6 +656,10 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
     }
 
     case 'text': {
+      if (node.numeral) {
+        return <Numeral node={node} label={label} path={path} value={value} element={element} message={message} actions={actions} placeholder={blank} />;
+      }
+
       const text = typeof value === 'string' ? value : '';
       const edit = (next: string) => {
         actions.set(path, next);
@@ -470,8 +667,10 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
 
       return (
         <>
-          <Slot node={node} label={label} message={message}>
-            {node.multiline || text.includes('\n') ? (
+          <Slot node={node} label={label} message={message} status={status}>
+            {node.oneLine ? (
+              <TextArea rows={text.includes('\n') ? 4 : 1} enterCommits value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
+            ) : node.multiline || text.includes('\n') ? (
               <TextArea value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
             ) : (
               <TextInput value={text} placeholder={placeholder} invalid={message !== undefined} onValueChange={edit} onCommit={actions.submit} />
@@ -486,7 +685,7 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
       const text = held?.text ?? (value === undefined ? '' : jsonText(value));
       return (
         <>
-          <Slot node={node} label={label} message={message}>
+          <Slot node={node} label={label} message={message} status={status}>
             <TextArea
               value={text}
               placeholder={placeholder}
@@ -538,28 +737,34 @@ type FrameProps = {
   readonly onUnset?: (() => void) | undefined;
 };
 
+/** The Remove of the list element that is being drawn, for a group to draw on the line of its name: any other element has it beside it. */
+const Removal = createContext<ReactNode>(undefined);
+
+/** Whether a row is drawn as a group with its name on a line of its own. */
+const framed = (node: FieldNode, value: SchemaFormValue | undefined): boolean =>
+  (node.control === 'group' || (node.control === 'list' && node.item !== undefined)) && fitsNode(node, value);
+
 function Frame({ node, label, children, message, onUnset }: FrameProps) {
-  const { help, info } = describedBy(node);
-  const text = help ?? info;
+  const remove = useContext(Removal);
+  const text = node.description;
+  const noteId = useId();
   return (
-    <fieldset className={styles.group} data-ov-part="group">
+    <fieldset className={styles.group} data-ov-part="group" aria-label={label} aria-describedby={text === undefined ? undefined : noteId}>
       <legend className={styles.legend}>
         {label}
         {node.required ? <span aria-hidden="true"> *</span> : null}
         {node.deprecated ? <span className={styles.aside}> deprecated</span> : null}
+        {text === undefined ? null : <Badge icon="info" label={`About ${label}`} detail={text} />}
+        {onUnset === undefined ? null : <IconButton size="row" variant="ghost" icon="close" label={`Unset ${label}`} onClick={onUnset} />}
+        {remove === undefined ? null : <span className={styles.removes}>{remove}</span>}
       </legend>
-      {onUnset === undefined ? null : (
-        <div className={styles.fieldActions} data-ov-part="field-actions">
-          <IconButton icon="close" label={`Unset ${label}`} onClick={onUnset} />
-        </div>
-      )}
-      {text === undefined ? null : <p className={styles.help}>{text}</p>}
+      {text === undefined ? null : <span id={noteId} hidden>{text}</span>}
       {message === undefined ? null : (
         <p className={styles.message} role="alert">
           {`Error: ${message}`}
         </p>
       )}
-      {children}
+      <Removal value={undefined}>{children}</Removal>
     </fieldset>
   );
 }
@@ -623,6 +828,7 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
               )}
             </div>
             <IconButton
+              size="row" variant="ghost"
               icon="trash"
               label={`Remove ${name}`}
               onClick={() => {
@@ -647,10 +853,9 @@ function MemberRows({ row: shared, path, label, named, extra, value, original }:
   );
 }
 
-const Row = memo(function Row(props: RowProps) {
+/** The field, group or list of a row. */
+function drawn(props: RowProps, path: FormPath, pointer: string) {
   const { node, value, original, hidden, problems, errors } = props;
-  const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
-  const pointer = pointerOf(path);
   const sentence = problems.get(pointer) ?? errors.get(pointer);
   const element = typeof props.segment === 'number' || props.member === true;
   // An optional object or list that is there can be taken away; a required one is always sent.
@@ -703,18 +908,34 @@ const Row = memo(function Row(props: RowProps) {
   }
 
   return (
-    <Leaf
-      node={node}
-      label={props.label}
-      path={path}
-      value={value}
-      original={original}
-      element={element}
-      sentence={sentence}
-      held={props.pending.get(pointer)}
-      state={props.secrets.get(pointer)}
-      actions={props.actions}
-    />
+    <div className={styles.at} data-ov-at={pointer}>
+      <Leaf
+        node={node}
+        label={props.label}
+        path={path}
+        value={value}
+        original={original}
+        element={element}
+        sentence={sentence}
+        held={props.pending.get(pointer)}
+        state={props.secrets.get(pointer)}
+        actions={props.actions}
+      />
+    </div>
+  );
+}
+
+const Row = memo(function Row(props: RowProps) {
+  const path = useMemo(() => [...props.parent, props.segment], [props.parent, props.segment]);
+  const pointer = pointerOf(path);
+  const said = useContext(Notes)?.[pointer];
+  const row = drawn(props, path, pointer);
+  // What the caller says of it stands under it, in the track of its control.
+  return said === undefined ? row : (
+    <>
+      {row}
+      <div className={styles.note} data-ov-at={pointer}>{said}</div>
+    </>
   );
 });
 
@@ -736,36 +957,43 @@ function ListRow({ row: shared, path, item, message, onUnset }: ListProps) {
     <Frame node={node} label={label} message={message} onUnset={onUnset}>
       {elements.map((element, index) => {
         const name = item.label === '' ? `${label} ${String(index + 1)}` : `${item.label} ${String(index + 1)}`;
+        const heading = framed(item, element);
+        const remove = (
+          <IconButton
+            size="row" variant="ghost"
+            icon="trash"
+            label={`Remove ${name}`}
+            onClick={() => {
+              actions.remove(path, index, elements.length);
+            }}
+          />
+        );
         return (
           // An element keeps its identity when one before it is removed, so that its controls (a secret's typed text among them) go with it.
           <div key={ids[index]} className={styles.element} data-ov-part="element">
             <div className={styles.elementBody}>
-              <Row
-                node={item}
-                label={name}
-                parent={path}
-                segment={index}
-                value={element}
-                original={originals[index]}
-                problems={shared.problems}
-                errors={shared.errors}
-                pending={shared.pending}
-                secrets={shared.secrets}
-                rows={shared.rows}
-                members={shared.members}
-                names={shared.names}
-                hidden={shared.hidden}
-                room={shared.room}
-                actions={actions}
-              />
+              <Removal value={heading ? remove : undefined}>
+                <Row
+                  node={item}
+                  label={name}
+                  parent={path}
+                  segment={index}
+                  value={element}
+                  original={originals[index]}
+                  problems={shared.problems}
+                  errors={shared.errors}
+                  pending={shared.pending}
+                  secrets={shared.secrets}
+                  rows={shared.rows}
+                  members={shared.members}
+                  names={shared.names}
+                  hidden={shared.hidden}
+                  room={shared.room}
+                  actions={actions}
+                />
+              </Removal>
             </div>
-            <IconButton
-              icon="trash"
-              label={`Remove ${name}`}
-              onClick={() => {
-                actions.remove(path, index, elements.length);
-              }}
-            />
+            {heading ? null : remove}
           </div>
         );
       })}
@@ -839,13 +1067,14 @@ function shiftSet(entries: ReadonlySet<string>, list: string, index: number): Re
   }));
 }
 
-type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors'> & {
+type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLabel' | 'secretsWithheld' | 'live' | 'notes'> & {
   readonly model: FormModel;
   readonly draft: SchemaFormObject;
   readonly errors: ErrorList;
 };
 
-function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, cancel, ...rest }: BodyProps) {
+function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, submit, cancel, enterSubmits = true, ...rest }: BodyProps) {
+  const notes = useContext(Notes);
   const [stored, setLocal] = useState<Local>(() => fresh(draft, errors, 0));
   const [tried, setTried] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -874,8 +1103,8 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
   // Before a submit was tried, and with no number text held, the required marks say all there is to say: the problems are not made again for each change.
   const watched = tried || pending.size > 0 ? draft : EMPTY_OBJECT;
   const placed = useMemo(
-    () => (over || (local.errors.size === 0 && local.members.size === 0) ? undefined : placedOf(model, draft, hidden)),
-    [over, local.errors, local.members, model, draft, hidden],
+    () => (over || (local.errors.size === 0 && local.members.size === 0 && notes === undefined) ? undefined : placedOf(model, draft, hidden)),
+    [over, local.errors, local.members, notes, model, draft, hidden],
   );
   const problems = useMemo(() => {
     if (over) {
@@ -930,6 +1159,57 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
 
     now.onSubmit?.({ value: now.draft, changes: changesOf(now.model, now.local.original, now.draft, now.hidden, now.local.structural) });
   }, []);
+
+  // The fields the person changed, and what `fill` put into each of the others.
+  const edited = useRef(new Set<string>());
+  const filled = useRef(new Map<string, SchemaFormValue>());
+  // Both are of one draft of the caller's: one that replaces it starts them over, and takes what stands again.
+  const filledFor = useRef(local.original);
+  const selecting = useRef(false);
+  useLayoutEffect(() => {
+    if (selecting.current && (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) {
+      selecting.current = false;
+      document.activeElement.select();
+    }
+  }, [draft]);
+  useLayoutEffect(() => {
+    if (filledFor.current !== local.original) {
+      filledFor.current = local.original;
+      edited.current.clear();
+      filled.current.clear();
+    }
+
+    if (fill === undefined && filled.current.size === 0) {
+      return;
+    }
+
+    let next = latest.current.draft;
+    // The field with the focus is in use: nothing is written over what it shows. An empty one is filled (a form opens with the focus on its first field), and its
+    // text is then selected, so that what the person types takes its place.
+    const focused = form.current?.contains(document.activeElement) === true ? fieldOf(document.activeElement) : undefined;
+    for (const pointer of new Set([...filled.current.keys(), ...Object.keys(fill ?? {})])) {
+      const path = pathIn(next, pointer);
+      const stands = readAt(next, path);
+      if (edited.current.has(pointer) || stands !== filled.current.get(pointer) || (pointer === focused && stands !== undefined)) {
+        continue;
+      }
+
+      if (pointer === focused) {
+        selecting.current = true;
+      }
+
+      const value = fill?.[pointer];
+      if (value === undefined) {
+        filled.current.delete(pointer);
+      } else {
+        filled.current.set(pointer, value);
+      }
+
+      next = change(next, path, value ?? REMOVE);
+    }
+
+    emit(next, {});
+  }, [fill, local.original, emit]);
 
   const actions = useMemo<Actions>(() => {
     const marked = (path: FormPath, state: SecretState | undefined): ReadonlyMap<string, SecretState> => {
@@ -1009,12 +1289,14 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
 
     return {
       set: (path, value) => {
+        edited.current.add(pointerOf(path));
         const { draft: current, local: kept } = latest.current;
         emit(change(current, path, value), { pending: withoutKey(kept.pending, pointerOf(path)) });
       },
       unset: (path) => {
         const { draft: current, local: kept } = latest.current;
         const pointer = pointerOf(path);
+        edited.current.add(pointer);
         emit(change(current, path, REMOVE), {
           pending: withoutUnder(kept.pending, pointer),
           secrets: withoutUnder(kept.secrets, pointer),
@@ -1026,6 +1308,7 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
       number: (path, integer, text, element) => {
         const { draft: current, local: kept } = latest.current;
         const key = pointerOf(path);
+        edited.current.add(key);
         if (text.trim() === '' && !element) {
           emit(change(current, path, REMOVE), { pending: withoutKey(kept.pending, key) });
           return;
@@ -1116,9 +1399,9 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
           errors: shiftMap(kept.errors, list, index),
         });
       },
-      submit: attempt,
+      submit: enterSubmits ? attempt : () => undefined,
     };
-  }, [emit, attempt]);
+  }, [emit, attempt, enterSubmits]);
 
   // A submit that was held back puts the focus on the first field that says why.
   useEffect(() => {
@@ -1141,51 +1424,69 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
   }
 
   return (
-    <form {...dataAttributes(rest)} ref={form} className={styles.form} aria-label={label} noValidate onSubmit={onFormSubmit}>
-      {unplaced.map(([pointer, sentence]) => (
-        <Notice key={pointer} tone="error" live="alert" title={pointer === '' ? '(the form)' : clipText(pointer, 120)}>
-          {sentence}
-        </Notice>
-      ))}
-      {errors.omitted === 0 ? null : (
-        <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
-      )}
-      {model.nodes
-        .filter((node) => !hidden.has(node.id))
-        .map((node) => (
-          <Row
-            key={node.id}
-            node={node}
-            label={node.label}
-            parent={ROOT}
-            segment={node.name ?? ''}
-            value={readAt(draft, [node.name ?? ''])}
-            original={readAt(local.aligned, [node.name ?? ''])}
-            problems={problems}
-            errors={local.errors}
-            pending={pending}
-            secrets={local.secrets}
-            rows={local.rows}
-            members={local.members}
-            names={names}
-            hidden={hidden}
-            room={SCHEMA_FORM_BUDGETS.controls - count}
-            actions={actions}
-          />
+    <form
+      {...dataAttributes(rest)} ref={form} className={styles.form} aria-label={label} noValidate onSubmit={onFormSubmit}
+      // A key pressed in a field is an edit, also one that leaves the value as it was.
+      onKeyDownCapture={(event) => {
+        // Enter is no press of a switch or a choice, which Space turns: it neither changes one nor submits from it.
+        if (event.key === 'Enter' && (event.target as Element).matches('[role="switch"], [role="radio"], input[type="checkbox"], input[type="radio"]')) {
+          event.preventDefault();
+        }
+
+        const pointer = NOT_EDITING.has(event.key) ? undefined : fieldOf(event.target);
+        if (pointer !== undefined) {
+          edited.current.add(pointer);
+        }
+      }}
+    >
+      {/* The fields, in the box they ask how narrow the form is. */}
+      <div className={styles.body}>
+        {unplaced.map(([pointer, sentence]) => (
+          <Notice key={pointer} tone="error" live="alert" title={pointer === '' ? '(the form)' : clipText(pointer, 120)}>
+            {sentence}
+          </Notice>
         ))}
-      {model.extra === undefined ? null : (
-        <MemberRows
-          row={{
-            problems, errors: local.errors, pending, secrets: local.secrets, rows: local.rows, members: local.members, names, hidden, room: SCHEMA_FORM_BUDGETS.controls - count, actions,
-          }}
-          path={ROOT}
-          label={label}
-          named={model.named}
-          extra={model.extra}
-          value={draft}
-          original={local.aligned}
-        />
-      )}
+        {placed === undefined ? null : Object.entries(notes ?? {}).map(([pointer, said]) => (placed.has(pointer) ? null : <div key={pointer}>{said}</div>))}
+        {errors.omitted === 0 ? null : (
+          <Notice tone="warning" live="status">{`${String(errors.omitted)} ${errors.omitted === 1 ? 'error' : 'errors'} could not be shown.`}</Notice>
+        )}
+        {model.nodes
+          .filter((node) => !hidden.has(node.id))
+          .map((node) => (
+            <Row
+              key={node.id}
+              node={node}
+              label={node.label}
+              parent={ROOT}
+              segment={node.name ?? ''}
+              value={readAt(draft, [node.name ?? ''])}
+              original={readAt(local.aligned, [node.name ?? ''])}
+              problems={problems}
+              errors={local.errors}
+              pending={pending}
+              secrets={local.secrets}
+              rows={local.rows}
+              members={local.members}
+              names={names}
+              hidden={hidden}
+              room={SCHEMA_FORM_BUDGETS.controls - count}
+              actions={actions}
+            />
+          ))}
+        {model.extra === undefined ? null : (
+          <MemberRows
+            row={{
+              problems, errors: local.errors, pending, secrets: local.secrets, rows: local.rows, members: local.members, names, hidden, room: SCHEMA_FORM_BUDGETS.controls - count, actions,
+            }}
+            path={ROOT}
+            label={label}
+            named={model.named}
+            extra={model.extra}
+            value={draft}
+            original={local.aligned}
+          />
+        )}
+      </div>
       {submit === undefined && cancel === undefined ? null : (
         <FormActions
           cancel={cancel}
@@ -1196,6 +1497,7 @@ function Body({ label, model, draft, errors, onValueChange, onSubmit, submit, ca
           }
         />
       )}
+      <span className={styles.floor} aria-hidden="true" />
     </form>
   );
 }
@@ -1228,8 +1530,8 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, onSubmit, submit, cancel, ...rest }: SchemaFormProps) {
-  const model = useMemo(() => admitModel(fields, undefined, additional), [fields, additional]);
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, enterSubmits, unsetLabel, secretsWithheld = false, live, fill, ...rest }: SchemaFormProps) {
+  const model = useMemo(() => admitModel(fields, undefined, additional, secretsWithheld), [fields, additional, secretsWithheld]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
   if ('refusal' in model) {
@@ -1248,5 +1550,13 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
     );
   }
 
-  return <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} />;
+  return (
+    <UnsetLabel.Provider value={unsetLabel}>
+      <Live.Provider value={live}>
+        <Notes.Provider value={notes}>
+          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} enterSubmits={enterSubmits} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+        </Notes.Provider>
+      </Live.Provider>
+    </UnsetLabel.Provider>
+  );
 }

@@ -198,7 +198,7 @@ function usePanelPlacement(
     const viewport = doc.documentElement;
     const visual = win.visualViewport;
     const pane = row.closest<HTMLElement>('[data-ov-view]');
-    if (element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
       element.showPopover();
     }
 

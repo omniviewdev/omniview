@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
@@ -58,4 +59,29 @@ func TestAReservedLimitHoldsOneGetAndNothingElse(t *testing.T) {
 	got, err := client.Get(ctx, get)
 	require.NoError(t, err)
 	assert.Len(t, got.Body.Map["payload"].String, 2048)
+}
+
+func TestTheHostSaysItReadsAFormsHints(t *testing.T) {
+	listener := bufconn.Listen(64 << 10)
+	announced := make(chan string, 1)
+	server := grpc.NewServer(append(resourceplugin.ServerOptions(), grpc.ChainUnaryInterceptor(
+		func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+			values, _ := metadata.FromIncomingContext(ctx)
+			select {
+			case announced <- strings.Join(values.Get("omniview-resource-feature-extensions"), ","):
+			default:
+			}
+			return next(ctx, in)
+		}))...)
+	resourceplugin.RegisterServer(server, owner{})
+	go func() { _ = server.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///owner", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close(); server.Stop(); _ = listener.Close() })
+
+	_, err = replylimit.NewClient(conn).Catalog(t.Context(), resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: "selected"}})
+	require.NoError(t, err)
+	// A plugin sends a title, a default and the read of a form only to a host that says so.
+	assert.Contains(t, strings.Split(<-announced, ","), string(resourcev2.FeatureActionFormHints))
 }

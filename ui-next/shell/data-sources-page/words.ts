@@ -40,7 +40,9 @@ export function refusedFields(form: Form, result: TestResult | undefined): Reado
     return field === undefined ? [] : [field];
   });
   const address = named.some((field) => field.type === 'url');
-  return new Map(named.map((field) => [
+  // Where a switch lets the address through, the switch alone is pointed at.
+  const switched = address && named.some((field) => field.type === 'boolean');
+  return new Map(named.filter((field) => !switched || field.type !== 'url').map((field) => [
     field.name,
     field.type === 'url' ? REFUSED_ADDRESS : field.type === 'boolean' && address ? 'Turn this on for this address, or change the address.' : 'The plugin does not accept this value.',
   ]));
@@ -85,7 +87,7 @@ export function verdictOf(form: Form, result: TestResult, sent = true): string |
   // Nothing was tried: the plugin refused a setting as it is written.
   const refusal = refusedFields(form, result);
   if (state('answered') !== 'passed' && state('answered') !== 'failed' && refusal.size > 0) {
-    const address = form.fields.find((each) => each.type === 'url' && refusal.has(each.name));
+    const address = form.fields.find((each) => each.type === 'url' && result.issues.some((named) => named.field === each.name && named.code === 'invalid'));
     const toggle = form.fields.find((each) => each.type === 'boolean' && refusal.has(each.name));
     if (address === undefined) {
       return 'The plugin does not accept these settings.';

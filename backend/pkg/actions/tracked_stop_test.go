@@ -2,10 +2,17 @@ package actions
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -102,6 +109,179 @@ func TestTrackedStreamFalseStopAcknowledgementLeavesOutcomeToProvider(t *testing
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), terminal.Task.State)
 }
 
+// The work of a run that can only be left goes on: a stop ends the following of it, and asks the plugin nothing.
+func TestAStopOfARunThatCanOnlyBeLeftEndsItsFollowing(t *testing.T) {
+	for _, negotiated := range []bool{true, false} {
+		f := newTrackedStopFixture(t, sdkaction.CancellationDetach, negotiated)
+		started := f.start(f.owner)
+		dispatch := receiveConsentTest(t, f.dispatched)
+		close(f.ready)
+		result := receiveConsentTest(t, started)
+		require.NoError(t, result.err)
+		running := f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.State == "running" })
+		require.Equal(t, "available", running.Task.Cancellation)
+		require.EqualValues(t, sdkaction.CancellationDetach, running.Task.CancelEffect)
+		_, err := f.frontend.RequestCancellation(f.owner, running.ID)
+		require.NoError(t, err)
+		ended := f.awaitChange(t, func(record hostactivity.Record) bool { return record.FinishedAt != "" })
+		require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State)
+		require.True(t, ended.Unfollowed)
+		require.Equal(t, "What it started goes on.", ended.Presentation.Message)
+		receiveConsentTest(t, dispatch.ctx.Done())
+		require.Empty(t, f.stopped)
+	}
+}
+
+func TestAStopOfABatchSaysThatWhatHasBegunGoesOn(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityRunning, "")
+	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+	owner, _ := commandWindow(t, windows, 1)
+	frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+	batch := receiveConsentTest(t, f.start(owner)).record
+	f.awaitState(t, func(record hostactivity.Record) bool {
+		return record.ParentID == batch.ID && record.Task.State == "running"
+	})
+	asked, err := frontend.RequestCancellation(owner, batch.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, sdkaction.CancellationDetach, asked.Task.CancelEffect)
+	parent := f.terminal(t, batch)
+	require.Contains(t, parent.Presentation.Message, "Stopped by you.")
+	unfollowed := 0
+	for _, record := range f.activity.Snapshot().Records {
+		if record.Unfollowed {
+			unfollowed++
+		}
+	}
+	require.Equal(t, 1, unfollowed, "the one under way, and neither the batch nor the one that was not sent")
+}
+
+// A person who stops a batch halfway is not told that it failed, unless a member did by itself. What nobody knows the end of is unknown.
+func TestABatchStoppedHalfwayIsStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		byPerson            bool
+		state               sdkaction.Outcome
+	}{
+		{"by a person", "", "CANCELLED", true, sdkaction.OutcomeCancelled},
+		{"by a person, after one failed", "CONFLICT", "CANCELLED", true, sdkaction.OutcomeFailed},
+		{"by a person, and one gave no answer", "", "UNKNOWN", true, sdkaction.OutcomeUnknown},
+		{"by the host", "", "CANCELLED", false, sdkaction.OutcomeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, false, nil)
+			f.catalog.list[0].Cancellation = sdkaction.CancellationStop
+			for i := range f.input.Requests {
+				f.input.Requests[i].ExpectedDescriptor = new(f.catalog.list[0].Clone())
+			}
+			f.approve()
+			entered, reply := make(chan struct{}), make(chan struct{})
+			answer := func(code string) (resourcev2.Value, error) {
+				switch code {
+				case "":
+					return resourcev2.Value{Kind: "null"}, nil
+				case "UNKNOWN":
+					return resourcev2.Value{}, errors.New("reply lost")
+				}
+				return resourcev2.Value{}, resourcev2.NewError(code, "It says "+code+".")
+			}
+			f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+				if request.Reference.Address.ID == "deployment-0" {
+					return answer(tc.first)
+				}
+				close(entered)
+				<-reply
+				return answer(tc.second)
+			}
+			f.provider.stop = func(context.Context, string) (bool, error) { close(reply); return true, nil }
+			windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+			owner, _ := commandWindow(t, windows, 1)
+			batch := receiveConsentTest(t, f.start(owner)).record
+			receiveConsentTest(t, entered)
+			if tc.byPerson {
+				frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+				_, err := frontend.RequestCancellation(owner, batch.ID)
+				require.NoError(t, err)
+			} else {
+				f.hub.StopConsent()
+			}
+			parent := f.terminal(t, batch)
+			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
+			require.Equal(t, tc.state == sdkaction.OutcomeCancelled, strings.HasPrefix(parent.Presentation.Message, hostactivity.StoppedByPerson), parent.Presentation.Message)
+			require.Equal(t, []string{"deployment-2"}, f.skippedChildren(parent.ID))
+		})
+	}
+}
+
+// readUntilStopped reads each object again until the delete is stopped, but the second one, which the server refuses where refused says why.
+func readUntilStopped(reading chan<- struct{}, refused error) func(context.Context, int) (DeleteRecheck, error) {
+	return func(ctx context.Context, place int) (DeleteRecheck, error) {
+		reading <- struct{}{}
+		if place == 1 && refused != nil {
+			return DeleteRecheck{}, refused
+		}
+		<-ctx.Done()
+		return DeleteRecheck{}, ctx.Err()
+	}
+}
+
+// A stop while the objects are read again takes back what is not sent. An object that the server refused before it is still a failure.
+func TestADeleteStoppedWhileItsObjectsAreReadAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first error
+		state sdkaction.Outcome
+	}{
+		{"all only read", nil, sdkaction.OutcomeCancelled},
+		{"one refused", resourcev2.NewError("CONFLICT", "It is held."), sdkaction.OutcomeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBulkTestFixture(t, 2, false, nil)
+			f.approve()
+			windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+			owner, _ := commandWindow(t, windows, 1)
+			input := DeleteBatchRequest{Route: f.input.Requests[0].Route, Targets: nil, Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()}
+			for _, request := range f.input.Requests {
+				input.Targets = append(input.Targets, DeleteBatchTarget{Reference: request.Reference})
+			}
+			reading := make(chan struct{}, 2)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_, _ = f.hub.RunNativeDeleteBatch(owner, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+					lifetime, release := context.WithCancel(t.Context())
+					return NativeDeletePlan{
+						Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1, Evidence: make([]*DeleteEvidence, len(requests)), Release: release,
+						Recheck: readUntilStopped(reading, tc.first),
+						Dispatch: func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error) {
+							t.Error("a stopped delete was sent")
+							return resourcev2.ResourceReference{}, context.Canceled
+						},
+					}, nil
+				})
+			}()
+			ended := func(record hostactivity.Record) bool {
+				return tc.first == nil || record.ParentID != "" && record.FinishedAt != ""
+			}
+			receiveConsentTest(t, reading)
+			receiveConsentTest(t, reading)
+			require.Eventually(t, func() bool { return slices.ContainsFunc(f.activity.Snapshot().Records, ended) }, time.Minute, time.Millisecond)
+			records := f.activity.Snapshot().Records
+			batch := records[slices.IndexFunc(records, func(record hostactivity.Record) bool { return record.ParentID == "" })]
+			frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+			_, err := frontend.RequestCancellation(owner, batch.ID)
+			require.NoError(t, err)
+			receiveConsentTest(t, done)
+			parent := f.terminal(t, batch.Record)
+			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
+			if tc.first != nil {
+				require.Contains(t, parent.Presentation.Message, "deployment-1: ")
+			}
+		})
+	}
+}
+
 func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const operationID = "tracked-attempt"
@@ -175,7 +355,6 @@ func TestTrackedStreamStopRequiresNegotiatedNativeUserStop(t *testing.T) {
 	}{
 		{name: "no stop offer", mode: "", negotiated: true, host: false},
 		{name: "no negotiated cancellation", mode: sdkaction.CancellationStop, negotiated: false, host: false},
-		{name: "detach only", mode: sdkaction.CancellationDetach, negotiated: true, host: false},
 		{name: "host initiated", mode: sdkaction.CancellationStop, negotiated: true, host: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

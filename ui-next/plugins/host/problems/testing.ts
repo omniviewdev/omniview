@@ -22,7 +22,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
       const rows = [...held, ...[...published.values()].flat()];
       const answer = {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
-        unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1,
+        unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1, reads: [], checking: false,
       };
       return answer;
     },

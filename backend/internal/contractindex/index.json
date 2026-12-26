@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 43,
+      "revision": 52,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e21c933bc7fa40729fb27afe561bee61873a3ab3099d2b542bc98d1a16f1fa47",
+      "digest": "sha256:ca080175fe4851416fb55322cb50dbf5b891d35e6874145c1f4ae244b768c696",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -243,6 +243,10 @@
         {
           "key": "export:DataTruncation",
           "since": 0
+        },
+        {
+          "key": "export:DescribedFacts",
+          "since": 50
         },
         {
           "key": "export:Dimension",
@@ -893,6 +897,10 @@
           "since": 31
         },
         {
+          "key": "export:PluginActionRequest",
+          "since": 46
+        },
+        {
           "key": "export:PluginData",
           "since": 0
         },
@@ -1385,6 +1393,10 @@
           "since": 0
         },
         {
+          "key": "export:describedVisualKey",
+          "since": 50
+        },
+        {
           "key": "export:detailStateOf",
           "since": 0
         },
@@ -1657,12 +1669,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 12,
+      "revision": 18,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:5836ce546a1e9fc5cba18708ab2c9b2dbcba079f5d8a731907f4643121a7cfc5",
+      "digest": "sha256:c2e3866b4930d76ce7982f231e01f9a2c10abc359988c6356a1fa957844d122e",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1775,6 +1787,10 @@
         {
           "key": "export:DetailListSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailMetersSection",
+          "since": 15
         },
         {
           "key": "export:DetailOutlet",
@@ -2009,6 +2025,14 @@
           "since": 0
         },
         {
+          "key": "export:OpenExternalRefusalV1",
+          "since": 18
+        },
+        {
+          "key": "export:OpenExternalResultV1",
+          "since": 18
+        },
+        {
           "key": "export:OpenPageOptionsV1",
           "since": 0
         },
@@ -2127,6 +2151,10 @@
         {
           "key": "export:PanelV1",
           "since": 0
+        },
+        {
+          "key": "export:PortForwardEndReasonV1",
+          "since": 18
         },
         {
           "key": "export:PortForwardErrorCodeV1",
@@ -2450,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 21,
+      "revision": 44,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b041e666ef47fb6ef4d0eb5a7d9449406cf339cae2a133cbb15a726b687819ad",
+      "digest": "sha256:835e3cc62e009361aaccb251e182d081adc8f9897a198edde3b187d03134921a",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2755,6 +2783,10 @@
           "since": 0
         },
         {
+          "key": "export:ClosesAfterBlur",
+          "since": 41
+        },
+        {
           "key": "export:CodeEditor",
           "since": 0
         },
@@ -2805,6 +2837,10 @@
         {
           "key": "export:CollectionFooterSelection",
           "since": 0
+        },
+        {
+          "key": "export:CollectionFooterStatusAction",
+          "since": 44
         },
         {
           "key": "export:CollectionNumber",
@@ -2939,8 +2975,20 @@
           "since": 0
         },
         {
+          "key": "export:DataTableNest",
+          "since": 42
+        },
+        {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 22
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 22
         },
         {
           "key": "export:DataTableSelection",
@@ -3185,6 +3233,18 @@
         {
           "key": "export:ExpandState",
           "since": 0
+        },
+        {
+          "key": "export:ExternalLink",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalLinkProps",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalOpening",
+          "since": 40
         },
         {
           "key": "export:FIELD_TYPES",
@@ -3673,6 +3733,10 @@
         {
           "key": "export:HeatmapTick",
           "since": 0
+        },
+        {
+          "key": "export:HiddenValue",
+          "since": 33
         },
         {
           "key": "export:Highlight",
@@ -4327,6 +4391,18 @@
           "since": 19
         },
         {
+          "key": "export:MeterStrip",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripItem",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripProps",
+          "since": 24
+        },
+        {
           "key": "export:MiddleEllipsis",
           "since": 0
         },
@@ -4473,6 +4549,14 @@
         {
           "key": "export:PageLinkTarget",
           "since": 0
+        },
+        {
+          "key": "export:PageLiveChoice",
+          "since": 23
+        },
+        {
+          "key": "export:PageLiveProvider",
+          "since": 23
         },
         {
           "key": "export:PageOperation",
@@ -4941,6 +5025,10 @@
         {
           "key": "export:SchemaFormItem",
           "since": 0
+        },
+        {
+          "key": "export:SchemaFormLive",
+          "since": 26
         },
         {
           "key": "export:SchemaFormObject",
@@ -5547,6 +5635,10 @@
           "since": 0
         },
         {
+          "key": "export:TilePlate",
+          "since": 37
+        },
+        {
           "key": "export:TileVisual",
           "since": 0
         },
@@ -5895,6 +5987,10 @@
           "since": 0
         },
         {
+          "key": "export:closeAfterBlur",
+          "since": 41
+        },
+        {
           "key": "export:compactAge",
           "since": 0
         },
@@ -6095,6 +6191,10 @@
           "since": 0
         },
         {
+          "key": "export:setEditorAppChords",
+          "since": 32
+        },
+        {
           "key": "export:shapeGraph",
           "since": 0
         },
@@ -6145,6 +6245,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 22
         },
         {
           "key": "export:usePendingVisible",

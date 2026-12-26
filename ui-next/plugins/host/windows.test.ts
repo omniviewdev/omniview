@@ -105,6 +105,9 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
     focus: vi.fn<WindowService['focus']>(async () => undefined),
     place: vi.fn<WindowService['place']>(async () => undefined),
     viewport: vi.fn<WindowService['viewport']>(async () => undefined),
+    unsaved: vi.fn<WindowService['unsaved']>(async () => undefined),
+    save: vi.fn<NonNullable<WindowService['save']>>(async () => undefined),
+    confirmDiscard: vi.fn<WindowService['confirmDiscard']>(async () => false),
     list: vi.fn<WindowService['list']>(async () => listed),
     ...events,
     beginDrag: drag.beginDrag,
@@ -182,6 +185,70 @@ describe('how: window in a native window', () => {
 
     expect(h.ids()).toContain(id);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('tells the host which tabs hold unsaved changes, by their titles, and when none does', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    await settled();
+    // A page that loads says that it holds nothing, whatever the one before it in this window held.
+    expect(service.unsaved.mock.calls).toEqual([['window-2', []]]);
+
+    h.store.setUnsaved(settings, true);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: settings, title: h.store.getSnapshot().tabs[settings].face.title, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin }]);
+    expect(service.unsaved).toHaveBeenCalledTimes(2);
+
+    // Where the tab is goes into the window's state too, for a question of another window about a connection.
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]));
+
+    h.store.setUnsaved(settings, false);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', '[]');
+  });
+
+  it('tells the host again what it did not take, one word at a time and in order', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    await settled();
+    let fail: (error: unknown) => void = () => undefined;
+    service.unsaved.mockImplementationOnce(async () => new Promise((_, reject) => {
+      fail = reject;
+    }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    h.store.setUnsaved(settings, true);
+    await settled();
+    h.store.setUnsaved(settings, false);
+    await settled();
+    // The second word waits for the first: two on their way could arrive the other way round.
+    expect(service.unsaved).toHaveBeenCalledTimes(2);
+
+    h.store.setUnsaved(settings, true);
+    fail(new Error('no answer'));
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings })]);
+  });
+
+  it('closes a window whose last tab was discarded only once the host has heard that nothing is unsaved', async () => {
+    const { h, service, tabs } = world('window-2');
+    const only = h.current();
+    h.store.setUnsaved(only, true);
+    await settled();
+    let heard: () => void = () => undefined;
+    service.unsaved.mockImplementationOnce(async () => new Promise<void>((resolve) => {
+      heard = resolve;
+    }));
+
+    tabs.close(only, { confirmed: true });
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+    expect(service.close).not.toHaveBeenCalled();
+
+    heard();
+    await settled();
+    expect(service.close).toHaveBeenCalledExactlyOnceWith('window-2');
   });
 
   it('does not open another window for a singleton with an unsaved draft', () => {

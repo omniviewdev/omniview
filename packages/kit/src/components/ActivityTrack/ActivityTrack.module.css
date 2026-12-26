@@ -49,4 +49,29 @@
   .part[data-ov-role='old'] {
     box-shadow: inset 0 0 0 1px var(--ov-border-raised);
   }
+
+  /* The system takes the fills away, so the track draws its own there, in the system's colours. */
+  @media (forced-colors: active) {
+    .root {
+      --_done: Highlight;
+      --_system-ground: Canvas;
+      --_system-bad: CanvasText;
+
+      forced-color-adjust: none;
+      outline: 1px solid CanvasText;
+      background-color: var(--_system-ground);
+    }
+
+    .part {
+      background-color: var(--_system-ground);
+    }
+
+    .part[data-ov-role='good'] {
+      background-color: var(--_done);
+    }
+
+    .part[data-ov-role='bad'] {
+      background-color: var(--_system-bad);
+    }
+  }
 }

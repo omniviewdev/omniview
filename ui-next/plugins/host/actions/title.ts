@@ -1,9 +1,5 @@
+import { drawnText } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
-
-/** A name from outside the host as it is drawn: a control or bidi formatting character is its code, so that no name reorders or hides the words around it. */
-export function drawnText(text: string): string {
-  return text.replaceAll(/[\p{Cc}\p{Cf}]/gu, (character) => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`);
-}
 
 /** Characters that draw nothing: a label of only these is no label. */
 const NOTHING = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
@@ -33,6 +29,9 @@ const BUTTON_MAX = 40;
 /** What the button that runs an action says: its verb, or the whole title where the verb alone would read as another button of the dialog. */
 export function actionVerb(item: ActionItemV1, targets: number, subject?: string): string {
   const name = actionName(item);
-  const characters = Array.from(OWN_BUTTONS.has(name.toLowerCase()) ? actionTitle(item, targets, subject) : name);
+  const title = actionTitle(item, targets, subject);
+  // With no object to name it, the title is the same word again.
+  const own = title === name ? `Run ${name}` : title;
+  const characters = Array.from(OWN_BUTTONS.has(name.toLowerCase()) ? own : name);
   return characters.length > BUTTON_MAX ? `${characters.slice(0, BUTTON_MAX - 1).join('')}…` : characters.join('');
 }

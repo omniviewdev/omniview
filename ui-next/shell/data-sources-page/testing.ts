@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Binding, CatalogSignal, Datasource, DatasourcesClient, Form, Health, Preference, Provider, SignIn, Target, TestResult } from './types';
+import type { Binding, CatalogSignal, Catalogue, Datasource, DatasourcesClient, Form, FoundObject, FoundSource, Health, Idle, Preference, Provider, SignIn, Target, TestResult } from './types';
 
 // The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
 
@@ -37,20 +37,35 @@ export const PASSED: TestResult = {
 
 export type World = {
   form?: Form;
+  /** The form of one plugin, where it is another than `form`. */
+  formOf?: Record<string, Form>;
   saved?: Datasource[];
   providers?: Provider[];
-  notRunning?: string[];
+  notRunning?: Idle[];
+  /** The kinds a further source could answer for every connection. */
+  fills?: string[];
   health?: Health[];
   droppedValues?: number;
   bindings?: Record<string, Binding[]>;
-  preferences?: Preference[];
+  preferences?: Record<string, Preference[]>;
   signals?: CatalogSignal[];
+  /** The catalogue of one connection, where it takes its time or fails. */
+  catalogue?: (about: Target) => Promise<readonly CatalogSignal[] | Catalogue>;
+  refusal?: (datasource: Datasource) => TestResult | null;
+  /** What each connection holds that looks like a source, by `plugin/connection`; a connection that is not here cannot say. */
+  found?: Record<string, readonly FoundSource[]>;
+  /** The connections whose lists were not read. */
+  unread?: readonly string[];
+  /** The connections that hold more than they say. */
+  more?: readonly string[];
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
-  setUp?: (datasource: Datasource) => Promise<void>;
+  setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
 };
 
 const listening = new Set<() => void>();
+const questioned = new Set<(open: boolean) => void>();
+const changing = new Set<() => void>();
 
 export function world(over: World = {}) {
   let saved = [...(over.saved ?? [])];
@@ -58,6 +73,12 @@ export function world(over: World = {}) {
   const bindings = new Map(Object.entries(over.bindings ?? {}));
   const keyOf = (target: Target) => `${target.plugin}/${target.connection}`;
   const calls: string[] = [];
+  const hidden = new Set<string>();
+  const aboutOf = (key: string) => {
+    const [pluginId, connection] = key.split('/') as [string, string];
+    return { pluginId, connection };
+  };
+
   const client = {
     providers: async () => over.providers ?? [FIXED, NATIVE],
     notRunning: async () => over.notRunning ?? [],
@@ -66,7 +87,7 @@ export function world(over: World = {}) {
         throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'No datasources.' }));
       }
 
-      return over.form ?? TYPED;
+      return over.formOf?.[target.plugin] ?? over.form ?? TYPED;
     },
     list: async (target: Target) => {
       calls.push(`list ${keyOf(target)}`);
@@ -81,8 +102,8 @@ export function world(over: World = {}) {
     }),
     test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
     trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
-    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>) => {
-      await over.setUp?.(datasource);
+    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>, signal?: AbortSignal) => {
+      await over.setUp?.(datasource, signal);
       const made = { ...datasource, id: 'ds-new' };
       saved = [...saved, made];
       for (const each of share) {
@@ -98,10 +119,54 @@ export function world(over: World = {}) {
     removeBinding: vi.fn(async (about: Target, _provider: Target, datasource: string) => {
       bindings.set(keyOf(about), (bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource));
     }),
-    preferences: async () => over.preferences ?? [],
+    saved: async () => ({
+      bindings: [...bindings].flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
+      preferences: Object.entries(over.preferences ?? {}).flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
+    }),
+    refusal: async (_target: Target, datasource: Datasource) => over.refusal?.(datasource) ?? null,
     setPreference: vi.fn(async () => undefined),
-    signals: async () => over.signals ?? [],
+    catalogue: async (about: Target): Promise<Catalogue> => {
+      const answer = over.catalogue === undefined ? over.signals ?? [] : await over.catalogue(about);
+      return 'signals' in answer ? answer : { signals: answer, fills: over.fills ?? [], failures: [] };
+    },
     health: async () => health,
+    found: vi.fn(async (target: Target) => {
+      if (over.unread?.includes(keyOf(target)) === true) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'FAILED', title: 'Failed', status: 500, detail: 'Not read.' }));
+      }
+
+      const answer = over.found?.[keyOf(target)];
+      if (answer === undefined) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'Not known.' }));
+      }
+
+      const sources = answer.filter((each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`));
+      return { sources, more: over.more?.includes(keyOf(target)) === true, hidden: answer.length - sources.length };
+    }),
+    showFound: vi.fn(async (target: Target) => {
+      for (const each of hidden) {
+        if (each.startsWith(`${keyOf(target)}/`)) {
+          hidden.delete(each);
+        }
+      }
+    }),
+    hideFound: vi.fn(async (target: Target, objects: readonly FoundObject[]) => {
+      for (const each of objects) {
+        hidden.add(`${keyOf(target)}/${each.type}/${each.where}`);
+      }
+    }),
+    onQuestion: (listener: (open: boolean) => void) => {
+      questioned.add(listener);
+      return () => {
+        questioned.delete(listener);
+      };
+    },
+    onPlugins: (listener: () => void) => {
+      changing.add(listener);
+      return () => {
+        changing.delete(listener);
+      };
+    },
     onHealth: (listener: () => void) => {
       listening.add(listener);
       return () => {
@@ -112,6 +177,18 @@ export function world(over: World = {}) {
   return {
     client,
     calls,
+    /** The host put a question to the person, or took it down. */
+    asks: (open: boolean) => {
+      for (const listener of questioned) {
+        listener(open);
+      }
+    },
+    /** The host said that a plugin changed phase. */
+    says: () => {
+      for (const listener of changing) {
+        listener();
+      }
+    },
     /** The host heard something new of a source. */
     hear: (next: Health[]) => {
       health = next;

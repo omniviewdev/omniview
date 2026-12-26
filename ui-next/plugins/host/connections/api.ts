@@ -22,6 +22,14 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
+  /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */
+  readonly held?: boolean | undefined;
+  /** The connection now reaches another system than the one a person last had it connected to (`ConnectionState.moved`). */
+  readonly moved?: boolean | undefined;
+  /** Names the last move of the connection since the application started (`ConnectionState.moveID`): it stays once a person has answered it. */
+  readonly moveID?: string | undefined;
+  /** What the host knows of a move that waits (`ConnectionState.moveCause`): `replaced` or `unchecked`; none where only what the connection reaches differs. */
+  readonly moveCause?: string | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
@@ -35,7 +43,20 @@ export type ConnectionHistoryApi = {
   readonly clear: (plugin: string, key: string) => Promise<unknown>;
 };
 
+/** What a window had told its person of one connection's moves: the move it had seen (none of one still to tell), and the address it last knew as that connection's. */
+export type SeenMove = { readonly seen: string; readonly at?: string | undefined };
+
+/** What a window's record holds, and whether another window made this one: what it lists first then counts as seen. */
+export type SeenRecord = { readonly seen: Readonly<Record<string, SeenMove>>; readonly made: boolean };
+
+/** The record of those, kept with the window. `read` answers nothing where the record cannot be read. */
+export type SeenMoves = {
+  readonly read: () => Promise<SeenRecord | undefined>;
+  readonly write: (seen: Readonly<Record<string, SeenMove>>) => void;
+};
+
 export type ConnectionsApi = SignInSource & {
+  readonly seenMoves?: SeenMoves | undefined;
   /**
    * Signs a connection in through its plugin's issuer that signs in its connections (`CredentialService.SignInConnection`): the host opens the sign-in page in the browser and tells every window the code (`signIn.ts`). Resolves when the host tells
    * that the sign-in is over (`signInThrough`), and never rejects. Absent: the host offers no sign-in.
@@ -43,14 +64,24 @@ export type ConnectionsApi = SignInSource & {
   readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
-  /** Starts a connection. Resolves with the status the host gave, rejects with its error. */
+  /** Calls `listener` as soon as the host holds a connection for a person's disconnect, or lets it go because the disconnect failed (`connection/held`): before its list says so. Absent: the list says it. */
+  readonly onHeld?: ((listener: (plugin: string, key: string, held: boolean) => void) => () => void) | undefined;
+  /** What else a disconnect of the connection ends in every window, in the host's words (`ConnectionAlsoEnds`), empty where that is nothing. Absent: the host says none. */
+  readonly ends?: ((plugin: string, key: string) => Promise<string>) | undefined;
+  /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
   readonly start: (plugin: string, key: string) => Promise<StartStatus>;
   /** Asks the plugin whether a connection is healthy (`CheckConnection`). Resolves with the status the plugin gave (a connection that is not started says DISCONNECTED), rejects with the host's error. The host's list does not change for it. */
   readonly check: (plugin: string, key: string) => Promise<StartStatus>;
-  /** Stops a connection (`StopConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
+  /** Disconnects a connection for a person (`DisconnectConnection`): resolves when the host has, rejects with its error. A connection that is not started is stopped all the same, and a start that failed is forgotten. */
   readonly stop: (plugin: string, key: string) => Promise<unknown>;
+  /** A person's answer to the notice of a moved connection: accepts the move it named, and no later one (`AcceptConnectionTarget`). */
+  readonly accept: (plugin: string, key: string, move: string) => Promise<unknown>;
+  /** Disconnects a connection that operations run on (`DisconnectConnection`, in use only): the host asks about them in its own window, and that is the only question. False: none run, and the host asked and did nothing. Absent: the host has no such question. */
+  readonly stopInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Removes a connection from the plugin's list (`RemoveConnection`): resolves when the host has, rejects with its error (a plugin that cannot, a connection that is not its own). */
   readonly remove: (plugin: string, key: string) => Promise<void>;
+  /** Removes a connection that operations run on (`RemoveConnectionInUse`), as `stopInUse` stops one. Its history is kept. */
+  readonly removeInUse?: ((plugin: string, key: string) => Promise<boolean>) | undefined;
   /** Gives a connection the name a person typed, or the source's own name back when `name` is empty (`RenameConnection`): resolves when the host has kept it, rejects with its error (a name it does not accept, a plugin that is restarting, a name it could not save). The host tells every window by the plugin's sync event. */
   readonly rename: (plugin: string, key: string, name: string) => Promise<void>;
   /** Asks the plugin's backend to load its connections again (`LoadConnections`): it may find new ones and lose others, and the host's list says so afterwards. Rejects with the host's error. */
@@ -83,16 +114,24 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
-  start: async (plugin, key) => ResourceClient.StartConnection(plugin, key),
+  start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
   check: async (plugin, key) => ResourceClient.CheckConnection(plugin, key),
-  stop: async (plugin, key) => ResourceClient.StopConnection(plugin, key),
+  stop: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, false),
+  stopInUse: async (plugin, key) => ResourceClient.DisconnectConnection(plugin, key, true),
+  accept: async (plugin, key, move) => ResourceClient.AcceptConnectionTarget(plugin, key, move),
   remove: async (plugin, key) => ResourceClient.RemoveConnection(plugin, key),
+  removeInUse: async (plugin, key) => ResourceClient.RemoveConnectionInUse(plugin, key),
   rename: async (plugin, key, name) => ResourceClient.RenameConnection(plugin, key, name),
   load: async (plugin) => ResourceClient.LoadConnections(plugin),
   onStatus: (listener) =>
     Events.On('connection/status', () => {
       listener();
     }),
+  onHeld: (listener) =>
+    Events.On('connection/held', ({ data }) => {
+      listener(data.pluginID, data.connectionID, data.held);
+    }),
+  ends: async (plugin, key) => ResourceClient.ConnectionAlsoEnds(plugin, key),
   onSync: (plugin, listener) =>
     Events.On(`${plugin}/connection/sync`, () => {
       listener();

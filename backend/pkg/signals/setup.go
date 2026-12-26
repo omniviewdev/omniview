@@ -345,7 +345,7 @@ func sourceQuestion(
 	return ConfigQuestion{
 		Operation: operation, Plugin: key.Plugin, Connection: key.Connection, DatasourceID: "", Datasource: source.Name, Type: productOf(form, source.Type),
 		Settings: named.settings, CredentialSlot: source.CredentialSlot, Origins: named.origins, Replaces: nil, Details: nil, Binding: nil,
-		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil,
+		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil, Session: "", Fields: form.Fields,
 	}, nil
 }
 
@@ -931,4 +931,13 @@ func (h *Hub) withheld(plugin string, catalog *signals.Catalog) {
 	catalog.Evaluators = slices.DeleteFunc(catalog.Evaluators, func(e signals.Evaluator) bool {
 		return h.unfinished(plugin, e.Source.DatasourceUID)
 	})
+}
+
+// Refusal is what a built-in refuses of a source of the connection as it is typed, and nil for nothing: the same check that a test, a save and a set-up make. It asks
+// no person, no provider and no network, for a page to say it at the field.
+func (h *Hub) Refusal(caller invocation.Principal, connection access.Key, source signals.Datasource) (*signals.TestResult, error) {
+	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, connection) {
+		return nil, denied()
+	}
+	return h.refusal(connection.Plugin, source), nil
 }

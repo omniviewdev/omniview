@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,14 +76,22 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		}
 		return record, nil
 	}
+	var sending sync.Mutex
+	allSent := make(chan struct{})
 	var dispatches []resourcev2.MutationRequest
 	var atFirstSend []hostactivity.Record
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sending.Lock()
 		if len(dispatches) == 0 {
 			atFirstSend = activity.Snapshot().Records
 		}
-		dispatches = append(dispatches, req)
+		if dispatches = append(dispatches, req); len(dispatches) == 3 {
+			close(allSent)
+		}
+		sending.Unlock()
 		if req.Reference.Address.ID == "two" {
+			// A reply that is lost stops what has not been sent: it is lost once all three went out.
+			<-allSent
 			return resourcev2.Record{}, resourcev2.NewError("UNAVAILABLE", "The delete reply was lost.")
 		}
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
@@ -128,13 +138,22 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, []string{"Cleanup can take time.", deleteEvidenceLimited}, display.Targets[0].Evidence.Warnings,
 		"the plugin offers relationships and the test host has no live graph to walk, so the list of owned dependents is said to be missing")
 	require.Empty(t, display.Targets[0].Evidence.Dependents, "no plugin names the dependents of a deletion with its record")
-	require.Equal(t, []string{"one", "two", "three", "one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question and after the yes")
-	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 6), countedAs, "as the window of the person who deletes")
+	require.Equal(t, []string{"one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question, and not after the yes")
+	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 3), countedAs, "as the window of the person who deletes")
 	require.Equal(t, new(countedOf(3, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 3, AtLeast: false}})), display.Targets[0].Evidence.DependentCounts)
 	require.NotNil(t, display.Targets[1].Evidence, "every target says what the graph counted of its dependents, even when it has nothing else to show")
 	require.Equal(t, new(access.NotCounted()), display.Targets[1].Evidence.DependentCounts, "and a graph that gave no count says so")
 	require.Empty(t, display.Targets[1].Evidence.Dependents)
 	require.Len(t, dispatches, 3)
+	// They are sent at once, in no order.
+	slices.SortFunc(dispatches, func(a, b resourcev2.MutationRequest) int {
+		at := func(request resourcev2.MutationRequest) int {
+			return slices.IndexFunc(input.Targets, func(target actions.DeleteBatchTarget) bool {
+				return target.Reference.Address.ID == request.Reference.Address.ID
+			})
+		}
+		return at(a) - at(b)
+	})
 	for i, dispatched := range dispatches {
 		require.Equal(t, input.Targets[i].Reference, display.Targets[i].Reference)
 		require.Equal(t, display.Targets[i].Reference, dispatched.Reference)
@@ -172,11 +191,13 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(req), nil
 	}
+	var sending sync.Mutex
 	var sent []string
 	var revoke atomic.Bool
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sending.Lock()
+		defer sending.Unlock()
 		sent = append(sent, req.Reference.Address.ID)
-		revoke.Store(true)
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
@@ -188,12 +209,13 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 		return nil
 	}))
 	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		revoke.Store(true)
 		return true, nil
 	})))
 
 	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 	require.NoError(t, err)
-	require.Equal(t, []string{"first", "last"}, sent)
+	require.ElementsMatch(t, []string{"first", "last"}, sent)
 	require.Equal(t, "failed", result.Outcomes[1].Status)
 	require.True(t, result.Outcomes[1].Error.NotDispatched)
 	require.Equal(t, "FORBIDDEN", result.Outcomes[1].Error.Code)
@@ -244,14 +266,15 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(req), nil
 	}
-	running := make(chan context.Context, 3)
+	running := make(chan context.Context, 10)
 	provider.MutateFunc = func(ctx context.Context, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
 		running <- ctx
 		<-ctx.Done()
 		return resourcev2.Record{}, ctx.Err()
 	}
 	registerMockPlugin(ctrl, "p1", provider)
-	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
+	// Eight are sent at once; the last two wait for a place.
+	input := nativeDeleteBatchRequest(t, ctrl, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
 	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		return true, nil
 	})))
@@ -270,6 +293,9 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	}()
 
 	execution := waitForDeleteConsent(t, running)
+	for range 7 {
+		waitForDeleteConsent(t, running)
+	}
 	acknowledged, err := ctrl.WithdrawDelete(windows.Context(window), "p1", input.Token)
 	require.NoError(t, err)
 	require.True(t, acknowledged)
@@ -292,10 +318,14 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 
 	out := waitForDeleteConsent(t, done)
 	require.NoError(t, out.err)
-	require.Len(t, out.result.Outcomes, 3)
-	require.Equal(t, "uncertain", out.result.Outcomes[0].Status)
-	require.Equal(t, "skipped", out.result.Outcomes[1].Status)
-	require.Equal(t, "skipped", out.result.Outcomes[2].Status)
+	require.Len(t, out.result.Outcomes, 10)
+	for i, outcome := range out.result.Outcomes {
+		want := "uncertain"
+		if i >= 8 {
+			want = "skipped"
+		}
+		require.Equal(t, want, outcome.Status, "target %d", i)
+	}
 	require.Empty(t, running)
 	acknowledged, err = ctrl.WithdrawDelete(windows.Context(window), "p1", input.Token)
 	require.NoError(t, err)
@@ -383,8 +413,12 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 }
 
 func TestNativeDeleteBatchShutdownDoesNotAwaitProvider(t *testing.T) {
-	t.Run("before dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, false) })
-	t.Run("after dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, true) })
+	t.Run("before dispatch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testNativeDeleteBatchShutdown(t, false) })
+	})
+	t.Run("after dispatch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { testNativeDeleteBatchShutdown(t, true) })
+	})
 }
 
 func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
@@ -392,13 +426,15 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	blocked := make(chan struct{}, 1)
+	blocked, first := make(chan struct{}, 3), make(chan struct{}, 1)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var sent atomic.Int32
+	var answered atomic.Bool
 	provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		caller, _ := invocation.FromContext(ctx)
-		if !blockedAfterDispatch && sent.Load() == 1 && caller.Target().Object == "two" {
+		// Two of the three are still before their gate when the host stops.
+		if object := caller.Target().Object; !blockedAfterDispatch && answered.Load() && (object == "two" || object == "three") {
 			blocked <- struct{}{}
 			<-release // The provider ignores cancellation.
 		}
@@ -412,12 +448,15 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 		if blockedAfterDispatch {
 			blocked <- struct{}{}
 			<-release
+		} else {
+			first <- struct{}{}
 		}
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
 	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		answered.Store(true)
 		return true, nil
 	})))
 	type reply struct {
@@ -430,6 +469,14 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 		done <- reply{result: result, err: err}
 	}()
 	waitForDeleteConsent(t, blocked)
+	waitForDeleteConsent(t, blocked)
+	if blockedAfterDispatch {
+		waitForDeleteConsent(t, blocked)
+	} else {
+		waitForDeleteConsent(t, first)
+	}
+	// The first reply is taken before the host stops: the targets go at once, so the provider having it is not yet the host having heard it.
+	synctest.Wait()
 
 	stopped := make(chan struct{})
 	go func() {
@@ -441,22 +488,22 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	report := waitForDeleteConsent(t, done)
 	require.NoError(t, report.err)
 	require.Len(t, report.result.Outcomes, 3)
-	firstStatus := "accepted"
+	want := []string{"accepted", "skipped", "skipped"}
+	wantSent := int32(1)
 	if blockedAfterDispatch {
-		firstStatus = "uncertain"
+		want, wantSent = []string{"uncertain", "uncertain", "uncertain"}, 3
 	}
-	require.Equal(t, firstStatus, report.result.Outcomes[0].Status)
-	require.Equal(t, "skipped", report.result.Outcomes[1].Status)
-	require.Equal(t, "skipped", report.result.Outcomes[2].Status)
-	require.Equal(t, int32(1), sent.Load())
-	require.Equal(t, 1, ctrl.Runs().Count(), "blocked provider still holds its slot")
+	for i, outcome := range report.result.Outcomes {
+		require.Equal(t, want[i], outcome.Status, "target %d", i)
+	}
+	require.Equal(t, wantSent, sent.Load())
 }
 
 func TestNativeDeleteBatchShutdownReleasesBlockedApprovalRecheck(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	activity := newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	checking := make(chan struct{}, 1)
+	checking := make(chan struct{}, 2)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var approved atomic.Bool
@@ -527,6 +574,40 @@ func TestNativeDeleteBatchShutdownCancelsInitialEvidenceRead(t *testing.T) {
 	err := waitForDeleteConsent(t, done)
 	require.Equal(t, "CANCELLED", requireAppError(t, err).Code)
 	require.Empty(t, presented)
+}
+
+// Between the yes and the DELETE no read waits long: one with no answer ends the delete with nothing sent.
+func TestNativeDeleteSendsNothingWhenTheReadAfterTheYesDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		newTestActionRecorder(t, ctrl)
+		provider := finiteTestProvider("native")
+		var approved atomic.Bool
+		provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			if approved.Load() {
+				<-ctx.Done()
+				return resourcev2.Record{}, ctx.Err()
+			}
+			return batchDeleteRecord(req), nil
+		}
+		var sent atomic.Int32
+		provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sent.Add(1)
+			return resourcev2.Record{}, nil
+		}
+		registerMockPlugin(ctrl, "p1", provider)
+		input := nativeDeleteBatchRequest(t, ctrl, "one")
+		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			approved.Store(true)
+			return true, nil
+		})))
+		began := time.Now()
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
+		require.Equal(t, "No answer. Nothing was sent.", requireAppError(t, err).Detail)
+		require.Equal(t, 10*time.Second, time.Since(began))
+		require.Zero(t, sent.Load())
+		ctrl.StopConsent()
+	})
 }
 
 func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {

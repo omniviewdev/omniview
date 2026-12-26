@@ -166,6 +166,17 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visu
 	} else {
 		e.packs[plugin] = loaded
 	}
+	for _, held := range loaded {
+		if held.pack == nil {
+			continue
+		}
+		for i := range held.pack.Types {
+			e.bring(held.pack.Types[i].Target.Provider)
+		}
+		for i := range held.pack.Rules {
+			e.bring(held.pack.Rules[i].Target.Provider)
+		}
+	}
 	e.recompilePacks()
 	e.unlockAndWake()
 }
@@ -481,8 +492,9 @@ func (e *Engine) ObserveCatalog(plugin, connection string, catalog resourcev2.Ca
 		return
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.unlockAndWake()
 	e.catalogs[route] = catalog.Revision
+	e.bring(catalog.Provider)
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		info := e.knowType(catalog.Provider, descriptor.Type)

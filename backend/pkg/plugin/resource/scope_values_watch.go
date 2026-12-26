@@ -229,6 +229,17 @@ func (w *scopeValuesWatches) retireOwner(owner string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.retired[owner] = struct{}{}
+	w.closeOwnerLocked(owner)
+}
+
+// closeOwner ends the interests of an owner whose page is over: the next page of its window takes its own.
+func (w *scopeValuesWatches) closeOwner(owner string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closeOwnerLocked(owner)
+}
+
+func (w *scopeValuesWatches) closeOwnerLocked(owner string) {
 	for _, interest := range w.interests {
 		if interest.owner == owner {
 			w.releaseLocked(interest)

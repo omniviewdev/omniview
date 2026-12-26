@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -151,7 +153,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, "failed", records[0].Task.State)
 	require.Equal(t, "alpha_resource_action", records[0].Presentation.Title)
-	require.Empty(t, records[0].Presentation.Message)
+	require.Empty(t, records[0].Presentation.Details)
 	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: ""}, records[0].Actor, "a snapshot that no window of the host asked for shows the kind and no session label")
 	require.Equal(t, sdkactivity.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}, records[0].Source)
 	persisted, err := root.ReadFile("activity-history.json")
@@ -235,6 +237,131 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	require.Empty(t, history.ends)
 }
 
+// Nobody's answer is no failure of the work: a person's record keeps why it ended, and an agent's, which holds no detail, ends as a refusal.
+func TestAnExpiredQuestionIsNotRecordedAsAFailureOfTheWork(t *testing.T) {
+	service := newRecorderTestService(t)
+	_, agent, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"})
+	require.NoError(t, err)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err = invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	person, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+	require.NoError(t, err)
+
+	recordPredispatchFailure(ctx, agent, consentRefusal(confirmationTimedOut))
+	recordPredispatchFailure(ctx, person, consentRefusal(confirmationTimedOut))
+	records := map[string]hostactivity.Record{}
+	for _, record := range service.Snapshot().Records {
+		records[record.ID] = record
+	}
+	require.Equal(t, "denied", records[agent.ID()].Task.State)
+	require.True(t, records[person.ID()].Unanswered)
+}
+
+// A window is told that a run waits for its answer while the question is open.
+func TestAnOpenQuestionIsSaidByTheRecordOfItsRun(t *testing.T) {
+	service := newRecorderTestService(t)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	person, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+	require.NoError(t, err)
+	agentCtx, agent, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"})
+	require.NoError(t, err)
+
+	asking := func(id string) bool {
+		for _, record := range service.Snapshot().Records {
+			if record.ID == id {
+				return record.Asking
+			}
+		}
+		return false
+	}
+	for id, question := range map[string]context.Context{person.ID(): askingAbout(ctx, person), agent.ID(): agentCtx} {
+		approver := heldApprover{asked: make(chan struct{})}
+		waiting, stop := context.WithCancel(question)
+		answered := make(chan struct{})
+		require.False(t, asking(id))
+		go func() {
+			defer close(answered)
+			NewBroker(approver).Ask(waiting, access.Confirmation{Kind: string(invocation.KindWindow)})
+		}()
+		<-approver.asked
+		require.True(t, asking(id))
+		stop()
+		<-answered
+		require.False(t, asking(id), "after the answer")
+	}
+}
+
+// askedRecording counts how often its run was said to ask.
+type askedRecording struct {
+	Recording
+	asked int
+}
+
+func (r *askedRecording) setAsking(string) { r.asked++ }
+
+// A run asks from its place in the line on, and one whose question was held back never does.
+func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
+	service := newRecorderTestService(t)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	begin := func() Recording {
+		run, beginErr := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+		require.NoError(t, beginErr)
+		return run
+	}
+	first, second := begin(), begin()
+	asking := func() []string {
+		var ids []string
+		for _, record := range service.Snapshot().Records {
+			if record.Asking {
+				ids = append(ids, record.ID)
+			}
+		}
+		return ids
+	}
+	put, answer := make(chan struct{}), make(chan bool)
+	broker := NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		put <- struct{}{}
+		return <-answer, nil
+	}))
+	reasons := make(chan string, 1)
+	ask := func(question context.Context) {
+		_, reason := broker.Ask(question, access.Confirmation{Kind: string(invocation.KindWindow)})
+		reasons <- reason
+	}
+
+	go ask(askingAbout(ctx, first))
+	<-put
+	require.Equal(t, []string{first.ID()}, asking())
+	go ask(askingAbout(ctx, second))
+	require.Eventually(t, func() bool { return len(broker.person.admitted) == 2 }, time.Minute, time.Millisecond)
+	require.ElementsMatch(t, []string{first.ID(), second.ID()}, asking(), "the second asks from its place in the line")
+	answer <- true
+	require.Equal(t, confirmationApproved, <-reasons)
+	<-put
+	require.Equal(t, []string{second.ID()}, asking(), "its turn came")
+	answer <- true
+	require.Equal(t, confirmationApproved, <-reasons)
+	require.Empty(t, asking())
+
+	hub := new(Hub)
+	hub.registry = new(Registry)
+	hub.registry.now = time.Now
+	held := &pageAsk{hub: hub}
+	hub.pageDeclines.remember(held.same, time.Now(), nil)
+	third := new(askedRecording)
+	ask(context.WithValue(askingAbout(ctx, third), pageAskKey{}, held))
+	require.Equal(t, confirmationPaused, <-reasons)
+	require.Zero(t, third.asked, "nobody was asked about it")
+}
+
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	service := newRecorderTestService(t)
 	presentation := recorderTestPresentation("alpha")
@@ -253,3 +380,45 @@ func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	require.Equal(t, presentation, records[0].Presentation)
 	require.Equal(t, &hostactivity.Actor{Kind: "you", SessionLabel: ""}, records[0].Actor)
 }
+
+// A run that ends without having been done says why in its activity.
+func TestAgentActivitySaysWhyARunEndedUndone(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	service := usePipelineGuardRecorder(t, hub)
+	_, run, err := NewAgentRecorder(service, newTestRunHistory()).Begin(invocation.NewScope(invocation.KindAgent).Context(ctx), access.Confirmation{
+		PluginID: pipelineGuardPlugin, ConnectionID: "north",
+		SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: "custom"},
+	})
+	require.NoError(t, err)
+
+	run.Explain("North now points at another cluster.")
+	require.NoError(t, run.Finish(sdkaction.OutcomeCancelled))
+
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, "North now points at another cluster.", records[0].Presentation.Details)
+}
+
+// The window that a person starts a run in is kept for its notice: another window waits for it.
+func TestARunOfAPersonKeepsTheWindowItWasStartedIn(t *testing.T) {
+	service := newRecorderTestService(t)
+	started := invocation.NewScope(invocation.KindWindow)
+	ctx, err := invocation.NewBoundary(nil).Admit(started.Context(t.Context()), "resource.Action", invocation.Target{Provider: "alpha"})
+	require.NoError(t, err)
+	presentation := recorderTestPresentation("alpha")
+	recorder := NewRecorder(service, nil, nil)
+	for name, begun := range map[string]context.Context{"later": ctx, "mine": t.Context()} {
+		recording, beginErr := recorder.Begin(begun, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+		require.NoError(t, beginErr)
+		id := recording.Current().ID
+		_, err = service.FinishOwnedTask(nativeActionOwnerPrefix+"alpha", sdkactivity.FinishTaskRequest{ID: id, State: "failed"})
+		require.NoError(t, err)
+		frontend := &hostactivity.FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
+		turns, turnErr := frontend.TakeNotices(context.WithValue(t.Context(), application.WindowKey, noticeWindow{}), []string{id}, false, true, true)
+		require.NoError(t, turnErr)
+		require.Equal(t, name == "mine", len(turns.Mine) == 1, name)
+	}
+}
+
+type noticeWindow struct{ application.Window }

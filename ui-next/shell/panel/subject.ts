@@ -9,7 +9,7 @@ import type { ModifierEvent } from '../core/tabs';
 export type Subject =
   | { readonly kind: 'plugin'; readonly plugin: string }
   | { readonly kind: 'connection'; readonly plugin: string; readonly connection: string }
-  | { readonly kind: 'host'; readonly page: string }
+  | { readonly kind: 'host'; readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined }
   | {
     readonly kind: 'resource';
     readonly plugin: string;

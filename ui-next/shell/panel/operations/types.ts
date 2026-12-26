@@ -1,4 +1,6 @@
-import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
+import type { RunAnswer } from '../../activity/run/types';
+import type { MutedPlugins, Unseen } from '../../activity/unseen';
+import type { ActivityFeed, ActivityRecordLike, ActivitySeverity, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
@@ -12,26 +14,52 @@ export type OperationState = TaskState;
  * What the producer said of how far the work is (S122: "the record's own: '6 of 14 files', steps '2 of 5', a 4 px bar is only its picture, never a derived percentage"): its words, and the part of the 4 px bar that is done.
  * `fraction` is 0 to 1; it is `undefined` when the numbers do not say a part of a whole (a whole of zero, a count that is not a number), and the text is then still what the producer said.
  */
-export type ProgressFace = { readonly text: string; readonly fraction: number | undefined };
+export type ProgressFace = { readonly text: string; readonly fraction: number | undefined; /** What the producer calls the step it is at. */ readonly step?: string };
 
 export type BatchParent = {
   readonly kind: 'parent';
   readonly total: number;
   readonly observed: number;
   readonly states: Readonly<Record<OperationState | 'skipped', number>>;
+  /** How many of its members are stalled, where any is. The batch does not wait for them. */
+  readonly stalled?: number;
 };
 
 export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
-  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
-  /** The one object the work is on, by its id and where it is, for work on one object: an action's title alone does not say of what. */
-  readonly resource?: string;
-  /** The id of that object, for a place with no room for where it is. */
+  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean; /** It went on after its batch had ended, so it is an operation of its own. */ readonly outlived?: boolean };
+  /** The id of the one object the work is on: an action's title alone does not say of what. */
   readonly object?: string;
+  /** Where that object is within its connection: the values of its scope, without what each is called. */
+  readonly scope?: string;
+  /** Nobody answered the question before the run in time, so it never began. Its state is `denied`. */
+  readonly unanswered?: boolean;
+  /** The person who started it said no to its question. */
+  readonly declined?: boolean;
+  /** A run of an action that a page or a menu offered, on one object or on many: what started it is gone by the time it ends. */
+  readonly ofAction?: boolean;
+  /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
+  readonly note?: string;
+  /** A person stopped following it, and its work goes on. */
+  readonly unfollowed?: boolean;
+  /** A stop ends only the following of its work, which goes on. */
+  readonly leavesWork?: boolean;
+  /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
+  readonly told?: { readonly severity: ActivitySeverity; readonly times: number; /** Nobody has seen it, whether or not that counts. */ readonly isNew: boolean; /** What it may share a line with (`foldsOf`): whoever told it, how bad it is, and by which way, for what a page says proves nothing. */ readonly pile?: string };
+  /** It stands for so many messages of one kind, and says the newest. */
+  readonly pile?: { readonly count: number; readonly isOpen: boolean };
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
+  /** The connection of the work, when the window knows it. */
+  readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
+  /** Its question is open: a person has to answer before it begins. */
+  readonly asks?: boolean;
+  /** Its question is the one on the screen: the others that ask wait for their turn. */
+  readonly front?: boolean;
+  /** Its producer says how it stands (`Operations.readRun`): the phase it is in, and what is wrong in it. */
+  readonly run?: ActivityRecordLike['run'];
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;
@@ -39,14 +67,16 @@ export type Operation = {
   readonly state: OperationState;
   /** `starting`, `running` or `paused`: the work has not finished. */
   readonly active: boolean;
-  /** Only for work that has not finished; `undefined` for none, for work that cannot be measured (`indeterminate`) and for a task that finished. */
+  /** How far the work is, or was when it ended before its end; `undefined` for none, for work that cannot be measured (`indeterminate`) and for a task that succeeded. */
   readonly progress: ProgressFace | undefined;
   /** Who started it: the plugin as a person reads it (its name when the window knows it), or the host's own work (`{ id: HOST_SOURCE, name: 'Omniview' }`). */
-  readonly source: { readonly id: string; readonly name: string };
+  readonly source: { readonly id: string; readonly name: string; /** It is the app's own, by the word of the host and not by an id. */ readonly isHost?: true };
   /** The connection's name, when the record names one the window knows. */
   readonly target: string | undefined;
   /** When the host first had the record (`Date.parse(createdAt)`). */
   readonly startedAt: number;
+  /** When its question was answered, which its work began with; absent for a run that asked nothing, or where the host does not know it any more. */
+  readonly answeredAt?: number | undefined;
   /** When it ended; `undefined` while it is active, and for a record that does not say. */
   readonly endedAt: number | undefined;
   /** Nothing is left to do about how it ended: a person cleared it, or a later run of the same work on the same object succeeded. */
@@ -55,9 +85,9 @@ export type Operation = {
    * What Cancel may say (S84: only when the producer says `cancellation: available`, never over-promising): `available` for a task that has not finished and says so, with no request pending; `requested` while
    * a request is pending (the host's own, `requested` or `acknowledged`, or ours that is still in flight); else `none`.
    */
-  readonly cancel: 'none' | 'available' | 'requested';
+  readonly cancel: 'none' | 'available' | /** A window of the host's asks whether to stop it. */ 'asking' | 'requested';
   /**
-   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for a denial or unknown outcome, and either one
+   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for an unknown outcome, and either one
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.
    */
   readonly unread: 'error' | 'warning' | undefined;
@@ -65,14 +95,21 @@ export type Operation = {
   readonly subject: Subject | undefined;
   /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
+  /** The text it came in, where `message` says it in other words. */
+  readonly raw?: string | undefined;
 };
 
 export type OperationsSnapshot = {
   /** Active work first, each group newest first. */
   readonly rows: readonly Operation[];
+  /** What was told, the newest first. Whoever counts runs does not count these. */
+  readonly messages: readonly Operation[];
   /** How many operations have not finished. Children of a listed batch do not count again. */
   readonly active: number;
-  readonly unread: { readonly ids: readonly string[]; readonly errors: number; readonly warnings: number };
+  /** `ids` is every record that is not marked read; the numbers are what counts (`unseenOf`). */
+  readonly unread: Unseen & { readonly ids: readonly string[] };
+  /** The plugins that are not heard. */
+  readonly muted: ReadonlySet<string>;
   /** S114: a dot while a failure (else a warning) is unread, never a count: the running work is counted by the status bar. */
   readonly badge: ToolBadge | undefined;
   /**
@@ -105,12 +142,19 @@ export type OperationRetry = {
   readonly run: (record: ActivityRecordLike, retryCurrent: () => boolean, watchActivity: ActivityFeed['subscribe']) => Promise<boolean>;
 };
 
+/** The question that is open while another one was asked for: the operation it is of and the way to it, where it is of one. */
+export type AnotherQuestion = { readonly title: string; readonly answer: () => void } | { readonly title?: undefined; readonly answer?: undefined };
+
 export type OperationsDeps = {
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
+  /** Absent: none is muted. */
+  readonly muted?: MutedPlugins | undefined;
   readonly retry?: OperationRetry | undefined;
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;
+  /** Told when the question of an operation that still waits could not be brought to the front. */
+  readonly unanswerable?: ((title: string, another?: AnotherQuestion) => void) | undefined;
 };
 
 export type Operations = {
@@ -121,8 +165,12 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
+  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: a window of the host's asks it, and nothing is drawn here. Never rejects. */
+  readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;
+  /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */
+  readonly answer: (id: string) => Promise<void>;
   /** Opens a fresh launch for the specified attempt, only while it remains the latest eligible attempt. */
   readonly retry: (id: string, attemptId: string) => Promise<void>;
   /** Marks records read, each one on its own. Never rejects: a failure is logged and the row stays unread. */
@@ -131,4 +179,8 @@ export type Operations = {
   readonly clear: (ids: readonly string[]) => Promise<readonly string[]>;
   /** Takes `clear` back, in the same way. */
   readonly restore: (ids: readonly string[]) => Promise<readonly string[]>;
+  /** How a run stands now. Never rejects: a failure is logged, and answers `undefined`. */
+  readonly readRun: (id: string) => Promise<RunAnswer | undefined>;
+  /** Whether the window has a page that shows a resource. */
+  readonly shows: NonNullable<SourceResolver['shows']>;
 };

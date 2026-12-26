@@ -546,7 +546,7 @@ describe('the providers of the plugins, through the window', () => {
         },
       }),
     };
-    const networker: PortForwardNetwork = { start: vi.fn(async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })), stop: vi.fn(async () => Promise.resolve(undefined)), onClosed: () => () => undefined };
+    const networker: PortForwardNetwork = { start: vi.fn(async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })), stop: vi.fn(async () => Promise.resolve(undefined)), ends: { list: async () => [], onEnded: () => () => undefined, onReconnect: () => () => undefined }, onClosed: () => () => undefined };
     const { user } = open(source([entry]), { networker, link: { plugin: 'acme', page: 'widgets', connection: 'north', params: {} }, session: undefined });
     await waitFor(() => {
       expect(seen.at(-1)?.panel).toBeDefined();
@@ -670,6 +670,23 @@ describe('the keywords of a plugin\'s sidebar, through the window', () => {
 
 // The connection a row says (C1f), through the real window: the host hands the palette the frames its pages published, so a page whose lane names the connection `north` makes the palette say `north` for a route that carries the key.
 describe('the connection a row says, through the window', () => {
+  it('finds the operations of the window while the search is narrowed to a connection', async () => {
+    const user = userEvent.setup();
+    const named = (context: ContextV1) => {
+      const view = answering([], 'Gadgets')(context);
+      return { ...view, frame: { ...view.frame, scope: [{ label: 'Connection', icon: 'server' as const, text: 'north' }] } };
+    };
+
+    const list: PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named) } }) }];
+    const source = { getSnapshot: () => list, subscribe: () => () => undefined };
+    render(<PluginHost plugins={source} inventory="ready" link={{ plugin: 'acme', page: 'widgets', connection: 'north-57a082bd74', params: {} }} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(list)} />);
+    await within(await screen.findByRole('group', { name: 'Acme scope' })).findByText('north');
+    await user.click(screen.getByRole('button', { name: /^Search/ }));
+    expect(within(screen.getByRole('dialog')).getByText('north')).toBeInTheDocument();
+    await user.keyboard('operations');
+    expect(await screen.findByRole('option', { name: /Operations/ })).toBeInTheDocument();
+  });
+
   it('says the name the page\'s lane gives, in its chips and its rows, and the key the route carries is in nothing the palette draws', async () => {
     const key = 'north-57a082bd74';
     const named = (context: ContextV1) => {

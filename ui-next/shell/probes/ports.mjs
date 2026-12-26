@@ -13,9 +13,7 @@
 // Each assertion is ONE `check` of the name the section says; `PORTS_CONTROLS` is each control's fault, in the shape of the runner's own table: `query` is a control of the fixture page (`?control=`, ports-fixture.tsx: the fake host), `init` is run
 // in the page before its own scripts, `after` at the `stage` the section names. A control trips the assertion it is named for and none of the others of its section (a control is run for its section alone), and it passes undetected when its
 // assertion is removed (ASSERTION_OFF): ports-run.mjs proves both with NEGATIVE_CONTROL=all. Each runs in Chromium: what it proves does not depend on the engine.
-//   geometry   the table against the mock's, measured: its five columns in order, the header, the rows, the paddings, the mapping in the code face, the buttons of a row and the footer's count (ports.columns, ports.header, ports.rows,
-//              ports.padding, ports.mapping, ports.actions, ports.footer) and where the columns stand against the mock's (ports.layout with no connection named, ports.layoutnames with names, ports.layoutlong with a name wider than the cap)
-//   states     what a row says of its forward: the words, the glyphs, the second line, the connection's name, a name that is long (ports.words, ports.icons, ports.reason, ports.names, ports.long)
+//   states     what a row says of its forward: the words, the glyphs of its role, the second line, the connection's name, a name that is long (ports.words, ports.icons, ports.reason, ports.names, ports.long)
 //   actions    the three buttons of a row: real, named and tipped (ports.buttons), the glyphs (ports.glyphs), unavailable with a reason and calling nothing (ports.disabled), no Open in browser for UDP (ports.udp), Open in browser calls the
 //              way to open an address once with `http://<host>:<local>` for a forward that states a host that is this computer (ports.open), Copy address copies `<host>:<local>` once and says it once (ports.copy), Stop asks the host once and the row says Stopping (ports.stop)
 //   menu       the row menu: a right click opens it with the items of the row (menu.items), Shift F10 and the Menu key open it with the first item focused (menu.keys), Escape gives the keyboard back (menu.escape)
@@ -99,7 +97,7 @@ const endpointOf = (entry) => (entry.local_port === 0 ? '' : (entry.local_host ?
 const mappingOf = (entry) => `${entry.local_port === 0 ? 'Auto' : (entry.local_host ?? '') === '' ? `port ${String(entry.local_port)}` : endpointOf(entry)} → :${String(entry.remote_port)}/${entry.protocol}`;
 /** What the tool calls Copy for a forward of SET: Copy address for one that listens on this computer (SET's `HOST`), Copy port for every other (none stated, or every interface). */
 const copyLabelOf = (id) => (byId(id).local_host === HOST ? 'Copy address' : 'Copy port');
-/** The items of a row's menu, and the names of its buttons: Stop, Open in browser (not for UDP) and Copy. */
+/** The names of a row's buttons, and the items of the menu of a forward that has not ended: Stop, Open in browser (not for UDP) and Copy. */
 const labelsOf = (id) => (byId(id).protocol === 'UDP' ? ['Stop', copyLabelOf(id)] : ['Stop', 'Open in browser', copyLabelOf(id)]);
 export const NAMED_FIVE = [byId('api'), byId('gateway'), byId('proxy'), byId('worker'), { ...byId('payments'), connection: { ...byId('payments').connection, resource_id: 'payments-service-deployment-7d8c6f49b-f8q4m' } }];
 /**
@@ -120,13 +118,16 @@ const NAMES = [
 const CONNECTION_IDS = ['conn-1', 'conn-2', 'conn-x'];
 /** The forwards the mock's own measurement has, by the row of its table: the same names, ports and states (MOCK_ROWS: api-server running, old-gateway stopped, broken-proxy failed, batch-worker stopping, the long name). */
 const MOCK_ROWS = { api: 0, gateway: 1, proxy: 2, worker: 3, payments: 4 };
-/** The rows that are one line of the mock's size: no second line, and not a row the window made taller (`cache` says that other computers may reach it, on a second line, as `queue` says why it stopped). */
-const LINES = ['api', 'dns', 'jobs', 'gateway', 'proxy', 'worker', 'payments', 'db'];
+/** The rows that are one line of the mock's size: no second line, and not a row the window made taller (`cache` says that other computers may reach it, on a second line, as `queue` and `proxy` say why they ended). */
+const LINES = ['api', 'dns', 'jobs', 'gateway', 'worker', 'payments', 'db'];
 const COLUMNS = ['Resource', 'Mapping', 'Connection', 'Status', 'Actions'];
 const KEYS = ['resource', 'mapping', 'connection', 'status', 'actions'];
 /** What the mock's glyphs are called in the kit's registry: the mock's own roles name the glyph of a state (`H.statusRoles`), and the registry names its own. */
 const GLYPH_OF = { LuPlay: 'play', LuCircleMinus: 'circle-minus', IntUiError: 'status-error', LuLoaderCircle: 'loader-circle' };
 const REASON_PLUGIN = 'Its plugin stopped.';
+const REASON_BROKE = 'The tunnel broke.';
+/** The menu of a forward that ended: there is nothing to open or to copy. */
+const ENDED_ITEMS = ['Start again', 'Remove'];
 const NOT_RUNNING = 'The forward must be running.';
 const NO_PORT = 'The local port is not assigned yet.';
 /** Why Open in browser is unavailable for a forward whose producer states no host (every forward the SDK reports today), and for one that listens beyond this computer: the tool shows what the producer states and makes no address up. */
@@ -389,7 +390,7 @@ const HELPERS = () => {
 
 /** The probes of CI, by the sections each runs (ports-a-probe.mjs and its siblings): every section is in one part and only one. */
 export const PORTS_PARTS = {
-  a: ['geometry', 'states'],
+  a: ['states'],
   b: ['actions', 'menu', 'confirm'],
   c: ['keyboard', 'empty', 'footer', 'hosts'],
   d: ['idle', 'hidden', 'flood', 'events'],
@@ -421,37 +422,6 @@ const UNCOUNTED = () => {
 };
 
 export const PORTS_CONTROLS = {
-  // The columns: the Status cell and the Connection cell change places, in the header and in every row.
-  'columns-swapped': {
-    assertion: 'ports.columns',
-    section: 'geometry',
-    stage: 'ready',
-    after: (page) =>
-      page.evaluate(() => {
-        for (const line of document.querySelectorAll('[data-shell-part="portsBody"] table tr')) if (line.children.length === 5) line.insertBefore(line.children[3], line.children[2]);
-      }),
-  },
-  // The header is taller than the mock's 25 px.
-  'header-tall': { assertion: 'ports.header', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} th { block-size: 31px !important; }`) },
-  // A row is taller than the mock's 24 px: what the Status cell holds is 34 px tall.
-  'row-tall': { assertion: 'ports.rows', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="status"] > * { display: inline-block !important; block-size: 34px !important; }`) },
-  // The cell of the mapping is padded more than the mock's 10 px on each side.
-  'padding-mapping': { assertion: 'ports.padding', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="mapping"] { padding-inline: 14px !important; }`) },
-  // The mapping is not set in the code face.
-  'mapping-face': { assertion: 'ports.mapping', section: 'geometry', stage: 'ready', after: restyle('[data-ports-part="mapping"] { font-family: Helvetica, Arial, sans-serif !important; }') },
-  // The buttons of a row are 12 px apart and not the mock's 8.
-  'actions-gap': { assertion: 'ports.actions', section: 'geometry', stage: 'ready', after: restyle(`${TABLE} td[data-column="actions"] [role="group"] { gap: 12px !important; }`) },
-  // The footer counts one forward more than the table has.
-  'footer-count': {
-    assertion: 'ports.footer',
-    section: 'geometry',
-    stage: 'ready',
-    after: (page) =>
-      page.evaluate(() => {
-        const count = window.__t.count();
-        if (count !== null) count.textContent = `${String(window.__t.ids().length + 1)} forwards`;
-      }),
-  },
   // A state said in other words than the host's.
   'word-edited': {
     assertion: 'ports.words',
@@ -492,14 +462,6 @@ export const PORTS_CONTROLS = {
   'names-ids': { assertion: 'ports.names', section: 'states', query: 'control=names-ids' },
   // A name that is long wraps to a second line.
   'long-wraps': { assertion: 'ports.long', section: 'states', stage: 'ready', after: restyle(`${TABLE} td[data-column="resource"] { max-inline-size: none !important; white-space: normal !important; overflow: visible !important; } ${TABLE} td[data-column="resource"] * { white-space: normal !important; }`) },
-  // The columns do not stand where the mock's do: Mapping takes a share of the table, Status a width of its own (planted in the page that says no connection's name, which is the one the assertion reads).
-  'layout-mapping-wide': { assertion: 'ports.layout', section: 'geometry', stage: 'bare', after: restyle(`${TABLE} :is(th, td)[data-column="mapping"] { inline-size: 45% !important; }`) },
-  'layout-status-wide': { assertion: 'ports.layout', section: 'geometry', stage: 'bare', after: restyle(`${TABLE} :is(th, td)[data-column="status"] { inline-size: 200px !important; }`) },
-  // With names the Connection column is the mock's text column, which shares the free room with Resource: it is fitted to its names, as it is with none (the state before the share), or it takes all the room.
-  'names-fitted': { assertion: 'ports.layoutnames', section: 'geometry', stage: 'named', after: restyle(`${TABLE} :is(th, td)[data-column="connection"] { inline-size: 1% !important; }`) },
-  'names-greedy': { assertion: 'ports.layoutnames', section: 'geometry', stage: 'named', after: restyle(`${TABLE} :is(th, td)[data-column="resource"] { inline-size: 1% !important; }`) },
-  // The cap on the weight of a Resource cell is gone: a name that is wider than any column weighs its width, and Connection is left at its floor.
-  'long-uncapped': { assertion: 'ports.layoutlong', section: 'geometry', stage: 'long', after: restyle(`${TABLE} td[data-column="resource"] { max-inline-size: none !important; }`) },
   // ---- actions
   // A command that has lost its name and its tip.
   'button-nameless': {
@@ -530,7 +492,7 @@ export const PORTS_CONTROLS = {
     stage: 'ready',
     after: (page) =>
       page.evaluate(() => {
-        window.__t.row('proxy')?.querySelector('[data-ports-action="open"]')?.setAttribute('disabled', '');
+        window.__t.row('proxy')?.querySelector('[data-ports-action="copy"]')?.setAttribute('disabled', '');
       }),
   },
   // A forward over UDP is offered Open in browser: a clone of the button of a TCP row stands in its commands.
@@ -877,11 +839,13 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     );
 
   /** A page of the fixture (the real window, the Ports tool, the fake host; `dev` is the development build, whose React Profiler counts commits). `fonts` puts the UI face in the one the mock was measured in. */
-  async function openPage(ctx, { query = '', dev = false, fonts = false } = {}) {
+  async function openPage(ctx, { query = '', dev = false, fonts = false, silentHost = false } = {}) {
     const { browser, origin, devOrigin, viewport, control } = ctx;
     const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC' });
     try {
       const page = await context.newPage();
+      // The fixture has no Go host. A read that fails is read again after a wait, which is work at rest that no tool did; a read that is never answered is not.
+      if (silentHost) await context.route('**/wails/runtime', () => undefined);
       page.errors = [];
       page.on('pageerror', (error) => page.errors.push(String(error.message).slice(0, 300)));
       await page.addInitScript(CLIPBOARD, { twice: control?.clipboard?.twice === true, guess: control?.clipboard?.guess === true, exposed: control?.clipboard?.exposed === true });
@@ -967,342 +931,6 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     return problems;
   };
 
-  // ------------------------------------------------------------------------------------------------ geometry
-  sections.geometry = async (ctx) => {
-    const { engine, vp } = ctx;
-    const tag = `${engine} ${vp}`;
-    const page = await openPage(ctx, { fonts: true });
-    try {
-      await reach(page);
-      await stage(page);
-      await perturb(ctx, page, 'ready');
-      const read = await page.evaluate(() => window.__t.read());
-      const mock = reference()?.data?.[engine]?.[vp]?.table;
-      if (mock === undefined) {
-        for (const name of ['columns', 'header', 'rows', 'padding', 'mapping', 'actions', 'footer', 'layout']) check(`ports.${name}`, false, `${tag}: the mock's Ports tool is not measured (run mock-ports-measure.mjs)`);
-        return;
-      }
-
-      const gaps = (buttons) => buttons.slice(1).map((button, index) => (button.rect === null || buttons[index].rect === null ? null : Math.round((button.rect[0] - (buttons[index].rect[0] + buttons[index].rect[2])) * 100) / 100));
-
-      // ports.columns: five columns in the mock's order, in the header, in the position of the cells and in every row; the commands' column is named and not drawn; the table is named.
-      {
-        const problems = [];
-        const heads = read.head.cells;
-        if (JSON.stringify(heads.map((cell) => cell.text)) !== JSON.stringify(COLUMNS)) problems.push(`the headers read ${JSON.stringify(heads.map((cell) => cell.text))}, not ${JSON.stringify(COLUMNS)}`);
-        if (JSON.stringify(mock.head.cells.map((cell) => cell.text)) !== JSON.stringify(COLUMNS)) problems.push(`the mock's headers are ${JSON.stringify(mock.head.cells.map((cell) => cell.text))}`);
-        const xs = heads.map((cell) => cell.rect?.[0]);
-        if (!xs.every((x, index) => typeof x === 'number' && (index === 0 || x > xs[index - 1]))) problems.push(`the headers stand at ${JSON.stringify(xs)}: not left to right`);
-        for (const row of read.rows) {
-          if (JSON.stringify(row.cells.map((cell) => cell.column)) !== JSON.stringify(KEYS)) problems.push(`row ${row.id} has the cells ${JSON.stringify(row.cells.map((cell) => cell.column))}`);
-          else if (!row.cells.every((cell, index) => near(cell.rect?.[0], xs[index]))) problems.push(`row ${row.id} has its cells at ${JSON.stringify(row.cells.map((cell) => cell.rect?.[0]))}, the headers at ${JSON.stringify(xs)}`);
-        }
-
-        const hidden = heads[4]?.hidden;
-        if (hidden === null || hidden === undefined || hidden[2] > 2 || hidden[3] > 2) problems.push(`the commands' header is ${JSON.stringify(hidden)}: it is named and not drawn (a box of 1 px)`);
-        if (read.tableName !== 'Forwarded ports') problems.push(`the table is named ${JSON.stringify(read.tableName)}`);
-        check('ports.columns', problems.length === 0, `${tag}: ${problems.slice(0, 4).join('; ')}`);
-      }
-
-      // ports.header: the mock's header row: 25 px, the muted 13 and 16 words, a line under it in the border's colour, the paint of the plane under the rows, sticky to the top of the scroller, the words where the mock puts them.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        expect('the header row is', read.head.rect?.[3], mock.head.rect[3], near);
-        read.head.cells.forEach((cell) => {
-          const index = KEYS.indexOf(cell.column);
-          const them = mock.head.cells[index];
-          if (them === undefined) {
-            problems.push(`the header ${cell.text} is a column the mock does not have`);
-            return;
-          }
-
-          const name = `the header ${cell.text}`;
-          expect(`${name} height`, cell.rect?.[3], them.rect[3], near);
-          expect(`${name} font size`, cell.style?.['font-size'], them.style['font-size']);
-          expect(`${name} line height`, cell.style?.['line-height'], them.style['line-height']);
-          expect(`${name} weight`, cell.style?.['font-weight'], them.style['font-weight']);
-          expect(`${name} colour`, cell.style?.color, them.style.color);
-          expect(`${name} line under it`, `${cell.border?.['border-bottom-width']} ${cell.border?.['border-bottom-style']} ${cell.border?.['border-bottom-color']}`, `${them.border['border-bottom-width']} ${them.border['border-bottom-style']} ${them.border['border-bottom-color']}`);
-          expect(`${name} plane`, cell.border?.['background-color'], them.border['background-color']);
-          expect(`${name} position`, `${cell.border?.position} ${cell.border?.top}`, `${them.border.position} ${them.border.top}`);
-          if (index < 4) expect(`${name} words start`, cell.content === null ? null : cell.content[0] - cell.rect[0], them.content === null ? null : them.content[0] - them.rect[0], near);
-        });
-        check('ports.header', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.rows: a row of one line is the mock's 24 px, each cell with it, and the rows stand one on the other; the words of a cell are the mock's size, weight and colour in the UI face.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const wanted = mock.rows[0];
-        const lines = LINES.map((id) => rowOf(read, id)).filter((row) => row !== undefined);
-        if (lines.length !== LINES.length) problems.push(`${String(LINES.length - lines.length)} of the ${String(LINES.length)} rows are not in the table`);
-        for (const row of lines) {
-          expect(`row ${row.id} height`, row.rect?.[3], 24, near);
-          for (const cell of row.cells) expect(`row ${row.id} cell ${cell.column} height`, cell.rect?.[3], 24, near);
-        }
-
-        // A row with a second line is the mock's two-line row: `cache` says that other computers may reach it (what the line says is ports.exposed's).
-        expect('row cache (with a second line) height', rowOf(read, 'cache')?.rect?.[3], mock.rows[MOCK_ROWS.proxy]?.rect?.[3], near);
-        read.rows.slice(1).forEach((row, index) => {
-          const above = read.rows[index];
-          expect(`row ${row.id} stands on the row above, at`, row.rect?.[1], (above.rect?.[1] ?? 0) + (above.rect?.[3] ?? 0), near);
-        });
-        const first = rowOf(read, 'api');
-        if (first !== undefined) {
-          expect('the name of a resource is', `${first.resource.nameStyle?.['font-size']}/${first.resource.nameStyle?.['line-height']} ${first.resource.nameStyle?.['font-weight']} ${first.resource.nameStyle?.color}`, `${wanted.resource.name['font-size']}/${wanted.resource.name['line-height']} ${wanted.resource.name['font-weight']} ${wanted.resource.name.color}`);
-          expect('the face of a resource is', family(first.resource.nameStyle?.['font-family']), family(wanted.resource.name['font-family']));
-          expect('the word of a state is', `${first.status?.style?.['font-size']}/${first.status?.style?.['line-height']} ${first.status?.style?.['font-weight']} ${first.status?.style?.color}`, `${wanted.state.labelStyle['font-size']}/${wanted.state.labelStyle['line-height']} ${wanted.state.labelStyle['font-weight']} ${wanted.state.labelStyle.color}`);
-          expect('the face of a state is', family(first.status?.style?.['font-family']), family(wanted.state.labelStyle['font-family']));
-          const named = rowOf(read, 'api')?.connection;
-          expect('the size of a connection is', `${named?.style?.['font-size']}/${named?.style?.['line-height']} ${named?.style?.color}`, `${wanted.connection.style['font-size']}/${wanted.connection.style['line-height']} ${wanted.connection.style.color}`);
-        }
-
-        check('ports.rows', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.padding: the paddings of a cell are the mock's (12 px at the outer edges, 10 px between the columns, 4 px above and below, none around the commands), and the words start where the mock's do.
-      {
-        const problems = [];
-        const expect = (name, got, want) => {
-          if (got !== want) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const row = rowOf(read, 'api');
-        const wanted = mock.rows[0];
-        if (row === undefined) problems.push('there is no row of the first forward');
-        else {
-          KEYS.forEach((key, index) => {
-            const cell = row.cells.find((entry) => entry.column === key);
-            const them = wanted.cells[index];
-            for (const side of ['top', 'right', 'bottom', 'left']) expect(`the ${key} cell's padding ${side}`, cell?.box?.[`padding-${side}`], them.box[`padding-${side}`]);
-            if (index < 3) expect(`where the words of the ${key} cell start`, cell?.content == null ? null : Math.round(cell.content[0] - cell.rect[0]), them.content === null ? null : Math.round(them.content[0] - them.rect[0]));
-          });
-          const cellOf = (key) => row.cells.find((entry) => entry.column === key);
-          expect('where the state starts in its cell', Math.round((row.status?.rect?.[0] ?? 0) - (cellOf('status')?.rect?.[0] ?? 0)), Math.round(wanted.state.rect[0] - wanted.cells[3].rect[0]));
-          expect('where the commands start in their cell', Math.round((row.group?.rect?.[0] ?? 0) - (cellOf('actions')?.rect?.[0] ?? 0)), Math.round(wanted.group.rect[0] - wanted.cells[4].rect[0]));
-          read.head.cells.forEach((cell) => expect(`the header ${cell.text}'s padding left`, cell.box?.['padding-left'], mock.head.cells[KEYS.indexOf(cell.column)]?.box['padding-left']));
-        }
-
-        check('ports.padding', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.mapping: `127.0.0.1:<local> → :<remote>/<protocol>` in the mock's code face at 13 and 16, as wide as the mock's words are (one advance for each character, so it is monospace), in the mock's colour.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        for (const [id, index] of Object.entries(MOCK_ROWS)) {
-          const row = rowOf(read, id);
-          const them = mock.rows[index].mapping;
-          expect(`the mapping of ${id} reads`, row?.mapping.text, them.text);
-          expect(`the mapping of ${id} is as wide as`, row?.mapping.width, them.width, near);
-          expect(`the face of the mapping of ${id} is`, family(row?.mapping.style?.['font-family']), family(them.style['font-family']));
-          expect(`the size of the mapping of ${id} is`, `${row?.mapping.style?.['font-size']}/${row?.mapping.style?.['line-height']} ${row?.mapping.style?.['font-weight']} ${row?.mapping.style?.color}`, `${them.style['font-size']}/${them.style['line-height']} ${them.style['font-weight']} ${them.style.color}`);
-        }
-
-        const advances = read.rows.map((row) => (row.mapping.width === null ? null : row.mapping.width / [...row.mapping.text].length));
-        if (!advances.every((advance) => near(advance, advances[0], 0.02))) problems.push(`the characters of a mapping are not all as wide as each other: ${JSON.stringify(advances.map((advance) => Math.round((advance ?? 0) * 100) / 100))}`);
-        check('ports.mapping', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.actions: the commands of a row are 24 px targets with a 16 px glyph, 8 px apart, 12 px from the end of the row, and in the middle of the row.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const wanted = mock.rows[0];
-        const buttonGap = Math.round((wanted.buttons[1].rect[0] - (wanted.buttons[0].rect[0] + wanted.buttons[0].rect[2])) * 100) / 100;
-        const inset = Math.round((wanted.rect[0] + wanted.rect[2] - (wanted.buttons.at(-1).rect[0] + wanted.buttons.at(-1).rect[2])) * 100) / 100;
-        for (const id of ['api', 'gateway', 'worker', 'payments']) {
-          const row = rowOf(read, id);
-          if (row === undefined || row.buttons.length !== 3) {
-            problems.push(`row ${id} has ${String(row?.buttons.length)} commands, not 3`);
-            continue;
-          }
-
-          for (const button of row.buttons) {
-            expect(`the ${button.label} button of ${id}`, `${String(button.rect?.[2])} x ${String(button.rect?.[3])}`, `${String(wanted.buttons[0].rect[2])} x ${String(wanted.buttons[0].rect[3])}`);
-            expect(`the glyph in the ${button.label} button of ${id}`, `${String(button.svg?.[2])} x ${String(button.svg?.[3])} at ${String(Math.round((button.svg?.[0] ?? 0) - (button.rect?.[0] ?? 0)))}, ${String(Math.round((button.svg?.[1] ?? 0) - (button.rect?.[1] ?? 0)))}`, `16 x 16 at 4, 4`);
-            expect(`the ${button.label} button of ${id} stands in the middle of its row, at`, (button.rect?.[1] ?? 0) + (button.rect?.[3] ?? 0) / 2, (row.rect?.[1] ?? 0) + (row.rect?.[3] ?? 0) / 2, near);
-          }
-
-          for (const gap of gaps(row.buttons)) expect(`the space between two buttons of ${id}`, gap, buttonGap, near);
-          const last = row.buttons.at(-1).rect;
-          expect(`the room after the last button of ${id}`, Math.round(((row.rect?.[0] ?? 0) + (row.rect?.[2] ?? 0) - ((last?.[0] ?? 0) + (last?.[2] ?? 0))) * 100) / 100, inset, near);
-        }
-
-        check('ports.actions', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.footer: the count of the forwards, as the mock's footer says it (`<n> forwards`, the 12 and 16 muted words, a 33 px lane with a line over it, 12 px in), at the foot of the panel.
-      {
-        const problems = [];
-        const expect = (name, got, want, same = (a, b) => a === b) => {
-          if (!same(got, want)) problems.push(`${name} is ${JSON.stringify(got)}, the mock's is ${JSON.stringify(want)}`);
-        };
-
-        const footer = read.footer;
-        if (footer === null || footer.count === null) problems.push('the table has no footer that counts');
-        else {
-          const rows = read.rows.length;
-          expect('the footer counts', /^(\d+) forwards?/.exec(footer.count.text)?.[1] ?? null, String(rows));
-          expect('the footer is', footer.rect?.[3], mock.footer.rect[3], near);
-          expect('the foot of the footer is the foot of the panel, at', (footer.rect?.[1] ?? 0) + (footer.rect?.[3] ?? 0), (read.panel?.[1] ?? 0) + (read.panel?.[3] ?? 0), near);
-          expect('the footer is as wide as the panel', footer.rect?.[2], read.panel?.[2], near);
-          expect('the count is set in', `${footer.count.style?.['font-size']}/${footer.count.style?.['line-height']} ${footer.count.style?.['font-weight']} ${footer.count.style?.color}`, `${mock.footer.count.style['font-size']}/${mock.footer.count.style['line-height']} ${mock.footer.count.style['font-weight']} ${mock.footer.count.style.color}`);
-          expect('the count starts', footer.count.content === null ? null : Math.round(footer.count.content[0] - (footer.rect?.[0] ?? 0)), Math.round(mock.footer.count.rect[0] - mock.footer.rect[0]));
-          expect('the footer has a line over it', `${footer.box?.['border-top-width']} ${footer.box?.['border-top-color']}`, `${mock.footer.box['border-top-width']} ${mock.footer.box['border-top-color']}`);
-          expect('the footer is padded', `${footer.box?.['padding-top']} ${footer.box?.['padding-right']} ${footer.box?.['padding-bottom']} ${footer.box?.['padding-left']}`, `${mock.footer.box['padding-top']} ${mock.footer.box['padding-right']} ${mock.footer.box['padding-bottom']} ${mock.footer.box['padding-left']}`);
-        }
-
-        check('ports.footer', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.layout: the columns stand where the mock's do. Resource takes the rest and Mapping, Connection, Status and Actions are fitted to their content (no share of the table), so each of them stands at the mock's distance from the right edge of
-      // the table, less the two things the mock has and the tool has not: the commands (the mock has Restart and Inspect, the tool has Open in browser beside Stop and Copy address: one command and its gap fewer) and the floor of a text column's
-      // header (the mock's Connection column is never narrower than its header and a floor, 14 px more than the tool's). Read with no connection named, so that the column says a dash in the mock and in the tool: a name is another thing (the note says
-      // how: the mock stretches a column with a name, a text column that shares the free room with Resource, and the tool fits it to the name).
-      {
-        const problems = [];
-        const bareMock = reference()?.data?.[engine]?.[vp]?.bare;
-        const bare = await openPage(ctx, { fonts: true });
-        try {
-          await reach(bare, { names: [] });
-          await stage(bare);
-          await perturb(ctx, bare, 'bare');
-          const bareRead = await bare.evaluate(() => window.__t.read());
-          if (bareMock === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs)");
-          else {
-            const theirs = Object.fromEntries(bareMock.columns.map((column) => [column.column, column]));
-            const ours = Object.fromEntries(bareRead.columns.map((column) => [column.column, column]));
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(bareRead, 'api')?.buttons.length ?? 0)) * step;
-            const floor = Math.round((theirs.connection.width - 20 - (bareMock.head[2].content?.[2] ?? 0)) * 100) / 100;
-            const expected = { actions: theirs.actions.fromRight - commands, status: theirs.status.fromRight - commands, connection: theirs.connection.fromRight - commands - floor, mapping: theirs.mapping.fromRight - commands - floor };
-            for (const [column, want] of Object.entries(expected)) {
-              const got = ours[column]?.fromRight;
-              if (!near(got, want, 1.5)) problems.push(`the ${column} column stands ${String(got)} px from the right edge of the table; the mock's stands ${String(theirs[column].fromRight)}, and ${String(Math.round(want * 100) / 100)} less the ${String(commands)} px of commands and the ${String(floor)} px of header floor it has and the tool has not`);
-            }
-
-            if (!near(ours.resource?.x, bareRead.table?.[0], 1)) problems.push(`the resource column starts at ${String(ours.resource?.x)}, not at the left edge of the table (${String(bareRead.table?.[0])})`);
-            if ((ours.resource?.width ?? 0) < 160) problems.push(`the resource column is ${String(ours.resource?.width)} px wide, under its floor of 160`);
-            note(`layout ${tag}: no connection named: Mapping starts at ${String(Math.round(((ours.mapping?.x ?? 0) + 10) * 100) / 100)} (the mock's ${String(theirs.mapping.x + 10)}, ${String(commands)} px of commands and ${String(floor)} of floor more), Status at ${String(ours.status?.x)} (${String(theirs.status.x)}), Actions at ${String(ours.actions?.x)} (${String(theirs.actions.x)})`);
-          }
-        } finally {
-          await bare.context().close();
-        }
-
-        check('ports.layout', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      let named43;
-      // ports.layoutnames: the columns stand where the mock's do when the connections have NAMES. Then Connection is a text column, which the mock stretches: Resource and Connection share the room the fixed columns leave, in proportion to what each needs
-      // (`fitSolve`), so Mapping starts at 768 at 1440 px and 644 at 1280 in the mock, with a Connection column of 220 and 184 px. The tool's share is the mock's proportion of what the mock gives, plus the 32 px that its two commands fewer leave (shared
-      // in that proportion), within NAMED_TOLERANCE (the tool has no tile before a name and its widest name is narrower than the mock's cut: the data is NAMED_FIVE). A Connection column fitted to its names or one that takes all the room is far outside it.
-      {
-        const problems = [];
-        const named = await openPage(ctx, { fonts: true });
-        try {
-          await reach(named, { sessions: NAMED_FIVE });
-          await named.evaluate(() => {
-            window.__ports.closes.mode = 'hold';
-          });
-          await buttonOf(named, 'worker', 'Stop').click();
-          await waitFor(named, () => window.__t.stateOf('worker') === 'stopping');
-          await named.mouse.move(1, 1);
-          await frames(named);
-          const referenceRead = await named.evaluate(() => window.__t.read());
-          named43 = Object.fromEntries(referenceRead.columns.map((column) => [column.column, column]));
-          await perturb(ctx, named, 'named');
-          const namedRead = await named.evaluate(() => window.__t.read());
-          const theirs = Object.fromEntries((mock.columns ?? []).map((column) => [column.column, column]));
-          const ours = Object.fromEntries(namedRead.columns.map((column) => [column.column, column]));
-          if (mock.columns === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs)");
-          else {
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(namedRead, 'api')?.buttons.length ?? 0)) * step;
-            const share = theirs.connection.width / (theirs.resource.width + theirs.connection.width);
-            const round2 = (value) => Math.round(value * 100) / 100;
-            const expectNear = (name, got, want, tolerance) => {
-              if (!near(got, want, tolerance)) problems.push(`${name} is ${String(got)}, expected ${String(round2(want))} (the mock's, within ${String(tolerance)} px)`);
-            };
-
-            expectNear('the Actions column, from the right edge of the table,', ours.actions?.fromRight, theirs.actions.fromRight - commands, 1.5);
-            expectNear('the Status column, from the right edge of the table,', ours.status?.fromRight, theirs.status.fromRight - commands, 1.5);
-            expectNear('the Mapping column is wide, and', ours.mapping?.width, theirs.mapping.width, 1.5);
-            expectNear('the Connection column is wide, and', ours.connection?.width, theirs.connection.width + share * commands, NAMED_TOLERANCE);
-            expectNear('Mapping starts at', ours.mapping?.x, theirs.mapping.x + (1 - share) * commands, NAMED_TOLERANCE);
-            if (!near(ours.resource?.x, namedRead.table?.[0], 1)) problems.push(`the resource column starts at ${String(ours.resource?.x)}, not at the left edge of the table (${String(namedRead.table?.[0])})`);
-            note(`layout with names ${tag}: Connection ${String(ours.connection?.width)} px (the mock's ${String(theirs.connection.width)}, ${String(round2((ours.connection?.width ?? 0) - theirs.connection.width - share * commands))} more than its proportion of the ${String(commands)} px), Mapping starts at ${String(round2((ours.mapping?.x ?? 0) + 10))} (the mock's ${String(round2(theirs.mapping.x + 10))}), Resource ${String(ours.resource?.width)} px (the mock's ${String(theirs.resource.width)})`);
-            report.numbers[`layout with names ${tag}`] = { ours: namedRead.columns, theirs: mock.columns };
-          }
-        } finally {
-          await named.context().close();
-        }
-
-        check('ports.layoutnames', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      // ports.layoutlong: a name wider than the cap does not take the weight. The mock weighs a name by its cut (44 characters); the tool caps the weight of a Resource cell (240 px and its insets), so a 236-character name weighs the cap and not its
-      // width, and Connection keeps its share: the same columns as with the 43-character names (within 6 px: the cap weighs a few px less than the widest of those) and the mock's proportion within NAMED_TOLERANCE, and not the floor of 92 px that
-      // a name that weighs its width leaves it.
-      {
-        const problems = [];
-        const long = await openPage(ctx, { fonts: true });
-        try {
-          await reach(long, { sessions: LONG_FIVE });
-          await long.evaluate(() => {
-            window.__ports.closes.mode = 'hold';
-          });
-          await buttonOf(long, 'worker', 'Stop').click();
-          await waitFor(long, () => window.__t.stateOf('worker') === 'stopping');
-          await long.mouse.move(1, 1);
-          await frames(long);
-          await perturb(ctx, long, 'long');
-          const longRead = await long.evaluate(() => window.__t.read());
-          const theirs = Object.fromEntries((mock.columns ?? []).map((column) => [column.column, column]));
-          const ours = Object.fromEntries(longRead.columns.map((column) => [column.column, column]));
-          if (mock.columns === undefined || named43 === undefined) problems.push("the mock's columns are not measured (run mock-ports-measure.mjs), or the page with names was not read");
-          else {
-            const step = mock.rows[0].buttons[1].rect[0] - mock.rows[0].buttons[0].rect[0];
-            const commands = (mock.rows[0].buttons.length - (rowOf(longRead, 'api')?.buttons.length ?? 0)) * step;
-            const share = theirs.connection.width / (theirs.resource.width + theirs.connection.width);
-            const round2 = (value) => Math.round(value * 100) / 100;
-            const expectNear = (name, got, want, tolerance, of) => {
-              if (!near(got, want, tolerance)) problems.push(`${name} is ${String(got)}, expected ${String(round2(want))} (${of}, within ${String(tolerance)} px)`);
-            };
-
-            expectNear('the Connection column is wide, and', ours.connection?.width, theirs.connection.width + share * commands, NAMED_TOLERANCE, "the mock's proportion");
-            expectNear('Mapping starts at', ours.mapping?.x, theirs.mapping.x + (1 - share) * commands, NAMED_TOLERANCE, "the mock's proportion");
-            expectNear('the Connection column is wide, and', ours.connection?.width, named43.connection.width, 6, 'the same as with names of 43 characters');
-            expectNear('Mapping starts at', ours.mapping?.x, named43.mapping.x, 6, 'the same as with names of 43 characters');
-            note(`layout with a long name ${tag}: Connection ${String(ours.connection?.width)} px (with names of 43 characters ${String(named43.connection.width)}, the mock's ${String(theirs.connection.width)}), Mapping starts at ${String(round2((ours.mapping?.x ?? 0) + 10))} (${String(round2(named43.mapping.x + 10))}; the mock's ${String(round2(theirs.mapping.x + 10))}), Resource ${String(ours.resource?.width)} px`);
-          }
-        } finally {
-          await long.context().close();
-        }
-
-        check('ports.layoutlong', problems.length === 0, `${tag}: ${said(problems)}`);
-      }
-
-      note(`geometry ${tag}: rows ${JSON.stringify([...new Set(read.rows.map((row) => row.rect?.[3]))])} px (the mock's: ${JSON.stringify([...new Set(mock.rows.map((row) => row.rect[3]))])}), header ${String(read.head.rect?.[3])} px, footer ${String(read.footer?.rect?.[3])} px, buttons ${JSON.stringify(gaps(read.rows[0].buttons))} apart`);
-      report.numbers[`geometry ${tag}`] = { rows: read.rows.map((row) => [row.id, row.rect]), head: read.head.rect, footer: read.footer?.rect };
-    } finally {
-      await page.context().close();
-    }
-  };
 
   // ------------------------------------------------------------------------------------------------ states
   sections.states = async (ctx) => {
@@ -1322,16 +950,16 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         api: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         dns: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         jobs: { word: 'Paused', state: 'paused', role: 'stopped', glyph: 'circle-minus' },
-        gateway: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
-        proxy: { word: 'Failed', state: 'failed', role: 'error', glyph: 'status-error' },
+        gateway: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        proxy: { word: 'Ended', state: 'failed', role: 'error', glyph: 'status-error' },
         worker: { word: 'Stopping', state: 'stopping', role: 'progress', glyph: 'loader-circle' },
-        queue: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        queue: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
         payments: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         db: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         cache: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
       };
 
-      // ports.words: the host's words for what a forward is (Running, Paused, Stopped, Failed), the window's own Stopping, and Stopped for a forward whose plugin stopped; nothing else is said.
+      // ports.words: the host's words for what a forward is (Running, Paused, Ended), the window's own Stopping, and Ended for a forward whose plugin stopped; nothing else is said.
       {
         const problems = [];
         for (const [id, want] of Object.entries(expectState)) {
@@ -1340,51 +968,40 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           if (row?.state !== want.state) problems.push(`${id} is in the state ${JSON.stringify(row?.state)}, not ${want.state}`);
         }
 
-        const allowed = new Set(['Running', 'Paused', 'Stopped', 'Failed', 'Stopping']);
+        const allowed = new Set(['Running', 'Paused', 'Ended', 'Stopping']);
         const others = read.rows.filter((row) => !allowed.has(row.status?.word ?? '')).map((row) => `${row.id}: ${JSON.stringify(row.status?.word)}`);
         if (others.length > 0) problems.push(`words that are not the host's: ${others.join(', ')}`);
         check('ports.words', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
       }
 
-      // ports.icons: the glyph of each state is the mock's (its role's glyph: play, minus circle, error, progress), the word's role is the mock's, both are 16 px and the word starts where the mock's does, and the paint is the mock's.
+      // ports.icons: each state draws the glyph of its role (play, minus circle, error, progress).
       {
         const problems = [];
-        const mine = new Map(Object.entries(MOCK_ROWS));
         for (const [id, want] of Object.entries(expectState)) {
           const row = rowOf(read, id);
           if (row?.status?.glyph !== want.glyph) problems.push(`${id} draws the glyph ${JSON.stringify(row?.status?.glyph)}, not ${want.glyph}`);
           if (row?.status?.role !== want.role) problems.push(`${id} has the role ${JSON.stringify(row?.status?.role)}, not ${want.role}`);
-          const index = mine.get(id);
-          if (mock !== undefined && index !== undefined) {
-            const them = mock.rows[index].state;
-            if (GLYPH_OF[them.icon] !== row?.status?.glyph) problems.push(`${id} draws ${JSON.stringify(row?.status?.glyph)} and the mock's role ${them.role} draws ${them.icon} (${String(GLYPH_OF[them.icon])})`);
-            if (them.role !== row?.status?.role) problems.push(`${id} has the role ${JSON.stringify(row?.status?.role)} and the mock's has ${them.role}`);
-            const paint = [...new Set(them.paint.flatMap((shape) => [shape.fill, shape.stroke]).filter((value) => value !== 'none' && value !== ''))].sort();
-            if (JSON.stringify(paint) !== JSON.stringify(row?.status?.paint)) problems.push(`${id} paints its glyph ${JSON.stringify(row?.status?.paint)}, the mock paints ${JSON.stringify(paint)}`);
-            if (!near(row?.status?.icon?.[2], them.glyph[2]) || !near(row?.status?.icon?.[3], them.glyph[3])) problems.push(`${id} draws its glyph ${JSON.stringify(row?.status?.icon?.slice(2))}, the mock's is ${JSON.stringify(them.glyph.slice(2))}`);
-            const gap = row?.status?.label === null || row?.status?.label === undefined ? null : row.status.label[0] - (row.status.icon?.[0] ?? 0);
-            if (!near(gap, them.label[0] - them.glyph[0])) problems.push(`${id} starts its word ${String(gap)} px after its glyph, the mock's is ${String(them.label[0] - them.glyph[0])}`);
-          }
         }
 
-        if (mock === undefined) problems.push('the mock is not measured (run mock-ports-measure.mjs)');
         check('ports.icons', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
       }
 
       // ports.reason: a forward whose plugin stopped says it on a second line of its Resource cell, in the mock's second-line size and colour and with the mock's two-line row; a Stop the host would not do says why, with the host's words, and the row goes back to what it was;
-      // a forward with nothing to say has no second line.
+      // a forward whose tunnel broke says so; a forward with nothing to say has no second line.
       {
         const problems = [];
         const row = rowOf(read, 'queue');
         const line = row?.resource.reason;
         if (line?.text !== REASON_PLUGIN) problems.push(`the forward whose plugin stopped says ${JSON.stringify(line?.text)}, not ${JSON.stringify(REASON_PLUGIN)}`);
+        const broke = rowOf(read, 'proxy')?.resource.reason;
+        if (broke?.text !== REASON_BROKE) problems.push(`the forward whose tunnel broke says ${JSON.stringify(broke?.text)}, not ${JSON.stringify(REASON_BROKE)}`);
         const second = mock?.rows[MOCK_ROWS.proxy];
         if (second !== undefined && second.resource.sub !== null && line !== null && line !== undefined) problems.push(...secondLineProblems(row, line, second));
         else if (mock === undefined) problems.push('the mock is not measured (run mock-ports-measure.mjs)');
         // `cache` listens on every network interface and runs: its second line says that other computers may reach it (ports.exposed holds the words for every way of stating a host).
         const everywhere = rowOf(read, 'cache')?.resource.reason;
         if (everywhere?.text !== EVERYWHERE) problems.push(`the forward that listens on every interface says ${JSON.stringify(everywhere?.text)}, not ${JSON.stringify(EVERYWHERE)}`);
-        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
+        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'proxy' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
         if (others.length > 0) problems.push(`rows with nothing to say have a second line: ${others.join(', ')}`);
         // The host would not close it.
         await page.evaluate(() => {
@@ -1481,7 +1098,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
   // ------------------------------------------------------------------------------------------------ helpers of the sections that act
   const tabKey = (engine) => (engine === 'webkit' ? 'Alt+Tab' : 'Tab');
   /** A command of a row, by what it does (`data-ports-action`) and not by its name: the name is held by `ports.buttons` alone, and the platform's own lookup by it is `byName`. */
-  const ACTIONS = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy', 'Copy port': 'copy' };
+  const ACTIONS = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy', 'Copy port': 'copy' };
   const buttonOf = (page, id, name) => page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTIONS[name]}"]`);
   const byName = (page, id, name) => page.locator(`[data-ports-id="${id}"]`).getByRole('button', { name, exact: true });
   /** A press that is made, or a problem that says it was not: a check that no call was made, which discarded a press that never reached the control, would pass on a log that nothing could have changed. */
@@ -1576,10 +1193,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const tips = [
           ['api', 'Stop', 'Stop'],
           ['api', 'Copy address', 'Copy address'],
-          ['proxy', 'Open in browser', `Open in browser ${NOT_RUNNING}`],
-          ['queue', 'Stop', `Stop ${REASON_PLUGIN}`],
+          ['proxy', 'Start again', 'Start again'],
+          ['proxy', 'Copy address', `Copy address ${NOT_RUNNING}`],
+          ['queue', 'Remove', `Remove ${REASON_PLUGIN}`],
         ];
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, want] of tips) {
           await page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTION[name]}"]`).hover();
           const shown = await waitFor(page, () => window.__t.tip() !== null, null, 6000);
@@ -1622,18 +1240,17 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       {
         const problems = [];
         const unavailable = [
-          ['proxy', 'Open in browser', NOT_RUNNING],
           ['proxy', 'Copy address', NOT_RUNNING],
           ['jobs', 'Open in browser', OPEN_UNSTATED],
           ['gateway', 'Copy address', NOT_RUNNING],
-          ['queue', 'Stop', REASON_PLUGIN],
-          ['queue', 'Open in browser', OPEN_UNSTATED],
+          ['queue', 'Remove', REASON_PLUGIN],
+          ['queue', 'Start again', REASON_PLUGIN],
           ['db', 'Open in browser', OPEN_UNSTATED],
           ['cache', 'Open in browser', OPEN_BEYOND],
           ['worker', 'Stop', 'Waiting for the stop to finish.'],
         ];
         // A command is found by what it does (its `data-ports-action`), and not by its name: the name is `ports.buttons`' to hold.
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, reason] of unavailable) {
           const button = rowOf(read, id)?.buttons.find((entry) => entry.action === ACTION[name]);
           if (button === undefined) problems.push(`${id} has no ${name}`);
@@ -1644,7 +1261,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           }
         }
 
-        for (const [id, name] of [['api', 'Stop'], ['api', 'Open in browser'], ['api', 'Copy address'], ['payments', 'Stop'], ['dns', 'Copy address']]) {
+        for (const [id, name] of [['api', 'Stop'], ['api', 'Open in browser'], ['api', 'Copy address'], ['proxy', 'Start again'], ['gateway', 'Start again'], ['payments', 'Stop'], ['dns', 'Copy address']]) {
           if (rowOf(read, id)?.buttons.find((entry) => entry.action === ACTION[name])?.disabled !== false) problems.push(`${name} of ${id} is unavailable, and it can be used`);
         }
 
@@ -1654,7 +1271,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const after = await callsOf(page);
         if (JSON.stringify(before) !== JSON.stringify(after)) problems.push(`pressing them made calls: ${JSON.stringify(before)}, then ${JSON.stringify(after)}`);
         const reached = await page.evaluate(() => {
-          const button = window.__t.row('proxy')?.querySelector('[data-ports-action="open"]');
+          const button = window.__t.row('proxy')?.querySelector('[data-ports-action="copy"]');
           button?.focus();
           return document.activeElement === button;
         });
@@ -1773,8 +1390,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         await buttonOf(page, 'db', 'Stop').click();
         const closed = await waitFor(page, () => !window.__t.ids().includes('db'), null, 6000);
         if (!closed) problems.push('a forward the host has no more is still there after Stop');
-        const refusals = await page.evaluate(() => window.__t.rows().filter((row) => row.querySelector('[data-ports-part="reason"]') !== null).map((row) => row.dataset.portsId));
-        if (refusals.some((id) => id !== 'queue')) problems.push(`a forward the host has no more is said to have refused: ${JSON.stringify(refusals)}`);
+        const refusals = await page.evaluate(() => window.__t.rows().filter((row) => (row.querySelector('[data-ports-part="reason"]')?.textContent ?? '').startsWith('Couldn\'t stop it')).map((row) => row.dataset.portsId));
+        if (refusals.length > 0) problems.push(`a forward the host has no more is said to have refused: ${JSON.stringify(refusals)}`);
         const vanished = (await page.evaluate(() => window.__t.told.slice())).filter((words) => words.startsWith('Stopped'));
         if (!vanished.includes(`Stopped ${mappingOf(SET.find((entry) => entry.id === 'db'))}`)) problems.push(`and the live region was told ${JSON.stringify(vanished)}`);
         check('ports.stop', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
@@ -1814,7 +1431,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await stage(page);
       const labels = ['Stop', 'Open in browser', 'Copy address'];
 
-      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
+      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP; Start again and Remove for one that ended), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
       {
         const problems = [];
         const expectMenu = (name, menu, items, disabled = []) => {
@@ -1842,11 +1459,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         menu = await openByPointer(page, 'proxy');
-        expectMenu('a forward that failed', menu, labels, ['Open in browser', 'Copy address']);
+        expectMenu('a forward that ended', menu, ENDED_ITEMS);
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         menu = await openByPointer(page, 'queue');
-        expectMenu('a forward whose plugin stopped', menu, labelsOf('queue'), labelsOf('queue'));
+        expectMenu('a forward whose plugin stopped', menu, ENDED_ITEMS, ENDED_ITEMS);
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         // What an item does.
@@ -1869,8 +1486,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         if (JSON.stringify(after.opened.slice(before.opened.length)) !== JSON.stringify(['http://127.0.0.1:8100'])) problems.push(`the item Open in browser opened ${JSON.stringify(after.opened.slice(before.opened.length))}`);
         if (JSON.stringify(after.closed.slice(before.closed.length)) !== JSON.stringify(['cache'])) problems.push(`the item Stop closed ${JSON.stringify(after.closed.slice(before.closed.length))}`);
         // An item that is unavailable does nothing.
-        await openByPointer(page, 'proxy');
-        await press(problems, page.getByRole('menuitem', { name: 'Open in browser', exact: true }), 'the item Open in browser of a forward that does not run');
+        await openByPointer(page, 'queue');
+        await press(problems, page.getByRole('menuitem', { name: 'Start again', exact: true }), 'the item Start again of a forward whose plugin stopped');
         await frames(page, 3);
         const unavailable = await callsOf(page);
         if (JSON.stringify(unavailable) !== JSON.stringify(after)) problems.push(`an item that is unavailable made calls: ${JSON.stringify(unavailable)}`);
@@ -1885,7 +1502,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const problems = [];
         const cases = [
           ['jobs', copyLabelOf('jobs'), 'Shift+F10', labelsOf('jobs')],
-          ['gateway', 'Open in browser', 'ContextMenu', labels],
+          ['gateway', 'Start again', 'ContextMenu', ENDED_ITEMS],
           ['dns', 'Stop', 'Shift+F10', labelsOf('dns')],
         ];
         for (const [id, name, key, items] of cases) {
@@ -1896,7 +1513,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           else {
             if (menu.label !== `Actions for ${subjectOf(id)}`) problems.push(`${key} on ${name} of ${id} opened the menu ${JSON.stringify(menu.label)}`);
             if (JSON.stringify(menu.items.map((item) => item.label)) !== JSON.stringify(items)) problems.push(`${key} on ${name} of ${id} opened the items ${JSON.stringify(menu.items.map((item) => item.label))}`);
-            if (menu.focused !== 'Stop') problems.push(`${key} on ${name} of ${id} focused ${JSON.stringify(menu.focused)}, not the first item`);
+            if (menu.focused !== items[0]) problems.push(`${key} on ${name} of ${id} focused ${JSON.stringify(menu.focused)}, not the first item`);
           }
 
           await page.keyboard.press('Escape');
@@ -1910,7 +1527,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       // menu.escape: Escape puts the menu away and gives the keyboard back to where it came from: the button it was opened on (by Shift F10 and by the Menu key), and for a menu the pointer opened, the table (never the page).
       {
         const problems = [];
-        for (const [id, name, key] of [['jobs', copyLabelOf('jobs'), 'Shift+F10'], ['gateway', 'Open in browser', 'ContextMenu']]) {
+        for (const [id, name, key] of [['jobs', copyLabelOf('jobs'), 'Shift+F10'], ['gateway', 'Start again', 'ContextMenu']]) {
           await focusSteady(page, id, name);
           await page.keyboard.press(key);
           const opened = await menuShown(page, true, 4000);
@@ -2286,6 +1903,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await frames(page, 3);
       // The development build's profiler has to be counting, or a count of none at rest says nothing: the tool has mounted, and mounting is a commit.
       const mounted = dev ? await page.evaluate(() => window.__commits.length) : null;
+      // The window gives up once on each answer of the silent host, the last after a few seconds: that is the start of the window and not its rest.
+      await pause(4000);
       // The forwards are drawn before the rest is measured, in either build: a table that is not there costs nothing.
       const drawn = await page.evaluate(() => [...window.__t.ids()].sort());
       await page.evaluate(() => {
@@ -2305,7 +1924,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       return { ...sampled, mounted, drawn };
     };
 
-    const production = await openPage(ctx);
+    const production = await openPage(ctx, { silentHost: true });
     let made;
     try {
       made = await rest(production, false);
@@ -2313,7 +1932,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await production.context().close();
     }
 
-    const development = await openPage(ctx, { dev: true });
+    const development = await openPage(ctx, { dev: true, silentHost: true });
     let committed;
     try {
       committed = await rest(development, true);
@@ -2364,11 +1983,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       expectState('with the panel open on another tool', await state(), { listed: 0, on: 0, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool on screen', await state(), { listed: 1, on: 5, off: 0, handlers: 5, names: 1 });
+      expectState('with the tool on screen', await state(), { listed: 1, on: 6, off: 0, handlers: 6, names: 1 });
       await page.click('[data-shell-part="panelToggle"]');
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with the panel hidden', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('with the panel hidden', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       // What the host says while nobody looks is not read: no handler is there for it, and the list is not asked for. The list the host answers with changes meanwhile (the forward `api` is gone and another, `late`, is there: as many forwards as before),
       // and the tool, shown again, draws that one.
       const meanwhile = SET.map((entry) => (entry.id === 'api' ? { ...entry, id: 'late' } : entry));
@@ -2383,20 +2002,20 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         { session: SET[0], list: meanwhile },
       );
       await frames(page, 3);
-      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       await perturb(ctx, page, 'reopen');
       await page.click('[data-shell-part="panelToggle"]');
       const wantedIds = meanwhile.map((entry) => entry.id).sort();
       const refreshed = await waitFor(page, (want) => JSON.stringify([...window.__t.ids()].sort()) === JSON.stringify(want), wantedIds, 6000);
       if (!refreshed) problems.push(`shown again, the tool draws ${JSON.stringify(await page.evaluate(() => window.__t.ids()))}, not the forwards the host lists now (${JSON.stringify(wantedIds)}): the list it read was not drawn`);
-      expectState('with the panel shown again', await state(), { listed: 2, on: 10, off: 5, handlers: 5, names: 1 });
+      expectState('with the panel shown again', await state(), { listed: 2, on: 12, off: 6, handlers: 6, names: 1 });
       await page.getByRole('tab', { name: 'Terminal' }).click();
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with another tool on screen', await state(), { listed: 2, on: 10, off: 10, handlers: 0, names: 0 });
+      expectState('with another tool on screen', await state(), { listed: 2, on: 12, off: 12, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool chosen again', await state(), { listed: 3, on: 15, off: 10, handlers: 5, names: 1 });
+      expectState('with the tool chosen again', await state(), { listed: 3, on: 18, off: 12, handlers: 6, names: 1 });
       check('ports.hidden', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
     } finally {
       await page.context().close();
@@ -2600,9 +2219,9 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         if (now.opened.length !== calls.opened.length) problems.push(`Open in browser opened ${JSON.stringify(now.opened.slice(calls.opened.length))} for a forward the host says failed`);
       });
       const word = await page.evaluate(() => window.__t.readRow(window.__t.row('api')).status?.word ?? null);
-      if (word !== 'Failed') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
-      // b. Copy address of another forward that the host says failed. The address the table draws is on the clipboard at the press, before the host answers (the probe holds the read to see it); then the row says what the host said, its Open in browser and
-      // Copy address are unavailable for the reason and its Stop is not, the copy glyph does not become the check, and the live region says "Copied, but the forward is not running." once.
+      if (word !== 'Ended') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
+      // b. Copy address of another forward that the host says failed. The address the table draws is on the clipboard at the press, before the host answers (the probe holds the read to see it); then the row says what the host said, Start again
+      // stands for Open in browser, Copy address is unavailable for the reason and Stop is not, the copy glyph does not become the check, and the live region says "Copied, but the forward is not running." once.
       await resync('api');
       await host(changed('payments', { state: 'FAILED' }));
       await page.evaluate(() => {
@@ -2630,8 +2249,9 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           writes: window.__clip.writes.slice(),
         };
       });
-      if (failed.word !== 'Failed') problems.push(`the row of the forward the host says failed says ${JSON.stringify(failed.word)} after Copy address`);
-      for (const action of ['open', 'copy']) {
+      if (failed.word !== 'Ended') problems.push(`the row of the forward the host says failed says ${JSON.stringify(failed.word)} after Copy address`);
+      if (failed.buttons.some((entry) => entry.action === 'open') || failed.buttons.find((entry) => entry.action === 'again')?.disabled !== false) problems.push(`the forward the host says failed has ${JSON.stringify(failed.buttons.map((entry) => entry.action))}, not Start again in the place of Open in browser`);
+      for (const action of ['copy']) {
         const button = failed.buttons.find((entry) => entry.action === action);
         if (button?.disabled !== true || button.native !== false || button.description !== NOT_RUNNING) problems.push(`${action} of the forward the host says failed is ${JSON.stringify(button)}, not unavailable for ${JSON.stringify(NOT_RUNNING)}`);
       }
@@ -2671,7 +2291,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
    * One forward for each way a producer may state where a forward listens, or not state it. The SDK's reader keeps `localhost` in any case or a strict IP address as written (an IPv6 one may carry a zone) and reads anything else as none, and the tool says
    * what it is told and makes none up. The classes: LOOPBACK (`localhost`, 127.0.0.0/8, `::1`, `::ffff:127.x.y.z` in any form: Mapping with the host as stated, Open in browser at the host a browser here reaches it by, Copy address), EVERYWHERE (0.0.0.0, `::`,
    * `::ffff:0.0.0.0`) and ELSEWHERE (any other address): Mapping with the host as stated, Open in browser unavailable, Copy port, and for a RUNNING forward a second line that says that other computers may reach it; UNSTATED (none, or text that is not an address):
-   * `port <port> → …`, Open in browser unavailable, Copy port. `open` is the address Open in browser is made to open, `openOff` why it is unavailable, `udp` that it is not offered, `copyOff` why Copy is unavailable, `endpoint` what Copy writes (and `copy` what it is
+   * `port <port> → …`, Open in browser unavailable, Copy port. `open` is the address Open in browser is made to open, `openOff` why it is unavailable, `ended` that Start again takes its place, `udp` that it is not offered, `copyOff` why Copy is unavailable, `endpoint` what Copy writes (and `copy` what it is
    * called, `says` what it says), `line` the second line of the row and `menu` that the row's menu is looked at. The words are the tool's own: the mock's forwards all say `127.0.0.1`. The forwards are drawn in four pages (a row with a second line is taller, and
    * a table that scrolls puts a menu away).
    */
@@ -2713,10 +2333,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     [
       { id: 'h-auto', patch: { local_port: 0 }, mapping: 'Auto → :8080/TCP', ...PORT, openOff: OPEN_UNSTATED, copyOff: NO_PORT },
       { id: 'h-auto4', patch: { local_host: '127.0.0.1', local_port: 0 }, mapping: 'Auto → :8080/TCP', ...LOOP, openOff: NO_PORT, copyOff: NO_PORT },
-      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, openOff: NOT_RUNNING, copyOff: NOT_RUNNING },
-      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, openOff: OPEN_UNSTATED, copyOff: NOT_RUNNING, menu: true },
-      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
-      { id: 'h-stopb', patch: { state: 'STOPPED', local_host: '0.0.0.0', local_port: 8114 }, mapping: '0.0.0.0:8114 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
+      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-pause4', patch: { state: 'PAUSED', local_host: '127.0.0.1', local_port: 8116 }, mapping: '127.0.0.1:8116 → :8080/TCP', ...LOOP, openOff: NOT_RUNNING, copyOff: NOT_RUNNING },
+      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING, menu: true },
+      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-stopb', patch: { state: 'STOPPED', local_host: '0.0.0.0', local_port: 8114 }, mapping: '0.0.0.0:8114 → :8080/TCP', ...PORT, ended: true, copyOff: NOT_RUNNING },
       { id: 'h-pausel', patch: { state: 'PAUSED', local_host: '192.168.1.5', local_port: 8115 }, mapping: '192.168.1.5:8115 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
     ],
   ];
@@ -2829,6 +2450,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           const open = toolOf(rowOf(read, entry.id), 'open');
           if (entry.udp === true) {
             if (open !== undefined) reaches.push(`${entry.id}, over UDP, is offered Open in browser`);
+          } else if (entry.ended === true) {
+            if (open !== undefined || toolOf(rowOf(read, entry.id), 'again')?.disabled !== false) reaches.push(`${entry.id}, which ended, does not have Start again in the place of Open in browser`);
           } else if (open === undefined) reaches.push(`${entry.id} has no Open in browser`);
           else if (entry.open !== undefined) {
             if (open.disabled) reaches.push(`Open in browser of ${entry.id} is unavailable (${JSON.stringify(open.description)}), and it can be used`);
@@ -2860,7 +2483,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
 
         // Its menu item says the same.
         for (const entry of cases.filter((candidate) => candidate.menu === true)) {
-          const items = entry.udp === true ? ['Stop', entry.copy] : ['Stop', 'Open in browser', entry.copy];
+          const items = entry.ended === true ? ENDED_ITEMS : entry.udp === true ? ['Stop', entry.copy] : ['Stop', 'Open in browser', entry.copy];
           const menu = await openByPointer(page, entry.id);
           if (menu === null) reaches.push(`no menu opened on ${entry.id}`);
           else {

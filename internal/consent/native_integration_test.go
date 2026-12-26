@@ -36,12 +36,13 @@ const (
 	nativeWarmMarker   = "document-waiting"
 	// nativeFitArgument is followed by a directory too. The child records the
 	// window's bounds there, when it is shown and after each resize.
-	nativeFitArgument  = "--test-consent-native-fit="
-	nativeBoundsLog    = "bounds.txt"
-	nativeProofTimeout = 15 * time.Second
-	nativeProofClose   = "native-close"
-	nativeProofWarm    = "native-warm"
-	nativeProofFit     = "native-fit"
+	nativeSystemArgument = "--test-consent-native-system"
+	nativeFitArgument    = "--test-consent-native-fit="
+	nativeBoundsLog      = "bounds.txt"
+	nativeProofTimeout   = 15 * time.Second
+	nativeProofClose     = "native-close"
+	nativeProofWarm      = "native-warm"
+	nativeProofFit       = "native-fit"
 )
 
 //go:embed testdata
@@ -50,6 +51,7 @@ var nativeFixture embed.FS
 // registerNativeModes adds the children that only the test executable can
 // launch: a second webview in the child.
 func registerNativeModes(modes map[string]func(rest string) int) {
+	modes[nativeSystemArgument] = func(string) int { return runSystemChild() }
 	modes[nativeProofArgument] = func(string) int { return runNativeProof("", true) }
 	modes[nativeCloseArgument] = func(string) int { return runNativeProof("", false) }
 	modes[nativeWarmArgument] = func(dir string) int { return runNativeProof(dir, false) }
@@ -130,6 +132,22 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 		require.Equal(t, shown.x, settled[i].x)
 		require.Equal(t, shown.width, settled[i].width)
 	}
+}
+
+// The system's own dialog says that it is on screen for as long as it is, and goes with its question. Nobody answers it here.
+func TestNativeSystemDialogShowsItself(t *testing.T) {
+	skipWithoutNativeConsent(t)
+	p := newPresenter(nativeSystemArgument, nil)
+	defer p.close()
+	p.silenceLimit = 2 * time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	changes := make(chan access.EndChange, 1)
+	changes <- access.EndChange{Raise: true, Title: "Quit and stop 1 running operation?", Operations: nil}
+	_, err := p.ApproveEnd(ctx, access.Confirmation{
+		ID: "native-system", Kind: "window", Stage: "end-operations", Title: "Quit and stop 1 running operation?", Label: "Stop and quit",
+	}, changes)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "the dialog did not show itself, or did not stay")
 }
 
 func skipWithoutNativeConsent(t *testing.T) {

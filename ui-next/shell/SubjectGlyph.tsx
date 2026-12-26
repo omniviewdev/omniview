@@ -13,10 +13,10 @@ const FALLBACK_GLYPH: IconName = 'box';
 const glyphOf = (name: string | undefined, instead: IconName): IconName => (name !== undefined && isIconName(name) ? name : instead);
 
 /**
- * The key a surface asks the host to keep up to date: a resource's own (`res:`). The visuals of types, connections and folders reach every window without being asked for, so a row that shows one asks for nothing (a Watch for each
+ * The key a surface asks the host to keep up to date: a resource's own (`res:`), or that of something that is none yet (`like:`). The visuals of types, connections and folders reach every window without being asked for, so a row that shows one asks for nothing (a Watch for each
  * of them would cost a call, and a place in the window's budget of watched keys, for what the window has already).
  */
-const watchable = (key: string | undefined): string | undefined => (key?.startsWith('res:') === true ? key : undefined);
+const watchable = (key: string | undefined): string | undefined => (key?.startsWith('res:') === true || key?.startsWith('like:') === true ? key : undefined);
 
 type SubjectGlyphProps = {
   /** What the surface draws when the subject has nothing of its own: the page's glyph, the kind's. */
@@ -29,7 +29,7 @@ type SubjectGlyphProps = {
 /** The resource itself: its own visual, else its type's, else its glyph. A page's tab and a row of the palette draw it, in the place their own glyph had. */
 export function SubjectGlyph({ icon, subject, tone, size = 16 }: SubjectGlyphProps) {
   useWatchedVisual(watchable(subject?.visual));
-  return <ResourceGlyph visual={subject?.visual} type={subject?.type} fallback={glyphOf(subject?.fallback, icon)} tone={tone} size={size} />;
+  return <ResourceGlyph visual={subject?.visual} type={subject?.type} fallback={glyphOf(subject?.fallback, icon)} marked={subject?.marked} tone={tone} size={size} />;
 }
 
 type SessionGlyphProps = {

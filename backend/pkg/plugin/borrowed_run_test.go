@@ -365,13 +365,16 @@ func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
 		return runChosen(owner, t, service, &descriptor, input, reference, map[string]string{"node": fact})
 	}
 
+	// What the action declares and nothing is sent for is named too: the plugin picks it.
+	note, short := access.Given{Name: "note", Unset: true}, access.Given{Name: "short", Unset: true}
+
 	// The question names the object whichever fact of it is filled: an incarnation alone would say nothing to a person.
 	object := &access.BorrowedObject{Kind: "Items", ID: "ip-10-0-1-7", Scope: []string{"zone=west"}}
 	for fact, value := range map[string]string{"id": "ip-10-0-1-7", "scope.zone": "west", "incarnation": "uid-1"} {
 		require.NoError(t, run(noInput(), node, fact))
 		asked := <-rig.asked
 		require.Equal(t, object, asked.Borrowed.Object)
-		require.Equal(t, []access.Given{{Name: "node", Value: value, Filled: true}}, asked.Borrowed.Given)
+		require.Equal(t, []access.Given{{Name: "node", Value: value, Filled: true}, note, short}, asked.Borrowed.Given)
 		given := <-rig.given
 		require.Equal(t, value, given.Map["node"].String)
 		require.NoError(t, <-rig.read)
@@ -379,7 +382,7 @@ func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
 
 	noted := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"note": {Kind: "string", String: "drain"}}}
 	require.NoError(t, run(noted, node, "incarnation"))
-	require.Equal(t, []access.Given{{Name: "node", Value: "uid-1", Filled: true}, {Name: "note", Value: "drain"}}, (<-rig.asked).Borrowed.Given)
+	require.Equal(t, []access.Given{{Name: "node", Value: "uid-1", Filled: true}, {Name: "note", Value: "drain"}, short}, (<-rig.asked).Borrowed.Given)
 	<-rig.given
 	require.NoError(t, <-rig.read)
 

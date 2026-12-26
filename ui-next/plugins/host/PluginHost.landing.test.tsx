@@ -13,6 +13,15 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
+// jsdom makes no press that is a person's: each look is at a new one.
+vi.mock('./presses', () => {
+  let presses = 0;
+  return { countPresses: () => undefined, lastPress: () => {
+    presses += 1;
+    return presses;
+  } };
+});
+
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
   return this.getAttribute('role') === 'region' ? 600 : 0;
 } });
@@ -75,6 +84,7 @@ function fakeHost() {
       readiness[key] = 'DISCONNECTED';
       return Promise.resolve(undefined);
     }),
+    accept: async () => undefined,
     remove: vi.fn(async () => Promise.resolve()),
     rename: vi.fn(async () => Promise.resolve()),
     load: vi.fn(async () => Promise.resolve([])),
@@ -299,15 +309,15 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams, openPage, settings, inspector } = context;
+  const { setParams, openPage, settings, inspector, openExternal } = context;
   useEffect(() => {
-    Object.assign(given, { setParams, openPage, settings, inspector });
-  }, [setParams, openPage, settings, inspector]);
+    Object.assign(given, { setParams, openPage, settings, inspector, openExternal });
+  }, [setParams, openPage, settings, inspector, openExternal]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -480,16 +490,29 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection as Home\'s row does: the host starts it first, and the plugin\'s home opens in it in a new tab, where the landing stays', async () => {
+  it('follows a press as a browser follows a link: the host starts the connection first and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
 
     await user.click(await screen.findByRole('button', { name: 'Open north' }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
     expect(screen.getByRole('tab', { name: /Widgets/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the landing and opens the connection behind it when the command key is held on the press', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+
+    await user.keyboard('{Control>}');
+    await user.click(await screen.findByRole('button', { name: 'Open north' }));
+    await user.keyboard('{/Control}');
+
+    await waitFor(() => {
+      expect(faces()).toEqual(['Acme home', 'Widgets']);
+    });
+    expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has no scope lane and no sidebar while it is on screen, and the plugin\'s rail entry is current; a page of a connection has the sidebar back', async () => {
@@ -535,17 +558,19 @@ describe('a plugin that declares a landing', () => {
 describe('the verbs of a landing', () => {
   it('asks the person in the host\'s own dialog before it stops a connection, naming the connection and the tabs of it that are open: a no stops nothing and the plugin is told so, a yes stops it', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
+    // Opened behind the landing, which the person stays on.
+    await user.keyboard('{Control>}');
     await user.click(await screen.findByRole('button', { name: 'Open south' }));
+    await user.keyboard('{/Control}');
     await waitFor(() => {
       expect(faces()).toEqual(['Acme home', 'Widgets']);
     });
-    await user.click(screen.getByRole('tab', { name: 'Acme home' }));
 
     await user.click(await screen.findByRole('button', { name: 'Disconnect south' }));
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect' });
 
     expect(within(dialog).getByText('south')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 open tab of south will lose the connection. You can connect again at any time.')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 open tab of south will lose the connection.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Last answer')).toHaveTextContent('cancelled');
@@ -636,7 +661,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the plugin\'s home opens in it, in a tab beside the landing', async () => {
+  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -644,7 +669,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });
@@ -836,6 +861,27 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('opens an address outside the app through the host for a press, and not from a page that has left or while no press is under way', async () => {
+    const openExternal = vi.fn(async () => undefined);
+    const front = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let acting = true;
+    mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, ports: { openExternal }, userActivation: () => acting });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.openExternal!;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: true });
+    acting = false;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'no-press' });
+    acting = true;
+    front.mockReturnValue(false);
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    front.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+    front.mockRestore();
   });
 });
 

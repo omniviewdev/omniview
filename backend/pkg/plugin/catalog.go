@@ -202,10 +202,14 @@ type reservedPluginIDError struct{}
 
 func (reservedPluginIDError) Error() string { return "This plugin ID is reserved for the host." }
 
+// windowSourceID is how a window of the app names itself where a plugin's ID may stand too.
+const windowSourceID = "host"
+
 // checkPluginID is the one rule for the ID of a plugin, from [ident.CheckPluginID]: an archive, a development link, a built-in and an installation all meet it.
+// "host" is reserved beside the SDK's own word: a window of the app names itself by it, in what it tells and in what it opens.
 // Plugin tools and prompts are named <plugin>_<name>, so an ID with an underscore, one over 63 bytes and the host's own ID would each make a name that is not one plugin's.
 func checkPluginID(id string) error {
-	if ident.ReservedPluginID(id) {
+	if ident.ReservedPluginID(id) || id == windowSourceID {
 		return pluginIDError{cause: reservedPluginIDError{}}
 	}
 	if err := ident.CheckPluginID(id); err != nil {
@@ -465,6 +469,8 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	installMu := pm.installOpsLock(id)
 	installMu.Lock()
 	defer installMu.Unlock()
+	// What runs window code with no backend is noted before it is turned off: its script can stay in a window. It is read in turn with what turns it on.
+	pm.HasUnbackedUI()
 	end := pm.lifecycleOp("plugin.SetEnabled", id, attribute.Bool("enabled", enabled))
 	defer func() { end(resultErr) }()
 

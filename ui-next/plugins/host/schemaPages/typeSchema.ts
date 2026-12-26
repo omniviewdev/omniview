@@ -3,6 +3,7 @@ import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { pointerOf } from '../pointer';
 import { own } from './cells';
 import { at, member, readingOf, same } from './editDraft';
+import { nameWords } from './words';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -172,6 +173,29 @@ class NoForm extends Error {
 /** Where a field stands: its names from the top (none inside a list), what the record holds there, and whether it is under a write-only one. */
 type Where = { readonly path: readonly string[] | undefined; readonly stored: Value | undefined; readonly secret: boolean };
 
+/** The names of a place of the object in the words its form says them by: a field by its label, an element by the label of its list's items and its number, and a key of a value as it is written. */
+export function placeWords(fields: readonly SchemaFormField[]): (names: readonly string[]) => readonly string[] {
+  return (names) => {
+    let at: SchemaFormItem | undefined = { children: fields };
+    return names.map((name) => {
+      const field: SchemaFormField | undefined = at?.children?.find((one) => one.name === name);
+      if (field !== undefined) {
+        at = field;
+        return field.label ?? name;
+      }
+
+      const items: SchemaFormItem | undefined = /^\d+$/.test(name) ? at?.items : undefined;
+      if (items !== undefined) {
+        at = items;
+        return `${items.label ?? ITEM} ${String(Number(name) + 1)}`;
+      }
+
+      at = at?.additional;
+      return name;
+    });
+  };
+}
+
 /** The form of a type, from the schema the host renders, with what the type says the server owns read-only. `body` is the record the form is for. */
 export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath[], body: Value): FormModelRead {
   const definitions = own(document, 'definitions');
@@ -243,7 +267,9 @@ export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath
       // What a required object or list owes is asked of its members. A write-only value that the record does not hold was not read, and the server holds it: it is not asked for again.
       const unread = (where.secret || child.writeOnly) && at.stored === undefined;
       const required = place.required.has(name) && !holdsMore(child) && !unread ? true : undefined;
-      fields.push({ ...itemOf(child, depth, above, at), name, required });
+      const item = itemOf(child, depth, above, at);
+      // The words the page of the object says the field by, where the schema gives no title.
+      fields.push({ ...item, label: item.label ?? nameWords(name), name, required });
     }
 
     return fields;

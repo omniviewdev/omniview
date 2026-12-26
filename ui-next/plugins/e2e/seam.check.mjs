@@ -496,7 +496,7 @@ const PORTS_CONTROLS = {
   'tool-revealed-again': /the Ports tool is revealed again by a forward started while the panel is hidden/,
   'calls-again': /the tool reads the host's list once when a forward brings it back on screen/,
   'pid-own': /the process the host names is the ports plugin's own/,
-  'killed-row': /a forward whose plugin stopped says Stopped and why/,
+  'killed-row': /a forward whose plugin stopped says Ended and why/,
   'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
   'killed-others': /Open in browser and Copy address of a forward whose plugin stopped are disabled/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
@@ -913,7 +913,8 @@ async function startHostOnce(work, port, built, write) {
   // SEAM_SHELL=<path> gives the host that SHELL, for a developer who runs the terminal scenarios (`r`, `r2`) against the shell of another machine (the CI image has bash, a Mac has zsh); by default the host picks its own.
   const shell = process.env.SEAM_SHELL === undefined ? {} : { SHELL: process.env.SEAM_SHELL };
   const child = spawn(server, [], {
-    env: { PATH, TMPDIR, LANG, USER, ...shell, HOME: home, OMNIVIEW_CHANNEL: 'feature-ui-next', WAILS_SERVER_HOST: '127.0.0.1', WAILS_SERVER_PORT: String(port) },
+    // A UTF-8 locale whatever the author's shell has: in the C locale zsh counts bytes, and the wide-character scenario compares its count with the emulator's.
+    env: { PATH, TMPDIR, LANG: /utf-?8/i.test(LANG ?? '') ? LANG : 'en_US.UTF-8', USER, ...shell, HOME: home, OMNIVIEW_CHANNEL: 'feature-ui-next', WAILS_SERVER_HOST: '127.0.0.1', WAILS_SERVER_PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const lines = [];
@@ -1054,7 +1055,7 @@ const RUNTIME_ALLOW = [
   {
     phases: [CONNECTIONS_GROUP],
     reason: "scenario u makes the start of south fail on purpose, with the connections fixture's file `connection-mode` (`unauthorized`, `unreachable`): the host answers StartConnection for it with a 422 (the class of the refusal is in the body), and the window says the refusal on the row, which is what the scenario asserts",
-    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'StartConnection'))},`) && failure.asked.includes(SOUTH_KEY) && ['omniview:resource/unauthorized', 'omniview:connection/failed'].some((type) => failure.answered.includes(type)),
+    test: (failure) => failure.status === 422 && (failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'ConnectConnection'))},`) || failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.ConnectConnection"`)) && failure.asked.includes(SOUTH_KEY) && ['omniview:resource/unauthorized', 'omniview:connection/failed'].some((type) => failure.answered.includes(type)),
   },
   {
     phases: [CONNECTIONS_GROUP],
@@ -1063,8 +1064,8 @@ const RUNTIME_ALLOW = [
   },
   {
     phases: [PT_GROUP],
-    reason: "scenario v makes south of the connections fixture unreachable (its file `connection-mode` says `unreachable-path`) and the window starts it ONCE while it is, from the row of the Problems tool (the failure that makes the row is the check's own call of the host, which is a request of no page and which this allow-list never sees): the host answers that StartConnection with a 422 (`omniview:connection/failed`: the class of the failure is in the body), and the window says it in a sticky error toast, which is what the scenario asserts",
-    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'StartConnection'))},`) && failure.asked.includes(SOUTH_KEY) && failure.answered.includes('omniview:connection/failed'),
+    reason: "scenario v makes south of the connections fixture unreachable (its file `connection-mode` says `unreachable-path`) and the window starts it ONCE while it is, from the row of the Problems tool (the failure that makes the row is the check's own call of the host, which is a request of no page and which this allow-list never sees): the host answers that ConnectConnection with a 422 (`omniview:connection/failed`: the class of the failure is in the body), and the window says it in a sticky error toast, which is what the scenario asserts",
+    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.ConnectConnection"`) && failure.asked.includes(SOUTH_KEY) && failure.answered.includes('omniview:connection/failed'),
   },
   {
     phases: [EXTENSIONS_GROUP],
@@ -1841,6 +1842,8 @@ async function checkPalette(page, base, engine) {
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
       'Command: Dev plugins, Window', // #1011
+      'Command: Operations, Window', // #2045
+      'Command: Relationships: show as Graph, Layout', 'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
     `${engine}: the other commands are the host's, and only those`,
   );
@@ -4150,11 +4153,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const errors = [];
   const windows = [];
   const modeFile = path.join(stateRoot(dir), 'plugins', CONNECTIONS_ID, 'connection-mode');
-  const startId = methodIdOf(RESOURCE_SERVICE, 'StartConnection');
+  // A window starts a connection for a person with `ConnectConnection` (#2047); the host's operator, the check's own calls, with `StartConnection`.
+  const startId = methodIdOf(RESOURCE_SERVICE, 'ConnectConnection');
   const northRows = ['orders-api', 'ledger-sync', 'billing-sync'].map((name) => [name, 'north']);
   const southRows = ['harbor-gate', 'tide-table', 'keel-check'].map((name) => [name, 'south']);
   /** What the window says of a start that the host refused, by the class of the refusal: the word of the state and the one line of the reason (the host's own sentence for the class, never the plugin's text). */
-  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The provider requires authentication.' };
+  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The connection needs you to sign in.' };
   const NOT_RESPONDING = { state: 'Not responding', reason: 'The server did not answer.' };
   let mac = false;
   let pluginPid;
@@ -4184,7 +4188,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   /** Nothing in the window can stop a connection, so the check does it as the host's operator: `south` is Disconnected again, and the window follows the host's event. */
   const stopSouth = async () => callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, SOUTH_KEY);
-  /** A window with nothing saved that is not opened yet, and what it asks of the host: the starts, each the plugin and the connection `StartConnection` was called with, in the order it asks. */
+  /** A window with nothing saved that is not opened yet, and what it asks of the host: the starts, each the plugin and the connection `ConnectConnection` was called with, in the order it asks. */
   const newWindow = async () => {
     const page = await freshPage(browser, host.base);
     windows.push(page);
@@ -4197,7 +4201,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       if (!request.url().endsWith('/wails/runtime')) return;
       try {
         const { args } = JSON.parse(request.postData() ?? 'null') ?? {};
-        if (args?.methodID === startId) starts.push(args.args);
+        if (args?.methodID === startId || args?.methodName === `${RESOURCE_SERVICE}.ConnectConnection`) starts.push(args.args);
       } catch {
         // not a call
       }
@@ -4224,8 +4228,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   /** The plugin's entry in the empty window's list of the plugins that can be opened. */
   const pluginEntry = (target) => target.getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: 'Seam Connections', exact: true });
-  /** The next `StartConnection` the page makes is held on its way to the host: the window has said Connecting… (it says it at once) and the host has done nothing, so what the page shows is a state that lasts. */
-  const holdStart = async (target) => holdCall(target, 'StartConnection', 'before', RESOURCE_SERVICE);
+  /** The next `ConnectConnection` the page makes is held on its way to the host: the window has said Connecting… (it says it at once) and the host has done nothing, so what the page shows is a state that lasts. */
+  const holdStart = async (target) => holdCall(target, 'ConnectConnection', 'before', RESOURCE_SERVICE);
   const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
   const tabsOf = async (target) => strip(target).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => ({ title: tab.textContent ?? '', name: tab.getAttribute('aria-label') ?? '', selected: tab.getAttribute('aria-selected') === 'true' })));
   const tabShape = (tabs) => tabs.map(({ title, name, selected }) => [title, name, selected]);
@@ -4289,10 +4293,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   const picker = (target) => target.locator('[data-ov-scope-picker="popup"]');
   const field = (target) => picker(target).getByRole('combobox', { name: 'Connections' });
-  /** The options of the picker as a person reads them: the name, the word of the state, the reason, whether it is the current one (the dot and `aria-selected`), and whether a start is under way (`aria-disabled`). */
+  /** The options of the picker's connections as a person reads them: the name, the word of the state, the reason, whether it is the current one (the dot and `aria-selected`), and whether a start is under way (`aria-disabled`). */
+  const connectionOptions = (target) => picker(target).locator('[role="option"]:not([data-ov-scope-picker="action"])');
+  /** The commands under the connections: `Disconnect <name>` while the current connection is connected (#2085). */
+  const actionsOf = async (target) => (await picker(target).locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) => words.trim());
   const optionsOf = async (target) =>
-    picker(target)
-      .getByRole('option')
+    connectionOptions(target)
       .evaluateAll((options) =>
         options.map((option) => ({
           name: option.querySelector('[data-ov-clip]')?.textContent ?? '',
@@ -4305,8 +4311,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       );
   /** What the picker says under each option's name when no start failed: the plugin's description of the connection, by name (an option that failed says its reason there and no description). */
   const optionDetails = async (target) =>
-    picker(target)
-      .getByRole('option')
+    connectionOptions(target)
       .evaluateAll((options) => Object.fromEntries(options.map((option) => [option.querySelector('[data-ov-clip]')?.textContent ?? '', option.querySelector('[data-ov-scope-picker="detail"]')?.textContent ?? ''])));
   /** The menu a connection's row opens (HM2: the kit's menu, opened by the Menu key, Shift+F10 or a right click on the focused row), its items as a person reads them (the name, whether it is refused, and the words that say why), and what the page tells politely. */
   const menuOf = (target) => target.getByRole('menu');
@@ -4640,6 +4645,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       },
     );
     assert.deepEqual(await keysDrawn(page), [], `${engine}: and the key of a connection is in nothing the picker draws`);
+    assert.deepEqual(await actionsOf(page), ['Disconnect north'], `${engine}: the current connection is connected: the picker offers to disconnect it, by its name`);
+    assert.equal(await picker(page).getByRole('option').last().getAttribute('data-ov-scope-picker'), 'action', `${engine}: and offers it after the connections`);
     await page.keyboard.type('zz', { delay: 20 });
     await waitUntil('the list to be narrowed to nothing', async () => (await optionsOf(page)).length === 0, 10_000);
     await asserting(
@@ -4648,6 +4655,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () => unplant(page),
       async () => {
         assert.deepEqual(await optionsOf(page), [], `${engine}: type-to-filter with no match lists no connection`);
+        assert.deepEqual(await actionsOf(page), [], `${engine}: and a search offers no command`);
         assert.equal(await picker(page).locator('[data-ov-scope-picker="note"]').textContent(), 'No matches for "zz"', `${engine}: type-to-filter with no match says No matches for "zz"`);
       },
     );
@@ -5022,11 +5030,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     assert.deepEqual(await keysDrawn(third), [], `${engine}: and the key of a connection is in nothing the palette draws`);
     const connectionRows = async () => palette(third).locator('[data-palette-row*="|host:connections|"]').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
-    for (const word of ['switch', 'connection']) {
+    // A connected connection has a second row, which disconnects it (#2085): the word "connection" finds it, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
+    const goRows = ['Connection: north, Seam Connections · Connected', 'Connection: south, Seam Connections · Disconnected'];
+    for (const [word, wanted] of [['switch', goRows], ['connection', [goRows[0], 'Connection: Disconnect north, Seam Connections · Connected', goRows[1]]]]) {
       await palette(third).getByRole('combobox').fill('');
       await third.keyboard.type(word, { delay: 20 });
-      await waitUntil(`both connections to be listed for ${word}`, async () => (await connectionRows()).length === 2, 10_000);
-      assert.deepEqual(await connectionRows(), ['Connection: north, Seam Connections · Connected', 'Connection: south, Seam Connections · Disconnected'], `${engine}: the word ${word} finds both connections`);
+      await waitUntil(`${String(wanted.length)} rows of the connections to be listed for ${word}`, async () => (await connectionRows()).length === wanted.length, 10_000);
+      assert.deepEqual((await connectionRows()).sort(), [...wanted].sort(), `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', and the command that disconnects the connected one'}`);
     }
     await palette(third).getByRole('combobox').fill('');
     await third.keyboard.type('south', { delay: 20 });
@@ -5292,6 +5302,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     // The other failure: south is stopped and does not answer. The words are the class's, and the person is not stuck.
     await strip(fourth).getByRole('tab', { name: 'Overview, south', exact: true }).click();
     await openPicker(fourth, 'south');
+    assert.deepEqual(await actionsOf(fourth), ['Disconnect south'], `${engine}: the picker offers to disconnect the connection the chip says, south here`);
     await fourth.keyboard.type('nor', { delay: 20 });
     await waitUntil('the list to be narrowed to north', async () => (await optionsOf(fourth)).length === 1, 10_000);
     await fourth.keyboard.press('Enter');
@@ -5466,7 +5477,11 @@ function withPremises(group, table) {
  */
 async function checkProblemsOperations(browser, engine, binaries, work) {
   const dir = await mkdtemp(path.join(work, `problems-operations-${engine}-`));
-  const host = await startHost(dir, await freePort(), undefined, async (plugins) => [await writePlugin(plugins, OK, binaries.fixture), await writeConnectionsPlugin(plugins, binaries.connections)]);
+  const host = await startHost(dir, await freePort(), undefined, async (plugins) => {
+    const written = [await writePlugin(plugins, OK, binaries.fixture), await writeConnectionsPlugin(plugins, binaries.connections)];
+    await writeFile(path.join(plugins, CONNECTIONS_ID, 'copy-action'), '');
+    return written;
+  });
   const exited = new Promise((resolve) => host.child.once('exit', resolve));
   const { afterwards, asserting, verdict } = withPremises(PT_GROUP, PT_CONTROLS);
   const pluginsDir = path.join(stateRoot(dir), 'plugins');
@@ -5500,7 +5515,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const told = () => frames.filter((frame) => frame.name === 'plugin/unloaded').map((frame) => frame.data);
   // The calls the page makes of the host that this scenario counts, with the status the host answered each: a call is `POST /wails/runtime` with the id of the method (a binding) or its name (the runtime's own client).
   const counted = new Map();
-  for (const [service, method] of [[RESOURCE_SERVICE, 'StartConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'SetPresentation']]) {
+  for (const [service, method] of [[RESOURCE_SERVICE, 'ConnectConnection'], [PLUGIN_SERVICE, 'RetryFailedPlugin'], [ACTIVITY_SERVICE, 'MarkRead']]) {
     counted.set(methodIdOf(service, method), method);
     counted.set(`${service}.${method}`, method);
   }
@@ -5613,25 +5628,28 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     const count = (await listedRows()).length;
     return count === 1 ? '1 problem' : `${String(count)} problems`;
   };
+  /** The runs of the list, its headings left out. */
   const operationRows = async () =>
     regionOf('Operations')
-      .locator('tbody tr[data-ov-index]')
+      .locator('tbody tr[data-ov-index]:has([data-run])')
       .evaluateAll((rows) =>
         rows.map((row) => {
           const cells = [...row.querySelectorAll('td')];
-          const face = cells[3]?.querySelector('[data-ov-role]');
+          const face = cells[1]?.querySelector('[data-ov-role]');
           return {
             title: (cells[0]?.textContent ?? '').trim(),
-            source: (cells[1]?.textContent ?? '').trim(),
-            target: (cells[2]?.textContent ?? '').trim(),
             state: (face?.textContent ?? '').trim(),
             role: face?.getAttribute('data-ov-role') ?? '',
-            progress: (cells[4]?.textContent ?? '').trim(),
-            bar: cells[4]?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? '',
+            progress: (cells[2]?.textContent ?? '').trim(),
+            bar: cells[2]?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? '',
+            target: (cells[3]?.textContent ?? '').trim(),
+            source: (cells[4]?.textContent ?? '').trim(),
             open: cells[6]?.querySelector('button')?.getAttribute('aria-label') ?? '',
           };
         }),
       );
+  /** The headings of the list with their counts. */
+  const operationParts = async () => regionOf('Operations').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
   const footerOf = async () => (await page.locator('[data-shell-part="panelDeck"] [role="status"]').allInnerTexts()).join(' ').replace(/\s+/g, ' ').trim();
   const emptyWords = async () => (await page.locator('[data-shell-part="panelDeck"]').innerText()).split('\n').map((line) => line.trim()).filter((line) => line !== '');
   /** The row of Problems that says `label`: the person chooses it by its first cell, as a click on the row does. */
@@ -5681,7 +5699,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await page.keyboard.press('Enter');
     await waitUntil(`the tool ${tool} to be chosen`, async () => (await toolTab(tool).getAttribute('aria-selected')) === 'true', 10_000);
     for (let press = 0; press < 30 && !trail.at(-1).startsWith('button: Open'); press += 1) {
-      await page.keyboard.press(nextControl);
+      // The controls of the rows are one stop: from the first of a run, its name, the arrow goes on to the others.
+      const isRun = await page.evaluate(() => document.activeElement?.hasAttribute('data-run') === true);
+      await page.keyboard.press(isRun ? 'ArrowRight' : nextControl);
       trail.push(await focused());
     }
 
@@ -5693,7 +5713,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
-  const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '—', state, role, progress, bar, open: 'Open Seam Fixture' });
+  const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '', state, role, progress, bar, open: 'Open Seam Fixture' });
   const nothing = { name: 'Operations', text: 'Operations', badge: 'none' };
   const noProblems = { name: 'Problems', text: 'Problems', badge: 'none' };
   const stoppedNotice = page.getByRole('alert').filter({ hasText: "Couldn't load Seam Fixture" });
@@ -5727,11 +5747,11 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     assert.deepEqual((await toolsSay()).map((tool) => tool.badge), ['none', 'none', 'none', 'none', 'none', 'none'], `${engine}: and no tab draws a badge`);
     assert.deepEqual(await records(), [], `${engine}: the host holds no activity record before a plugin reports anything`);
     await select('problems');
-    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems', 10_000);
-    assert.deepEqual(await emptyWords(), ['No problems', 'Plugins and connections are healthy.'], `${engine}: with two healthy plugins the Problems tool says that nothing is wrong, in the mock's words`);
+    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems found', 10_000);
+    assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
     await select('operations');
     await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No operations', 10_000);
-    assert.deepEqual(await emptyWords(), ['No operations', 'Operations you start and background work from plugins appear here.'], `${engine}: and the Operations tool has no operation, in the mock's words`);
+    assert.deepEqual(await emptyWords(), ['No operations'], `${engine}: and the Operations tool has no operation`);
 
     // 2. A LONG OPERATION. A task of a plugin's process begins, is reported at 1 of 4 and at 3 of 4 items, and finishes. The Operations tool is on screen and its row follows each report of the plugin, in the plugin's own count and never one the window worked out;
     // a task that finished with no failure is Succeeded, has no progress left and leaves the tab with no dot (a success is not unread).
@@ -5747,8 +5767,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-running',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '1 of 4 items', '25')], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the rows)`);
-          assert.equal(await footerOf(), '1 operation', `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the footer)`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '1 of 4 items', '0.25')], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the rows)`);
+          assert.deepEqual(await operationParts(), ['Running1'], `${engine}: the Operations tool lists a task that began as running, with the producer's own count (the heading)`);
         },
       ],
     );
@@ -5760,7 +5780,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-progress',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '3 of 4 items', '75')], `${engine}: the Operations row follows the producer's count, 3 of 4 items after 1 of 4`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Running', 'progress', '3 of 4 items', '0.75')], `${engine}: the Operations row follows the producer's count, 3 of 4 items after 1 of 4`);
         },
       ],
     );
@@ -5772,7 +5792,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-succeeded',
         async () => {
-          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Succeeded', 'healthy', '—', '')], `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the rows)`);
+          assert.deepEqual(await operationRows(), [operation('Reindexing the catalogue', 'Succeeded', 'healthy', '', '')], `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the rows)`);
           assert.deepEqual(await tabSays('operations'), nothing, `${engine}: a task that finished is Succeeded in the Operations tool, with no progress and no dot (the tab)`);
         },
       ],
@@ -5792,7 +5812,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread failure', text: 'Operations', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
           assert.equal((await recordOf('Rolling out the release'))?.visibility.read, false, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the host holds the record unread)`);
-          assert.equal(called('SetPresentation').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
+          assert.equal(called('MarkRead').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
         },
       ],
     );
@@ -5807,7 +5827,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           const failed = await recordOf('Rolling out the release');
           assert.deepEqual(await tabSays('operations'), nothing, `${engine}: the Operations tool clears the dot once it has shown the failure (the tab)`);
           assert.equal(failed?.visibility.read, true, `${engine}: the Operations tool clears the dot once it has shown the failure (the host holds the record read)`);
-          assert.deepEqual(called('SetPresentation').map((call) => call.args), [[{ id: failed?.id, read: true }]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
+          assert.deepEqual(called('MarkRead').map((call) => call.args), [[[failed?.id]]], `${engine}: the Operations tool clears the dot once it has shown the failure (one call to the host, for that record)`);
           assert.deepEqual((await operationRows()).map((row) => [row.title, row.state]), [['Rolling out the release', 'Failed'], ['Reindexing the catalogue', 'Succeeded']], `${engine}: the Operations tool clears the dot once it has shown the failure (and the rows stay)`);
         },
       ],
@@ -5883,6 +5903,75 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       ],
     );
     await closeTabs();
+    // 5b. THE KEYS THROUGH THE WHOLE OPERATIONS TOOL, while two operations of the list change ten times a second each. With an operation shown, the control key goes through the filters, the list and the commands of the operation, once each, and out of the tool; with
+    // Shift it goes the same way back. Stop, pressed with the keys, asks about the operation that is shown, and stops that one.
+    // The two that can be stopped are actions of an item, started by this window, as a press in a page is: only the window that started an action may stop it.
+    await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', CONNECTIONS_ID, NORTH_KEY);
+    for (const id of ['orders-api', 'ledger-sync']) {
+      const { reference } = await callBound(host.base, RESOURCE_SERVICE, 'ResolveReference', CONNECTIONS_ID, { route: { connection: NORTH_KEY }, type: 'fixture::v1::Item', scope: [], id });
+      const request = { route: { connection: NORTH_KEY }, reference, action: 'copy', input: { kind: 'null' } };
+      const started = await page.evaluate(async ([methodName, args]) => {
+        const response = await fetch('/wails/runtime', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `copy-${crypto.randomUUID()}`, methodName, args } }) });
+        return { status: response.status, text: await response.text() };
+      }, ['github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run', [CONNECTIONS_ID, 'tracked', JSON.stringify({ pluginID: CONNECTIONS_ID, request, presentation: { title: `Copying ${id}` } })]]);
+      assert.equal(started.status, 200, `${engine}: the window starts an action that can be stopped (${started.text})`);
+    }
+
+    await select('operations');
+    await page.mouse.move(4, 4);
+    const archive = (title) => page.locator('[data-run]', { hasText: title });
+    await archive('Copying orders-api').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Stop…' }).waitFor();
+    {
+      const stopOf = () =>
+        page.evaluate(() => {
+          const element = document.activeElement;
+          return element?.closest('[data-shell-part="panelDeck"]') === null ? '' : (element?.getAttribute('data-run') !== null ? 'run' : element.getAttribute('aria-label') ?? element.innerText.trim());
+        });
+      const walk = async (key) => {
+        const trail = [];
+        for (let press = 0; press < 40; press += 1) {
+          await page.keyboard.press(key);
+          const stop = await stopOf();
+          if (stop === '') break;
+          trail.push(stop);
+        }
+
+        return trail;
+      };
+      await page.getByRole('radio', { name: 'All' }).focus();
+      const forward = ['All', ...(await walk(nextControl))];
+      assert.equal(new Set(forward).size, forward.length, `${engine}: the control key goes through the Operations tool once and out of it (${JSON.stringify(forward)})`);
+      assert.deepEqual(forward.filter((stop) => ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'].includes(stop)), ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'], `${engine}: and it reaches the filters, the list and each command of the operation that is shown (${JSON.stringify(forward)})`);
+      await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Close' }).focus();
+      const back = ['Close', ...(await walk(`Shift+${nextControl}`))];
+      assert.deepEqual(back.slice(0, forward.length), [...forward].reverse(), `${engine}: with Shift it goes the same way back`);
+      await archive('Copying orders-api').focus();
+      await page.keyboard.press(nextControl);
+      assert.equal(await stopOf(), 'Stop…', `${engine}: from the operation the control key comes to its Stop`);
+      await page.keyboard.press('Enter');
+      const question = page.getByRole('dialog', { name: 'Stop Copying orders-api?' });
+      await question.waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await question.waitFor({ state: 'detached', timeout: 5000 });
+      await afterFrames(page);
+      assert.equal(await stopOf(), 'Stop…', `${engine}: Escape in the question gives the focus back to the operation it was about`);
+      assert.equal(await page.getByRole('region', { name: 'Copying orders-api' }).count(), 1, `${engine}: which is still shown`);
+      await page.keyboard.press('Enter');
+      await question.waitFor({ timeout: 5000 });
+      await page.keyboard.press(nextControl);
+      await page.keyboard.press('Enter');
+      await waitUntil('the operation that was shown to be canceled', async () => (await operationRows()).find((row) => row.title === 'Copying orders-api')?.state === 'Stopped', 15_000);
+      assert.equal((await operationRows()).find((row) => row.title === 'Copying ledger-sync')?.state, 'Running', `${engine}: and no other one is stopped`);
+    }
+
+    await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Stop Copying ledger-sync' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click();
+    await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Stopped').length === 2, 15_000);
+    await callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, NORTH_KEY);
+    await select('problems');
     assert.deepEqual(await problemRows(), [quota], `${engine}: choosing a row of Problems does not take the row away: it is true until the plugin says it is not`);
 
     // 6. A CONNECTION THAT DOES NOT ANSWER, STARTED BY NO WINDOW. The check starts south as an operator of the host would, with a call of its own while the file says `unreachable-path` (not the window's call, and the request of no page: the allow-list of failed requests does not see it).
@@ -5908,7 +5997,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           assert.deepEqual(heard.map((frame) => ({ ...frame.data, error: publicOf(frame.data.error) })), [{ pluginID: CONNECTIONS_ID, connectionID: SOUTH_KEY, status: 'FAILED', name: 'south', error: SOUTH_PUBLIC_ERROR }], `${engine}: ${TOLD} (one event, for south, FAILED, with the error in the host's public form)`);
           assert.equal(held?.readiness, 'FAILED', `${engine}: ${TOLD} (the host's list says south is FAILED)`);
           assert.deepEqual(publicOf(held?.readinessError), SOUTH_PUBLIC_ERROR, `${engine}: ${TOLD} (and the list carries the same error)`);
-          assert.deepEqual(called('StartConnection'), [], `${engine}: ${TOLD} (the window made no start)`);
+          assert.deepEqual(called('ConnectConnection'), [], `${engine}: ${TOLD} (the window made no start)`);
         },
       ],
     );
@@ -5957,7 +6046,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       async () => {
         await rowCell('Not responding').click();
         await page.mouse.move(2, 2);
-        await waitUntil('the host to be asked once more, and to refuse', async () => called('StartConnection').length === 1 && called('StartConnection')[0].status === 422, 15_000);
+        await waitUntil('the host to be asked once more, and to refuse', async () => called('ConnectConnection').length === 1 && called('ConnectConnection')[0].status === 422, 15_000);
         await waitUntil('the row to be listed again', async () => (await problemRows()).some((row) => row.label === 'Not responding'), 15_000);
         await waitUntil('the toast that says the connection could not be opened', async () => (await toasts.count()) > 0, 15_000);
         await afterFrames(page);
@@ -5965,7 +6054,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'conn-refused',
         async () => {
-          assert.deepEqual(called('StartConnection').map((call) => [call.args, call.status]), [[[CONNECTIONS_ID, SOUTH_KEY], 422]], `${engine}: choosing the row of a connection that is still down asks the host again and opens no tab (the window's one start, refused again: the check's own was the first)`);
+          assert.deepEqual(called('ConnectConnection').map((call) => [call.args, call.status]), [[[CONNECTIONS_ID, SOUTH_KEY], 422]], `${engine}: choosing the row of a connection that is still down asks the host again and opens no tab (the window's one start, refused again: the check's own was the first)`);
           assert.deepEqual(await openTabs(), [], `${engine}: choosing the row of a connection that is still down asks the host again and opens no tab (no tab)`);
           assert.deepEqual(await problemRows(), [notResponding, quota], `${engine}: choosing the row of a connection that is still down asks the host again and opens no tab (the row stays)`);
         },
@@ -6043,8 +6132,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-unknown',
         async () => {
-          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', '—', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
-          assert.equal(await footerOf(), '3 operations', `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the footer)`);
+          assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', 'The plugin stopped.', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
+          assert.deepEqual(await operationParts(), ['Needs a look1', 'Today4'], `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the heading)`);
         },
       ],
     );
@@ -6131,6 +6220,23 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       ],
     );
 
+    // 10b. A MESSAGE. What the process tells is a row of the Operations tool under the plugin's name, in its own words and nothing drawn of its markup; the tab and the bell say the same of it, until the row was in sight.
+    await say(OK, 'message tell error <b>Feed closed</b> | No answer <a href=x>in time</a>');
+    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Operations, 1 unread error', 15_000);
+    const bell = page.locator('[data-notices-part="bell"]');
+    assert.match(await bell.getAttribute('aria-label'), /1 error/, `${engine}: the bell counts the message that the tool counts`);
+    await select('operations');
+    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Operations').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
+    const messageRow = regionOf('Operations').locator('tr', { hasText: '<b>Feed closed</b>' });
+    const said = await messageRow.innerText();
+    for (const part of ['Seam Fixture', 'Error', 'No answer <a href=x>in time</a>']) assert.ok(said.includes(part), `${engine}: a message is a row with its plugin, its state and its own words (${part}): ${said}`);
+    // As the audit gateway asks: it learns of the message, and of none of its words.
+    const outside = JSON.stringify((await callBound(host.base, ACTIVITY_SERVICE, 'Snapshot')).records.filter((record) => record.kind === 'message'));
+    assert.ok(outside.includes(OK) && !/Feed closed|No answer/.test(outside), `${engine}: the snapshot that the audit gateway may read has no text of a message: ${outside}`);
+    assert.equal(await messageRow.locator('b, a').count(), 0, `${engine}: the markup of a message is not drawn`);
+    await waitUntil('the dot and the bell to forget the message that was seen', async () => (await tabSays('operations')).badge === 'none' && !/error/.test(await bell.getAttribute('aria-label')), 20_000);
+    await select('problems');
+
     // 11. THE CONNECTION ANSWERS AGAIN. With the file gone the host can start south: choosing the row asks it to, the host connects it, the window goes to it (its page opens in a tab, with the connection's chip) and the row and the count are gone.
     // One act makes two assertions true, a tab of south on screen and a Problems tool with nothing in it, so each has a fault of its own once it is done (no tab is the selected one; a row is left in the tool), and the other is tried with it in place.
     await afterwards(
@@ -6146,7 +6252,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual((await openTabs()).filter((tab) => tab.selected).map((tab) => tab.name), ['Overview, south'], `${engine}: choosing the row of a connection that answers again starts it and opens its page in a tab (the tab on screen)`);
           assert.equal(await page.getByRole('button', { name: 'Connection: south', exact: true }).count(), 1, `${engine}: choosing the row of a connection that answers again starts it and opens its page in a tab (the chip says south)`);
-          assert.deepEqual(called('StartConnection').map((call) => call.status), [422, 200], `${engine}: choosing the row of a connection that answers again starts it and opens its page in a tab (the window's second start was answered)`);
+          assert.deepEqual(called('ConnectConnection').map((call) => call.status), [422, 200], `${engine}: choosing the row of a connection that answers again starts it and opens its page in a tab (the window's second start was answered)`);
           assert.deepEqual(await readiness(), { north: 'DISCONNECTED', south: 'CONNECTED' }, `${engine}: choosing the row of a connection that answers again starts it and opens its page in a tab (the host says south is connected)`);
         },
         ...falsify(() => tabStrip.getByRole('tab', { name: 'Overview, south', exact: true }), 'aria-selected', 'false', 'true'),
@@ -6393,6 +6499,8 @@ async function checkToasts(page, base, engine) {
       window.__fixtureDetail = { failure: name, runs: [] };
     }, failure);
   const runs = () => page.evaluate(() => window.__fixtureDetail.runs.length);
+  /** A toast that has just come to where another stood takes no press for half a second (`useStill`): the press may have been for the other. */
+  const stands = () => page.waitForTimeout(600);
   const noToast = () => page.waitForFunction(() => document.querySelectorAll('[data-notices-part="layer"] [data-notices-part="toast"]').length === 0);
 
   assert.equal(await layer.count(), 1, `${engine}: the toast layer is always there`);
@@ -6445,11 +6553,13 @@ async function checkToasts(page, base, engine) {
   await press();
   const second = layer.getByRole('alert', { name: 'Error: Timed out 2 times' });
   await second.waitFor({ timeout: 10_000 });
+  await stands();
   await second.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.waitForFunction(() => window.__fixtureDetail.runs.length === 2);
   await layer.getByRole('alert', { name: 'Error: Timed out 3 times' }).waitFor({ timeout: 10_000 });
   assert.equal(await toasts.count(), 1, `${engine}: the second and the third failure are counts on the one toast`);
   assert.equal(await runs(), 2, `${engine}: Retry asked the command again, once`);
+  await stands();
   await toasts.first().getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 
@@ -6461,6 +6571,7 @@ async function checkToasts(page, base, engine) {
   assert.match(await generic.innerText(), /The operation could not be completed\./, `${engine}: a generic failure says the generic sentence`);
   const everything = await page.evaluate(() => `${document.body.innerText}\n${document.body.textContent}\n${document.documentElement.outerHTML}`);
   for (const secret of ['hunter2', 'ECONNREFUSED', '10.0.0.5']) assert.equal(everything.includes(secret), false, `${engine}: ${secret} is nowhere in the document`);
+  await stands();
   await generic.getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 
@@ -12041,7 +12152,7 @@ async function checkTerminalFindMenu(page, base, engine) {
   };
   page.on('request', onFileCall);
   await toTerminal();
-  await typeLine(page, 'D=$(mktemp -d) && mkdir -p "$D/src" "$D/other" && printf "package a\\n" > "$D/src/a.go" && printf "package b\\n" > "$D/other/long_name_b.go" && ln -s /etc/hostname "$D/link.txt" && cd "$D" && echo "FILELINKS_DIR_$(pwd -P)_END"');
+  await typeLine(page, 'D=$(mktemp -d) && mkdir -p "$D/src" "$D/other" && printf "package a\\n" > "$D/src/a.go" && printf "package b\\n" > "$D/other/long_name_b.go" && ln -s /etc/hostname "$D/link.txt" && cd -P "$D" && echo "FILELINKS_DIR_$(pwd -P)_END"');
   const made = await shellSays(base, id, /FILELINKS_DIR_(\/\S+?)_END/, 'the directory of the file links to be made and entered');
   const real = made?.[1] ?? '';
   assert.ok(real.startsWith('/'), `${engine}: the check's directory for the file links is a real path (${JSON.stringify(real)})`);
@@ -12271,7 +12382,7 @@ async function checkTerminalOpenWhere(page, base, engine) {
   };
   const chooseShell = async (name) => {
     await page.locator('[data-shell-part="sessionAddChoice"]').click();
-    await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
+    await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
   };
   const isBusy = async (id) => (await busyOf(base, id)).state === 'busy';
   const isIdle = async (id) => (await busyOf(base, id)).state === 'idle';
@@ -12802,11 +12913,18 @@ async function checkTerminalIntegration(page, host, engine) {
         .sort((a, b) => a.at - b.at);
     };
     const inWindow = (marks, window) => marks.filter((mark) => mark.at >= window.from && mark.at < window.to);
-    /** Types a line at the prompt and waits until the shell says it is ready for input again (the next input-start mark): the window of the output that the line made. */
+    /**
+     * Types a line at the prompt and waits until the shell says it is ready for input again after it ran (the input-start mark that follows the line's command-start): the window of the output that the line made. The prompt of
+     * the command before may still be on its way when the line is typed, and its input-start alone would end the window before the line ran.
+     */
     const typeBare = async (id, line) => {
       const from = outputEnd(id);
       await typeLine(page, line);
-      await waitUntil(`the prompt after ${line}`, async () => marksOf(id).some((mark) => mark.kind === 'input-start' && mark.at >= from), 30_000);
+      await waitUntil(`the prompt after ${line}`, async () => {
+        const marks = marksOf(id);
+        const start = marks.find((mark) => mark.kind === 'command-start' && mark.at >= from);
+        return start !== undefined && marks.some((mark) => mark.kind === 'input-start' && mark.at > start.at);
+      }, 30_000);
       return { from, to: outputEnd(id) };
     };
     /** The position in the output of a text the shell printed after `from`, in bytes. */
@@ -12840,7 +12958,7 @@ async function checkTerminalIntegration(page, host, engine) {
     };
     const chooseShell = async (name) => {
       await page.locator('[data-shell-part="sessionAddChoice"]').click();
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
     };
     /** The gutter as drawn on the screen that is shown: the states of the marks in view, top to bottom. */
     const gutter = async () =>
@@ -14819,7 +14937,7 @@ async function checkPorts(browser, engine, binary, work) {
       async () => {
         const rows = await rowsNow();
         const said = [rows.length, rows[0]?.id, rows[0]?.state, rows[0]?.statuses, rows[0]?.reasons, rows[0]?.mappings, rows[0]?.connections, rows[0]?.resources];
-        assert.deepEqual(said, [1, id3, 'stopped', ['Stopped'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Stopped and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
+        assert.deepEqual(said, [1, id3, 'stopped', ['Ended'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
       },
     );
     const stopEnabled = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', null);
@@ -15180,6 +15298,9 @@ async function checkExtensions(browser, engine, binary, work) {
     const edgesBody = () => page.getByRole('region', { name: 'Edges', exact: true });
 
     // 0. THE WINDOW is opened at the owner's list before its connection is started; the owner's three things are listed, and alpha opens its page, which draws none of the contributor's contributions: it is not installed.
+    // `open` to another hash of the loaded window returns before the window has drawn the list asked for. A link of the list it is leaving, taken for a click then, is hidden a moment later and never shows again,
+    // so after such a step the link is asked for by the connection it leads to.
+    const northAlpha = () => page.getByRole('link', { name: 'alpha', exact: true }).and(page.locator(`[href*="connection=${NORTH_KEY}&"]`));
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
     await page.getByRole('link', { name: 'gamma', exact: true }).waitFor({ timeout: 30_000 });
     assert.deepEqual(await page.getByRole('table').getByRole('link').allTextContents(), ['alpha', 'beta', 'gamma'], `${engine}: the owner's list shows its three things`);
@@ -15752,7 +15873,7 @@ async function checkExtensions(browser, engine, binary, work) {
     // brings them back in the same document with no reload; one offer turned off takes that one away and every other stays; and a window opened afterwards reads the setting before it draws anything, so it never draws that offer. Nothing asks the person anything: the call is all there is.
     const switchTo = async (values) => callBound(host.base, SETTINGS_SERVICE, 'Commit', { kind: 'host' }, values);
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
-    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await northAlpha().click();
     await reaches(shown('one'), 'the window to draw the contributions before any switch is touched');
     await page.evaluate(() => {
       window.__sameDocument = true;
@@ -16535,7 +16656,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await install(pair.archives.bare, 'the build with no backend');
     await issue(PEER, 'the install of the build with no backend');
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
-    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await northAlpha().click();
     await reaches(shown('one'), "the window to draw the first thing's page with the contributions of the build with no backend");
     await strip.getByRole('tab', { name: 'Edges' }).click();
     const refusal = () => page.getByRole('region', { name: 'Extension view' }).getByText(/^.+ › Edges failed in Seam Extension Owner › .+: It has no backend, so it has no data to read\.$/);
@@ -17513,7 +17634,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
     // The session the host issued the page: the answer to its first Subscribe, which the provider keeps for its heartbeat.
     let issued;
     page.on('response', (response) => {
-      if (issued !== undefined || !response.url().endsWith('/wails/runtime') || !(response.request().postData() ?? '').includes(`"methodName":"${ACTIVITY_SERVICE}.Subscribe"`)) return;
+      if (issued !== undefined || !response.url().endsWith('/wails/runtime') || !(response.request().postData() ?? '').includes(`"methodName":"${ACTIVITY_SERVICE}.SubscribeWithText"`)) return;
       response.json().then(
         (subscription) => {
           issued ??= subscription.id;
@@ -17546,7 +17667,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
         .evaluateAll((trs) =>
           trs.map((tr) => {
             const cells = [...tr.querySelectorAll('td')];
-            return { title: (cells[0]?.textContent ?? '').trim(), state: (cells[3]?.querySelector('[data-ov-role]')?.textContent ?? '').trim() };
+            return { title: (cells[0]?.textContent ?? '').trim(), state: (cells[1]?.querySelector('[data-ov-role]')?.textContent ?? '').trim() };
           }),
         );
       return rows.find((row) => row.title === TASK);

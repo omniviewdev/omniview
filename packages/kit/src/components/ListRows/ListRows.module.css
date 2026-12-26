@@ -92,6 +92,19 @@
     color: var(--ov-icon);
   }
 
+  /* A state's word that is longer than its track is cut with an ellipsis and not clipped mid-letter; its glyph stays. */
+  .icon > [data-ov-role] {
+    display: block;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .icon > [data-ov-role] > svg {
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: text-top;
+  }
+
   /* The text: a title over its detail, each one line, clipped with an ellipsis. */
   .text {
     display: flex;

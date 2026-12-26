@@ -33,6 +33,7 @@ import type { LogFeedSourceState } from '@omniviewdev/kit';
 import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { MenuSource } from '@omniviewdev/kit';
+import type { MeterStripItem } from '@omniviewdev/kit';
 import type { NoticeTone } from '@omniviewdev/kit';
 import type { PageHeaderCommand } from '@omniviewdev/kit';
 import type { PageHeaderCommands } from '@omniviewdev/kit';
@@ -176,6 +177,7 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
+    readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
     readonly settings?: { readonly open: () => void } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
@@ -234,6 +236,8 @@ export type DetailChartSection = DetailSectionBase & {
     readonly max?: number | undefined;
     readonly thresholds?: readonly LineChartThreshold[] | undefined;
     readonly height?: LineChartHeight | undefined;
+    readonly needsSource?: 'metrics' | undefined;
+    readonly loading?: boolean | undefined;
 };
 
 // @public
@@ -292,6 +296,13 @@ export type DetailListSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailMetersSection = DetailSectionBase & {
+    readonly kind: 'meters';
+    readonly placement?: DetailPlacement | undefined;
+    readonly items: readonly MeterStripItem[];
+};
+
+// @public
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public (undocumented)
@@ -328,7 +339,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {
@@ -337,12 +348,14 @@ export type DetailSectionBase = {
     readonly count?: number | undefined;
     readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
     readonly priority?: number | undefined;
+    readonly covers?: readonly string[] | undefined;
 };
 
 // @public
 export type DetailSource = {
     readonly state: DetailState;
     readonly view: DetailView | undefined;
+    readonly readAt?: number | undefined;
     readonly refreshing: boolean;
     readonly refresh: () => Promise<void>;
 };
@@ -531,6 +544,7 @@ export type ListPageDefinition<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
+    readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
     readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
     readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
     readonly refreshNotice?: 'updated' | 'none' | undefined;
@@ -804,6 +818,31 @@ export { MenuActionItemV1 }
 export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public
+export type OpenExternalRefusalV1 =
+/** Not `http` or `https`. */
+| 'scheme'
+/** A user name or a password is in the address: it can show one host and open another. */
+| 'userinfo'
+/** A server of the host itself, in any spelling. */
+| 'own-server'
+/** Not an address, or one with a space, a control character or a character the system's opener does not take. */
+| 'malformed'
+| 'too-long'
+/** No press of a person is under way, or an address was opened for it already. */
+| 'no-press'
+/** The window has not the focus, or the page is not on screen. */
+| 'not-in-front'
+/** Another address is being opened. */
+| 'busy'
+/** The host did not answer within 10 seconds. The browser may still open. */
+| 'timeout'
+/** The browser could not be started. */
+| 'failed';
+
+// @public
+export type OpenExternalResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+
+// @public
 export type OpenPageOptionsV1 = {
     readonly newTab?: boolean | undefined;
 };
@@ -1001,6 +1040,19 @@ export type PanelV1 = {
 };
 
 // @public
+export type PortForwardEndReasonV1 =
+/** Closed through the host: `stop()`, the Ports tool, another window, or the host itself when the connection came to reach another system. */
+| 'stopped'
+/** The tunnel broke, as when what it reaches goes. */
+| 'failed'
+/** Its connection is no longer connected. */
+| 'connection'
+/** Its plugin stopped, crashed or was unloaded. */
+| 'plugin'
+/** It no longer runs, and nothing says why. */
+| 'unknown';
+
+// @public
 export type PortForwardErrorCodeV1 =
 /** The request is not one the host or the plugin's forwarder takes: no resource, a port that is not a whole number from 1 to 65535, a protocol that is not TCP or UDP, a text or a body over the host's bounds (the host refuses these itself, in words that name the member and the number: the request's size, a resource id of more than 1024 characters), or one the forwarder does not take (UDP, for a TCP forwarder). */
 | 'INVALID_REQUEST'
@@ -1056,6 +1108,7 @@ export type PortForwardSessionV1 = {
     readonly localPort: number;
     readonly localHost?: string | undefined;
     readonly stop: () => Promise<void>;
+    readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
 
 // @public
