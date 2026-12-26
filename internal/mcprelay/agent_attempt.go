@@ -103,7 +103,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	var result *mcp.CallToolResult
 	if err == nil && confirm && attempt.connection != nil {
 		if refusal := r.recheckToolConnection(ctx, tool, attempt); refusal != "" {
-			result, err = r.refusalResult(refusal), toolResultError{code: "FORBIDDEN"}
+			result, err = r.refusalResult(refusal), toolResultError{code: codeForbidden}
 		}
 	}
 	if err == nil {
@@ -202,6 +202,9 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		req.StoppedAt = &at
 	}
 	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
+		return ctx, r.explained(ctx, attempt, err)
+	}
+	if err := r.checkTarget(ctx, tool, exact); err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
 	return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
@@ -305,7 +308,7 @@ func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
 	switch code {
 	case "CANCELLED":
 		return sdkaction.OutcomeCancelled
-	case "FORBIDDEN", "GRANT_DENIED", "UNAUTHORIZED", "PERMISSION_DENIED":
+	case codeForbidden, "GRANT_DENIED", "UNAUTHORIZED", "PERMISSION_DENIED":
 		if !dispatched {
 			return sdkaction.OutcomeDenied
 		}

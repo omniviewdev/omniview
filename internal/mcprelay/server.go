@@ -1469,6 +1469,11 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if err = r.preflightProviderAccess(ctx, tool, exact); err != nil {
 		return nil, err
 	}
+	if confirm {
+		if err = r.observeTarget(ctx, tool, &exact); err != nil {
+			return nil, r.explained(ctx, attempt, err)
+		}
+	}
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

@@ -408,7 +408,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
-	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil
+	return resourceInvocation{args: args, target: readTarget, observed: nil}, c.confirm, nil
 }
 
 // beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person
@@ -438,6 +438,21 @@ func (a *Authority) beginAccessPreflight(ctx context.Context, request resourcev2
 		defer a.mu.Unlock()
 		c.accessOpen = false
 	}, nil
+}
+
+// pin ties the call to the incarnation that the host observed, which its question says.
+func (a *Authority) pin(ctx context.Context, incarnation string) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !c.dispatched || c.resolved == nil || c.approved {
+		return errAuthority
+	}
+	c.incarnation = incarnation
+	return nil
 }
 
 func (a *Authority) approveResolvedResource(ctx context.Context) error {
