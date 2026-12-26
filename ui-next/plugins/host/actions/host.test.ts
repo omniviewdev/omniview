@@ -1106,6 +1106,21 @@ describe('the page while its window is covered', () => {
     expect(actions.evidence()).toBeUndefined();
   });
 
+  it('keeps what it held when the window was covered, whatever the page publishes meanwhile', () => {
+    const { actions, open, connections } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+
+    cover(true);
+    const other: ActionTargetV1 = { ...instance, reference: { ...instance.reference!, incarnation: 'second' } };
+    actions.publish(slot, place, { type, instance: other, current: () => true });
+    // Anything the window hears while it is covered has the host look at its place again.
+    connections.set({});
+    expect(actions.evidence()).toBe(held);
+  });
+
   it('lets a write that was pressed on the page go on while the page is covered', async () => {
     const cancel = vi.fn(async () => undefined);
     nativeStart.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));

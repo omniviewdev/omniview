@@ -428,3 +428,23 @@ func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		require.EqualValues(t, 1, f.dispatched.Load())
 	})
 }
+
+// A yes to the question asked again is no yes where the window's call had ended by then, though what follows the call has not heard of it yet.
+func TestASecondYesToACallThatHasEndedDeletesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		f.now = &DeleteEvidence{Unrecorded: true}
+		call := &unheardCall{Context: f.caller, ended: new(atomic.Bool), done: make(chan struct{})}
+		defer close(call.done)
+		f.caller = call
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		receiveConsentTest(t, f.prompt)
+		call.ended.Store(true)
+		f.decision <- true
+
+		requireWailsDeleteRefused(t, receiveConsentTest(t, done), "CANCELLED")
+		require.Zero(t, f.dispatched.Load())
+	})
+}
