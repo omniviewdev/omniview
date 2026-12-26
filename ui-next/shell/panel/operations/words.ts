@@ -46,7 +46,7 @@ export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };
 export const UNANSWERED_FACE: StateFace = { role: 'stopped', word: 'Not answered' };
 export const DECLINED_FACE: StateFace = { role: 'stopped', word: 'Canceled' };
-export const UNFOLLOWED_FACE: StateFace = { role: 'stopped', word: 'Not watched any more' };
+export const UNFOLLOWED_FACE: StateFace = { role: 'stopped', word: 'Not watched' };
 export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
 /** Brings the question of a run to the front. */
 export const ANSWER = 'Answer';

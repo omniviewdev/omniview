@@ -122,7 +122,7 @@ describe('Stop', () => {
     act(() => {
       push([record('web', 'cancelled', { unfollowed: true, presentation: { title: 'Restart web', message: 'What it started goes on.' } })]);
     });
-    expect(list().getByRole('listitem')).toHaveTextContent('Not watched any more');
+    expect(list().getByRole('listitem')).toHaveTextContent('Not watched');
     expect(list().getByRole('listitem')).toHaveTextContent('Goes on in north');
   });
 
