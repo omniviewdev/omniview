@@ -61,3 +61,10 @@ func removeProfile(profile string) {
 
 // offerClose does nothing here: the window's title bar always has its close button, and closing denies.
 func offerClose(*application.WebviewWindow, bool) {}
+
+// The window stays off the screen until its page has drawn: nothing here covers it.
+const coversWindow = false
+
+func coverWindow(*application.WebviewWindow, bool) {}
+
+func uncoverWindow(*application.WebviewWindow) {}

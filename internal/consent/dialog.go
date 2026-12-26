@@ -25,6 +25,7 @@ const (
 	assetPrefix     = "/assets/consent/"
 	requestPath     = "/__omniview_consent/request"
 	renderedPath    = "/__omniview_consent/rendered"
+	paintedPath     = "/__omniview_consent/painted"
 	resizePath      = "/__omniview_consent/resize"
 	alivePath       = "/__omniview_consent/alive"
 	answerPath      = "/__omniview_consent/answer"
@@ -66,6 +67,7 @@ type dialog struct {
 	chosen   chan struct{}
 	ready    chan struct{} // closed when the page has been given its prompt
 	rendered chan struct{} // closed when the page says it has drawn that prompt
+	painted  chan struct{} // closed when the page says that what it drew was painted
 	armed    chan struct{}
 	windowID string
 
@@ -95,6 +97,8 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
+	// covered says that the window is on the screen unseen, where no answer counts.
+	covered bool
 	// raised is when the window last appeared or was brought to the front.
 	raised time.Time
 }
@@ -104,9 +108,9 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
-		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
+		rendered: make(chan struct{}), painted: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
-		followed: false, change: nil, changed: make(chan struct{}), lost: false, raised: time.Time{},
+		followed: false, change: nil, changed: make(chan struct{}), lost: false, covered: false, raised: time.Time{},
 	}
 }
 
@@ -204,10 +208,23 @@ func (d *dialog) follow(change access.EndChange) {
 	}
 }
 
-// show puts the window on the screen for the first time, and holds back every answer for a moment.
+// show puts the window before the person for the first time, and holds back every answer for a moment.
 func (d *dialog) show(present func()) {
 	d.holdBack()
+	d.setCovered(false)
 	present()
+}
+
+func (d *dialog) setCovered(covered bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.covered = covered
+}
+
+func (d *dialog) isCovered() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.covered
 }
 
 // holdBack refuses every answer for raiseGuard from now.
@@ -236,7 +253,7 @@ func (d *dialog) toFront() {
 func (d *dialog) isEarly(allow bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return time.Since(d.raised) < raiseGuard || allow && d.change != nil
+	return d.covered || time.Since(d.raised) < raiseGuard || allow && d.change != nil
 }
 
 func (d *dialog) canShow() bool {
@@ -281,6 +298,8 @@ func (d *dialog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveRequest(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == renderedPath:
 		d.serveRendered(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == paintedPath:
+		d.servePainted(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == resizePath:
 		d.serveResize(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == alivePath:
@@ -502,6 +521,80 @@ func (d *dialog) serveResize(w http.ResponseWriter, r *http.Request) {
 		d.onResize()
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// servePainted takes the page's word that what it drew was painted, which a page says of a window that is on the screen. As the rendered signal, it needs no
+// challenge, and counts once and only after that one.
+func (d *dialog) servePainted(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var size pageSize
+	if !jsonBody(w, r, &size) {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.drawn || d.decision != pending || !d.live() {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	select {
+	case <-d.painted:
+	default:
+		close(d.painted)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is on the screen
+// unseen (cover(true)) from the moment the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted
+// or renderGrace has passed. A page that has not asked for the question by then has nothing to show: cover(false) takes the window off the screen until it does.
+// It reports false when the dialog ended first.
+func (d *dialog) awaitShowable(cover func(covered bool)) bool {
+	if cover == nil {
+		return d.awaitRendered()
+	}
+	if !d.await(d.armed) {
+		return false
+	}
+	for {
+		d.setCovered(true)
+		cover(true)
+		limit := time.NewTimer(renderGrace)
+		select {
+		case <-d.painted:
+			limit.Stop()
+			return true
+		case <-limit.C:
+		case <-d.ctx.Done():
+			return false
+		case <-d.chosen:
+			return false
+		}
+		select {
+		case <-d.ready:
+			return true
+		default:
+		}
+		d.setCovered(false)
+		cover(false)
+		if !d.await(d.ready) {
+			return false
+		}
+	}
+}
+
+// await waits for the signal, and reports false when the dialog ended first.
+func (d *dialog) await(signal <-chan struct{}) bool {
+	select {
+	case <-signal:
+		return true
+	case <-d.ctx.Done():
+	case <-d.chosen:
+	}
+	return false
 }
 
 // awaitRendered holds the hidden window back until it may be shown: the page

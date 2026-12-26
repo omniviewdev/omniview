@@ -808,3 +808,74 @@ func TestTheHostHearsWhenThePageDraws(t *testing.T) {
 	require.True(t, d.isDrawn())
 	require.Equal(t, 1, heard)
 }
+
+// On macOS the window is on the screen unseen from the moment the question arrives, so that WebKit draws its page, and is uncovered when the page says it painted
+// or after the limit: it is never longer over the person's work unseen.
+func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
+	type cover struct {
+		covered bool
+		after   time.Duration
+	}
+	run := func(d *dialog) (*[]cover, <-chan time.Duration) {
+		var covers []cover
+		started, shown := time.Now(), make(chan time.Duration, 1)
+		go func() {
+			if d.awaitShowable(func(covered bool) { covers = append(covers, cover{covered, time.Since(started)}) }) {
+				shown <- time.Since(started)
+			}
+		}()
+		return &covers, shown
+	}
+	t.Run("the page paints", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			synctest.Wait()
+			require.Empty(t, *covers, "no question, no window")
+			d.arm(testFrame())
+			synctest.Wait()
+			require.Equal(t, []cover{{true, 0}}, *covers, "covered before the page asks, which it may do late in a window off the screen")
+			issueTestPrompt(t, d)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			synctest.Wait()
+			require.Empty(t, shown, "drawn is not painted")
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "nobody sees the question")
+
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, paintedPath, allowedWindowStamp, noSize).Code)
+
+			require.Zero(t, <-shown)
+			d.show(func() {})
+			time.Sleep(raiseGuard - time.Millisecond)
+			require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "the guard runs from the uncovering")
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+		})
+	})
+	t.Run("the page never says so", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			d.arm(testFrame())
+			synctest.Wait()
+			issueTestPrompt(t, d)
+
+			require.Equal(t, renderGrace, <-shown)
+			require.Equal(t, []cover{{true, 0}}, *covers)
+		})
+	})
+	t.Run("the page asks for nothing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			covers, shown := run(d)
+			d.arm(testFrame())
+			time.Sleep(10 * time.Second)
+			synctest.Wait()
+			require.Equal(t, []cover{{true, 0}, {false, renderGrace}}, *covers, "nothing stays over the person's work unseen")
+
+			issueTestPrompt(t, d)
+
+			require.Equal(t, 10*time.Second+renderGrace, <-shown)
+			require.Equal(t, []cover{{true, 0}, {false, renderGrace}, {true, 10 * time.Second}}, *covers)
+		})
+	})
+}

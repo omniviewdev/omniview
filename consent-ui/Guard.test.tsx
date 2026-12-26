@@ -126,7 +126,8 @@ it('says beside Cancel to wait, as it does beside the command, while the guard r
 // The host takes no answer as its window appears. A no it refused says so, as one the page holds back does, and the next press after that counts.
 it('says to wait beside Cancel when the host took no answer yet, and takes the press after', async () => {
   const shown = await show(false);
-  shown.fetch.mockResolvedValueOnce(new Response(null, { status: 425 }));
+  let early = 1;
+  shown.fetch.mockImplementation(async url => new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 }));
   await shown.pass(GUARD_MS);
   const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
   fireEvent.click(cancel);

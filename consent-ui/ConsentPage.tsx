@@ -7,6 +7,7 @@ const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
 const TOO_EARLY = 425;
 const RENDERED_PATH = '/__omniview_consent/rendered';
+const PAINTED_PATH = '/__omniview_consent/painted';
 const RESIZE_PATH = '/__omniview_consent/resize';
 const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
@@ -508,6 +509,15 @@ function windowSignals() {
       send(RENDERED_PATH, height);
       await sent;
     },
+    // The host answered `rendered` once the window had the size the page asked for. The frame after the next one is drawn has been painted at that size. A window
+    // that is not on the screen draws no frames and the page says nothing, which the host then does not wait for.
+    async painted(lifetime: AbortSignal) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!lifetime.aborted) {
+        send(PAINTED_PATH, undefined);
+        await sent;
+      }
+    },
   };
 }
 
@@ -561,6 +571,7 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
     // Once per prompt, in its first commit: styles are final and the question is in the document, measured by its own effects before this one.
     const lifetime = new AbortController();
     const drawn = signals.rendered();
+    void drawn.then(async () => signals.painted(lifetime.signal)).catch(() => undefined);
     if (isEnd) {
       // A page that lost its question stops here, and the host then asks in another way.
       void drawn.then(async () => live(lifetime.signal, change => {

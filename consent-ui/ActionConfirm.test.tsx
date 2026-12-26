@@ -70,8 +70,9 @@ const requestURL = '/__omniview_consent/request';
 const answerURL = '/__omniview_consent/answer';
 const renderedURL = '/__omniview_consent/rendered';
 const resizeURL = '/__omniview_consent/resize';
+const paintedURL = '/__omniview_consent/painted';
 // The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
-const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL);
+const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL && url !== paintedURL);
 const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
 // The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
 const findPrompt = async () => screen.findByRole('alertdialog');
@@ -2968,7 +2969,8 @@ const sizeCall = (url: string, height?: number) => [url, {
   headers: { 'Content-Type': 'application/json' }, body: height === undefined ? '{}' : JSON.stringify({ height }),
 }];
 const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url === renderedURL || url === resizeURL);
-const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
+// Without `painted`, which follows two frames after `rendered`, whenever the test's clock draws them.
+const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url).filter(url => url !== paintedURL);
 
 it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
   fakeClock();
@@ -3000,6 +3002,43 @@ it('still offers the decision when the host rejects the rendered signal', async 
   await person().keyboard('{Escape}');
   await screen.findByText('Decision sent.');
   expectDecision(fetch, false);
+});
+
+// The host shows the window when what the page drew is on the screen: the page says so after the host has heard what it drew, and two frames later, when the
+// window has the size it was given and has been painted at it.
+it('says it is painted after the host took the rendered signal and two frames were drawn', async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+  let take: () => void = () => undefined;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge })
+      : url === renderedURL ? new Promise<Response>(resolve => {
+        take = () => {
+          resolve(new Response(null, { status: 204 }));
+        };
+      }) : new Response(null, { status: 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const painted = () => fetch.mock.calls.filter(([url]) => url === paintedURL);
+  const frame = async () => act(async () => {
+    for (const next of frames.splice(0)) {
+      next(0);
+    }
+  });
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  await findPrompt();
+  await frame();
+  await frame();
+  expect(painted()).toEqual([]);
+  await act(async () => {
+    take();
+  });
+  await frame();
+  expect(painted()).toEqual([]);
+  await frame();
+  await waitFor(() => {
+    expect(painted()).toHaveLength(1);
+  });
 });
 
 describe('window height', () => {
@@ -3070,7 +3109,7 @@ describe('window height', () => {
     await waitFor(() => {
       expect(urls(fetch)).toEqual([requestURL, renderedURL, resizeURL]); 
     });
-    expect(fetch.mock.calls.at(-1)).toEqual(sizeCall(resizeURL, 480));
+    expect(windowCalls(fetch).at(-1)).toEqual(sizeCall(resizeURL, 480));
   });
 
   // The window is hidden until the page says it is drawn, and a hidden page's fonts may be long in coming: the page says it with the height it has, at once.
