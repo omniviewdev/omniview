@@ -129,8 +129,8 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, []string{"Cleanup can take time.", deleteEvidenceLimited}, display.Targets[0].Evidence.Warnings,
 		"the plugin offers relationships and the test host has no live graph to walk, so the list of owned dependents is said to be missing")
 	require.Empty(t, display.Targets[0].Evidence.Dependents, "no plugin names the dependents of a deletion with its record")
-	require.Equal(t, []string{"one", "two", "three", "one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question and after the yes")
-	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 6), countedAs, "as the window of the person who deletes")
+	require.Equal(t, []string{"one", "two", "three"}, counted, "the graph is asked about each target, in order, before the question, and not after the yes")
+	require.Equal(t, slices.Repeat([]invocation.Kind{invocation.KindWindow}, 3), countedAs, "as the window of the person who deletes")
 	require.Equal(t, new(countedOf(3, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 3, AtLeast: false}})), display.Targets[0].Evidence.DependentCounts)
 	require.NotNil(t, display.Targets[1].Evidence, "every target says what the graph counted of its dependents, even when it has nothing else to show")
 	require.Equal(t, new(access.NotCounted()), display.Targets[1].Evidence.DependentCounts, "and a graph that gave no count says so")

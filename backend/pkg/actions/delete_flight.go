@@ -131,7 +131,8 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	// A window has one question at a time. A second request is refused here, before it has a run of its own: it is never offered to the person,
 	// so nothing is journaled for it, and it cannot queue behind the pending question for a later dialog the person did not expect.
 	for existing, entry := range d.entries {
-		if existing.owner == key.owner && entry.pending != nil {
+		// One that has its yes asks nothing more, and may take long: it holds no question of other objects back.
+		if existing.owner == key.owner && entry.pending != nil && !entry.approved {
 			return deleteQuestionPending()
 		}
 	}

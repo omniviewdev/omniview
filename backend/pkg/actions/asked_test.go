@@ -234,7 +234,7 @@ func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
 	require.NotNil(t, form.Question, "a delete has no form")
 	require.Equal(t, "3 resources depend on it.", form.Question.Dependents)
 
-	f.shows = &DeleteEvidence{DependentCounts: &access.DependentCounts{Total: &access.DependentNumber{N: 4}}, Finalizers: []string{"example/keep"}}
+	f.shows = &DeleteEvidence{Dependents: []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{Provider: "native", Authority: "bound", Type: "members", ID: "member"}, Incarnation: new("uid-member")}}}
 	changed, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, changed.Question, "what the delete takes with it changed")
@@ -653,5 +653,30 @@ func TestAWithdrawalOfAnOldTokenStillHolds(t *testing.T) {
 		time.Sleep(deleteMarkerLife + time.Second)
 		require.NoError(t, flights.withdraw(key))
 		require.Error(t, flights.begin(t.Context(), key, func() {}, true))
+	})
+}
+
+// The host's note that not all was listed is about its own limit or a graph not yet read: nothing a person decides differently on.
+func TestTheHostsOwnLimitIsNoWarning(t *testing.T) {
+	const limit = "Some provider deletion evidence could not be shown."
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{Warnings: []string{limit}, Limited: true}
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
+	require.NoError(t, err)
+	require.Empty(t, asked.Question.Warning)
+	require.Empty(t, deleteChanges([]*DeleteEvidence{{}}, DeleteRecheck{Evidence: []*DeleteEvidence{{Warnings: []string{limit}, Limited: true}}}, nil))
+}
+
+// A delete that has its yes holds no second question back: it may take long, and the other is about other objects.
+func TestADeleteWithItsYesDoesNotRefuseTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		flights := deleteFlights{entries: map[deleteFlightKey]deleteFlight{}}
+		first, err := parseDeleteToken(wailsTestDeleteToken())
+		require.NoError(t, err)
+		second, err := parseDeleteToken(wailsTestDeleteToken())
+		require.NoError(t, err)
+		require.NoError(t, flights.begin(t.Context(), deleteFlightKey{plugin: "p", token: first}, func() {}, false))
+		require.NoError(t, flights.approve(deleteFlightKey{plugin: "p", token: first}))
+		require.NoError(t, flights.begin(t.Context(), deleteFlightKey{plugin: "p", token: second}, func() {}, false))
 	})
 }

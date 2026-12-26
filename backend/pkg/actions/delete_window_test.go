@@ -94,7 +94,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 				}
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
-					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: f.digest, Revision: 1, DeletesContents: f.holds,
+					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: f.digest, Revision: 1, DeletesContents: f.holds, TypeName: func(typ string) string { return typ },
 					Evidence: f.evidence(len(requests)), Release: release,
 					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)

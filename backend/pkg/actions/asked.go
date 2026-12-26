@@ -243,7 +243,8 @@ func deleteWarning(evidence []*DeleteEvidence) string {
 			// The host's note that not all was shown says less of such a target than the line below.
 			unread++
 		default:
-			for _, warning := range target.Warnings {
+			// The host's note that not all was listed is about its own limit or a graph not yet read, and no warning.
+			for _, warning := range target.recordWarnings() {
 				if !slices.Contains(said, warning) {
 					said = append(said, warning)
 				}

@@ -63,9 +63,9 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	// No question is asked about a target that is already gone or replaced.
+	// No question is asked about a target that is already gone or replaced. After the yes, the ones that are still there are deleted and each other is told as what it is.
 	for i := range requests {
-		if review.Lost[i] != nil {
+		if review.Lost[i] != nil && (!actions.AfterYes(ctx) || len(review.Lost) == len(requests)) {
 			return actions.NativeDeletePlan{}, review.Lost[i]
 		}
 	}
@@ -73,7 +73,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence,
+		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence, Lost: review.Lost,
 		TypeName: func(typ string) string {
 			for _, declared := range catalog.Types {
 				if declared.Type == typ && declared.DisplayName != "" {

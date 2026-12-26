@@ -246,7 +246,16 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	for i := range previews {
 		targets[i] = actions.DependentTarget{Route: previews[i].request.Route, Reference: previews[i].request.Reference}
 	}
-	evidence := r.source.ctrl.EvidenceEach(ctx, r.source.plugin, targets)
+	// The count is a courtesy: the question waits a moment for it, and after the yes, when nothing is compared with it, it is not read at all.
+	read := r.source.ctrl.EvidenceEach
+	if actions.AfterYes(ctx) {
+		read = r.source.ctrl.LinksEach
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, actions.CountWait)
+		defer cancel()
+	}
+	evidence := read(ctx, r.source.plugin, targets)
 	for i := range previews {
 		previews[i].DependentCounts, previews[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
 	}
