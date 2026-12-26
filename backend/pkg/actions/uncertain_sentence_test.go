@@ -34,6 +34,26 @@ func TestADeleteOfAnUncertainOutcomeHasOneSentence(t *testing.T) {
 	}
 }
 
+// Why it is not known is not lost: what the provider answered, with no mark of its own, stands after the sentence.
+func TestAnUncertainDeleteKeepsWhyAfterTheSentence(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		says string
+	}{
+		"a rate limit":       {MarkRefused(resourcev2.NewError("RESOURCE_LIMIT", "too many requests")), "It is not known whether this was deleted. too many requests"},
+		"a lost reply":       {MarkRefused(resourcev2.NewError("UNAVAILABLE", "The delete reply was lost.")), "It is not known whether this was deleted. The delete reply was lost."},
+		"a marked answer":    {MarkRefused(MarkOutcomeUnknown(resourcev2.NewError("FORBIDDEN", "pods is forbidden"))), "It is not known whether this was deleted."},
+		"an end by the Stop": {MarkRefused(resourcev2.NewError("CANCELLED", "The action was cancelled.")), "Stopped. It may have been done."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outcome, _ := deleteChildOutcome(resourcev2.MutationRequest{}, resourcev2.ResourceReference{}, "request", true, c.err)
+
+			require.Equal(t, deleteUncertain, outcome.Status)
+			require.Equal(t, c.says, outcome.Error.Detail)
+		})
+	}
+}
+
 // A person who pressed Stop is told that it stopped, and that the write may have been made.
 func TestAStoppedActionOfAnUnknownOutcomeSaysThatItWasStopped(t *testing.T) {
 	event := nativeActionFailureEvent(MarkOutcomeUnknown(resourcev2.NewError("CANCELLED", "The action was cancelled.")), "request")

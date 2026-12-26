@@ -694,10 +694,7 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	}
 	presentation := child.Current().Presentation
 	presentation.Message = problem.Detail
-	switch outcome.Status {
-	case deleteUncertain:
-		presentation.Message = "Deletion outcome is unknown. " + presentation.Message
-	case deleteSkipped:
+	if outcome.Status == deleteSkipped {
 		presentation.Message = "Skipped before dispatch. " + presentation.Message
 	}
 	if problem.RequestID != "" {
@@ -1069,10 +1066,14 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
 		if outcome.Status == deleteUncertain {
-			// The sentence of the class would say that nothing was deleted: there is one for what nobody knows.
+			// The words of the class alone would say that nothing was deleted: the sentence for what nobody knows comes first, and why follows it where the provider's answer says so.
+			why := outcome.Error.Detail
 			outcome.Error.Title, outcome.Error.Detail, outcome.Error.Suggestions = "Action outcome unknown", uncertainDeletion, nil
-			if outcome.Error.Code == actionCancelledCode {
+			switch {
+			case outcome.Error.Code == actionCancelledCode:
 				outcome.Error.Detail = stoppedMayBeDone
+			case unmarkedAnswer(err) && why != "":
+				outcome.Error.Detail += " " + why
 			}
 		}
 	}
