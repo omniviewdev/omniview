@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -92,9 +93,14 @@ func TestASearchReplyHoldsItsOwnMembersOnly(t *testing.T) {
 		return slices.Sorted(maps.Keys(out))
 	}
 
+	require.Eventually(t, func() bool {
+		read, _, _ := search(t, session, nil)
+		return !read.SearchAgain
+	}, 10*time.Second, 5*time.Millisecond, "the relay holds the catalog while it listens")
+
 	found, data, result := search(t, session, map[string]any{"query": "namespaces"})
 	require.NotEmpty(t, found.Rows)
-	assert.Equal(t, []string{"complete", "note", "rows", "search_again", "total"}, members(data))
+	assert.Equal(t, []string{"complete", "rows", "search_again", "total"}, members(data), "a whole catalog needs no note")
 	assert.Nil(t, result.StructuredContent, "a reply is its text")
 	var rows struct {
 		Rows []map[string]json.RawMessage `json:"rows"`
@@ -106,7 +112,7 @@ func TestASearchReplyHoldsItsOwnMembersOnly(t *testing.T) {
 	}, slices.Sorted(maps.Keys(rows.Rows[0])))
 
 	_, data, _ = search(t, session, nil)
-	assert.Equal(t, []string{"complete", "note", "overview", "search_again", "total"}, members(data))
+	assert.Equal(t, []string{"complete", "overview", "search_again", "total"}, members(data))
 
 	found, data, _ = search(t, session, map[string]any{"query": "no-such-word-anywhere"})
 	assert.Zero(t, found.Total)
