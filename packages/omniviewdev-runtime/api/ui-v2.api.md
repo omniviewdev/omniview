@@ -3133,6 +3133,7 @@ export interface ResourceType {
     capabilities: readonly ResourceCapability[];
     // (undocumented)
     defaultRepresentation?: string;
+    deletesContents?: boolean;
     // (undocumented)
     displayName: string;
     history?: {

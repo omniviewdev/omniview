@@ -36,10 +36,9 @@ vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadi
   },
 }));
 const byName = vi.hoisted(() => vi.fn());
-const desktop = vi.hoisted(() => ({ app: false }));
 vi.mock('@wailsio/runtime', async original => {
-  const actual = await original<{ Call: Record<string, unknown>; System: Record<string, unknown> }>();
-  return { ...actual, Call: { ...actual.Call, ByName: byName }, System: { ...actual.System, IsDesktop: () => desktop.app } };
+  const actual = await original<{ Call: Record<string, unknown> }>();
+  return { ...actual, Call: { ...actual.Call, ByName: byName } };
 });
 
 const empty: Value = { kind: 'null' };
@@ -65,7 +64,7 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 }
 
 
-function setup() {
+function setup(app = false) {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
@@ -77,7 +76,7 @@ function setup() {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
-  const runner = createActionRunner(store);
+  const runner = createActionRunner(store, undefined, app);
   return { runner, current, typeCatalog: () => ({ state: 'unread', declared: new Map() }), changed: () => {
     for (const listener of listeners) {
       listener();
@@ -96,7 +95,6 @@ async function nextNativeDispatch(): Promise<void> {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  desktop.app = false;
   native.callHostAction.mockResolvedValue(empty);
   native.startResourceAction.mockResolvedValue({ id: 'tracked' });
   native.CancelStreamAction.mockResolvedValue(undefined);
@@ -1617,7 +1615,6 @@ describe('the delete dialog of the app, open before the host has read what goes 
 
   /** A delete whose host asks only when the test says, and what became of the question. */
   function started() {
-    desktop.app = true;
     let lost = (): void => undefined;
     native.watchHostActionReadiness.mockImplementation((_plugin, _route, invalidated: () => void) => {
       lost = invalidated;
@@ -1625,7 +1622,7 @@ describe('the delete dialog of the app, open before the host has read what goes 
     });
     const read = Promise.withResolvers<typeof question & { dependents?: string; typedName?: string }>();
     const yes = vi.fn();
-    const { runner } = setup();
+    const { runner } = setup(true);
     const run = runner.runDelete(deletion, {
       request: { route, targets: [{ reference }] }, current: () => true,
       execute: async ({ approval }) => {
@@ -1642,6 +1639,7 @@ describe('the delete dialog of the app, open before the host has read what goes 
 
       return dialog;
     };
+
     const shown = async () => {
       await vi.waitFor(() => {
         expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
@@ -1649,7 +1647,9 @@ describe('the delete dialog of the app, open before the host has read what goes 
       return open();
     };
 
-    return { runner, run, read, yes, open, shown, lose: () => { lost(); } };
+    return { runner, run, read, yes, open, shown, lose: () => {
+      lost(); 
+    } };
   }
 
   it('is there at once, and a yes given early runs when the question brings nothing new', async () => {
@@ -1691,6 +1691,26 @@ describe('the delete dialog of the app, open before the host has read what goes 
     runner.dispose();
   });
 
+  it('sends an early yes only once the window it was given in shows again', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const { runner, run, read, yes, shown } = started();
+    (await shown()).answer(true);
+    hidden.mockReturnValue(true);
+    read.resolve(question);
+    // The question is here and the dialog's part is loaded: what is left to do takes a few turns.
+    for (let turn = 0; turn < 20; turn++) {
+      await Promise.resolve();
+    }
+
+    expect(yes).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await run;
+    expect(yes).toHaveBeenCalledExactlyOnceWith(true);
+    hidden.mockRestore();
+    runner.dispose();
+  });
+
   it('forgets an early yes when the connection is lost, and says so at once', async () => {
     const { runner, run, read, yes, open, shown, lose } = started();
     (await shown()).answer(true);
@@ -1719,8 +1739,7 @@ describe('the delete dialog of the app, open before the host has read what goes 
   });
 
   it('goes when the run ends with no question, and is not drawn for a page served to a browser', async () => {
-    desktop.app = true;
-    const { runner } = setup();
+    const { runner } = setup(true);
     const ends = Promise.withResolvers<DeleteBatchResult>();
     const run = runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => ends.promise });
     await vi.waitFor(() => {
@@ -1730,10 +1749,14 @@ describe('the delete dialog of the app, open before the host has read what goes 
     await run;
     expect(runner.getSnapshot()).toBeNull();
 
-    desktop.app = false;
-    const browser = runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => receipt });
-    await browser;
-    expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
+
+    const served = setup().runner;
+    const inBrowser = Promise.withResolvers<DeleteBatchResult>();
+    const later = served.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => inBrowser.promise });
+    expect(served.getSnapshot()).toBeNull();
+    inBrowser.resolve(receipt);
+    await later;
+    served.dispose();
   });
 });

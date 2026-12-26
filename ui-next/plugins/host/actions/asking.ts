@@ -1,7 +1,7 @@
 import type { ActionQuestion } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionRequest, PluginActionRequest } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { changedPage, type ActionDialog, type Asked } from './run';
+import { changedPage, shown, type ActionDialog, type Asked } from './run';
 import type { ActionItemV1 } from './types';
 
 // The part of the runner that stands while the host's question is with the person. It is asked for where actions are offered, with the dialog that draws it (`preloadDialogPart`).
@@ -48,6 +48,8 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
   /** The yes given before the host asked, with what was typed for it; `no` once the person left instead. */
   let early: { readonly typed: string | undefined } | 'no' | undefined;
   let asked = false;
+  /** Whether the person left before the question came. */
+  const closed = () => early === 'no';
   const reason = () => why?.() ?? (seat.ready() ? (stands() ? undefined : changedPage) : lost);
   const draw = (next: Drawn) => {
     drawn = next;
@@ -106,6 +108,7 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
       leave();
       resolve(yes);
     };
+
     draw(next);
   });
 
@@ -125,6 +128,7 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
           leave();
         }
       };
+
       draw({ question: READING, mount: 'early', reading: true, pressed: false });
     },
     ask: async question => {
@@ -140,12 +144,20 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
 
       // The yes given early holds for a question that shows nothing the person has not seen.
       const given = early;
-      early = undefined;
-      if (given !== undefined && reason() === undefined && !question.dependents && (!question.typedName || question.typedName === given.typed)) {
-        leave();
-        return true;
+      if (given !== undefined && !question.dependents && (!question.typedName || question.typedName === given.typed)) {
+        // As any unsent write, it waits for a window out of sight to show. What happens meanwhile takes the yes back.
+        await shown(signal).catch(() => undefined);
+        if (signal.aborted || closed()) {
+          return false;
+        }
+
+        if (early !== undefined && reason() === undefined) {
+          leave();
+          return true;
+        }
       }
 
+      early = undefined;
       return put({ question, mount: 'early', pressed: false, notice: given === undefined ? undefined : 'This was not known when you pressed Delete.' });
     },
     close: leave,

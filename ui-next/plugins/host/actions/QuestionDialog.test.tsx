@@ -118,6 +118,7 @@ const catalog = (deletesContents: boolean) => {
   client.setQueryData(['acme', 'resource-v2', 'catalog', { connection: 'north-1f2e' }, 1], { types: [{ type: 'gadgets', displayName: 'Gadget', deletesContents }] });
   return client;
 };
+
 const reading = { reading: true, pressed: false, question: { id: '', title: '', label: 'Delete', destructive: true }, mount: 'early' } as const;
 
 it('says what is deleted before the host has answered, from what the window holds, and keeps a line for what goes with it', () => {

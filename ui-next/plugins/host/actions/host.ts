@@ -118,6 +118,8 @@ type HostDeps = {
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
   readonly loadHost?: Parameters<typeof createActionStore>[2];
+  /** The window is one of the app's own (`createActionRunner`). */
+  readonly native?: boolean | undefined;
 };
 
 type Lease = {
@@ -201,7 +203,7 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost, native }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint, and nothing is read
     // of it: its catalog stays unread. No page entry is normal for a backend-only contributor.
@@ -261,7 +263,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       accessActions(pluginID, route.connection, { ...(reference === undefined ? undefined : { reference }), ...(typeTarget === undefined ? undefined : { typeTarget }), actions }, signal));
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
-    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf) };
+    return { store, runner: createActionRunner({ ...store, subscribe }, movesOf, native) };
   }
 
   /** The host marks a connection that moved with the id of its last move: another id than the one a form found, or a move that waits for a person, is another system. */

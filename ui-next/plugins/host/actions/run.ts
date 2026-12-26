@@ -1,5 +1,4 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { System } from '@wailsio/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
@@ -505,7 +504,7 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
 type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
 
 /** Settles when the window shows, or rejects with the signal's reason. */
-async function shown(signal: AbortSignal): Promise<void> {
+export async function shown(signal: AbortSignal): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const look = () => {
     if (!document.hidden) {
@@ -745,7 +744,8 @@ export type Asked = {
 /** A connection as a form found it: whether it has since come to reach another system, and a way to hear that it may have. */
 export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
 
-export function createActionRunner(store: ActionStore, moves?: Moves): ActionRunner {
+/** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
+export function createActionRunner(store: ActionStore, moves?: Moves, native = false): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -1424,7 +1424,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       watchHostActionReadiness(pluginID, route, () => {
         down = true;
       })();
-      const question = System.IsDesktop() && !down ? early(asked) : undefined;
+      const question = native && !down ? early(asked) : undefined;
       const work = execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
         approval: question ?? approval(asked),
