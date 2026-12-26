@@ -4,6 +4,7 @@
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
+import * as axisHeadModule from '../components/AxisCursor/AxisHead.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
 import * as barChartModule from '../components/BarChart/BarChart.examples';
 import * as barListModule from '../components/BarList/BarList.examples';
@@ -25,6 +26,7 @@ import * as countModule from '../components/Count/Count.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
 import * as dataViewModule from '../components/DataView/DataView.examples';
+import * as dayStripModule from '../components/DayStrip/DayStrip.examples';
 import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
@@ -55,6 +57,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as laneCellModule from '../components/LaneCell/LaneCell.examples';
 import * as layoutSwitchModule from '../components/LayoutSwitch/LayoutSwitch.examples';
 import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
@@ -76,6 +79,7 @@ import * as navListModule from '../components/NavList/NavList.examples';
 import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
+import * as outcomeStripModule from '../components/OutcomeStrip/OutcomeStrip.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
@@ -145,6 +149,7 @@ export const partExamples = {
   AccessChip: accessChipModule,
   ActivityTrack: activityTrackModule,
   Avatar: avatarModule,
+  AxisHead: axisHeadModule,
   Badge: badgeModule,
   BarChart: barChartModule,
   BarList: barListModule,
@@ -166,6 +171,7 @@ export const partExamples = {
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
   DataView: dataViewModule,
+  DayStrip: dayStripModule,
   DiffEditor: diffEditorModule,
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
@@ -196,6 +202,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  LaneCell: laneCellModule,
   LayoutSwitch: layoutSwitchModule,
   Legend: legendModule,
   LevelMeter: levelMeterModule,
@@ -217,6 +224,7 @@ export const partExamples = {
   Notice: noticeModule,
   NumberInput: numberInputModule,
   ObjectTree: objectTreeModule,
+  OutcomeStrip: outcomeStripModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PaneStack: paneStackModule,

@@ -628,6 +628,8 @@ describe('the Timeline examples', () => {
 });
 
 const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+// The rules of what a lane draws, which a `LaneCell` shares.
+const lane = await readFile(path.join(import.meta.dirname, 'lane.module.css'), 'utf8');
 
 describe('the Timeline stylesheet', () => {
   it('writes only into the component layer', () => {
@@ -657,17 +659,17 @@ describe('the Timeline stylesheet', () => {
   it('paints chart guides independently of the accent or categorical fill used by spans and their tails', () => {
     expect(declarationsOf(css, '.line')['background-color']).toBe('var(--ov-chart-grid)');
     for (const selector of ['.span', '.tail']) {
-      expect(declarationsOf(css, selector)['--_fill']).toBe('var(--ov-accent)');
+      expect(declarationsOf(lane, selector)['--_fill']).toBe('var(--ov-accent)');
       for (const hue of DATA_COLORS) {
-        expect(declarationsOf(css, `${selector}[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
+        expect(declarationsOf(lane, `${selector}[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
       }
     }
   });
 
   it('does not pinch an open span where it meets its tail, and fades toward the end in either direction of writing', () => {
-    expect(declarationsOf(css, '.span[data-ov-open=\'true\']')).toMatchObject({ 'border-start-end-radius': '0', 'border-end-end-radius': '0' });
-    expect(declarationsOf(css, '.tail')).toMatchObject({ 'border-start-start-radius': '0', 'border-end-start-radius': '0' });
-    expect(declarationsOf(css, '.tail')['background-image']).toContain('var(--_direction)');
+    expect(declarationsOf(lane, '.span[data-ov-open=\'true\']')).toMatchObject({ 'border-start-end-radius': '0', 'border-end-end-radius': '0' });
+    expect(declarationsOf(lane, '.tail')).toMatchObject({ 'border-start-start-radius': '0', 'border-end-start-radius': '0' });
+    expect(declarationsOf(lane, '.tail')['background-image']).toContain('var(--_direction)');
     expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
     expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
   });
@@ -679,22 +681,22 @@ describe('the Timeline stylesheet', () => {
   });
 
   it('draws a waiting span hatched, never as colour alone', () => {
-    expect(declarationsOf(css, '.span[data-ov-shape=\'hatch\']')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(declarationsOf(lane, '.span[data-ov-shape=\'hatch\']')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
   });
 
   it('draws a window on the line of the row: a line of 1 px through a box as high as a bar, with a wall at each end, so that the marks of the row stand on it', () => {
-    const bracket = declarationsOf(css, '.span[data-ov-shape=\'bracket\']');
+    const bracket = declarationsOf(lane, '.span[data-ov-shape=\'bracket\']');
     expect(bracket).toMatchObject({ 'border-style': 'none solid', 'border-radius': '0', 'background-color': 'transparent', 'background-size': '100% 1px', 'background-repeat': 'no-repeat' });
     expect(bracket['background-image']).toMatch(/^linear-gradient\(/u);
     // The box is the bar's (8 px on the middle of the row): the rule sets no place and no height of its own.
     expect(bracket['inset-block-start']).toBeUndefined();
     expect(bracket['block-size']).toBeUndefined();
-    expect(declarationsOf(css, '.span')).toMatchObject({ 'inset-block-start': 'calc(50% - 4px)', 'block-size': '8px' });
+    expect(declarationsOf(lane, '.span')).toMatchObject({ 'inset-block-start': 'calc(50% - 4px)', 'block-size': '8px' });
   });
 
   it('ends the line of a capped window at the mark that caps it: no wall, and shorter by half of the mark', () => {
-    expect(declarationsOf(css, '.span[data-ov-capped=\'glyph\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 6px)' });
-    expect(declarationsOf(css, '.span[data-ov-capped=\'diamond\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 5px)' });
+    expect(declarationsOf(lane, '.span[data-ov-capped=\'glyph\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 6px)' });
+    expect(declarationsOf(lane, '.span[data-ov-capped=\'diamond\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 5px)' });
   });
 
   it('draws the caption in the first cell of the first row of the grid, beside the axis, on the line of its ticks', () => {
@@ -703,6 +705,6 @@ describe('the Timeline stylesheet', () => {
   });
 
   it('draws cadence as a repeating tick of one box', () => {
-    expect(declarationsOf(css, '.cadence')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(declarationsOf(lane, '.cadence')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
   });
 });

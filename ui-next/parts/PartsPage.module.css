@@ -17,6 +17,16 @@
     border-radius: var(--ov-radius-control);
   }
 
+  /* An example that needs the width of the page (a table of several columns) takes a line of its own. */
+  .example:has([data-example-wide]) {
+    grid-column: 1 / -1;
+  }
+
+  .example:has([data-example-wide]) .stage > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .caption {
     margin: 0;
   }

@@ -1,0 +1,63 @@
+@layer ov.components {
+  /* Time runs left to right in every script direction, as on the charts. */
+  .root {
+    position: relative;
+    display: inline-block;
+    direction: ltr;
+    vertical-align: top;
+    forced-color-adjust: none;
+  }
+
+  .root[role='slider']:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .root > svg {
+    display: block;
+  }
+
+  .bars {
+    fill: var(--ov-fg-muted);
+  }
+
+  .bars[data-ov-tone='success'] {
+    fill: var(--ov-success-fg);
+  }
+
+  .bars[data-ov-tone='warning'] {
+    fill: var(--ov-warning-fg);
+  }
+
+  .bars[data-ov-tone='error'] {
+    fill: var(--ov-error-fg);
+  }
+
+  .bars[data-ov-tone='info'] {
+    fill: var(--ov-link);
+  }
+
+  .bars[data-ov-tone='muted'] {
+    fill: var(--ov-fg-secondary);
+  }
+
+  .empty {
+    fill: var(--ov-border-raised);
+  }
+
+  .ring {
+    fill: var(--ov-fg);
+  }
+
+  @media (forced-colors: active) {
+    .ring {
+      --_system: CanvasText;
+      fill: var(--_system);
+    }
+
+    .empty {
+      --_system: GrayText;
+      fill: var(--_system);
+    }
+  }
+}

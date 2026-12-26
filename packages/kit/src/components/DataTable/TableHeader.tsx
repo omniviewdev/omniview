@@ -107,7 +107,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
         )}
         {columns.map((column, position) => {
           const slot = position + shift;
-          const sortable = onSort !== undefined && column.sortKey !== undefined;
+          const sortable = onSort !== undefined && column.sortKey !== undefined && !column.head;
           const direction = sort?.column === column.id ? sort.direction : undefined;
           const sized = sizable?.[position] === true;
           return (
@@ -122,10 +122,10 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               data-ov-edge={pins.edge === slot ? '' : undefined}
               aria-sort={sortable ? (direction ?? 'none') : undefined}
               // The handle is in the cell, and a cell is named from what is in it: the cell keeps the name of its column, not "Group Resize Group column".
-              aria-label={sized ? column.header : undefined}
+              aria-label={sized || column.head ? column.header : undefined}
               {...dataAttributes(reorder?.draggable.has(column.id) === true ? sortableItem(column.id) : {})}
             >
-              {sortable ? (
+              {column.head ?? (sortable ? (
                 <button
                   type="button"
                   tabIndex={0}
@@ -143,7 +143,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
                 </span>
               ) : (
                 column.header
-              )}
+              ))}
               {sized ? <button type="button" tabIndex={0} className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
             </th>
           );

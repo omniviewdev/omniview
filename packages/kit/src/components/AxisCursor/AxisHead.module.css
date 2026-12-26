@@ -1,0 +1,80 @@
+@layer ov.components {
+  /* As wide as the cell, with the times along it. Time runs left to right in every script direction. */
+  .root {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    block-size: var(--ov-lh-16);
+    direction: ltr;
+    color: var(--ov-chart-axis);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .tick {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(var(--_at, 0) * 100%);
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+
+  .tick[data-ov-align='start'] {
+    transform: none;
+  }
+
+  .tick[data-ov-align='end'] {
+    transform: translateX(-100%);
+  }
+
+  /* The time at the cursor, over the ticks, on the cover of the header so that it is read. */
+  .readout {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    padding-inline: var(--ov-spacing-4);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--ov-fg);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* One line from the axis down over the rows: its height and place are written while the cursor moves. It never takes the pointer. */
+  .line {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 1px;
+    block-size: 0;
+    background-color: var(--ov-accent);
+    pointer-events: none;
+  }
+
+  .line[hidden],
+  .readout[hidden] {
+    display: none;
+  }
+
+  .keys {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-control);
+  }
+
+  /* The row the keys of the axis read. */
+  :global(tr[data-ov-axis-row]) > :global(td) {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .keys:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  @media (forced-colors: active) {
+    .line {
+      forced-color-adjust: none;
+    }
+  }
+}

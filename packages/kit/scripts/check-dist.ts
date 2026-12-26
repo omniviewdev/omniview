@@ -2,7 +2,7 @@
  * Run after the build: what the package ships must be what the package says it ships. It reads the directory the build wrote to, which is `dist` unless a
  * managed workspace stages it elsewhere (`outputDirectory`); the messages name the path the package ships.
  *
- *   - `exports` holds exactly `.`, `./examples`, `./theme`, `./tree`, `./splitter` and `./styles.css`, and every target exists
+ *   - `exports` holds exactly `.`, `./examples`, `./theme`, `./tree`, `./splitter`, `./cells` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
  *   - shipped JavaScript uses the React Compiler for JSX and imports only internal chunks and React; the examples entry may also import the kit
  *     itself, the root holds no example, and the theme tools need no browser or React
@@ -65,14 +65,15 @@ async function packedOutput(): Promise<ReadonlySet<string>> {
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
-  ['.', './examples', './splitter', './styles.css', './theme', './tree'],
-  'exports must hold exactly ".", "./examples", "./theme", "./tree", "./splitter" and "./styles.css"',
+  ['.', './cells', './examples', './splitter', './styles.css', './theme', './tree'],
+  'exports must hold exactly ".", "./examples", "./theme", "./tree", "./splitter", "./cells" and "./styles.css"',
 );
 problems.push(...checkPublished(manifest));
 
 const themeExport = manifest.exports['./theme'] as { types: string; import: string };
 const treeExport = manifest.exports['./tree'] as { types: string; import: string };
 const splitterExport = manifest.exports['./splitter'] as { types: string; import: string };
+const cellsExport = manifest.exports['./cells'] as { types: string; import: string };
 
 async function checkOutput() {
   const targets = [
@@ -82,6 +83,7 @@ async function checkOutput() {
     ...Object.values(manifest.exports['./theme'] as Record<string, string>),
     ...Object.values(manifest.exports['./tree'] as Record<string, string>),
     ...Object.values(splitterExport),
+    ...Object.values(cellsExport),
   ];
   for (const target of targets) {
     assert.equal(typeof target, 'string');
@@ -128,7 +130,7 @@ async function checkOutput() {
     for (const specifier of imports) {
       if (specifier.endsWith('.css')) {
         problems.push(`${file} imports CSS directly (${specifier}); load stylesheets as assets`);
-      } else if (specifier !== 'react' && !specifier.startsWith('react/') && specifier !== external) {
+      } else if (specifier !== 'react' && !specifier.startsWith('react/') && specifier !== external && !(external === '@omniviewdev/kit' && specifier === '@omniviewdev/kit/cells')) {
         const target = specifier.startsWith('.') ? path.posix.join(directory, specifier) : undefined;
         if (target === undefined || !scripts.has(target)) {
           problems.push(`${file} imports ${specifier}; expected a shipped chunk, React or ${external}`);
@@ -245,7 +247,7 @@ for (const target of Object.values(themeExport)) {
   }
 }
 
-for (const target of [...Object.values(treeExport), ...Object.values(splitterExport)]) {
+for (const target of [...Object.values(treeExport), ...Object.values(splitterExport), ...Object.values(cellsExport)]) {
   if (!packed.has(target.slice(2))) {
     problems.push(`Export ${target} is missing from the packed kit`);
   }
