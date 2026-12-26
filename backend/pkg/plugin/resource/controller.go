@@ -1633,6 +1633,9 @@ func (c *controller) scheduleAutoConnect(
 			)
 
 			status, err := c.StartConnection(invocation.HostContext(quit), pluginID, conn.ID)
+			if quit.Err() != nil {
+				return // The quit ended it: nothing to tell of.
+			}
 			if err != nil {
 				telemetryutil.LogError(context.Background(), c.logger, logging.LevelWarn, "auto-connect attempt failed", err,
 					"pluginID", pluginID, "connection_id", conn.ID, "trigger", string(trigger))
