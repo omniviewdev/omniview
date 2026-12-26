@@ -19,7 +19,7 @@ import type { OfferedRowButton } from './rowButtons';
 import { unplaced } from './unplaced';
 import { ListSummary } from './ListSummary';
 import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
-import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
+import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, keepTaken, takenFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
@@ -170,6 +170,8 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly source: ListFilterSource<TRow>;
   /** The host's owner/page identity, independent of the source's acquisition context. */
   readonly ownerKey?: string | undefined;
+  /** What the page's route asks the list to show (`askedListFilter`): applied once for a visit, as a filter the person sees and can clear. */
+  readonly asked?: string | undefined;
   /** Host-only: retain the legacy scope through tab remounts without serializing a migration. */
   readonly legacyFilterScope?: ((kept: unknown) => LegacyFilterScope | undefined) | undefined;
 };
@@ -263,7 +265,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, summary, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, asked, summary, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -290,6 +292,15 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     ? catalog.pinned ?? (catalog.primary === undefined ? NO_PINS : [catalog.primary])
     : customPins.filter((id, index) => customPins.indexOf(id) === index && catalog.fields.some((field) => field.id === id)),
   [catalog, customPins]);
+  // What the route asks the list to show is taken as soon as the rows have a scope to hold a filter in.
+  const taken = takenFilter(remembered, asked, catalog, scope);
+  if (taken !== undefined) {
+    setRemembered(taken);
+  }
+
+  useLayoutEffect(() => {
+    keepTaken(memory, remembered, asked);
+  }, [asked, memory, remembered]);
   const restored = useMemo(() => scope === undefined ? undefined : restoreListFilterMemory(remembered, catalog, scope), [remembered, catalog, scope]);
   const legacy = restored?.kind === 'ready' && restored.legacy === true;
   const binding = useMemo(() => legacy ? legacyFilterScope?.(remembered) : undefined, [legacy, legacyFilterScope, remembered]);

@@ -4801,6 +4801,8 @@ export type SchemaFormLive = {
     readonly maximum?: number | undefined;
     readonly start?: string | undefined;
     readonly outside?: string | undefined;
+    readonly now?: string | undefined;
+    readonly note?: string | undefined;
 };
 
 // @public
@@ -5250,6 +5252,12 @@ export type SignalStatus = (typeof SIGNAL_STATUSES)[number];
 export function Slider(input: SliderProps): JSX.Element;
 
 // @public
+export type SliderMark = {
+    readonly value: number;
+    readonly label: string;
+};
+
+// @public (undocumented)
 export type SliderProps = {
     readonly value: number;
     readonly onValueChange?: ((value: number) => void) | undefined;
@@ -5260,6 +5268,7 @@ export type SliderProps = {
     readonly step?: number | undefined;
     readonly unit?: string | undefined;
     readonly stopLabels?: readonly string[] | undefined;
+    readonly marks?: readonly SliderMark[] | undefined;
     readonly label?: string | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;

@@ -63,10 +63,12 @@ export type SchemaFormLive = {
   /** Bounds that hold now: the steppers and the slider of a whole number keep them where they are narrower than the schema's. */
   readonly minimum?: number | undefined;
   readonly maximum?: number | undefined;
-  /** The number that stands now, as text: what a step of an empty number starts from, before a default. */
+  /** The number that stands now, as text: what a step of an empty number starts from, before a default. Where the number has a slider, it and the bounds are marks on it, and `status` is not said. */
   readonly start?: string | undefined;
   /** What is said in place of `status` while a whole number stands under `minimum` or over `maximum`. */
   readonly outside?: string | undefined;
+  /** What keeps the bounds, said behind the field's info mark where `status` is not. */
+  readonly note?: string | undefined;
 };
 
 /** The status of a field with the value it has: its own line for a number outside the bounds that hold now. */
@@ -87,6 +89,34 @@ function boundsNow(node: Bounds, live: Bounds | undefined): Bounds {
   const minimum = live?.minimum === undefined ? node.minimum : Math.max(live.minimum, node.minimum ?? live.minimum);
   const maximum = live?.maximum === undefined ? node.maximum : Math.min(live.maximum, node.maximum ?? live.maximum);
   return minimum !== undefined && maximum !== undefined && minimum > maximum ? node : { minimum, maximum };
+}
+
+/**
+ * The slider under a whole number: its bounds where they are near. Where they are not and a number stands now, a scale of its own (`open`) from the lower bound (or 0): twice that number, 10 at least, the first time
+ * (`reached`); after that it only grows, to the next ten past a number typed beyond it, as far as a slider takes. None where that is no scale a slider can take. With it the marks of what stands and of the ends,
+ * and the same as words. A plain function: it is no component's.
+ */
+function scaleOf({ minimum, maximum }: Bounds, live: SchemaFormLive | undefined, typed: number | undefined, reached: number | undefined) {
+  const stands = live?.start === undefined ? undefined : Number(live.start);
+  let min = minimum ?? 0;
+  let max = maximum ?? Number.MAX_SAFE_INTEGER;
+  const open = minimum === undefined || maximum === undefined || maximum - minimum > SLIDER_SPAN;
+  if (open) {
+    const first = reached ?? (stands === undefined || stands < min ? undefined : Math.max(10, 2 * stands));
+    if (first === undefined || (stands ?? min) - min > SLIDER_SPAN) {
+      return {};
+    }
+
+    const beyond = typed !== undefined && typed > first ? Math.ceil(typed / 10) * 10 : first;
+    max = Math.min(max, beyond, min + SLIDER_SPAN);
+  }
+
+  // A bound that holds now is called one; an end that only the scale has is its number.
+  const from = live?.minimum === min ? `min ${String(min)}` : String(min);
+  const to = live?.maximum === max ? `max ${String(max)}` : String(max);
+  const at = stands === undefined ? undefined : { value: stands, label: `now ${String(stands)}` };
+  const told = at && [at.label, live?.minimum === undefined ? undefined : from, live?.maximum === undefined ? undefined : to].filter(Boolean).join(', ');
+  return { scale: { min, max }, open, marks: { from, to, at }, told };
 }
 
 /** Keys that move through a form or hold another, and edit nothing. */
@@ -392,11 +422,13 @@ type SlotProps = {
   readonly message: FieldMessage | undefined;
   readonly secret?: boolean | undefined;
   readonly status?: string | undefined;
+  /** What is said behind the mark beside the label, after the field's own description. */
+  readonly info?: string | undefined;
   readonly children: ReactNode;
 };
 
 /** The field around a control: its label, its description and its lane. */
-function Slot({ node, label, message, secret, status, children }: SlotProps) {
+function Slot({ node, label, message, secret, status, info, children }: SlotProps) {
   return (
     <Field
       label={label}
@@ -404,7 +436,7 @@ function Slot({ node, label, message, secret, status, children }: SlotProps) {
       aside={node.deprecated ? 'deprecated' : undefined}
       // What is true of the field now is on the page; what it is for is behind the mark beside its label.
       help={status}
-      info={node.description}
+      info={info === undefined ? node.description : [node.description, info].filter(Boolean).join(' · ')}
       message={message}
       lane
       mark={secret === true ? { icon: 'lock', label: 'Secret', detail: `Its value is never shown.${node.withheld ? ' Leave it empty to keep it.' : ''}` } : undefined}
@@ -428,14 +460,19 @@ type LeafProps = {
   readonly actions: Actions;
 };
 
+/** The control of a field, described also by the element of `by`. */
+function Described({ by, children }: { readonly by: string | undefined; readonly children: ReactNode }) {
+  const field = useContext(FieldContext);
+  const context = useMemo(() => field && { ...field, describedBy: [field.describedBy, by].filter(Boolean).join(' ') || undefined }, [field, by]);
+  return <FieldContext.Provider value={context}>{children}</FieldContext.Provider>;
+}
+
 /** A control with the word for what it shows beside it. The word's room is kept while it is not said, so that nothing moves; while it is, the control is described by it. */
 function Stands({ word, shown, children }: { readonly word: string; readonly shown: boolean; readonly children: ReactNode }) {
-  const field = useContext(FieldContext);
   const id = useId();
-  const context = useMemo(() => field && { ...field, describedBy: [field.describedBy, shown ? id : undefined].filter(Boolean).join(' ') || undefined }, [field, shown, id]);
   return (
     <div className={styles.stands}>
-      <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
+      <Described by={shown ? id : undefined}>{children}</Described>
       <span id={id} className={styles.word} data-ov-unsaid={shown ? undefined : ''}>{word}</span>
     </div>
   );
@@ -485,8 +522,15 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
   const text = typeof value === 'string' ? value : '';
   const live = useContext(Live)?.[pointerOf(path)];
   const { minimum, maximum } = boundsNow(node, live);
-  const slides = minimum !== undefined && maximum !== undefined && maximum - minimum <= SLIDER_SPAN;
-  const number = slides && /^-?\d+$/.test(text) ? Number(text) : undefined;
+  const typed = /^-?\d+$/.test(text) ? Number(text) : undefined;
+  // An end that only the scale has is set once and only grows, so that the thumb stays where a hand holds it.
+  const [reached, setReached] = useState<number>();
+  const { scale, open, marks, told } = scaleOf({ minimum, maximum }, live, typed, reached);
+  if (open && scale.max !== reached) {
+    setReached(scale.max);
+  }
+
+  const toldId = useId();
   // In a form whose unset value has a word, an empty number shows the default itself with the word beside it: a number is too narrow for both.
   const marked = useContext(UnsetLabel);
   const stated = marked === undefined ? undefined : node.placeholder;
@@ -504,22 +548,26 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
       onEnter={actions.submit}
     />
   );
-  const field = stated === undefined ? input : <Stands word={marked!.toLowerCase()} shown={value === undefined}>{input}</Stands>;
+  const described = <Described by={told && toldId}>{input}</Described>;
+  const field = stated === undefined ? described : <Stands word={marked!.toLowerCase()} shown={value === undefined}>{described}</Stands>;
   return (
-    <Slot node={node} label={label} message={message} status={statusAt(live, value)}>
+    // What stands is a mark where there is a slider to put it on: the field's line then says only that a number is outside the bounds.
+    <Slot node={node} label={label} message={message} status={statusAt(told ? { ...live, status: undefined } : live, value)} info={told && live?.note}>
       {/* The field keeps its place whether or not a slider stands under it: bounds that come or go never mount it again. */}
       <div className={styles.numeral}>
         {field}
-        {slides ? (
+        {told ? <span id={toldId} hidden>{told}</span> : null}
+        {scale === undefined ? null : (
           // Its room is kept while there is nothing to show, so that the first number moves nothing. It is named by itself: the field's label names the number.
           <div className={styles.slider}>
-            {number === undefined || number < minimum || number > maximum ? null : (
+            {typed === undefined ? null : (
               <FieldContext.Provider value={undefined}>
                 <Slider
                   label={label}
-                  value={number}
-                  min={minimum}
-                  max={maximum}
+                  value={typed}
+                  min={scale.min}
+                  max={scale.max}
+                  marks={marks}
                   onValueChange={(next) => {
                     actions.set(path, String(next));
                   }}
@@ -527,7 +575,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
               </FieldContext.Provider>
             )}
           </div>
-        ) : null}
+        )}
       </div>
     </Slot>
   );

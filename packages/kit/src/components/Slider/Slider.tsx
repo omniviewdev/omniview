@@ -4,6 +4,9 @@ import { useFieldControl } from '../FormControl/useFieldControl';
 import styles from './Slider.module.css';
 
 /** A single, finite value on the grid starting at `min`, in increments of `step`. */
+/** The words of a slider's scale: the ends', and one number's between them. */
+export type SliderMarks = { readonly from: string; readonly to: string; readonly at?: { readonly value: number; readonly label: string } | undefined };
+
 export type SliderProps = {
   /** Accepted value. During a gesture only the slider's local preview moves. */
   readonly value: number;
@@ -23,6 +26,11 @@ export type SliderProps = {
   readonly unit?: string | undefined;
   /** Labels for a discrete scale, one per step from min to max. Each appears under its stop and replaces its numeric readout. */
   readonly stopLabels?: readonly string[] | undefined;
+  /**
+   * Words that replace the numeric readout: `from` and `to` stand under the ends, and `at` tells one number of the scale above the track, placed as the thumb would be there (so that it never leaves the slider
+   * and never meets the ends' words), with a tick on the rail. A number past an end stands at that end.
+   */
+  readonly marks?: SliderMarks | undefined;
   /** Accessible name when not wrapped in a Field. */
   readonly label?: string | undefined;
   readonly invalid?: boolean | undefined;
@@ -51,7 +59,7 @@ type GestureEnd = 'commit' | 'cancel' | 'suppress';
  * @category Inputs
  * @icon sliders-horizontal
  */
-export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max = 100, step = 1, unit, stopLabels, label, invalid, readOnly, disabledReason, ...rest }: SliderProps) {
+export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max = 100, step = 1, unit, stopLabels, marks, label, invalid, readOnly, disabledReason, ...rest }: SliderProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const accepted = Math.max(min, Math.min(max, value));
   const [draft, setDraft] = useState<number | null>(null);
@@ -162,9 +170,12 @@ export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max 
   const position = max > min ? 100 * (shown - min) / (max - min) : 0;
   const stopLabel = stopLabels?.[Math.round((shown - min) / step)];
   const text = stopLabel ?? (unit ? `${shown}${/^\p{L}/u.test(unit) ? ' ' : ''}${unit}` : String(shown));
+  const at = marks?.at && { '--_at': Math.max(0, Math.min(1, (marks.at.value - min) / (max - min))) };
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="slider" data-ov-marked={stopLabels ? 'true' : undefined} data-ov-disabled={control.reason === undefined ? undefined : 'true'}>
+    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="slider" data-ov-marked={stopLabels ? 'true' : marks && 'scale'} data-ov-disabled={control.reason === undefined ? undefined : 'true'}>
+      {marks?.at ? <span className={styles.now} data-ov-part="now" aria-hidden="true" style={at}>{marks.at.label}</span> : null}
       <span className={styles.rail} style={{ '--_position': `${position}%` }}>
+        {at ? <span className={styles.tick} data-ov-part="tick" aria-hidden="true" style={at} /> : null}
         <input
           id={control.id}
           className={styles.input}
@@ -226,7 +237,8 @@ export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max 
           }}
         />
       </span>
-      <span className={styles.value} aria-hidden="true" aria-disabled={control.reason === undefined ? undefined : true}>{text}</span>
+      {marks ? <span className={styles.marks} data-ov-part="marks" aria-hidden="true"><span>{marks.from}</span><span>{marks.to}</span></span>
+        : <span className={styles.value} aria-hidden="true" aria-disabled={control.reason === undefined ? undefined : true}>{text}</span>}
       {stopLabels ? (
         <span className={styles.stops} data-ov-part="stops" aria-hidden="true">
           {stopLabels.map((stop, index) => <span key={min + index * step}>{stop}</span>)}

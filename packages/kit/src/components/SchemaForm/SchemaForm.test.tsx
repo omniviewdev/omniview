@@ -910,6 +910,49 @@ describe('SchemaForm with what is true now', () => {
     expect(spin('Replicas').value).toBe('7');
   });
 
+  const marksOf = (container: HTMLElement) => [...container.querySelectorAll('[data-ov-part="now"], [data-ov-part="marks"] > span')].map((mark) => mark.textContent);
+  const range = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' });
+  const type = (value: string) => fireEvent.change(spin('Replicas'), { target: { value } });
+
+  it('shows what stands and the bounds as marks on the slider, once, with what keeps them behind the info mark', () => {
+    const { container } = render(<Draft fields={FIELDS} initial={{ replicas: '5' }} unsetLabel="Default"
+      live={{ '/replicas': { status: 'Now 3 replicas · 2 to 8 · Set by web-hpa', start: '3', minimum: 2, maximum: 8, note: 'Set by web-hpa' } }} />);
+    expect(marksOf(container)).toEqual(['now 3', 'min 2', 'max 8']);
+    // One number: the field's. The slider has no readout of its own, and no line repeats what the marks say.
+    expect(screen.queryByText('5')).toBeNull();
+    expect(screen.queryByText(/Now 3 replicas · 2 to 8/)).toBeNull();
+    expect(described(spin('Replicas'))).toContain('now 3, min 2, max 8');
+    expect(described(spin('Replicas'))).toContain('Set by web-hpa');
+  });
+
+  it('keeps what stands and the slider while the number is typed past a bound', () => {
+    const { container } = render(<Draft fields={FIELDS} initial={{ replicas: '5' }} unsetLabel="Default"
+      live={{ '/replicas': { start: '3', minimum: 2, maximum: 8, outside: 'Outside 2 to 8, set by web-hpa' } }} />);
+    type('20');
+    expect([range().max, range().value, marksOf(container)]).toEqual(['8', '8', ['now 3', 'min 2', 'max 8']]);
+    expect(screen.getByText(/Outside 2 to 8/)).toBeDefined();
+  });
+
+  it('sets the scale once where no bound is near, and only grows it, to a round number, for a number typed past it', () => {
+    const { container } = render(<Draft fields={FIELDS} initial={{ replicas: '3' }} unsetLabel="Default" live={{ '/replicas': { status: 'Now 3 replicas', start: '3' } }} />);
+    expect([range().min, range().max]).toEqual(['0', '10']);
+    expect(marksOf(container)).toEqual(['now 3', '0', '10']);
+    type('14');
+    expect([range().max, range().value]).toEqual(['20', '14']);
+    // A move on the slider rescales nothing: the thumb stays where the hand is.
+    fireEvent.change(range(), { target: { value: '10' } });
+    expect([range().max, range().value]).toEqual(['20', '10']);
+    type('61');
+    expect(range().max).toBe('70');
+    type('5');
+    expect(range().max).toBe('70');
+    // Past what a slider takes, it stays and the thumb stands at its end.
+    type('5000');
+    expect([range().max, range().value]).toEqual(['100', '100']);
+    // The steppers keep the schema's bounds: the slider's end is no limit.
+    expect(spin('Replicas').getAttribute('aria-valuemax')).toBe('2147483647');
+  });
+
   it('keeps the field, and what is typed in it, when the slider comes and goes', () => {
     const form = (live?: SchemaFormProps['live']) => <Draft fields={FIELDS} live={live} unsetLabel="Default" />;
     const view = render(form());

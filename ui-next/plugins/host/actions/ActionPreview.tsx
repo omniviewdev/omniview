@@ -68,9 +68,8 @@ export function ActionPreviewResult({ step, pluginName }: { readonly step: Previ
   return (
     <Stack gap={8} align="stretch">
       <div role="status" aria-live="polite">
-        {step.status === 'idle' ? <Text tone="muted">Not previewed</Text>
-          : step.status === 'loading' ? <Status role="progress">Previewing</Status>
-            : step.status === 'ready' ? <Text>{summary(step.preview)}</Text> : null}
+        {step.status === 'loading' ? <Status role="progress">Previewing</Status>
+          : step.status === 'ready' ? <Text>{summary(step.preview)}</Text> : null}
       </div>
       {step.status === 'idle' || step.status === 'loading' ? null : (
         <section aria-label="Preview" className={styles.result} ref={result} tabIndex={-1}>

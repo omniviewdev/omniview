@@ -4,6 +4,7 @@
     --_track: var(--ov-progress-track);
     --_thumb: var(--ov-fg-over-accent);
     --_edge: var(--ov-border-raised);
+    --_at: 0;
 
     display: inline-flex;
     align-items: center;
@@ -15,23 +16,35 @@
     vertical-align: middle;
   }
 
-  .root[data-ov-marked='true'] {
+  .root[data-ov-marked] {
     display: inline-grid;
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 0;
+  }
+
+  .root[data-ov-marked='true'] {
     inline-size: 280px;
   }
 
+  /* Under what is told above it, and not beside it. */
+  .root[data-ov-marked='scale'] > .rail {
+    grid-column: 1;
+  }
+
   /* Labels line up with the center of the native thumb at each stop, not with the readout column. */
-  .stops {
+  .stops,
+  .marks {
     grid-column: 1;
     display: flex;
     justify-content: space-between;
-    margin-inline: var(--ov-spacing-12);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
+  }
+
+  .stops {
+    margin-inline: var(--ov-spacing-12);
   }
 
   .stops > span {
@@ -39,6 +52,40 @@
     justify-content: center;
     inline-size: 0;
     white-space: nowrap;
+  }
+
+  /* One number is told above the track: its words stand where the thumb would, from flush with the left of its place at the start to flush with the right at the end, so that they never leave the slider. */
+  .now {
+    grid-column: 1;
+    justify-self: start;
+    position: relative;
+    inset-inline-start: calc(12px + (100% - 24px) * var(--_at));
+    translate: calc(-100% * var(--_at));
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .now:dir(rtl) {
+    translate: calc(100% * var(--_at));
+  }
+
+  .marks {
+    white-space: nowrap;
+  }
+
+  .tick {
+    position: relative;
+    grid-area: 1 / 1;
+    justify-self: start;
+    inline-size: 2px;
+    block-size: 12px;
+    inset-inline-start: calc(11px + (100% - 24px) * var(--_at));
+    background-color: var(--ov-fg-muted);
+    pointer-events: none;
   }
 
   .rail {
@@ -49,6 +96,9 @@
   }
 
   .input {
+    /* Over a mark's tick, which the thumb passes. */
+    position: relative;
+    z-index: 1;
     grid-area: 1 / 1;
     box-sizing: border-box;
     inline-size: 100%;

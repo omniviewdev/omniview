@@ -29,6 +29,24 @@ describe('Slider', () => {
     expect(screen.getByText('100%')).toBeTruthy();
   });
 
+  it('tells a number above the track, placed as the thumb would be there, and the ends below: they share no row', () => {
+    const marks = { from: 'min 2', to: 'max 12', at: { value: 4, label: 'now 4' } };
+    const { container, rerender } = render(<Slider label="Replicas" min={2} max={12} value={9} marks={marks} />);
+    const now = () => container.querySelector<HTMLElement>('[data-ov-part="now"]')!;
+    const tick = () => container.querySelector<HTMLElement>('[data-ov-part="tick"]')!;
+    const ends = () => [...container.querySelectorAll('[data-ov-part="marks"] > span')].map((mark) => mark.textContent);
+    expect([now().textContent, ends()]).toEqual(['now 4', ['min 2', 'max 12']]);
+    expect(screen.queryByText('9')).toBeNull();
+    // Above the input, the ends after it.
+    expect(now().compareDocumentPosition(screen.getByRole('slider')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([now().style.getPropertyValue('--_at'), tick().style.getPropertyValue('--_at')]).toEqual(['0.2', '0.2']);
+    // On an end, and past one, it stands at that end: nothing is joined to the end's words.
+    for (const [value, at] of [[2, '0'], [12, '1'], [1, '0'], [40, '1']] as const) {
+      rerender(<Slider label="Replicas" min={2} max={12} value={9} marks={{ ...marks, at: { value, label: 'now' } }} />);
+      expect([now().style.getPropertyValue('--_at'), ends()]).toEqual([at, ['min 2', 'max 12']]);
+    }
+  });
+
   it('displays every discrete stop and reports its label instead of its index throughout a gesture', () => {
     const labels = ['80%', '90%', '100%', '110%', '125%'];
     const onCommit = vi.fn();
