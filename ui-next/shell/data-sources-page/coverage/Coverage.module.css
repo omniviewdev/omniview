@@ -157,12 +157,15 @@
     outline-offset: -1px;
   }
 
+  /* Two lines where the column is narrow, as the cell is tall enough for. */
   .words {
+    display: -webkit-box;
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .offer {
