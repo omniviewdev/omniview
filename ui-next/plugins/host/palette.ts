@@ -1,3 +1,4 @@
+import { quitsByChord } from '../../shell/chords/useQuitChord';
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { Intent, Updates } from '../../shell/updates/store';
 import type { ThemePreview } from '../../appearance';
@@ -860,6 +861,8 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQui
       title: 'Quit',
       context: 'Window',
       icon: 'close',
+      // The chord is not the keymap's (`useQuitChord`).
+      shortcut: quitsByChord(window) ? 'Ctrl+Q' : undefined,
       run: () => {
         onQuit();
         return true;

@@ -47,5 +47,10 @@ func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 		start.heard(application.SecondInstanceData{})
 		start.launchAgain(func() { again++ })
 		require.Equal(t, 1, again)
+
+		// An update's helper waits for this process to end and starts the new version itself: a launch here would start the old one beside it.
+		start.replaced = func() bool { return true }
+		start.launchAgain(func() { again++ })
+		require.Equal(t, 1, again)
 	})
 }

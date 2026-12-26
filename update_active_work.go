@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -126,8 +125,16 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 	return work
 }
 
-// restartNamed is what the question of "Restart to update" has named of what ends: its list of active work holds the terminals and port
-// forwards, and no open question.
-func restartNamed(ends actions.AlsoEnds) actions.AlsoEnds {
-	return slices.DeleteFunc(ends, func(kind actions.AlsoEnd) bool { return kind.Noun == "open question" })
+// namedIn is what a list of active work names of what a quit ends beside its operations: the terminals and port forwards.
+func namedIn(work []ActiveWork) actions.AlsoEnds {
+	var terminals, forwards int
+	for _, running := range work {
+		switch running.Kind {
+		case activeWorkTerminal:
+			terminals++
+		case activeWorkPortForward:
+			forwards++
+		}
+	}
+	return actions.AlsoEnds{{Noun: "terminal", Count: terminals}, {Noun: "port forward", Count: forwards}}
 }

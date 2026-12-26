@@ -89,7 +89,7 @@ export type ChordOptions = {
 };
 
 export type RouteName =
-  | 'terminal-clear' | 'settings' | 'palette' | 'slots' | 'panel' | 'regions' | 'tabs' | 'settings-window' | 'slots-escape' | 'zoom' | 'quit' | 'actions';
+  | 'terminal-clear' | 'settings' | 'palette' | 'slots' | 'panel' | 'regions' | 'tabs' | 'settings-window' | 'slots-escape' | 'zoom' | 'actions';
 
 /** What a route needs to know about the window to say which contexts are its own. */
 export type RouteState = {
@@ -145,7 +145,6 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
   panel: tableOf(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', 'host.sidebar.toggle', ...PANE], ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL)),
   regions: tableOf(['host.region.next', 'host.region.previous', 'host.region.escape'], () => GLOBAL),
   tabs: tableOf(['host.tab.close', 'host.tab.reopen', 'host.tab.next', 'host.tab.previous', 'host.tab.last', ...JUMPS], () => TABS),
-  quit: tableOf(['host.app.quit'], () => GLOBAL),
   'settings-window': tableOf(['host.settings.close'], () => SETTINGS),
   'slots-escape': tableOf(['host.extensions.slots.hide'], () => GLOBAL),
 };

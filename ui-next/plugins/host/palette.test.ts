@@ -1735,9 +1735,16 @@ describe('the commands', () => {
 
   it('offers Quit where there is no application menu: the app\'s own window on Windows and Linux, not a Mac', () => {
     const quit = vi.fn();
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const windows = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    windows.store.open({ kind: 'commands' });
+    windows.store.setQuery('quit');
+    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', undefined]]);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
     const w = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
     w.store.open({ kind: 'commands' });
     w.store.setQuery('quit');
+    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', 'Ctrl+Q']]);
     expect(titlesOf(w, 'commands')).toEqual(['Quit']);
     expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({ status: 'ran', outcome: 'done' });
     expect(quit).toHaveBeenCalledOnce();

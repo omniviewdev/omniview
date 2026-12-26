@@ -36,14 +36,16 @@ describe('Control Q', () => {
     expect(quit).toHaveBeenCalledTimes(3);
   });
 
-  it('is not a quit on a Mac', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  it('is Linux\'s alone: no quit on Windows or a Mac', () => {
     const quit = vi.fn();
-    renderHook(() => {
-      useQuitChord(quit);
-    });
+    for (const platform of ['Win32', 'MacIntel']) {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      renderHook(() => {
+        useQuitChord(quit);
+      });
 
-    fireEvent.keyDown(focused('button'), { key: 'q', code: 'KeyQ', ctrlKey: true });
+      fireEvent.keyDown(focused('button'), { key: 'q', code: 'KeyQ', ctrlKey: true });
+    }
 
     expect(quit).not.toHaveBeenCalled();
   });

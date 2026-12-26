@@ -20,7 +20,6 @@ const PHASE = {
   panel: 'document-capture',
   regions: 'document-bubble',
   tabs: 'document-bubble',
-  quit: 'document-bubble',
   'settings-window': 'document-bubble',
   'slots-escape': 'window-bubble',
   actions: 'window-bubble',
@@ -52,8 +51,6 @@ const WIDGET = [
   '[data-ov-editor-input]', '[data-ov-editor-diff]', '.monaco-editor', '.cm-editor', '.xterm',
   '[data-shell-part="terminalBody"]', '[data-shell-part="terminalScreen"]', '[hidden]', '[inert]',
 ].join(', ');
-
-const TERMINAL = '.xterm, [data-shell-part="terminalBody"], [data-shell-part="terminalScreen"]';
 
 /** A code editor: the application's own chords are its even here (`Keymap.takesFromEditor`). */
 const EDITOR = '[data-ov-editor-input], [data-ov-editor-diff], .monaco-editor, .cm-editor';
@@ -172,7 +169,7 @@ function createRouter(scope: Window): Register {
         // without claiming printable keys, editor shortcuts or a field's handled Escape.
         const windowShortcut = name === 'settings-window' && (event.ctrlKey || event.metaKey) && target?.matches('[data-settings-part="search"]');
         // The text size is the window's, not the page's: it is zoomed behind a dialog too.
-        if ((modal !== undefined && name !== modal && name !== 'zoom') || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut) || (name === 'quit' && withinChordTarget(target, TERMINAL))) {
+        if ((modal !== undefined && name !== modal && name !== 'zoom') || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
           continue;
         }
 

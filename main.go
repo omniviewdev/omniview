@@ -533,7 +533,7 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
@@ -1501,11 +1501,8 @@ func main() {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
-	updateService.prepareEnd = func(ctx context.Context, confirmed bool) (func(), error) {
-		var said actions.AlsoEnds
-		if confirmed {
-			said = restartNamed(endings.AlsoEnds("", ""))
-		}
+	second.replaced = updateService.replaces
+	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }

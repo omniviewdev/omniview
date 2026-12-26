@@ -14,8 +14,10 @@ import (
 type secondStart struct {
 	// leaving says that a quit is under way that will not be taken back.
 	leaving func() bool
-	show    atomic.Pointer[func()]
-	again   atomic.Bool
+	// replaced says that another program starts the app once this one has ended.
+	replaced func() bool
+	show     atomic.Pointer[func()]
+	again    atomic.Bool
 }
 
 // shows says how a window is brought back, once there are windows.
@@ -34,7 +36,7 @@ func (s *secondStart) heard(application.SecondInstanceData) {
 
 // launchAgain starts the app anew where a start came while it quit. It is called when nothing of this one holds the state any more.
 func (s *secondStart) launchAgain(launch func()) {
-	if s.again.Load() {
+	if s.again.Load() && (s.replaced == nil || !s.replaced()) {
 		launch()
 	}
 }
