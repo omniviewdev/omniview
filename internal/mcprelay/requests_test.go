@@ -151,7 +151,7 @@ func TestThreeNosInARowPauseAnAgent(t *testing.T) {
 			_, err := calls.ask(call, "plugin", "north", func(error) {})
 			return err
 		}
-		agent := calls.enter(request{session: "agent"}, "client")
+		agent := calls.enter(request{session: "agent"}, "")
 		no, yes := func() { calls.said(agent, false) }, func() { calls.said(agent, true) }
 
 		no()
@@ -171,14 +171,17 @@ func TestThreeNosInARowPauseAnAgent(t *testing.T) {
 		no()
 		require.NoError(t, asks("agent"), "and the count begins anew with it")
 
+		yes()
 		no()
 		no()
-		calls.sessionEnded("agent")
-		require.Empty(t, calls.refused)
+		time.Sleep(refusalPause + time.Second)
+		no()
+		require.NoError(t, asks("agent"), "nos that are long ago count for nothing")
+		require.Equal(t, 1, calls.refused[askerOf(agent)].count)
 	})
 }
 
-func TestThePauseOfAnAgentOutlivesItsSession(t *testing.T) {
+func TestNosInOpenSessionsOfAClientPauseEveryOneOfThem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var calls requests
 		of := func(session, client string) *agentCall {
@@ -188,23 +191,23 @@ func TestThePauseOfAnAgentOutlivesItsSession(t *testing.T) {
 			_, err := calls.ask(call, "plugin", "north", func(error) {})
 			return err
 		}
-		beside := of("beside", "client")
-		calls.said(beside, false)
 		for _, session := range []string{"one", "two", "three"} {
 			call := of(session, "client")
-			require.NoError(t, asks(call), "a client whose session ends after each call")
+			require.NoError(t, asks(call), "a client that begins a session for each call and ends none")
 			calls.said(call, false)
 			calls.leave(call)
-			calls.sessionEnded(session)
 		}
-		calls.sessionEnded("beside")
-		require.ErrorIs(t, asks(of("four", "client")), errConsentPaused, "one no in a session beside it ends no pause")
+		require.ErrorIs(t, asks(of("four", "client")), errConsentPaused, "a client of the same name shares the pause")
 		require.NoError(t, asks(of("five", "another")))
 		time.Sleep(refusalPause + time.Second)
 		require.NoError(t, asks(of("six", "client")))
-		calls.said(of("seven", "another"), false)
-		calls.sessionEnded("seven")
-		require.Len(t, calls.left, 1, "what is over is forgotten")
+
+		for range refusalLimit {
+			calls.said(of("nameless", ""), false)
+		}
+		require.ErrorIs(t, asks(of("nameless", "")), errConsentPaused)
+		require.NoError(t, asks(of("another nameless", "")), "one that gives no name is its session")
+		require.Len(t, calls.refused, 1, "what is over is forgotten")
 	})
 }
 
