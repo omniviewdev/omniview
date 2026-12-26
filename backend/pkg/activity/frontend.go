@@ -109,6 +109,9 @@ type Record struct {
 	AnsweredAt string `json:"answeredAt,omitempty"`
 	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
 	Count int `json:"count,omitempty"`
+	// ByHost says that the host itself told it, and not the process or a page of a plugin. A page names no plugin, so a record without one is not
+	// the host's for that. It is for the host's own readers and is sent to nobody.
+	ByHost bool `json:"-"`
 }
 
 type Snapshot struct {
