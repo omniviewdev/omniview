@@ -2673,6 +2673,20 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
 
+  it('goes back to the type\'s list once the object that was deleted from its page is gone', async () => {
+    deletable();
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }, LONG));
+    await waitFor(() => {
+      expect(runDeleteBatch).toHaveBeenCalledTimes(1);
+    }, LONG);
+    const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '3', kind: 'status', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state }] });
+    expect(await table('Valve')).toBeVisible();
+    expect(screen.queryByRole('heading', { level: 1, name: 'alpha' })).not.toBeInTheDocument();
+  });
+
   it('draws no card before the values of the object are drawn, so that they push none', async () => {
     // The host cannot yet say which values are write-only: it reads the schema first.
     wire.writeOnly = { valves: null };

@@ -31,13 +31,13 @@ const item = (id: string, zone = 'payments'): ActionItemV1 => ({
   },
 });
 
-function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}, items: readonly ActionItemV1[] = [item('web')], client = new QueryClient()) {
+function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}, items: readonly ActionItemV1[] = [item('web')], client = new QueryClient(), many?: string) {
   const names = new ConnectionNames();
   names.learn('acme', 'north-1f2e', 'North lab');
   const answer = vi.fn();
   const dismiss = vi.fn();
   const dialog: Dialog = {
-    id: 1, kind: 'question', about: { items, subject: undefined }, blocked: undefined, answer, dismiss,
+    id: 1, kind: 'question', about: { items, subject: undefined, many }, blocked: undefined, answer, dismiss,
     question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true }, ...over,
   };
   render(<QueryClientProvider client={client}><ActionDialog dialog={dialog} names={names} /></QueryClientProvider>);
@@ -128,6 +128,23 @@ it('says what is deleted before the host has answered, from what the window hold
   expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('\u00a0');
   fireEvent.click(verb);
   expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
+});
+
+it('counts what is deleted with the plugin\'s own plural, before the host has asked and after', () => {
+  const asked = { question: { id: 'q-1', title: 'Delete 2 × Gadget?', label: 'Delete', destructive: true }, mount: 'early' } as const;
+  for (const over of [reading, asked]) {
+    show(over, [item('web'), item('api')], catalog(false), 'Gadgets');
+    expect(screen.getByRole('dialog', { name: 'Delete 2 Gadgets?' })).toBeDefined();
+    cleanup();
+  }
+});
+
+it('counts what no page names a plural of as the lists do, and keeps a title of the host\'s that says more', () => {
+  show(reading, [item('web'), item('api')], catalog(false));
+  expect(screen.getByRole('dialog', { name: 'Delete 2 × Gadget?' })).toBeDefined();
+  cleanup();
+  show({ question: { id: 'q-1', title: 'Changed since you were asked', label: 'Delete', destructive: true }, mount: 'early' }, [item('web'), item('api')], catalog(false), 'Gadgets');
+  expect(screen.getByRole('dialog', { name: 'Changed since you were asked' })).toBeDefined();
 });
 
 it('asks for the name at once of a type whose delete takes its contents', () => {

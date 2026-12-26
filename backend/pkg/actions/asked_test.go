@@ -633,7 +633,7 @@ func TestWindowQuestion(t *testing.T) {
 	require.Equal(t, "Dependents not known.", dependentsLine(&none, nil), "not known is not said as none")
 	named := func(string) string { return "Entry" }
 	three := &access.DependentCounts{Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{{Type: "a::v1::Entry", DependentNumber: access.DependentNumber{N: 3}}}}
-	require.Equal(t, "3 Entries depend on it.", dependentsLine(three, named))
+	require.Equal(t, "3 × Entry depend on it.", dependentsLine(three, named))
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, nil))
 	three.OmittedTypes = 1
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, named))

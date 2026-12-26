@@ -15,6 +15,7 @@ export async function runBuiltinDelete(
   request: DeleteBatchRequest,
   current: () => boolean,
   watch: (notify: () => void) => () => void,
+  many?: string,
 ): Promise<DeleteBatchResult | undefined> {
   const registration = store.registerBuiltinDelete({ pluginID, route: request.route, reference: request.targets[0].reference });
   if (registration === undefined) {
@@ -22,7 +23,7 @@ export async function runBuiltinDelete(
   }
 
   try {
-    return await runner.runDelete(registration.item, { request, current, watch, execute: executeResourceDelete });
+    return await runner.runDelete(registration.item, { request, current, watch, execute: executeResourceDelete, many });
   } finally {
     registration.release();
   }

@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"maps"
@@ -322,28 +323,22 @@ func dependentsLine(counts *access.DependentCounts, typeName func(string) string
 		total = "At least " + total
 	}
 	// One type that is all of them is said by its name; else they are resources.
-	noun := "resource"
+	named := ""
 	if typeName != nil && counts.OmittedTypes == 0 && len(counts.ByType) == 1 && counts.ByType[0].N == n {
-		if named := typeName(counts.ByType[0].Type); named != "" {
-			noun = named
-		}
+		named = typeName(counts.ByType[0].Type)
 	}
-	if n == 1 {
-		return total + " " + noun + " depends on it."
+	switch {
+	case n == 1:
+		return total + " " + cmp.Or(named, "resource") + " depends on it."
+	case named == "":
+		return total + " resources depend on it."
 	}
-	return total + " " + plural(noun) + " depend on it."
+	return counted(total, named) + " depend on it."
 }
 
-// plural is the English plural of a type's display name.
-func plural(noun string) string {
-	lower := strings.ToLower(noun)
-	switch {
-	case strings.HasSuffix(lower, "s"), strings.HasSuffix(lower, "x"), strings.HasSuffix(lower, "ch"), strings.HasSuffix(lower, "sh"):
-		return noun + "es"
-	case strings.HasSuffix(lower, "y") && len(lower) > 1 && !strings.ContainsRune("aeiou", rune(lower[len(lower)-2])):
-		return noun[:len(noun)-1] + "ies"
-	}
-	return noun + "s"
+// counted is several of one type, as the host's lists count them. A type gives the host no plural, and it guesses none.
+func counted(count, noun string) string {
+	return count + " × " + noun
 }
 
 // questionsPerWindow bounds the questions a window holds unanswered; the oldest goes first. A question older than questionLife is no longer answered.

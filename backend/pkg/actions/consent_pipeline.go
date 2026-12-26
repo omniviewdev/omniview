@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -518,13 +519,16 @@ func isOfPlugin(target invocation.Target) bool {
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
 	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
-	if !ok {
+	many := fmt.Sprintf("%d resources", count)
+	if ok {
+		many = counted(strconv.Itoa(count), kind)
+	} else {
 		kind = target.ResourceType
 	}
 	name := target.Object
 	switch {
 	case count > 1:
-		name = fmt.Sprintf("%d resources", count)
+		name = many
 	case name != "":
 	case target.ResourceType != "":
 		name = target.ResourceType
@@ -859,7 +863,7 @@ type batchApproval struct {
 	done        sync.Once
 }
 
-// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
+// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 × Deployment". One object keeps the words of its question, which name it.
 func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
 	if count == 1 {
 		return strings.TrimSuffix(confirmation.Title, "?")
@@ -869,11 +873,10 @@ func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.Action
 		verb = deleteLabel
 	}
 	// A type without a name of its own is subjected by its identifier (`resourceSubject`), which is no word for it.
-	noun := "objects"
 	if s := confirmation.Subject; s != nil && s.Kind != "" && s.Kind != confirmation.Target.ResourceType {
-		noun = plural(s.Kind)
+		return verb + " " + counted(strconv.Itoa(count), s.Kind)
 	}
-	return fmt.Sprintf("%s %d %s", verb, count, noun)
+	return fmt.Sprintf("%s %d objects", verb, count)
 }
 
 // confirmBatch atomically records the parent and its immutable membership
