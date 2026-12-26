@@ -167,10 +167,14 @@ func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answ
 	}
 	sc.mu.Unlock()
 	slices.SortFunc(sessions, func(a, b *sourceSession) int { return boolInt(b.hasRowReader()) - boolInt(a.hasRowReader()) })
+	var answered time.Time
+	if !answers {
+		answered = sc.ctrl.healthAnswered(pluginID, connectionID)
+	}
 	var wait time.Duration
 	for _, s := range sessions {
 		s.mu.Lock()
-		s.quietLocked(!answers)
+		s.quietLocked(!answers, answered)
 		switch {
 		case !answers || s.closed:
 		case s.status.State == sourceStateResetRequired,
@@ -187,14 +191,23 @@ func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answ
 	}
 }
 
-// quietLocked says whether the server behind the session has stopped answering. The source may not know it yet, and a reader is told that the rows are the last known (statusNowLocked). The
-// caller holds the session's lock.
-func (s *sourceSession) quietLocked(quiet bool) {
+// quietLocked says whether the server behind the session has stopped answering, and when something of it answered last: a changed row of this source, or a check before that. The source may not
+// know it yet, and a reader is told that the rows are the last known (statusNowLocked). The caller holds the session's lock.
+func (s *sourceSession) quietLocked(quiet bool, answered time.Time) {
 	if s.quiet == quiet {
 		return
 	}
 	s.quiet = quiet
-	if s.status.State != sourceStateFollowing {
+	if quiet {
+		if changed := s.changedAt.Load(); changed != 0 && time.Unix(0, changed).After(answered) {
+			answered = time.Unix(0, changed)
+		}
+		if answered.IsZero() {
+			answered = s.coordinator.now()
+		}
+		s.answered = answered
+	}
+	if s.status.State != sourceStateFollowing && !s.hasSnapshot {
 		return
 	}
 	for _, v := range s.views {
@@ -205,6 +218,14 @@ func (s *sourceSession) quietLocked(quiet bool) {
 // quietUntoldLocked says that the server behind the session has stopped answering, and that its source did not say so itself: one that did reports that it no longer knows its coverage.
 func (s *sourceSession) quietUntoldLocked() bool {
 	return s.quiet && (s.status.Coverage == nil || s.status.Coverage.Enumeration != resourcev2.EnumerationUnknown)
+}
+
+// unansweredLocked is when the server behind the rows the session holds answered last, while it does not answer, and the zero time otherwise. The caller holds the session's lock.
+func (s *sourceSession) unansweredLocked() time.Time {
+	if !s.quiet || !s.hasSnapshot {
+		return time.Time{}
+	}
+	return s.answered
 }
 
 // followedByWindow says that a window shows something of the connection that is kept current: only that can say that it is live when nothing answers.
@@ -219,15 +240,17 @@ func (sc *sourceCoordinator) followedByWindow(pluginID, connectionID string) boo
 	return false
 }
 
-// changedWithin says that a source of the connection told a changed row in the time before now: its server answers.
-func (sc *sourceCoordinator) changedWithin(pluginID, connectionID string, within time.Duration) bool {
+// changedWithin says that a source of the connection told a changed row in the time before now: its server answers. It answers how long ago the last one was.
+func (sc *sourceCoordinator) changedWithin(pluginID, connectionID string, within time.Duration) (time.Duration, bool) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	since := sc.now().Add(-within).UnixNano()
+	now := sc.now()
+	last := now.Add(-within).UnixNano()
+	found := false
 	for _, s := range sc.sessions {
-		if s.pluginID == pluginID && s.target.Route.Connection == connectionID && s.changedAt.Load() > since {
-			return true
+		if s.pluginID == pluginID && s.target.Route.Connection == connectionID && s.changedAt.Load() > last {
+			last, found = s.changedAt.Load(), true
 		}
 	}
-	return false
+	return now.Sub(time.Unix(0, last)), found
 }

@@ -181,7 +181,8 @@ const codeInternal = "INTERNAL"
 // the byte budget holds events back and cuts none. A session that is followed is live; every other state holds the last that the session confirmed, or nothing.
 //
 // The rows say what the four flags that the runtime derives from the same words say today: syncing is loading, synced is ready, live is ready and live, and a source
-// error is a failure, a denial or an unavailable source. The one addition is Degraded, which is told as stale.
+// error is a failure, a denial or an unavailable source. The additions are Degraded, which is told as stale, and Unanswered: unavailable and stale, as of then or of the
+// snapshot, whichever is later.
 func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState {
 	var s DataState
 	s.Coverage, s.Truncated, s.AsOf = CoverageUnknown, TruncationNone, asOf
@@ -204,6 +205,14 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 	default:
 		s.Phase = PhaseFailed
 		s.Error = NewStateError(codeInternal, "The owner of this data reported a state that the host does not know.")
+	}
+	// A server that stopped answering: the rows are the last known, and the reader is told so, and since when, beside them.
+	if !status.Unanswered.IsZero() && (s.Phase == PhaseReady || s.Phase == PhaseLoading || s.Phase == PhaseFailed) {
+		s.Phase, s.Error = failureOfCode("UNAVAILABLE")
+		s.Freshness = FreshnessStale
+		if status.Unanswered.After(s.AsOf) {
+			s.AsOf = status.Unanswered.UTC()
+		}
 	}
 	return s
 }

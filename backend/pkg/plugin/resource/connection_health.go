@@ -75,6 +75,9 @@ type healthEntry struct {
 	outage bool
 	// failing is when the first of the failures in a row began.
 	failing time.Time
+	// answered is when the last healthy check ended, or the connection began to be watched. silent says that the sources were told that nothing answers while a check still waits.
+	answered time.Time
+	silent   bool
 	// shown says that a window's own check found one of them, or another call of a window failed since the last healthy check
 	// (healthShown), so that the window may show it.
 	shown bool
@@ -243,7 +246,7 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 	}
 	entry := m.entries[key]
 	if entry == nil {
-		entry = new(healthEntry)
+		entry = &healthEntry{answered: m.clock()}
 		m.entries[key] = entry
 	}
 	if entry.failures > 0 || entry.lost != nil {
@@ -389,13 +392,14 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 // that asked.
 func (c *controller) healthProbe(key healthKey, token uint64) {
 	m := &c.health
-	changes := c.sources.changedWithin(key.plugin, key.connection, healthIntervalRead)
+	age, changes := c.sources.changedWithin(key.plugin, key.connection, healthIntervalRead)
 	m.mu.Lock()
 	entry := m.entries[key]
 	current := entry != nil && entry.token == token
 	asked := m.clock()
 	if current && changes && entry.failures == 0 && !entry.suspected && asked.Sub(entry.asked) < healthInterval {
-		c.healthArmAfter(key, entry, min(healthIntervalRead, entry.asked.Add(healthInterval).Sub(asked)))
+		// The next look is when nothing will have changed for an interval, so that silence is found no later than without the change.
+		c.healthArmAfter(key, entry, min(healthIntervalRead-age, entry.asked.Add(healthInterval).Sub(asked)))
 		current = false
 	}
 	if current {
@@ -423,6 +427,8 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	provider, err := c.getLifecycle(ctx, key.plugin)
 	var status types.ConnectionStatus
 	if err == nil {
+		// A check that has waited healthRetryFirst for nothing says so now, and not when it gives up.
+		defer m.schedule(healthRetryFirst, func() { c.healthSilent(key, token) })()
 		status, err = provider.CheckConnection(ctx, key.connection)
 		c.noteReplaced(key.plugin, key.connection, err)
 	}
@@ -430,6 +436,34 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	finding := healthFindingOf(status, err)
 	finding.waited = m.clock().Sub(asked)
 	c.healthObserve(key, token, nil, finding)
+}
+
+// healthSilent tells the sources of the connection that nothing answers, while the check that was asked with token still waits.
+func (c *controller) healthSilent(key healthKey, token uint64) {
+	m := &c.health
+	m.pub.Lock()
+	defer m.pub.Unlock()
+	m.mu.Lock()
+	entry := m.entries[key]
+	waiting := entry != nil && entry.token == token && entry.inFlight
+	if waiting {
+		entry.silent = true
+	}
+	m.mu.Unlock()
+	if waiting {
+		c.sources.connectionHeard(key.plugin, key.connection, false, false)
+	}
+}
+
+// healthAnswered is when something of the connection's server last answered a check, and the zero time where it has no check.
+func (c *controller) healthAnswered(pluginID, connectionID string) time.Time {
+	m := &c.health
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if entry := m.entries[healthKey{pluginID, connectionID}]; entry != nil {
+		return entry.answered
+	}
+	return time.Time{}
 }
 
 // healthEntryOf is the entry a window's check belongs to, taken before the check runs: a stop and a start while it runs make
@@ -494,8 +528,9 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found, or that of a call it made. Failures that only the host saw are told to nobody:
 		// a window that is told CONNECTED opens everything that it reads again.
-		heard = entry.failures > 0
-		tell := heard && (entry.lost != nil || entry.shown)
+		heard = entry.failures > 0 || entry.silent
+		entry.answered, entry.silent = m.clock(), false
+		tell := entry.failures > 0 && (entry.lost != nil || entry.shown)
 		inventoryChanged = entry.lost != nil
 		outage = entry.outage
 		entry.refusals, entry.outage = 0, false

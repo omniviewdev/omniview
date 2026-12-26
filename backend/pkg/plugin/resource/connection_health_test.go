@@ -370,7 +370,7 @@ func TestHealthAWindowCheckDuringAProbeDoesNotStartASecondProbe(t *testing.T) {
 	go func() { defer inner.Done(); live[0].f() }()
 	require.Eventually(t, func() bool { cmu.Lock(); defer cmu.Unlock(); return concurrent == 1 }, time.Second, time.Millisecond)
 	h.healthObserveSample()
-	require.Empty(t, h.timers.live(), "the window's sample leaves the timing to the probe in flight")
+	require.Len(t, h.timers.live(), 1, "the window's sample leaves the timing to the probe in flight: what waits is that probe's word that nothing answers")
 	close(release)
 	inner.Wait()
 	require.Len(t, h.timers.live(), 1)

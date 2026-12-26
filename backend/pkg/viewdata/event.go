@@ -1,6 +1,7 @@
 package viewdata
 
 import (
+	"time"
 	"encoding/json"
 	"slices"
 
@@ -118,6 +119,9 @@ type HostSourceStatus struct {
 	// that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
 	// window says is not for another.
 	Degraded bool `json:"degraded,omitempty"`
+	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
+	// binding (StateOfSession) and is not sent.
+	Unanswered time.Time `json:"-"`
 }
 
 // CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.
