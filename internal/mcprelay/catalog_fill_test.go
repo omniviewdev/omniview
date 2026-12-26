@@ -147,7 +147,7 @@ func (s *retiringService) OnCatalogRetired(callback func(plugin, connection stri
 }
 
 func (*retiringService) Features(context.Context, string) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions}}, nil
 }
 
 func (*retiringService) Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -264,7 +264,9 @@ func (s parityService) ConfirmIndex(
 }
 
 func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureHealth, resourcev2.FeatureScopeValues}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{
+		resourcev2.FeatureHealth, resourcev2.FeatureScopeValues, resourcev2.FeaturePreparedActions,
+	}}, nil
 }
 
 func (s parityService) IndexActions(
@@ -428,4 +430,47 @@ func TestARunObservedWhileTheFillReadsFailsClosedAtWorst(t *testing.T) {
 // typeObserver observes the actions of a type as a run does.
 type typeObserver interface {
 	ObserveActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, actions.ActionObservation, error)
+}
+
+// unreadFeatures is a service whose plugin does not say its features while failing is set.
+type unreadFeatures struct {
+	*retiringService
+	failing atomic.Bool
+}
+
+func (s *unreadFeatures) Features(ctx context.Context, plugin string) (resourcev2.FeatureSet, error) {
+	if s.failing.Load() {
+		return resourcev2.FeatureSet{}, resourcev2.NewError("UNAVAILABLE", "not now")
+	}
+	return s.retiringService.Features(ctx, plugin)
+}
+
+// A read of a plugin's features that failed does not say that it runs no action: the types are still being read.
+func TestAFailedFeatureReadIsStillReading(t *testing.T) {
+	service := &unreadFeatures{retiringService: &retiringService{hubFake: &hubFake{
+		declared: map[string][]sdkaction.Descriptor{"widgets": nil}, fakeConnections: &fakeConnections{
+			connections: map[string][]sdktypes.Connection{"widgets": {{ID: "c1", Name: "One"}}},
+			states: map[string][]resource.ConnectionState{"widgets": {{
+				Connection: sdktypes.Connection{ID: "c1", Name: "One"}, Readiness: sdktypes.ConnectionStatusConnected,
+			}}},
+		},
+	}}}
+	service.failing.Store(true)
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Version: "test"})
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	require.NoError(t, relay.loadConfig())
+	relay.resync()
+	t.Cleanup(relay.Catalog().HoldResources())
+	relay.Catalog().Wait()
+
+	snapshot := relay.Catalog().Snapshot()
+	assert.False(t, snapshot.ResourcesComplete)
+	assert.True(t, snapshot.ResourcesReading)
+	assert.Empty(t, service.reads(), "no action is read before the plugin said that it can run one")
+
+	service.failing.Store(false)
+	relay.resync()
+	relay.Catalog().Wait()
+	assert.False(t, relay.Catalog().Snapshot().ResourcesReading)
+	assert.Equal(t, []string{"widgets/c1/items"}, service.reads())
 }
