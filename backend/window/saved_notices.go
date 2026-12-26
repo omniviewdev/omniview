@@ -62,10 +62,10 @@ type savedNotice struct {
 }
 
 type noticeTarget struct {
-	Label   string       `json:"label"`
-	Kind    string       `json:"kind"`
-	Route   *noticeRoute `json:"route,omitempty"`
-	Removed bool         `json:"removed,omitempty"`
+	Label   string          `json:"label"`
+	Kind    string          `json:"kind"`
+	Route   json.RawMessage `json:"route,omitempty"`
+	Removed bool            `json:"removed,omitempty"`
 }
 
 type noticeField struct {
@@ -75,36 +75,39 @@ type noticeField struct {
 }
 
 type noticeAction struct {
-	ID       string       `json:"id"`
-	Kind     string       `json:"kind"`
-	Label    string       `json:"label"`
-	Route    *noticeRoute `json:"route,omitempty"`
-	Primary  bool         `json:"primary,omitempty"`
-	Danger   bool         `json:"danger,omitempty"`
-	Icon     string       `json:"icon,omitempty"`
-	Disabled string       `json:"disabled,omitempty"`
-	Builtin  string       `json:"builtin,omitempty"`
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Label    string          `json:"label"`
+	Route    json.RawMessage `json:"route,omitempty"`
+	Primary  bool            `json:"primary,omitempty"`
+	Danger   bool            `json:"danger,omitempty"`
+	Icon     string          `json:"icon,omitempty"`
+	Disabled string          `json:"disabled,omitempty"`
+	Builtin  string          `json:"builtin,omitempty"`
 	// Reveal and Command are what a producer gives, in any shape. They are read to drop the button and never kept.
 	Reveal  json.RawMessage `json:"reveal,omitempty"`
 	Command json.RawMessage `json:"command,omitempty"`
 }
 
-// noticeRoute is a page that a saved button opens. Params has the parameters that keptRoute knows, and is written also when it is empty.
-type noticeRoute struct {
-	Plugin       string            `json:"plugin"`
-	Contribution string            `json:"contribution"`
-	Params       map[string]string `json:"params"`
-}
-
-// keptRoute says whether a button may open a page again after a restart: only a page of the host that needs no parameter. One that needs some is
-// added here with the names of those that are an id.
-func keptRoute(route *noticeRoute) bool {
-	return route.Plugin == "host" && route.Contribution == "data-sources" && len(route.Params) == 0
+// keptRoute is a route as it is kept, or nil. A button may open a page again after a restart only where that is a page of the host that needs
+// no parameter. One that needs some is added here with the names of those that are an id.
+func keptRoute(raw json.RawMessage) json.RawMessage {
+	var route struct {
+		Plugin       string                     `json:"plugin"`
+		Contribution string                     `json:"contribution"`
+		Params       map[string]json.RawMessage `json:"params"`
+	}
+	if json.Unmarshal(raw, &route) != nil || route.Plugin != "host" || route.Contribution != "data-sources" || len(route.Params) != 0 {
+		return nil
+	}
+	return json.RawMessage(`{"plugin":"host","contribution":"data-sources","params":{}}`)
 }
 
 // keptState is the state of a slot as the host keeps it. It is false when the state cannot be cleaned.
 func keptState(slot, state string) (string, bool) {
 	switch {
+	case slot == noticesSlot && state == "null":
+		return state, true // No notices.
 	case slot == noticesSlot:
 		return cleanNotices(state)
 	case strings.HasPrefix(slot, noticesAsidePrefix):
@@ -197,22 +200,21 @@ func (n *savedNotice) clean() {
 	}
 	if target := n.Target; target != nil {
 		target.Label, target.Kind = cleanNoticeText(target.Label), cleanNoticeText(target.Kind)
-		if target.Route != nil && !keptRoute(target.Route) {
-			target.Route = nil
-		}
+		target.Route = keptRoute(target.Route)
 	}
 	for i := range n.Fields {
 		field := &n.Fields[i]
-		if len(field.Value) >= leastFieldValue && !strings.Contains(field.Value, " ") && agentout.SecretKey(strings.ReplaceAll(field.Label, " ", "-")) {
+		if len(field.Value) >= leastFieldValue && !strings.Contains(field.Value, " ") && !namesSecret(field) && agentout.SecretKey(strings.ReplaceAll(field.Label, " ", "-")) {
 			field.Value, field.Unit = agentout.Redacted, ""
 		}
 		field.Label, field.Value, field.Unit = cleanNoticeText(field.Label), cleanNoticeText(field.Value), cleanNoticeText(field.Unit)
 	}
 	n.Actions = slices.DeleteFunc(n.Actions, func(action noticeAction) bool {
-		return action.Reveal != nil || action.Command != nil || action.Route != nil && !keptRoute(action.Route)
+		return action.Reveal != nil || action.Command != nil || action.Route != nil && keptRoute(action.Route) == nil
 	})
 	for i := range n.Actions {
 		action := &n.Actions[i]
+		action.Route = keptRoute(action.Route)
 		for _, text := range []*string{&action.ID, &action.Kind, &action.Label, &action.Icon, &action.Disabled, &action.Builtin} {
 			*text = cleanNoticeText(*text)
 		}
@@ -224,6 +226,11 @@ func (n *savedNotice) clean() {
 	if n.Actions == nil {
 		n.Actions = []noticeAction{}
 	}
+}
+
+// namesSecret says whether a field has the name of an object that is a secret, and not what is in it.
+func namesSecret(field *noticeField) bool {
+	return strings.EqualFold(field.Label, "secret") && strings.ContainsAny(field.Value, "-.") && strings.Trim(field.Value, "abcdefghijklmnopqrstuvwxyz0123456789-.") == ""
 }
 
 // cleanNoticeText is a text of a notice, which is one line, without the credentials that the host can tell.

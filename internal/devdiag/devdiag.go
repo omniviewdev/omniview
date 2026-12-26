@@ -74,9 +74,11 @@ var (
 	keyEscaped = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)\\+"\s*:\s*\\+")(?:[^"\\\n]|\\[^"\\\n])*`)
 	// A flag of a command that is named for a credential, with its value as the next word. What begins with a hyphen is another flag.
 	flagQuoted = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+")(?:[^"\\\n]|\\.)*`)
-	flagValue  = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+["']?)[^\s"',;-][^\s"',;]*`)
-	// A private key, to its end or to the end of the text: its lines have no shape of their own.
-	keyBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)
+	flagValue  = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+["']?)[^\s"',;<>-][^\s"',;]*`)
+	// The cookies of a header, each a name and a value. "setting a cookie: failed" is a sentence.
+	cookies = regexp.MustCompile(`(?i)(cookie["']?\s*:\s*["']?)[^\s=;,"']+=[^\s;,"']*(?:;\s*[^\s=;,"']+(?:=[^\s;,"']*)?)*`)
+	// A private key, to its end, or as far as it can be one where it has no end.
+	keyBlock = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:(?s:.*?)-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:\s*[A-Za-z0-9+/=]{16,})*)`)
 	// Credentials with a recognizable shape wherever they appear, including URL
 	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs.
 	// An AWS access key id is found after a letter or a digit too: the escape sequence of a terminal ends in a letter, and once it is
@@ -148,7 +150,7 @@ func lineEnd[T ~string | ~[]byte](text T, start int) int {
 // redactPatterns applies every rule, in order, to text.
 func redactPatterns(text string) string {
 	for _, r := range rules() {
-		text = r.pattern.ReplaceAllString(text, r.with)
+		text = r.replace(text)
 	}
 	return text
 }

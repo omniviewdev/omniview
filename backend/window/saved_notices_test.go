@@ -23,8 +23,21 @@ func credentials() map[string]string {
 		"kubeconfig":         "users: - name: admin user: client-key-data: " + hiddenValue,
 		"URL with password":  "GET https://admin:" + hiddenValue + "@registry.example/v2 failed",
 		"private key":        "-----BEGIN RSA PRIVATE KEY----- " + hiddenValue,
+		"GitLab":             "with glpat-" + hiddenValue + hiddenValue,
+		"Slack":              "with xoxb-" + hiddenValue,
+		"JWT":                "with eyJhbGciOi" + hiddenValue + ".eyJzdWIi" + hiddenValue + "." + hiddenValue,
+		"AWS key id":         "for AKIA" + strings.ToUpper(hiddenValue)[:16],
+		"basic header":       "sent Authorization: Basic " + hiddenValue,
+		"bearer alone":       "sent bearer " + hiddenValue,
+		"cookies":            "sent Cookie: lang=en; sid=" + hiddenValue,
+		"URL query":          "GET https://registry.example/v2?sig=" + hiddenValue + " failed",
+		"JSON":               `answer {"password":"` + hiddenValue + `"}`,
+		"flag with equals":   "ran login --password=" + hiddenValue,
+		"registry login":     "ran docker login -u me -p " + hiddenValue,
+		"three in one text":  "token=" + hiddenValue + " ghp_" + hiddenValue + hiddenValue + " password: " + hiddenValue,
 		"token that was cut": "it said ghp_" + hiddenValue[:6] + "…",
 		"escaped JSON":       `answer {\"password\":\"` + hiddenValue + `\"}`,
+		"cookie":             "sent Set-Cookie: session=" + hiddenValue,
 		"short key":          "private_key=" + hiddenValue[:15],
 		"flag":               "ran login --password " + hiddenValue[:12],
 		"PGP key":            "-----BEGIN PGP PRIVATE KEY BLOCK----- " + hiddenValue,
@@ -114,7 +127,7 @@ func TestASavedNoticeHoldsNoCredential(t *testing.T) {
 func TestANoticeWithoutACredentialIsSavedAsItIs(t *testing.T) {
 	doc := noticesDoc(t, noticeWith(notice{
 		"title": "Couldn't read kubeconfig: no such file", "doneTitle": "Loading…", "detail": "checkout-7f9c5…x2k9p is not ready",
-		"fields":    []any{notice{"label": "Secret", "value": "checkout-tls"}, notice{"label": "Signature", "value": "verified by two people"}},
+		"fields":    []any{notice{"label": "Secret", "value": "checkout-payments-tls"}, notice{"label": "Signature", "value": "verified by two people"}},
 		"startedAt": 1.5e12, "raised": "warning",
 		"actions": []any{
 			notice{"id": "retry", "kind": "retry", "label": "Retry", "disabled": "Not here", "primary": true},
@@ -130,7 +143,7 @@ func TestANoticeWithoutACredentialIsSavedAsItIs(t *testing.T) {
 
 // What a producer gives in any shape is not kept: the diagnostics, and what a button opens or runs.
 func TestASavedNoticeHasNothingOfFreeShape(t *testing.T) {
-	route := func(plugin, page string, params notice) notice {
+	route := func(plugin, page string, params any) notice {
 		return notice{"plugin": plugin, "contribution": page, "params": params}
 	}
 	button := func(id string, does notice) notice {
@@ -145,6 +158,10 @@ func TestASavedNoticeHasNothingOfFreeShape(t *testing.T) {
 		"actions": []any{
 			button("plugin page", notice{"route": route("acme", "service", notice{"name": "web"})}),
 			button("parameter", notice{"route": route("host", "data-sources", notice{"q": hiddenValue})}),
+			button("number", notice{"route": route("host", "data-sources", notice{"port": 8080})}),
+			button("list", notice{"route": route("acme", "service", []any{hiddenValue})}),
+			button("text", notice{"route": hiddenValue}),
+			button("extra", notice{"route": notice{"plugin": "host", "contribution": "data-sources", "params": notice{}, "x": hiddenValue}}),
 			button("reveal", notice{"route": route("host", "data-sources", notice{}), "reveal": notice{"apiKey": hiddenValue}}),
 			button("command", notice{"command": notice{"id": "run", "arg": notice{"token": hiddenValue}}}),
 			button("stays", nil),
@@ -159,7 +176,10 @@ func TestASavedNoticeHasNothingOfFreeShape(t *testing.T) {
 	assert.Equal(t, "Could not read it", notices[0]["title"])
 	assert.NotContains(t, notices[0], "details")
 	assert.Equal(t, notice{"label": "web", "kind": "service"}, notices[0]["target"])
-	assert.Equal(t, []any{notice{"id": "stays", "kind": "custom", "label": "stays"}}, notices[0]["actions"])
+	assert.Equal(t, []any{
+		notice{"id": "extra", "kind": "custom", "label": "extra", "route": notice{"plugin": "host", "contribution": "data-sources", "params": notice{}}},
+		notice{"id": "stays", "kind": "custom", "label": "stays"},
+	}, notices[0]["actions"])
 }
 
 func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
@@ -236,4 +256,12 @@ func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(backup), `\"b\"`)
 	})
+}
+
+func TestAnEmptySlotIsNoError(t *testing.T) {
+	h := newTestHarness(t, "", time.Second)
+	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, noticesSlot, "null"))
+	states, err := h.service.GetState(t.Context(), MainWindowName)
+	require.NoError(t, err)
+	require.Equal(t, "null", states[noticesSlot])
 }

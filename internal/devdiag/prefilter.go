@@ -23,6 +23,8 @@ const (
 //   - bearer: the word bearer.
 //   - keyValue and the other patterns with its words: one of them, and a ':' or '=' for the separator after it, or "--" before it.
 //   - keyBlock: "PRIVATE KEY".
+//   - cookies: the word cookie, and a ':' after it.
+//   - loginPassword: "login" and " -p".
 //   - tokenShape: one of its prefixes.
 //
 // The patterns that ignore case fold more than ASCII: a long s (U+017F) is an s and
@@ -30,6 +32,9 @@ const (
 // that fold onto a letter, and they count here as the letters they stand for.
 func couldCarryCredential(text string) bool {
 	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {
+		return true
+	}
+	if mayLogin(text) {
 		return true
 	}
 	return containsCredentialStart(text, strings.ContainsAny(text, ":=") || strings.Contains(text, "--"))
@@ -47,7 +52,7 @@ func MayCarryCredential(text string) bool {
 	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {
 		return true
 	}
-	return containsNameStart(text)
+	return mayLogin(text) || containsNameStart(text)
 }
 
 // containsCredentialStart reports whether some position of text starts a word or a
@@ -98,7 +103,7 @@ func startsCredential(s string, separator bool) bool {
 	case 'b':
 		return hasPrefixFold(s, "bearer")
 	case 'c':
-		return separator && (hasPrefixFold(s, "credential") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate"))
+		return separator && (hasPrefixFold(s, "credential") || hasPrefixFold(s, "cookie") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate"))
 	case 'e':
 		return strings.HasPrefix(s, "eyJ")
 	case 'g':

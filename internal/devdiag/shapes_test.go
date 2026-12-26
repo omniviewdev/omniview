@@ -25,14 +25,16 @@ func TestRedactLinesFindsACredentialInEachOfItsForms(t *testing.T) {
 			"read\n-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nopaque\nopaque==\n-----END RSA PRIVATE KEY-----\nand failed",
 			"read\n[REDACTED]\n[REDACTED]\n\n[REDACTED]\n[REDACTED]\n[REDACTED]\nand failed",
 		},
-		"PGP private key":       {"-----BEGIN PGP PRIVATE KEY BLOCK-----\nopaque", "[REDACTED]\n[REDACTED]"},
+		"PGP private key":       {"-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: 1\n\nopaque\n=ab12", "[REDACTED]\n[REDACTED]\n\n[REDACTED]\n[REDACTED]"},
 		"private key in a line": {"got -----BEGIN PRIVATE KEY----- opaque -----END PRIVATE KEY----- here", "got [REDACTED] here"},
-		"private key cut":       {"got -----BEGIN PRIVATE KEY----- opaque opaque", "got [REDACTED]"},
+		"private key cut":       {"got -----BEGIN PRIVATE KEY----- MIIopaqueopaqueopaque opaqueopaqueopaque== and stopped", "got [REDACTED] and stopped"},
+		"login":                 {"docker login -u me -p opaque registry.example", "docker login -u me -p [REDACTED] registry.example"},
+		"login, joined":         {"helm registry login x -popaque", "helm registry login x -p[REDACTED]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, test.want, RedactLines(test.in))
 			require.Equal(t, test.want, RedactLines(test.want), "redacting twice must not change the result")
-			if name != "block" { // Only a reader of lines knows where a block ends.
+			if !strings.Contains(test.in, "\n") { // Only a reader of lines knows where a block or a key ends.
 				require.NotContains(t, Redact(test.in), "opaque")
 			}
 		})
@@ -53,10 +55,68 @@ func TestRedactLinesLeavesOrdinaryWords(t *testing.T) {
 		"refreshing token:\nnext line",
 		"a public key\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----",
 		"ASIA region",
+		"docker run -p 8080:80 login",
 	} {
 		require.Equal(t, text, RedactLines(text))
 	}
-	// What follows a key that has no end is read again as soon as it is a sentence.
+	// What follows a key that has no end is read again as soon as it is no key.
 	out := RedactLines("-----BEGIN PRIVATE KEY-----\nopaque\nand then the server stopped")
 	require.True(t, strings.HasSuffix(out, "\nand then the server stopped"), out)
+}
+
+// What the tools say of their flags, and an API server of its fields. A person has to read these: apperror.PublicText withholds a text that Redact changes.
+func TestRedactLeavesTheSentencesOfTools(t *testing.T) {
+	for _, text := range []string{
+		"flag --token is required",
+		"the --password flag is deprecated",
+		"error: --token and --username cannot be used together",
+		"either --api-key or --profile must be set",
+		"use --token instead of --password for login",
+		"setting a cookie: failed",
+		"cookie: missing; sign in again",
+		`error: unknown flag: --token`,
+		"error: flag needs an argument: --token",
+		"error: you must specify --token, --client-key or --username",
+		"Error: must provide --username and --password flags",
+		"Error: --password requires --username",
+		`Error: required flag(s) "password" not set`,
+		"      --password string                chart repository password where to locate the requested chart",
+		"WARNING! Using --password via the CLI is insecure. Use --password-stdin.",
+		"--password and --password-stdin are mutually exclusive",
+		"Must provide --username with --password-stdin",
+		"the --secret option requires BuildKit. Refer to https://docs.docker.com/go/buildkit/ to learn how to build images with BuildKit enabled",
+		"error: option `token' requires a value",
+		"fatal: could not read Password for 'https://github.com': terminal prompts disabled",
+		"aws: error: argument --secret-key: expected one argument",
+		"aws: error: the following arguments are required: --secret-id",
+		"The --access-key parameter is not valid for this command",
+		"specify only one of --with-token or --web",
+		"gh auth login --with-token < token.txt",
+		"--with-token may not be used in a terminal",
+		"To use GitHub CLI in a workflow, set the GH_TOKEN environment variable",
+		"tls.privateKey: Required value",
+		"spec.secretKey: Invalid value",
+		"secretKey: Not found",
+		"data.password: Forbidden: may not be changed",
+		"spec.token: Unsupported value",
+	} {
+		require.Equal(t, text, RedactLines(text))
+		require.Equal(t, text, Redact(text))
+		spans, _, _ := Spans(text, 1<<20)
+		require.Empty(t, spans, text)
+	}
+	for text, want := range map[string]string{
+		"kubectl --token abc123 get pods":                    "kubectl --token [REDACTED] get pods",
+		"helm pull x --password hunter --username me":        "helm pull x --password [REDACTED] --username me",
+		"docker login --username me --password issue-7":      "docker login --username me --password [REDACTED]",
+		`aws configure --secret-key "is a pass phrase"`:      `aws configure --secret-key "[REDACTED]"`,
+		"git -c http.extraHeader='Authorization: Basic abc'": "git -c http.extraHeader='Authorization: [REDACTED]'",
+		"gh secret set X --token 'and'":                      "gh secret set X --token '[REDACTED]'",
+		"Set-Cookie: session=abc; Path=/; HttpOnly was sent": "Set-Cookie: [REDACTED] was sent",
+		`{"cookie":"sid=abc","zone":"eu"}`:                   `{"cookie":"[REDACTED]","zone":"eu"}`,
+		"password=required":                                  "password=[REDACTED]",
+		`password: "invalid"`:                                `password: "[REDACTED]"`,
+	} {
+		require.Equal(t, want, Redact(text))
+	}
 }

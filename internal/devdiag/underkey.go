@@ -26,8 +26,9 @@ func (u *underKey) redact(line string) string {
 	if body != "" || !u.block {
 		u.named = false
 	}
-	if at := strings.LastIndex(body, "-----BEGIN "); at >= 0 && strings.Contains(body[at:], "PRIVATE KEY") && !strings.Contains(body[at:], "-----END ") {
-		u.inKey = true
+	if strings.Contains(body, "PRIVATE KEY") {
+		at := strings.LastIndex(body, "-----BEGIN ")
+		u.inKey = at >= 0 && strings.Contains(body[at:], "PRIVATE KEY") && !strings.Contains(body[at:], "-----END ")
 	} else if name, block, ok := onlyName(body); ok && SensitiveKey(name) {
 		u.named, u.block, u.indent = true, block, indentOf(line)
 	}
@@ -43,10 +44,16 @@ func hidden(line, body string) string {
 	return line[:at] + redacted + line[at+len(body):]
 }
 
-// isKeyLine says whether a line can be of a private key: a run of characters, a header such as "Proc-Type: 4,ENCRYPTED", or nothing.
+// keyHeaders are the lines that can stand in a private key before its characters.
+const keyHeaders = " Proc-Type: DEK-Info: Version: Comment: Hash: Charset: MessageID: "
+
+// isKeyLine says whether a line can be of a private key: its characters, one of its headers, its end, or nothing.
 func isKeyLine(body string) bool {
 	first, _, isSpaced := strings.Cut(body, " ")
-	return !isSpaced || strings.HasSuffix(first, ":") || strings.HasPrefix(body, "-----END ")
+	if isSpaced {
+		return strings.Contains(keyHeaders, " "+first+" ") || strings.HasPrefix(body, "-----END ")
+	}
+	return strings.Trim(body, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") == ""
 }
 
 // isMember says whether a line is a member or an item of its own, and not the value of the key above it.
