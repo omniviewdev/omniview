@@ -67,7 +67,8 @@ export function useUsers(items: readonly ActionItemV1[], kinds: KindNames): User
     }
 
     const { groups, cut, notRead, notReadAtLeast, partial, skipped, indexing, stubs } = relationshipsOf(data, kinds);
-    more ||= cut.length > 0 || notRead.length > 0 || notReadAtLeast || partial || skipped.length > 0 || indexing.length > 0 || stubs.length > 0;
+    // A polled type that was listed lately is known as of then: that is no gap.
+    more ||= cut.length > 0 || notRead.length > 0 || notReadAtLeast || partial || skipped.length > 0 || indexing.some(({ state, stale }) => state !== 'as-of' || stale) || stubs.length > 0;
     for (const row of groups.find((group) => group.type === 'uses' && group.reading === 'in')?.rows ?? []) {
       const { resource: { pluginID, route, reference } } = data.nodes[row.nodeIndex];
       if (reference !== undefined) {

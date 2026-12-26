@@ -255,6 +255,12 @@ describe('who uses what a delete is of', () => {
     expect(used().getAttribute('data-ov-tip')?.split('\n')).toEqual([...users.slice(0, 10).map((name) => `Widget ${name}`), 'and 2 more']);
   });
 
+  it('is a whole count where a polled type was listed lately: its keys are known as of then', () => {
+    graph.answers.set('web', neighbourhood([node('gadgets', 'web', 0), node('widgets', 'api-1', 1)], [link(1, 0, 'uses')], { indexing: [{ plugin: 'acme', connection: 'north', type: 'sprockets', state: 'indexed', polled: true }] }));
+    show(early, [item('web')], catalog());
+    expect(used().textContent).toBe('Used by 1');
+  });
+
   it('says nothing where nothing uses it, and that it is not known only where it is not', async () => {
     graph.answers.set('web', usedBy('web'));
     show(early, [item('web')], catalog());
