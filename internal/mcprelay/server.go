@@ -192,12 +192,16 @@ type Relay struct {
 	// the relay projects each of its generations (project).
 	builder *toolcatalog.Builder
 
-	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
-	cfg                   Config
-	loaded                bool
-	catalog               []ToolInfo
-	configRevision        uint64
-	projected             uint64 // the last generation of the builder that was projected
+	mu             sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
+	cfg            Config
+	loaded         bool
+	catalog        []ToolInfo
+	configRevision uint64
+	projected      uint64 // the last generation of the builder that was projected
+	// projectedHostRead is the read of the host families that was projected last (project).
+	projectedHostRead uint64
+	// releaseHold ends the hold of the resource entries; nil while none is held (reconcileHoldLocked).
+	releaseHold           func()
 	projectedReads        uint64 // the builds of the builder whose read of the connections was taken
 	settingsCtx           context.Context
 	settingsCancel        context.CancelFunc
@@ -337,6 +341,7 @@ func (r *Relay) ServiceShutdown() error {
 	r.mu.Lock()
 	r.stopped = true
 	r.authority.Retire()
+	r.reconcileHoldLocked()
 	stopCopied, removeCopied := r.stopCopied, r.removeCopied
 	r.mu.Unlock()
 	if removeCopied != nil {
@@ -500,6 +505,7 @@ func (r *Relay) startListenerLocked() {
 			listenerCancel()
 			r.listenerCancel = nil
 			r.authority.Retire()
+			r.reconcileHoldLocked()
 			status := r.statusLocked()
 			r.mu.Unlock()
 			r.emit(EventStatus, status)
@@ -514,6 +520,22 @@ func (r *Relay) stopListener() {
 	r.transitionMu.Lock()
 	defer r.transitionMu.Unlock()
 	r.stopListenerOwned()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reconcileHoldLocked()
+}
+
+// reconcileHoldLocked holds the resource entries of the catalog exactly while the relay listens and is not stopped, so
+// that a relay that is off reads no resource type. It is called once a change of the listener is complete, never between
+// the two halves of a restart, which keeps what was read. Caller holds mu; the builder's release is safe under it.
+func (r *Relay) reconcileHoldLocked() {
+	switch listens := r.listener != nil && !r.stopped; {
+	case listens && r.releaseHold == nil:
+		r.releaseHold = r.builder.HoldResources()
+	case !listens && r.releaseHold != nil:
+		r.releaseHold()
+		r.releaseHold = nil
+	}
 }
 
 func (r *Relay) stopListenerOwned() {
@@ -529,6 +551,10 @@ func (r *Relay) stopListenerOwned() {
 	r.unlisten = nil
 	status := r.statusLocked()
 	r.authority.Retire()
+	// A relay that does not listen again holds nothing while the last requests drain.
+	if !r.cfg.Enabled || r.stopped {
+		r.reconcileHoldLocked()
+	}
 	r.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -583,6 +609,7 @@ func (r *Relay) restartListener() {
 	} else {
 		r.listenErr = ""
 	}
+	r.reconcileHoldLocked()
 	status := r.statusLocked()
 	r.mu.Unlock()
 	r.emit(EventStatus, status)
@@ -853,7 +880,7 @@ func (r *Relay) project() {
 	if !r.wantsLocked(snapshot) {
 		return
 	}
-	r.projected = snapshot.Generation
+	r.projected, r.projectedHostRead = snapshot.Generation, snapshot.HostRead
 	r.quarantineLocked(refused, refusedErr)
 	read := snapshot.Reads > r.projectedReads
 	if read {
@@ -875,10 +902,12 @@ func (r *Relay) project() {
 	r.projectPolicyLocked(r.configRevision, catalogChanged)
 }
 
-// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it and nothing as
-// new is published. Caller holds mu.
+// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it, nothing as
+// new is published and it has a read of the source or of the families that was not projected. A generation that only
+// changed resource entries has neither: no tool of the relay is made of them. Caller holds mu.
 func (r *Relay) wantsLocked(snapshot toolcatalog.Snapshot) bool {
-	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected
+	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected &&
+		(snapshot.Reads != r.projectedReads || snapshot.HostRead != r.projectedHostRead)
 }
 
 // takeInventoryLocked takes the connections and loans that a build read, and how long they are trusted. Caller holds mu.
@@ -1470,7 +1499,7 @@ func (r *Relay) preflightProviderAccess(ctx context.Context, tool ToolInfo, exac
 
 // dispatchResolvedResource passes the exact, separately approved binding to
 // native admission, where the retained observation and descriptor are checked.
-func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
+func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte, again func() (ToolInfo, error)) (*mcp.CallToolResult, error) {
 	exact, confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
 	if err != nil {
 		return nil, err
@@ -1502,6 +1531,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 			return nil, r.explained(ctx, attempt, err)
 		}
 	}
+	exact.tool, exact.again = tool, again
 	attempt.title = runTitle(tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
@@ -1511,6 +1541,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, err
 	}
 
+	tool = exact.tool // As it is offered after the yes.
 	value, err := r.dispatchHeld(ctx, tool, &exact)
 	// Keep native admission evidence even if retirement fences the reply.
 	attempt.dispatched = err == nil || !attestedNotDispatched(err)

@@ -19,6 +19,8 @@ type authoritySession struct {
 	// admit, for the session, a read that no request of the session makes, as it admits one that a request makes: a subscription
 	// that is admitted again after the policy changed. The first call of Session sets it, under the authority's lock.
 	receipt *authorityCall
+	// recent are the entries of the catalog that the session called lately (catalog_search.go).
+	recent recentEntries
 }
 
 // Session binds authenticated bearer possession to the SDK's actual native

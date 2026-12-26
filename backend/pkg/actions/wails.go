@@ -67,6 +67,7 @@ type wailsController interface {
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
+	ForgetReads(invocation.Principal)
 }
 
 // CatalogRoute selects an action catalog. An empty connection selects the
@@ -122,6 +123,9 @@ type Question struct {
 	Apart bool `json:"apart,omitempty"`
 	// Dependents is one quiet line of what else it takes with it, where the host knows.
 	Dependents string `json:"dependents,omitempty"`
+	// UsedBy is one quiet line of how many use what is deleted, and UsedByNames who, where links that say so were read in time. It stops nothing.
+	UsedBy      string   `json:"usedBy,omitempty"`
+	UsedByNames []string `json:"usedByNames,omitempty"`
 	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
 	Given []access.Given `json:"given,omitempty"`
 	// Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
@@ -826,6 +830,16 @@ func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error)
 		return ActionSnapshot{}, err
 	}
 	return s.controller.AttachStreamAction(ctx, id)
+}
+
+// ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+func (s *Service) ForgetPageReads(ctx context.Context) error {
+	_, scope, err := s.admit(ctx)
+	if err != nil {
+		return err
+	}
+	s.controller.ForgetReads(scope.Principal())
+	return nil
 }
 
 // Cancel applies the pipeline's cancellation policy to an owned stream.

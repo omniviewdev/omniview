@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -18,9 +19,13 @@ import (
 // with how it ended as its state. It stays listed until it is closed.
 const PortForwardSessionEnded = "core/networker/portforward/ended"
 
+// PortForwardSessionChanged is told when a forward that runs starts or stops to look for its tunnel, or says another reason for it. The payload is the session.
+const PortForwardSessionChanged = "core/networker/portforward/changed"
+
 //nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
 func init() {
 	application.RegisterEvent[*networker.PortForwardSession](PortForwardSessionEnded)
+	application.RegisterEvent[*networker.PortForwardSession](PortForwardSessionChanged)
 }
 
 const (
@@ -98,8 +103,12 @@ func (c *controller) watchEnds(pluginID string) {
 			c.logger.Debugw(ctx, "port forwards could not be listed", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 			continue
 		}
-		for _, session := range c.endedOf(running, sessions) {
-			c.tell(PortForwardSessionEnded, &session)
+		for _, session := range c.changedOf(running, sessions) {
+			event := PortForwardSessionChanged
+			if session.State != networker.SessionStateActive && session.State != networker.SessionStatePaused {
+				event = PortForwardSessionEnded
+			}
+			c.tell(event, &session)
 		}
 	}
 }
@@ -121,39 +130,40 @@ func (c *controller) runningOf(pluginID string) (Provider, []string) {
 	return provider, running
 }
 
-// endedOf is which of the forwards that were asked about have ended, by what the plugin listed. Each is answered once.
-func (c *controller) endedOf(asked []string, listed []*networker.PortForwardSession) []networker.PortForwardSession {
-	states := make(map[string]networker.SessionState, len(listed))
+// changedOf is which of the forwards that were asked about have ended or stand otherwise than before, by what the plugin listed. An end is answered once.
+func (c *controller) changedOf(asked []string, listed []*networker.PortForwardSession) []networker.PortForwardSession {
+	now := make(map[string]*networker.PortForwardSession, len(listed))
 	for _, session := range listed {
 		if session != nil {
-			states[session.ID] = session.State
+			now[session.ID] = session
 		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var ended []networker.PortForwardSession
+	var changed []networker.PortForwardSession
 	for _, id := range asked {
 		kept := c.held[id]
 		if kept == nil || kept.ended {
 			continue
 		}
-		state, found := states[id]
-		switch {
-		case !found && !kept.missing:
+		answer := kept.session
+		if session := now[id]; session != nil {
+			answer.State, answer.Reconnecting, answer.Reason = session.State, session.Reconnecting, session.Reason
+		} else if !kept.missing {
 			kept.missing = true
 			continue
-		case !found:
-			state = networker.SessionStateStopped
-		case state != networker.SessionStateFailed && state != networker.SessionStateStopped:
-			kept.missing = false
+		} else {
+			answer.State, answer.Reconnecting = networker.SessionStateStopped, false
+		}
+		kept.missing = false
+		kept.ended = answer.State == networker.SessionStateFailed || answer.State == networker.SessionStateStopped
+		if !kept.ended && answer.Reconnecting == kept.session.Reconnecting && answer.Reason == kept.session.Reason {
 			continue
 		}
-		kept.ended = true
-		session := kept.session
-		session.State = state
-		ended = append(ended, session)
+		kept.session.Reconnecting, kept.session.Reason = answer.Reconnecting, answer.Reason
+		changed = append(changed, answer)
 	}
-	return ended
+	return changed
 }
 
 // letGoLocked forgets the forwards of a plugin whose process is gone, and they with it. c.mu is held.
@@ -179,6 +189,12 @@ func (c *controller) withdraw(sessionID string, created int64) string {
 
 func conflict(title, detail string) error {
 	return apperror.New(apperror.TypeResourceConflict, http.StatusConflict, title, detail)
+}
+
+// inHostWords is a refusal of the plugin for the row of a forward: its class, in the host's words. The error of the plugin is not kept behind it, because its sentence would
+// be read there again; its text belongs in the plugin's own log.
+func inHostWords(refusal error) error {
+	return apperror.ForResource(resourcev2.NewError(apperror.ForResource(refusal, "").Code, ""), "")
 }
 
 // RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice,

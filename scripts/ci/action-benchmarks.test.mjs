@@ -214,8 +214,10 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
   for (const [module, pkg, names] of packages) {
     const packageDir = path.join(reports, pkg);
     mkdirSync(packageDir, { recursive: true });
-    const seeded = pkg === registryPackage && scenario === 'regression';
-    writeFileSync(path.join(packageDir, 'benchmark.txt'), benchmarkReport(module, pkg, names, seeded ? '' : scenario));
+    const seeded = pkg === registryPackage && (scenario === 'regression' || scenario === 'new-row');
+    // `new-row`: the candidate has a benchmark that the baseline's binary does not run yet.
+    const older = seeded && scenario === 'new-row' ? names.filter((name) => name !== 'BenchmarkRegistryList') : names;
+    writeFileSync(path.join(packageDir, 'benchmark.txt'), benchmarkReport(module, pkg, older, seeded ? '' : scenario));
     if (seeded) {
       writeFileSync(path.join(packageDir, 'candidate.txt'), benchmarkReport(module, pkg, names, scenario));
     }
@@ -287,14 +289,14 @@ function manifestValue(run, variant, field) {
     .find((line) => line.startsWith(prefix))?.slice(prefix.length);
 }
 
-function compare(run) {
+function compare(run, status = 1) {
   const result = spawnSync(process.execPath, [
     comparator, path.join(run.output, 'baseline', 'benchmarks.txt'), path.join(run.output, 'candidate', 'benchmarks.txt'),
     path.join(run.output, 'candidate', 'required-benchmarks.txt'),
   ], { cwd: run.dir, encoding: 'utf8', timeout: 5_000, env: run.env });
   if (result.error) throw result.error;
-  assert.equal(result.status, 1, result.stderr);
-  return result.stderr;
+  assert.equal(result.status, status, result.stderr);
+  return status === 0 ? result.stdout : result.stderr;
 }
 
 const allRuns = packages.map(([, pkg]) => `${pkg} benchmark.txt`);
@@ -350,6 +352,11 @@ test('identical executables are measured once and still face the absolute MCP ca
     assert.ok(run.stderr.includes(`${imported}: identical executable measured once (sha256=${digest}; source=baseline/benchmarks.txt)`));
   }
   assert.match(compare(run), /BenchmarkMCPProjection: median 5000001 ns\/op exceeds 5 ms/);
+});
+
+test('a benchmark the baseline does not have yet is sampled for the candidate alone and compared as new', (t) => {
+  const run = runScenario(t, 'new-row', { paired: true, status: 0 });
+  assert.match(compare(run, 0), /BenchmarkRegistryList: new, no baseline to compare with/);
 });
 
 test('a changed executable gets independent samples and exposes the seeded regression', (t) => {

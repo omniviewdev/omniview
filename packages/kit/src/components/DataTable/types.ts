@@ -99,6 +99,16 @@ export type DataTableSelection<TRow> = {
   readonly selected: ReadonlySet<string>;
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
+  /**
+   * Shift took a range of the rows as they are shown: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
+   * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
+   */
+  readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
+  /**
+   * What chooses and groups the rows (a search, a filter, a scope), as one comparable text: another one forgets where a range started, as another sort does. Shift then takes the one row, which
+   * becomes the start. So does a start that is no longer checked or is not shown, and a range that would now hold a row that was not between its two ends when the start was taken.
+   */
+  readonly view?: string | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */

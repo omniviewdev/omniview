@@ -696,6 +696,18 @@ describe('useTableSignalDemand', () => {
       expect(last(result.current, first)).toBeUndefined();
     });
 
+    it('is kept when the server of its connection only stops answering, and dropped when the person is no longer let in', async () => {
+      const failed = (code: string, status: number) => ({ pluginID: 'inventory', connectionID: 'tenant', status: 'FAILED', since: '2026-12-25T00:00:00Z', error: { type: 'omniview:resource/failed', title: 'Failed', detail: 'Failed.', status, code } });
+      await readOnce();
+      await say('connection/status', failed('UNAVAILABLE', 503) as never);
+      const { result, unmount } = table();
+      expect(last(result.current, first)).toEqual([0.5, false]);
+      unmount();
+
+      await say('connection/status', failed('UNAUTHORIZED', 401) as never);
+      expect(last(table().result.current, first)).toBeUndefined();
+    });
+
     it('is dropped when a watch of the connection loses access', async () => {
       const { result } = table();
       await mount(result, first);

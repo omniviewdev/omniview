@@ -548,3 +548,19 @@ func TestAnAnswerTriesAgainWhatDidNotEndAndSaysWhatStays(t *testing.T) {
 	require.EqualValues(t, 2, ends.Load())
 	require.False(t, r.moved(t))
 }
+
+func TestADisconnectIsToldToTheHost(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newReaching(t, ctrl, "one")
+	var stopped []string
+	ctrl.OnConnectionStopped(func(plugin, connection string) { stopped = append(stopped, plugin+"/"+connection) })
+	system, _ := ctrl.ConnectionReach("plugin", "route")
+	require.NotEmpty(t, system)
+	require.NotContains(t, system, "one", "a digest")
+	_, err := ctrl.StartConnection(testInvocationContext(), "plugin", "route")
+	require.NoError(t, err)
+	require.Empty(t, stopped)
+	_, err = ctrl.StopConnection(testInvocationContext(), "plugin", "route")
+	require.NoError(t, err)
+	require.Equal(t, []string{"plugin/route"}, stopped)
+}

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 51,
+  "revision": 53,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:d06985c4039196d3c8b819febde5aab763780055bc914b0fb452488606e4286d",
+  "digest": "sha256:451a80c35a89e6c5dfb8b4c30cecb4aba40bd80d5f8eb622f644afec2b452e0f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4286,6 +4286,10 @@
       "since": 0
     },
     {
+      "key": "member:CanvasNode.fold.stackOnNeighbour",
+      "since": 51
+    },
+    {
       "key": "member:CanvasNode.form",
       "since": 0
     },
@@ -5802,12 +5806,20 @@
       "since": 0
     },
     {
+      "key": "member:DataTableSelection.onRange",
+      "since": 52
+    },
+    {
       "key": "member:DataTableSelection.onToggle",
       "since": 0
     },
     {
       "key": "member:DataTableSelection.selected",
       "since": 0
+    },
+    {
+      "key": "member:DataTableSelection.view",
+      "since": 52
     },
     {
       "key": "member:DataTableSort.column",
@@ -12006,6 +12018,10 @@
       "since": 23
     },
     {
+      "key": "member:PageLiveProvider.(0).asOf",
+      "since": 52
+    },
+    {
       "key": "member:PageLiveProvider.(0).children",
       "since": 23
     },
@@ -14695,7 +14711,7 @@
     },
     {
       "key": "member:SheetProps.holdTop",
-      "since": 51
+      "since": 53
     },
     {
       "key": "member:SheetProps.icon",

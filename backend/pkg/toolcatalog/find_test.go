@@ -122,6 +122,71 @@ func TestALaneThatIsNotKnownIsUnseen(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// A limit that is written down: ids are made of what every connection declares, a blocked one too. Where one declares an
+// action otherwise, the allowed entry's id takes its digest, and loses it when that connection is gone: an id that was found
+// is then a miss, as an unknown one is, and a caller searches again.
+func TestTheIDOfAnEntryMovesWithADeclarationThatTheCallerIsNotToldOf(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	other := resourceAction("check")
+	other.Description = "Checks another way."
+	source.typeActions["fixture-plugin/c2/widgets"] = []sdkaction.Descriptor{other}
+	b := newBuilder(t, source)
+	release := held(t, b)
+	defer release()
+	access := only("c1")
+	check := func() []string {
+		result, err := Search(b.Snapshot(), access, Query{Text: "check"})
+		require.NoError(t, err)
+		return rowIDs(result)
+	}
+
+	before := check()
+	require.Len(t, before, 1)
+	assert.True(t, strings.HasPrefix(before[0], "fixture-plugin/action/widgets/check@"), before[0])
+
+	source.mu.Lock()
+	source.inventory.Configured[fixturePlugin], source.inventory.Connected[fixturePlugin] = []string{"c1"}, []string{"c1"}
+	source.mu.Unlock()
+	b.Build(t.Context())
+	b.Wait()
+	assert.Equal(t, []string{"fixture-plugin/action/widgets/check"}, check())
+	_, found := Find(b.Snapshot(), access, before[0])
+	assert.False(t, found)
+}
+
+// A connection that may not be named is in no row, no filter and no Found: the entry still says that a call names one.
+func TestAConnectionThatIsNotNamedIsInNoReply(t *testing.T) {
+	snapshot := snapshotOf(widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2"))
+	for name, one := range map[string]struct {
+		named        []string
+		needs, least bool
+	}{
+		"both":    {[]string{"c1", "c2"}, true, false},
+		"one":     {[]string{"c1"}, false, true},
+		"neither": {[]string{}, true, true},
+	} {
+		access := open()
+		access.Named = func(_, _, connection string) bool { return slices.Contains(one.named, connection) }
+		result, err := Search(snapshot, access, Query{Text: "widget"})
+		require.NoError(t, err)
+		require.Len(t, result.Rows, 1, name)
+		row := result.Rows[0]
+		assert.Equal(t, one.named, row.Connections, name)
+		assert.Equal(t, len(one.named), row.ConnectionCount, name)
+		assert.Equal(t, one.needs, row.NeedsConnection, name)
+		assert.Equal(t, one.least, row.ConnectionCountAtLeast, name)
+		found, ok := Find(snapshot, access, "a")
+		require.True(t, ok, name)
+		assert.ElementsMatch(t, one.named, found.Connections, name)
+		for _, connection := range []string{"c1", "c2"} {
+			result, err = Search(snapshot, access, Query{Text: "widget", Connection: connection})
+			require.NoError(t, err)
+			assert.Equal(t, slices.Contains(one.named, connection), result.Total == 1, "%s: conn %s", name, connection)
+		}
+	}
+}
+
 // randomView is a snapshot of eight entries and a rule that hides some of them and refuses some connections of each.
 func randomView(random *rand.Rand) (Snapshot, Access) {
 	connections := []string{"c1", "c2", "c3"}
@@ -157,6 +222,7 @@ func randomView(random *rand.Rand) (Snapshot, Access) {
 	return snapshot, Access{
 		Entry:      func(e *Entry) bool { return !hidden[e.ID] },
 		Runs:       func(e *Entry, connection string) bool { return !refused[e.ID+"/"+connection] },
+		Named:      func(_, _, connection string) bool { return connection != untold },
 		Connection: func(_, _, connection string) bool { return connection != untold },
 	}
 }
@@ -206,6 +272,7 @@ func TestFindNeedsAWholeView(t *testing.T) {
 		"Entry":      func(a *Access) { a.Entry = nil },
 		"Runs":       func(a *Access) { a.Runs = nil },
 		"Connection": func(a *Access) { a.Connection = nil },
+		"Named":      func(a *Access) { a.Named = nil },
 	} {
 		access := open()
 		strip(&access)

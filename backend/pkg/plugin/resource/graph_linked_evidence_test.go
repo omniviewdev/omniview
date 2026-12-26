@@ -163,7 +163,8 @@ func linkedToBusyPod(t *testing.T, refuseFar bool) *access.LinkedEvidence {
 	if refuseFar {
 		rig.refuseConnectionTo(reader.owner, "quiet")
 	}
-	return linkReader(rig, &host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
+	evidence, _ := linkReader(rig, &host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
+	return evidence
 }
 
 func TestAResourceThatAKeyLinksIsNamedOfTheTarget(t *testing.T) {
@@ -205,7 +206,7 @@ func TestAWeakLinkIsNoEvidence(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, slices.ContainsFunc(all.Edges, func(edge graphquery.Edge) bool { return edge.Via != nil }), "the control: the weak link is there for a read that asks for it")
 
-		evidence := linkReader(rig.graphArmRig, &rig.host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
+		evidence, _ := linkReader(rig.graphArmRig, &rig.host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
 
 		if evidence != nil {
 			assert.Empty(t, evidence.Items)
@@ -224,7 +225,7 @@ func TestTheResourceThatRefersToTheTargetIsNamed(t *testing.T) {
 		reader := rig.hostReader(host)
 		target := rig.podTarget("quiet")
 
-		evidence := linkReader(rig, &host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
+		evidence, _ := linkReader(rig, &host).LinkedResources(reader.ctx, target.PluginID, target.Route, *target.Reference)
 
 		require.NotNil(t, evidence)
 		assert.Equal(t, []string{"from p1/pods/pod-busy"}, listed(evidence))
@@ -256,8 +257,8 @@ func TestARefusedLinkReadIsNotChecked(t *testing.T) {
 	route := resourcev2.AccessRoute{Connection: "conn-1"}
 	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 
-	refused := NewGraphDependents(deny, &graphquery.Hub{}, &GraphReadPool{}).LinkedResources(ctx, "p1", route, reference)
-	noGraph := NewGraphDependents(allow, nil, nil).LinkedResources(ctx, "p1", route, reference)
+	refused, _ := NewGraphDependents(deny, &graphquery.Hub{}, &GraphReadPool{}).LinkedResources(ctx, "p1", route, reference)
+	noGraph, _ := NewGraphDependents(allow, nil, nil).LinkedResources(ctx, "p1", route, reference)
 
 	require.NotNil(t, refused)
 	assert.Equal(t, access.LinksNotChecked(), *refused)

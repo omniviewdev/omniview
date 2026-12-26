@@ -211,6 +211,15 @@ describe('a read that fails after the object was shown', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('turns the commands off while what is shown may be out of date, as a refresh does, and on again after it', () => {
+    const acting: DetailView = { ...view, commands: { danger: { id: 'delete', label: 'Delete', onSelect: vi.fn() } } };
+    const { rerender } = render(page(source({ kind: 'failed', message: 'The read timed out.' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+
+    rerender(page(source({ kind: 'ready' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+  });
+
   it('says nothing while the object is read', () => {
     render(page(source({ kind: 'ready' })));
 

@@ -1296,7 +1296,7 @@ test('negative control: the verdict step fails for a shard that never reported, 
   failing[0].units[0].ok = false;
   const failed = verdict({ reports: failing });
   assert.equal(failed.status, 1, failed.output);
-  assert.match(failed.output, /the unit "[a-z-]+" did not pass in shard 1/);
+  assert.match(failed.output, /the unit "[a-z0-9-]+" did not pass in shard 1/);
 
   for (const shards of ['', '0', 'many']) {
     const unreadable = verdict({ shards });

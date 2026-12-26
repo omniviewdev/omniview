@@ -144,4 +144,4 @@ No figure of a host is recorded here yet. "Holds by test" is a count or a bound 
 
 ## The nightly run
 
-None of these benches is a row of the nightly `action-performance` run yet. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain `BenchmarkGraphIngest`, so a row listed before the pin moves would fail the run. `BenchmarkGraphIngest/upsertOf`, `/edges` and `/project` join `scripts/ci/action-benchmarks.sh` in the change that moves the pin, with the leaves of `BenchmarkGraphRead` that graph G0 and G3 add. One pin move serves all of them (links plan, open question 4).
+None of these benches is a row of the nightly `action-performance` run yet. A row can be added to `scripts/ci/action-benchmarks.sh` at any time: the run compares the tree under test with `main` as it was a day before, and reports a row that the older tree does not have as new.

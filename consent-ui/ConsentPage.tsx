@@ -375,8 +375,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
     || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
-    // The rows and the lines are of the host's own questions alone.
-    || (data.facts !== undefined && (data.providerDeclared || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    // The rows are the host's, also beside a plugin's words (what a yes to a read stands for); the lines are of its own questions alone.
+    || (data.facts !== undefined && (!Array.isArray(data.facts) || !data.facts.every(isFact)))
     || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))

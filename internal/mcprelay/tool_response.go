@@ -19,6 +19,7 @@ const (
 	codeUnsupported      = "UNSUPPORTED"
 	codeForbidden        = "FORBIDDEN"
 	codeNotFound         = "NOT_FOUND"
+	codeConflict         = "CONFLICT"
 	codeUnauthorized     = "UNAUTHORIZED"
 	codeUnavailable      = "UNAVAILABLE"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
@@ -31,6 +32,7 @@ const (
 	writeEndedFirst = "This had succeeded before the person's stop reached it. Its result is lost: read it again."
 	writeNotBegun   = "The person stopped this before anything was sent."
 	writeStopped    = "The person stopped this after it began, so its outcome is not known. Check the result before you ask again."
+	mayBeDone       = "This may have been done. Check before you retry."
 	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
@@ -95,12 +97,18 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 		return errorResult(actions.CannotRunActions), nil
 	case errors.Is(err, resource.ErrAgentWriteOnly):
 		return errorResult(resource.AgentWriteOnlySentence), nil
+	case unknownEnd(err):
+		return errorResult(mayBeDone), nil
 	default:
 		// Only the closed error code selects a host-owned reply.
 		code := resourcev2.ErrorCode(err)
 		return errorResult(safeToolFailure(code)), nil
 	}
 }
+
+// unknownEnd says that the write of err may have been done. A class by which the plugin answered that it was not says more than the host's mark on every
+// write that was sent, and the plugin's own mark more than its class.
+func unknownEnd(err error) bool { return actions.OutcomeUnknown(err) && !actions.WriteRefused(err) }
 
 // stoppedResult answers the agent whose write a person stopped.
 func stoppedResult(err error) *mcp.CallToolResult {

@@ -298,6 +298,23 @@ func (s *seat) release() {
 	}
 }
 
+// earlierYes is what may answer a question in the line without putting it: a yes the person gave, while it waited, to another question for the same thing.
+type earlierYes struct {
+	// stands is asked when the question's turn comes.
+	stands func() bool
+	// keep holds the person's yes to this question, before the next one's turn.
+	keep func()
+	// stood says that the question was answered by an earlier yes, and no person saw it.
+	stood bool
+}
+
+type earlierYesKey struct{}
+
+func earlierYesOf(ctx context.Context) *earlierYes {
+	yes, _ := ctx.Value(earlierYesKey{}).(*earlierYes)
+	return yes
+}
+
 type longQuestionKey struct{}
 
 // WithLongQuestion has the question of an agent wait for confirmationStayTimeout: its client stays connected and hears that the call goes on. A press, of a page too,
@@ -581,6 +598,9 @@ func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confi
 			cancel()
 		}()
 		reason = l.run(ctx, now, *req, q, open, stopped)
+		if yes := earlierYesOf(ctx); yes != nil && !yes.stood && reason == confirmationApproved && ctx.Err() == nil {
+			yes.keep()
+		}
 		// The next question's turn comes after this, and a page's own no counts for it.
 		pageAskIn(ctx).answered(reason)
 	}()
@@ -629,6 +649,10 @@ func (l *lane) run(ctx context.Context, now func() time.Time, req access.Confirm
 	for {
 		if stop := l.awaitTurn(ctx, &req, q, open, stopped); stop != "" {
 			return stop
+		}
+		if yes := earlierYesOf(ctx); yes != nil && yes.stands() {
+			yes.stood = true
+			return confirmationApproved
 		}
 		reason := l.present(ctx, now, &req, q, open)
 		if stop := stopped(); stop != "" {

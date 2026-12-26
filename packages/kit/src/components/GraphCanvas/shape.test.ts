@@ -222,6 +222,46 @@ describe('flow shaping', () => {
     expectAccounting({ nodes, edges }, shaped);
   });
 
+  describe('of one neighbour that is not their parent', () => {
+    const user = (id: string, props: Partial<CanvasNode> = {}) => node(id, { fold: { stackOnNeighbour: true }, ...props });
+    const uses = (from: string, to = 'object') => edge(`${from}>${to}`, from, to, { role: 'reference' });
+    const users = ['a', 'b', 'c', 'd'].map((id) => user(id));
+
+    it('stacks four that ask for it, with every connection on one line, and names the stack the same whatever the order', () => {
+      const input = { nodes: [node('object'), ...users], edges: users.map(({ id }) => uses(id)) };
+      const shaped = shapeGraph(input);
+      expect(shaped.nodes).toHaveLength(2);
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(shaped.edges).toHaveLength(1);
+      expectAccounting(input, shaped);
+      expect(ids(shapeGraph({ nodes: shuffle(input.nodes), edges: shuffle(input.edges) }).nodes)).toEqual(ids(shaped.nodes));
+    });
+
+    it('leaves out one of another kind, one that is connected elsewhere too and ones that do not ask, and needs four without them', () => {
+      const others = [user('kind', { kind: 'task' }), user('two'), node('silent')];
+      const edges = [...users, ...others].map(({ id }) => uses(id));
+      const shaped = shapeGraph({ nodes: [node('object'), node('else', { fold: { dock: false } }), ...users, ...others], edges: [...edges, uses('two', 'else')] });
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(ids(shaped.nodes.filter(({ form }) => form !== 'stack'))).toEqual(['else', 'kind', 'object', 'silent', 'two']);
+
+      const few = shapeGraph({ nodes: [node('object'), node('else', { fold: { dock: false } }), ...users.slice(1), ...others], edges: [...edges, uses('two', 'else')] });
+      expect(few.nodes.filter(({ form }) => form === 'stack')).toEqual([]);
+    });
+
+    it.each(['hierarchy', 'flow', 'placement'] as const)('stacks four with a line of %s to it too, and leaves out one that is connected to itself alone', (role) => {
+      const loops = ['l', 'm', 'n', 'o'].map((id) => user(id));
+      const shaped = shapeGraph({ nodes: [node('object'), ...users, ...loops], edges: [...users.map(({ id }) => edge(id, id, 'object', { role })), ...loops.map(({ id }) => edge(id, id, id, { role }))] });
+      expect(shaped.members.get(onlyForm(shaped, 'stack').id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(shaped.nodes).toHaveLength(6);
+    });
+
+    it('still docks what the neighbour refers to', () => {
+      const shaped = shapeGraph({ nodes: [node('object'), ...users], edges: users.map(({ id }) => uses('object', id)) });
+      expect(shaped.reductions.docked).toBe(4);
+      expect(shaped.nodes).toHaveLength(1);
+    });
+  });
+
   it.each([2, 50])('stacks siblings at %i members but not one member sooner', (stackAt) => {
     const peers = Array.from({ length: stackAt }, (_, index) => node(`peer-${index}`, { fold: { stackAt } }));
     const edges = peers.map(({ id }) => owns('owner', id));

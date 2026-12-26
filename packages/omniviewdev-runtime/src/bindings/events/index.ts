@@ -29,6 +29,11 @@ export const ConnectionHeld = "connection/held";
 export const ConnectionStatus = "connection/status";
 
 /**
+ * Name of the custom event "core/networker/portforward/changed".
+ */
+export const CoreNetworkerPortforwardChanged = "core/networker/portforward/changed";
+
+/**
  * Name of the custom event "core/networker/portforward/closed".
  */
 export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed";

@@ -74,7 +74,7 @@ function workspace() {
   };
   native.remember(row, '1');
   native.publish('native-generation', new Map([[row.key, row]]));
-  const handle = shells.handle(owner, connection)!;
+  const handle = shells.handle(plugins.getSnapshot()[0], connection)!;
   /** The request a plugin writes for one place of the resource; `more` is what the member under test says. */
   const asked = (place: string, more: Readonly<Record<string, unknown>> = {}): ResourceShellRequestV1 => ({
     record: row,

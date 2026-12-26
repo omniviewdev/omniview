@@ -22,7 +22,8 @@ export type ShellOrigin = Omit<TerminalMenuOriginV1, 'surface'> & {
 type MenuWitness = { readonly root: ExtensionRootV1; readonly current: () => boolean; readonly verify: (signal: AbortSignal) => Promise<boolean> };
 type FeedOrigin = ShellOrigin & { readonly witnessOf: (root: ExtensionRootV1) => MenuWitness | undefined };
 export type ResourceShells = {
-  readonly handle: (owner: string, connection: string) => NonNullable<PanelHostV1['terminal']> | undefined;
+  /** The handle of this load of the plugin, and none for one that does not run. The load is the argument, not an id looked up here: a render that reads this is run again when the load changes. */
+  readonly handle: (entry: PluginEntry | undefined, connection: string) => NonNullable<PanelHostV1['terminal']> | undefined;
   readonly originOf: (feed: TerminalFeedHandle) => FeedOrigin | undefined;
 };
 type Dependencies = {
@@ -274,8 +275,7 @@ export function createResourceShells({ shown, plugins, connections, sessions, ac
     }
   }
 
-  return { originOf: feed => origins.get(feed), handle(id, connection) {
-    const entry = ownerOf(id);
+  return { originOf: feed => origins.get(feed), handle(entry, connection) {
     if (entry?.phase !== 'ready' || !connection) {
       return undefined;
     }

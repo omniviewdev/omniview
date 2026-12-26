@@ -863,7 +863,7 @@ Run one measurement at a time on a machine. When a row of this table becomes mea
 
 ## The nightly run
 
-The leaves of `BenchmarkGraphRead` (in `backend/pkg/graphquery`, each with the leaves `seam` and `hub`) are not yet rows of the nightly `action-performance` run. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain these benchmarks, so a row listed before the pin moves would fail the run. The rows join `scripts/ci/action-benchmarks.sh` and `scripts/ci/action-benchmarks.test.mjs` in the change that moves the pin, and from then on `scripts/ci/action-budgets.mjs` fails the run when the median of a row regresses by more than 10%.
+The leaves of `BenchmarkGraphRead` (in `backend/pkg/graphquery`, each with the leaves `seam` and `hub`) are not yet rows of the nightly `action-performance` run. Nothing holds them back: the run compares the candidate with `main` as it was a day before, and `main` has these benchmarks, so a row is compared from its first nightly run. To add them, list them in `scripts/ci/action-benchmarks.sh` and `scripts/ci/action-benchmarks.test.mjs`. `scripts/ci/action-budgets.mjs` then fails the run when the median of a row regresses by more than 10%.
 
 ## For graph-store
 

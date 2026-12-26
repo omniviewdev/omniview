@@ -131,8 +131,9 @@ type sourceSession struct {
 	retries  int
 	retrying bool
 	followed time.Time
-	// quiet says that the server behind the source has stopped answering (connectionHeard).
-	quiet bool
+	// quiet says that the server behind the source has stopped answering (connectionHeard), and answered when it did last.
+	quiet    bool
+	answered time.Time
 	// opened is when the session last opened its source.
 	opened time.Time
 	// changedAt is when the source last told a changed row while it knew its coverage, as nanoseconds of the coordinator's clock. The coordinator reads it under its own lock alone.

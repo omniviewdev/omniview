@@ -1,7 +1,7 @@
 import { GraphCanvas, ListRows, Notice, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
 import { graphLenses, idOfEdge, openResource, projectGraph, type GraphLens, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
-import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
-import { addressKey, roleOf, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import type { GraphNode } from '@omniviewdev/runtime/models';
+import { addressKey, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import { SCENE_WORDS } from '../../../graph/words';
 import type { Row } from './model';
@@ -11,26 +11,6 @@ import { GRAPH, ROW_MARKS } from './words';
 
 /** The frames and folds of ownership, with every relationship in the ranks. Around one object most relationships are not of ownership. Left out of the ranks, they would join cards of one column, and their lines would have to go round the others. */
 const AROUND: GraphLens = { ...graphLenses.ownership, spine: ['hierarchy', 'flow', 'reference', 'placement'] };
-
-/** The owners whose neighbours of one kind and place are enough to stand on one card. The canvas stacks siblings by the line to their owner. */
-function stackingOwners(answer: RelationshipGraphData['answer'], ids: ReadonlyArray<string | undefined>): (edge: GraphEdge) => boolean {
-  const alike = new Map<string, Set<number>>();
-  const keyOf = ({ source, target }: GraphEdge) => {
-    const { type, scope } = answer.nodes[target].resource.reference.address;
-    return JSON.stringify([source, type, scope]);
-  };
-
-  const isOwned = ({ type, source, target }: GraphEdge) => ids[source] !== undefined && ids[target] !== undefined && roleOf(type).role === 'hierarchy';
-  for (const edge of answer.edges) {
-    if (isOwned(edge)) {
-      const key = keyOf(edge);
-      const owned = alike.get(key) ?? new Set();
-      alike.set(key, owned.add(edge.target));
-    }
-  }
-
-  return (edge) => isOwned(edge) && alike.get(keyOf(edge))!.size >= AROUND.fold.stackAt;
-}
 
 // Membership comes from the rows, not a traversal. In particular, the hub may include an owner for indentation that has no relationship to the centre, or a stub outside this caller's reach.
 function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
@@ -57,15 +37,14 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     }
   }
 
-  // Only the relationships of the centre, as the rows have them. One between two neighbours would put them in different columns, and the line of the farther one to the centre would go round the outside. The lines of an owner stay where they make a stack: many cards of one kind would be too small to read.
+  // Only the relationships of the centre, as the rows have them. One between two neighbours would put them in different columns, and the line of the farther one to the centre would go round the outside.
   // Source and target already reflect inverse declarations. Preserve the read's sense, strength and age for the shared projection.
-  const isStacked = stackingOwners(answer, ids);
   const edges: SceneEdge[] = [];
   const seen = new Set<string>();
   for (const edge of answer.edges) {
     const source = ids[edge.source];
     const target = ids[edge.target];
-    if (source === undefined || target === undefined || source === target || (source !== centreId && target !== centreId && !isStacked(edge))) {
+    if (source === undefined || target === undefined || source === target || (source !== centreId && target !== centreId)) {
       continue;
     }
 
@@ -89,7 +68,8 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     const stateLabel = row?.states.length ? row.states.map((state) => ROW_MARKS[state].label).join(', ') : node.stateLabel;
     // A kind is said by the catalog of the plugin of the resource, as its row says it: two plugins that share a token have two kinds, so the card names its own.
     const kind = row === undefined || projection.kinds[node.kind]?.label === row.kind ? node.kind : `${node.kind}\u0000${row.kind}`;
-    return live === node.live && stateLabel === node.stateLabel && kind === node.kind ? node : { ...node, live, stateLabel, kind };
+    // What the object refers to stands beside it on cards of its own: docked on the object, three names would share the width of one card. Many of one kind stand on one card. Their owner may not be drawn, so they stack by the object, which is all that they are connected to here.
+    return { ...node, live, stateLabel, kind, fold: { ...node.fold, dock: false, stackOnNeighbour: true } };
   });
   const kinds = { ...projection.kinds };
   for (const [index, card] of cards.entries()) {

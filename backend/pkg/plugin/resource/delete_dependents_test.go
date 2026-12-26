@@ -33,8 +33,8 @@ type linkedCounter struct {
 	linked access.LinkedEvidence
 }
 
-func (c linkedCounter) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
-	return &c.linked
+func (c linkedCounter) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) (*access.LinkedEvidence, actions.Users) {
+	return &c.linked, actions.Users{}
 }
 
 // The question of a deletion holds what the graph says keys link to its target, beside the count.
