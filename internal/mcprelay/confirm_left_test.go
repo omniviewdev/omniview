@@ -702,3 +702,20 @@ func TestAClientThatHearsProgressHasTheLongQuestion(t *testing.T) {
 	require.InDelta(t, 2, left("7", "").Minutes(), 0.5)
 	require.InDelta(t, 15, left("8", `,"_meta":{"progressToken":"p"}`).Minutes(), 0.5)
 }
+
+func TestAnAgentThatIsRefusedThreeTimesAsksNobodyForAWhile(t *testing.T) {
+	h := newChangeHarness(t)
+	c := h.rawConnect(t)
+	for id := range 3 {
+		_, replied := c.remove(t, 7+id, fmt.Sprint("object-", id))
+		h.presenter.next(t).decide <- false
+		require.Contains(t, receiveRelay(t, replied), "denied")
+	}
+	_, replied := c.remove(t, 10, "object-3")
+	require.Contains(t, receiveRelay(t, replied), "10 minutes")
+	require.Empty(t, h.presenter.shown)
+	h.endedRecords(t, 4)
+	require.Zero(t, h.hub.callCount())
+	_, _ = h.rawConnect(t).remove(t, 7, "object-3")
+	h.presenter.next(t)
+}

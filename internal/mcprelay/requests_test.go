@@ -141,3 +141,38 @@ func TestAStopIsANoForTenMinutes(t *testing.T) {
 		require.NoError(t, calls.begin(calls.enter(change)))
 	})
 }
+
+func TestThreeNosInARowPauseAnAgent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls requests
+		asks := func(session string) error {
+			call := calls.enter(request{session: session, tool: "change"})
+			defer calls.leave(call)
+			_, err := calls.ask(call, "plugin", "north", func(error) {})
+			return err
+		}
+		no, yes := func() { calls.said("agent", false) }, func() { calls.said("agent", true) }
+
+		no()
+		no()
+		yes()
+		no()
+		no()
+		require.NoError(t, asks("agent"), "a yes begins the count anew")
+		no()
+		no() // to a question that was open already
+		require.ErrorIs(t, asks("agent"), errConsentPaused)
+		require.NoError(t, asks("another"))
+		time.Sleep(refusalPause - time.Second)
+		require.ErrorIs(t, asks("agent"), errConsentPaused)
+		time.Sleep(2 * time.Second)
+		require.NoError(t, asks("agent"), "it runs out by itself")
+		no()
+		require.NoError(t, asks("agent"), "and the count begins anew with it")
+
+		no()
+		no()
+		calls.sessionEnded("agent")
+		require.Empty(t, calls.refused)
+	})
+}

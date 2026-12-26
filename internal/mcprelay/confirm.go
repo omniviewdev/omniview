@@ -67,6 +67,8 @@ const (
 	errConsentNotThere    consentError = "not-there"
 	errConsentReplaced    consentError = "replaced"
 	errConsentRestless    consentError = "restless"
+	errConsentPaused      consentError = "paused"
+	errConsentDenied      consentError = "denied"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -101,6 +103,8 @@ func (failure consentError) message() string {
 		return "the object changed since the person was asked, so nothing was done. Read it again and ask anew"
 	case errConsentRestless:
 		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
+	case errConsentPaused:
+		return "the person said no three times in a row, so nobody is asked for the next 10 minutes; do not repeat the request"
 	default:
 		return "the user denied this call"
 	}
@@ -108,7 +112,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentPaused}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -143,6 +147,10 @@ func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Conf
 	}
 	if reason == string(errConsentUnavailable) && req.StoppedAt != nil {
 		reason = string(errConsentStopped)
+	}
+	if answered := approved && req.Stage == stageExact; answered || reason == string(errConsentDenied) {
+		// A yes to go on is not yet one to what the agent wants.
+		r.requests.said(call.request.session, answered)
 	}
 	if approved {
 		if err := approve(ctx); err == nil {
@@ -248,6 +256,8 @@ func whyConsentEnded(err error) string {
 		return "Changed since you were asked"
 	case errors.Is(err, errConsentRestless):
 		return "Object is too busy"
+	case errors.Is(err, errConsentPaused):
+		return "Paused after 3 refusals"
 	default:
 		return ""
 	}

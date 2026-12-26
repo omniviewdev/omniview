@@ -44,6 +44,52 @@ type requests struct {
 	calls  map[*agentCall]struct{}
 	// stopped holds when a person stopped a change, whoever asked for it.
 	stopped map[request]time.Time
+	// refused holds how often a person said no to an agent in a row, by its session.
+	refused map[string]refusals
+}
+
+// refusals are the nos in a row to one agent, and until when nobody is asked for it.
+type refusals struct {
+	count int
+	until time.Time
+}
+
+const (
+	// refusalLimit is how many nos in a row pause an agent. A question that nobody answered is no no: it says that nobody was there.
+	refusalLimit = 3
+	refusalPause = 10 * time.Minute
+)
+
+// said counts the answer of a person to an agent.
+func (r *requests) said(session string, yes bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if yes {
+		delete(r.refused, session)
+		return
+	}
+	if r.refused == nil {
+		r.refused = map[string]refusals{}
+	}
+	held := r.refused[session]
+	switch {
+	case time.Now().Before(held.until):
+		return // to a question that was open when the pause began
+	case held.count == refusalLimit:
+		held.count = 0
+	}
+	held.count++
+	if held.count == refusalLimit {
+		held.until = time.Now().Add(refusalPause)
+	}
+	r.refused[session] = held
+}
+
+// sessionEnded forgets the answers to an agent that has gone.
+func (r *requests) sessionEnded(session string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.refused, session)
 }
 
 // stoppedFor is how long the Stop of a person is a no: an equal change is asked about until then, whatever the rules let run, since the first may still be at work.
@@ -95,6 +141,9 @@ func (r *requests) claimLocked(call *agentCall) (bool, error) {
 func (r *requests) ask(call *agentCall, plugin, connection string, end context.CancelCauseFunc) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if time.Now().Before(r.refused[call.request.session].until) {
+		return false, errConsentPaused
+	}
 	ended, err := r.claimLocked(call)
 	if err == nil {
 		call.plugin, call.connection, call.end = plugin, connection, end
