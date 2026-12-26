@@ -30,7 +30,7 @@ import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
 import { claimsDetail, listOf } from './claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
-import { useObjectEditor } from './editor';
+import { preloadEditor, useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
@@ -157,6 +157,12 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   }, [read, edited, gone, type, reread]);
   const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined || unjudged ? undefined : editRefusal(type, record);
   const editable = uneditable === undefined && !saving && !unjudged ? record : undefined;
+  const offersEdit = editable !== undefined;
+  useEffect(() => {
+    if (offersEdit) {
+      void preloadEditor();
+    }
+  }, [offersEdit]);
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
