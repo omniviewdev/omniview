@@ -191,7 +191,7 @@ func subjectArguments(entry *toolcatalog.Entry, connection string, given json.Ra
 		}
 		members[actions.MCPConnectionID] = encoded
 		request = members
-	default:
+	case toolcatalog.LanePluginAction, toolcatalog.LaneHost:
 		return given, ""
 	}
 	raw, err := json.Marshal(request)
@@ -215,7 +215,7 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 	// The session of this request: a refusal of an entry is audited under it, and recent use is of its credential.
 	ctx, err := r.authority.Session(requestCtx, req.Session)
 	if err != nil {
-		return errorResult(sessionUnavailable), nil //nolint:nilerr // The refusal is the answer.
+		return errorResult(sessionUnavailable), nil
 	}
 	session, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	defer session.cancel()

@@ -539,16 +539,19 @@ func TestAChangeWhileACatalogCallIsAskedRunsNothing(t *testing.T) {
 				id = native.ID()
 			}
 			request, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, h.url, nil)
-			if !assert.NoError(t, err) {
+			if err != nil {
+				t.Errorf("ending the session: %v", err)
 				return
 			}
 			request.Header.Set("Authorization", "Bearer "+h.token)
 			request.Header.Set("Mcp-Session-Id", id)
 			response, err := http.DefaultClient.Do(request)
-			if assert.NoError(t, err) {
-				assert.Equal(t, http.StatusNoContent, response.StatusCode)
-				assert.NoError(t, response.Body.Close())
+			if err != nil {
+				t.Errorf("ending the session: %v", err)
+				return
 			}
+			assert.Equal(t, http.StatusNoContent, response.StatusCode)
+			assert.NoError(t, response.Body.Close())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -788,7 +791,7 @@ func TestAConnectionThatGoesDuringACatalogCallIsNotNamed(t *testing.T) {
 	shown := exactQuestion(t, h, done)
 	// Nothing discovers while the question is open, and the answer is sent after this write.
 	settle(h.relay)
-	h.hub.fakeConnections.states = map[string][]resource.ConnectionState{}
+	h.hub.states = map[string][]resource.ConnectionState{}
 	shown.decide <- true
 	reply := receiveRelay(t, done)
 	text, failed := toolText(t, reply.result, reply.err)
