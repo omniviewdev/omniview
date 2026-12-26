@@ -222,14 +222,17 @@ describe('a held error and the words of a start that fails', () => {
     expect(transport.check).toHaveBeenCalledTimes(2);
     expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
 
+    transport.check.mockRejectedValueOnce(new Error('no answer'));
+    await told();
     await told();
     expect(transport.check).toHaveBeenCalledTimes(2);
 
+    // What was told meanwhile is read once, at the end of the 5 s, and no more without a further word.
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    transport.check.mockRejectedValueOnce(new Error('no answer'));
-    await told();
     expect(transport.check).toHaveBeenCalledTimes(3);
     expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(transport.check).toHaveBeenCalledTimes(3);
     expect(phases.filter((phase) => phase !== 'error')).toEqual([]);
     expect(transport.start).not.toHaveBeenCalled();
   });

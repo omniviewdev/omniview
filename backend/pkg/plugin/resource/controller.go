@@ -973,6 +973,16 @@ func (c *controller) startConnection(
 	if !joins {
 		change()
 	}
+	// endJoin is for a start that meant to join and finds the client gone or going: what is kept of it ends, and no start
+	// joins it until one has made another.
+	endJoin := func() {
+		if !joins {
+			return
+		}
+		joins = false
+		c.forgetRunningClient(pluginID, connectionID)
+		change()
+	}
 	ctx, span := tracer.Start(ctx, "resource.StartConnection")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
@@ -1006,13 +1016,8 @@ func (c *controller) startConnection(
 		var attachErr error
 		startEpoch, attachment, attachErr = c.attachCredentialSources(
 			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch, bindingsErr,
-			func() {
-				// The attach is about to stop the client to replace its sources: what is kept of it ends first.
-				if joins {
-					joins = false
-					change()
-				}
-			},
+			// The attach is about to stop the client to replace its sources: what is kept of it ends first.
+			endJoin,
 		)
 		if attachErr != nil {
 			telemetryutil.RecordError(span, attachErr)
@@ -1027,10 +1032,9 @@ func (c *controller) startConnection(
 	if err != nil {
 		code = resource.ErrorCode(err)
 	}
-	if joins && (err != nil || conn.Status != types.ConnectionStatusConnected) && ctx.Err() == nil {
-		// The client that the start was to join did not answer as connected: it is taken to be gone.
-		c.forgetRunningClient(pluginID, connectionID)
-		change()
+	if (err != nil || conn.Status != types.ConnectionStatusConnected) && ctx.Err() == nil {
+		// A client that a start was to join and that does not answer as connected is taken to be gone.
+		endJoin()
 	}
 	if told := refusedTarget(credentials, pluginID, connectionID, code); told != "" {
 		// The host refused the credential for the server that the connection points at, which the plugin knows as the access that is
@@ -1071,10 +1075,7 @@ func (c *controller) startConnection(
 		// Asked before the answer is written anywhere. A plugin that changes a connection by itself ends its client and says
 		// nothing, so the client that the start was to join may be gone and this one new.
 		if conn.Connection.ID == connectionID && c.clientReplaced(pluginID, connectionID, *conn.Connection, joins) {
-			joins = false
-			// The new client is committed only with the start: one that fails from here leaves the next to make it known.
-			c.forgetRunningClient(pluginID, connectionID)
-			change()
+			endJoin()
 		}
 		// A start that attached the credential sources of the connection, or found them current, says what the plugin holds
 		// them under: the configuration of the client it made, which the plugin may have changed before the host was told. The

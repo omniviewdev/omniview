@@ -59,8 +59,9 @@ type Entry = {
   operation?: Operation;
   starts: Set<number>;
   stop?: Promise<Connection>;
-  /** When a held error last checked at a word of the host (`heal`). */
+  /** When a held error last checked at a word of the host (`heal`), and the check that a word it was too soon for owes. */
   healedAt?: number;
+  healLater?: ReturnType<typeof setTimeout>;
   /** Set while nobody observes the entry: it lingers until this timer forgets it. */
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
@@ -146,10 +147,19 @@ function awaitPending(entry: Entry) {
 
 /**
  * What a held error takes of the host's next word: a connection that is connected again, and nothing else. A page connects when it is told "disconnected", and a start that
- * fails tells another word, so any other answer would go round for ever.
+ * fails tells another word, so any other answer would go round for ever. A word that comes too soon after a check is read once, when the next check is due.
  */
 function heal(entry: Entry) {
-  if (entry.operation || (entry.healedAt !== undefined && Date.now() - entry.healedAt < HEAL_EVERY_MS)) return;
+  if (entry.operation || entry.healLater !== undefined) return;
+  const wait = entry.healedAt === undefined ? 0 : entry.healedAt + HEAL_EVERY_MS - Date.now();
+  if (wait > 0) {
+    entry.healLater = setTimeout(() => {
+      entry.healLater = undefined;
+      // The entry may have been let go, or hold no error any more.
+      if (entries.get(entry.key) === entry && entry.users && entry.snapshot.phase === 'error' && !unavailablePlugins.has(entry.pluginID)) heal(entry);
+    }, wait);
+    return;
+  }
   entry.healedAt = Date.now();
   const { version } = entry;
   const startedEventsEpoch = actionEventsEpoch;

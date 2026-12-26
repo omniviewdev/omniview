@@ -168,3 +168,22 @@ func TestWhatIsKeptOfAClientEndsBeforeItsSourcesAreReplaced(t *testing.T) {
 
 	require.Equal(t, []string{"change c1", "readiness c1", "stop c1", "attach c1", "attached c1", "start c1"}, h.takeLog())
 }
+
+// Where the plugin says that no client runs, a replacement of its sources stops nothing, and the start after one that
+// failed is still no join: what was kept of the client has ended.
+func TestAReplacementWithNoClientToStopLeavesNoneToJoin(t *testing.T) {
+	h := newBindingHarness(t, listedConnection("c1", "One", "https://one"))
+	h.ctrl.SetConnectionChangeHook(func(_, id string) func() { h.log.add("change " + id); return nil })
+	h.binds.bind("c1", "cred-1")
+	require.NoError(t, h.startErr("c1"))
+	h.setReadiness(types.ConnectionStatusDisconnected)
+	h.binds.bind("c1", "cred-2")
+	h.failsAs(resource.NewError("TIMEOUT", ""))
+	require.Error(t, h.startErr("c1"))
+	h.takeLog()
+
+	h.restoresStart()
+	require.NoError(t, h.startErr("c1"))
+
+	require.Contains(t, h.takeLog(), "change c1")
+}
