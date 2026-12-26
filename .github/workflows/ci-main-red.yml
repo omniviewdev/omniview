@@ -12,6 +12,7 @@ on:
       - UI next Pods cluster check
       - Render Benchmarks
       - Whole-App Profile
+      - Nightly Build
       - Main Windows build
       - Nightly validation
     types: [completed]
