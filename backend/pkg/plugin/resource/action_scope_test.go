@@ -140,16 +140,21 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			require.Zero(t, dispatches)
 			require.Empty(t, presented)
 
-			// A destructive action of a window runs on the person's yes to the window's own dialog, and asks nothing apart.
-			asked, err := service.RunAsking(owner, plugin, "unary", encodeActionBaselineWails(t, request))
-			require.NoError(t, err)
-			require.NotNil(t, asked.Question)
-			require.Zero(t, dispatches)
-			out, err := service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), asked.Question.ID)
-			require.NoError(t, err)
-			require.Equal(t, actions.RunResult{Value: &result}, out)
-			require.Equal(t, 1, dispatches)
-			require.Empty(t, presented)
+			// A read that needs a yes is asked in the host's own window, never by the window's dialog, and a call that says it was approved is asked too.
+			for run, call := range []func() (actions.RunResult, error){
+				func() (actions.RunResult, error) {
+					return service.RunAsking(owner, plugin, "unary", encodeActionBaselineWails(t, request))
+				},
+				func() (actions.RunResult, error) {
+					return service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), "")
+				},
+			} {
+				out, err := call()
+				require.NoError(t, err)
+				require.Equal(t, actions.RunResult{Value: &result}, out)
+				require.Equal(t, run+1, dispatches)
+				<-presented
+			}
 		})
 	}
 }
