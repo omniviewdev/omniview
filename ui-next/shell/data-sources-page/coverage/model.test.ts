@@ -72,6 +72,12 @@ describe('a place of Coverage', () => {
     expect(cell(routes({ fills: ['logs'] }), LOGS, 'connected', { kept: new Map([['x', { keeper: KEEPER, kind: 'loading', sources: [], droppedValues: 0 }]]) })).toMatchObject({ level: 'unknown', why: 'checking' });
   });
 
+  it('says what the connection gives itself though something shared with it cannot be looked at, and claims no lack of history then', () => {
+    const shared = { ...BOUND, provider: { pluginId: 'gamma', connection: 'g' } };
+    expect(cell(routes({ bindings: [shared], signals: [claim('series')], fills: ['series'] }))).toMatchObject({ level: 'own' });
+    expect(cell(routes({ bindings: [shared], signals: [claim('numeric')], fills: ['series'] }))).toMatchObject({ level: 'own' });
+  });
+
   it('keeps what is shared of a connection that is not connected', () => {
     expect(cell(routes({ bindings: [BOUND] }), METRICS, 'disconnected')).toMatchObject({ level: 'from', from: ['Main'] });
   });

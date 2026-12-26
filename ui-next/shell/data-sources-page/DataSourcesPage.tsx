@@ -62,6 +62,9 @@ function startFor(store: PageStore, about: Target): void {
 }
 
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
+const NO_PLUGINS: readonly never[] = [];
+const noPlugins = () => NO_PLUGINS;
+const unheard = () => () => undefined;
 const NO_CONNECTIONS_STATE = { loaded: true, failed: false, connections: [] } as const;
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NO_CONNECTIONS_STATE, refresh: async () => undefined };
 
@@ -122,6 +125,28 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
+  // Another window deletes and shares and says so to nobody here, so the page looks again when the person does; and a plugin that is switched off or back on is heard of the window's plugins.
+  const phases = useSyncExternalStore(plugins?.subscribe ?? unheard, plugins?.getSnapshot ?? noPlugins).map(({ id, phase }) => `${id}\n${phase}`).join('\n');
+  const heard = useRef(phases);
+  useEffect(() => {
+    if (heard.current !== phases) {
+      heard.current = phases;
+      void reader.load(source.getSnapshot().connections, true);
+    }
+  }, [phases, reader, source]);
+  useEffect(() => {
+    const look = (): void => {
+      // A question of the host takes the focus and gives it back: what is under way reads for itself.
+      if (running.current === undefined) {
+        void reader.load(source.getSnapshot().connections, true);
+      }
+    };
+
+    window.addEventListener('focus', look);
+    return () => {
+      window.removeEventListener('focus', look);
+    };
+  }, [reader, source]);
   // What a page elsewhere in the window asked of this one (`askDataSources`): a chart with no history, for its connection.
   useEffect(() => {
     const heed = (): void => {
@@ -421,8 +446,9 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
           utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
         }} />
         {/* The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. */}
-        <div className={styles.tabRow}>
-          <Tabs id="data-sources" label="Data sources" selected={state.tab} onSelect={showTab} tabs={[{ id: 'sources', label: 'Sources', ...(loading ? {} : { count: sources.length }) }, { id: 'coverage', label: 'Coverage' }]} />
+        {/* The count's box is there before the count, so that the next tab does not move when it arrives. */}
+        <div className={styles.tabRow} data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}>
+          <Tabs id="data-sources" label="Data sources" selected={state.tab} onSelect={showTab} tabs={[{ id: 'sources', label: 'Sources', count: sources.length }, { id: 'coverage', label: 'Coverage' }]} />
           {covering || sources.length === 0 ? null : <LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />}
         </div>
         {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}

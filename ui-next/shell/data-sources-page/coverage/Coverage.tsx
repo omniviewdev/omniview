@@ -1,10 +1,10 @@
-import { Button, EmptyState, Icon, InspectorPanel, isIconName, LoadingBody, Notice, SearchField, Stack, Text, type IconName } from '@omniviewdev/kit';
+import { Button, EmptyState, Icon, InspectorPanel, isIconName, LoadingBody, MiddleEllipsis, Notice, SearchField, Stack, Text, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { nameOf, typeOf, type Source } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { useNarrow } from '../parts/narrow';
-import { Notices } from '../parts/Notices';
+import { Notices, notRunning } from '../parts/Notices';
 import { Scroller } from '../parts/Scroller';
 import { SourceMark } from '../parts/SourceMark';
 import type { UsedByActions } from '../parts/UsedBy';
@@ -32,12 +32,12 @@ function said(page: Page, cell: Cell) {
   if (cell.level === 'from') {
     const first = cell.from.find(({ source }) => source === undefined || failing(page, source) === undefined) ?? cell.from[0];
     const status = first.source === undefined ? undefined : failing(page, first.source);
-    return { words: first.name, more: cell.from.length - 1, status, mark: first.source === undefined ? <Icon name="check" /> : <SourceMark icon={page.iconOf(first.source)} size={24} status={status} /> };
+    return { words: first.name, more: cell.from.length - 1, status, standing: status === undefined ? undefined : page.standing(first.source!).word, mark: first.source === undefined ? <Icon name="check" /> : <SourceMark icon={page.iconOf(first.source)} size={24} status={status} /> };
   }
 
   const words = cell.level === 'own' ? 'From the connection' : cell.level === 'current' ? 'No history' : cell.level === 'empty' ? 'Nothing yet' : cell.level === 'closed' ? 'Not available' : cell.why === 'checking' ? 'Checking' : 'Not known';
   const icon = cell.level === 'own' ? 'check' : cell.level === 'current' ? 'circle-half' : cell.level === 'empty' ? 'plus' : undefined;
-  return { words, more: 0, status: undefined, mark: icon === undefined ? null : <Icon name={icon} /> };
+  return { words, more: 0, status: undefined, standing: undefined, mark: icon === undefined ? null : <Icon name={icon} /> };
 }
 
 const idOf = (row: Row, kind: Kind): string => `${row.key}\n${kind.label}`;
@@ -70,9 +70,9 @@ type Props = {
   readonly late: boolean;
 };
 
-type PanelProps = Omit<Props, 'late'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void };
+type PanelProps = Omit<Props, 'late'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void; readonly onUse: (source: string) => void };
 
-function CellPanel({ page, actionsFor, onAdd, cell, row, kind, plugin, onClose }: PanelProps) {
+function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, onClose }: PanelProps) {
   const title = `${kind.label} for ${row.name}`;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -122,6 +122,7 @@ function CellPanel({ page, actionsFor, onAdd, cell, row, kind, plugin, onClose }
                     <SourceMark icon={page.iconOf(source)} size={24} status={failing(page, source)} />
                     <span className={styles.named}><bdi>{name}</bdi></span>
                     <Button size="compact" description={name} disabledReason={working ?? (failing(page, source) === undefined ? undefined : 'It does not work now')} onClick={() => {
+                      onUse(source.key);
                       actionsFor(source.keeper.target, source.datasource.id).bind(row.target);
                     }}>Use here</Button>
                   </div>
@@ -170,6 +171,18 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
       takeFocus([...ref.current?.querySelectorAll<HTMLElement>('[data-cell]') ?? []].find((each) => each.dataset.cell === id));
     }
   });
+  // "Use here" goes with its source once the place reads it, and would take the focus along.
+  const taken = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (open !== undefined && taken.current !== undefined && cellOf(snapshot, products, open.row, open.kind).from.some(({ key }) => key === taken.current)) {
+      taken.current = undefined;
+      if (document.activeElement === document.body) {
+        const id = idOf(open.row, open.kind);
+        // Where the page is narrow the panel stands alone.
+        takeFocus([...ref.current?.querySelectorAll<HTMLElement>('[data-cell]') ?? []].find((each) => each.dataset.cell === id) ?? ref.current?.querySelector<HTMLElement>('section'));
+      }
+    }
+  });
   const close = () => {
     back.current = open === undefined ? undefined : idOf(open.row, open.kind);
     store.set(() => ({ cell: undefined }));
@@ -179,7 +192,10 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
   if (!settled(snapshot, groups) && !late) {
     body = <LoadingBody label="Loading coverage" columns={3} />;
   } else if (count === 0) {
-    body = <EmptyState icon="cable" title="No connections" hint="No installed plugin has one that reads a source." />;
+    // The connections of a plugin that is switched off are not listed, and it may well have some.
+    const off = notRunning(page);
+    body = off === undefined ? <EmptyState icon="cable" title="No connections" hint="No installed plugin has one that reads a source." />
+      : <EmptyState icon="cable" title={off.title} action={page.openPlugins === undefined ? undefined : { label: 'Open Plugins', onSelect: page.openPlugins }} />;
   } else {
     body = (
       <Stack gap={12}>
@@ -206,13 +222,13 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
                       <tr key={each.key}>
                         <th scope="row">
                           <span className={styles.connection}>
-                            <span data-ov-clip=""><bdi>{each.name}</bdi></span>
+                            <bdi><MiddleEllipsis>{each.name}</MiddleEllipsis></bdi>
                             {each.why === undefined ? null : <small>{UNKNOWN[each.why]}</small>}
                           </span>
                         </th>
                         {kinds.map((column) => {
                           const cell = cellOf(snapshot, products, each, column);
-                          const { words, more, status, mark } = said(page, cell);
+                          const { words, more, status, standing, mark } = said(page, cell);
                           const id = idOf(each, column);
                           return (
                             <td key={column.label}>
@@ -223,7 +239,7 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
                                 data-level={cell.level}
                                 data-status={status}
                                 tabIndex={id === tabbable ? 0 : -1}
-                                aria-label={`${column.label} for ${each.name}: ${words}${more > 0 ? ` and ${String(more)} more` : ''}`}
+                                aria-label={`${column.label} for ${each.name}: ${words}${more > 0 ? ` and ${String(more)} more` : ''}${standing === undefined ? '' : `, ${standing}`}`}
                                 aria-pressed={open?.row.key === each.key && open.kind.label === column.label}
                                 onFocus={() => {
                                   setActive(id);
@@ -232,7 +248,7 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
                                   store.set(() => ({ cell: { about: each.key, kind: column.label } }));
                                 }}>
                                 {mark}
-                                <span className={styles.words} data-ov-clip=""><bdi>{words}</bdi></span>
+                                {cell.level === 'from' ? <span className={styles.name}><bdi><MiddleEllipsis>{words}</MiddleEllipsis></bdi></span> : <span className={styles.words} data-ov-clip=""><bdi>{words}</bdi></span>}
                                 {more > 0 ? <small>{`+${String(more)}`}</small> : null}
                               </button>
                             </td>
@@ -255,7 +271,9 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
       {narrow === undefined || narrow && open !== undefined ? null : <Scroller store={store} at="coverage" className={styles.page}>{body}</Scroller>}
       {narrow === undefined || open === undefined ? null : (
         <div className={narrow ? styles.only : styles.beside}>
-          <CellPanel page={page} actionsFor={actionsFor} onAdd={onAdd} cell={cellOf(snapshot, products, open.row, open.kind)} row={open.row} kind={open.kind} plugin={open.plugin} onClose={close} />
+          <CellPanel page={page} actionsFor={actionsFor} onAdd={onAdd} onUse={(source) => {
+            taken.current = source;
+          }} cell={cellOf(snapshot, products, open.row, open.kind)} row={open.row} kind={open.kind} plugin={open.plugin} onClose={close} />
         </div>
       )}
     </div>

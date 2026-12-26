@@ -42,15 +42,15 @@
     max-width: 320px;
   }
 
+  /* No scroll region of its own: the heads of the columns stay at the top of the page's. */
   .frame {
-    overflow-x: auto;
+    min-width: 480px;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
   }
 
   .map {
     width: 100%;
-    min-width: 480px;
     border-collapse: collapse;
     table-layout: fixed;
     line-height: var(--ov-lh-16);
@@ -63,10 +63,22 @@
   }
 
   .map thead th {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: calc(-1 * var(--ov-spacing-12));
     padding-block: var(--ov-spacing-8);
-    border-block-end: 1px solid var(--ov-border-subtle);
+    /* A border of a collapsed table stays behind when its cell sticks; a shadow comes along. */
+    box-shadow: 0 1px 0 var(--ov-border-subtle);
     background: var(--ov-bg-inline);
     font-weight: 600;
+  }
+
+  .map thead th:first-child {
+    border-start-start-radius: var(--ov-radius-popup);
+  }
+
+  .map thead th:last-child {
+    border-start-end-radius: var(--ov-radius-popup);
   }
 
   .map thead th:first-child {
@@ -84,22 +96,27 @@
     font-weight: 600;
   }
 
-  .kind,
-  .connection {
+  .kind {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
     min-width: 0;
   }
 
-  .connection > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* Why nothing is known stands under the name, which has the whole column. */
+  .connection {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* A name is cut in its middle: the end is often what tells two apart. */
+  .connection > bdi {
+    display: flex;
+    min-width: 0;
   }
 
   .connection > small {
-    flex: none;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }
@@ -119,6 +136,8 @@
     color: var(--ov-fg);
     font: inherit;
     text-align: start;
+    /* The arrows bring a cell out from under the heads. */
+    scroll-margin-block-start: 40px;
   }
 
   .cell:hover {
@@ -155,6 +174,17 @@
   .cell:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  .name {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .name > bdi {
+    display: flex;
+    min-width: 0;
   }
 
   /* Two lines where the column is narrow, as the cell is tall enough for. */

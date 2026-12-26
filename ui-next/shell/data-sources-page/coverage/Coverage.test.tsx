@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connection, createTwin, fakeConnections, filled } from '../../credentials-page/testing';
 import { createDataSourcesPage } from '../DataSourcesPage';
-import { source, tabStrip, world, type World } from '../testing';
+import { FIXED, source, tabStrip, world, type World } from '../testing';
 
 beforeAll(() => {
   const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
@@ -30,11 +30,12 @@ const EAST = connection('beta', 'b-1', 'East');
 const WEST = connection('beta', 'b-2', 'West');
 const BOUND = { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] };
 
-async function open(over: World = {}, listed = [EAST, WEST]) {
-  const made = world({ saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over });
+async function open(over: World = {}, listed = [EAST, WEST], plugins?: unknown) {
+  // The fake reads `over` at each call, so that a test can change what the host answers.
+  const made = world(Object.assign(over, { saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over }));
   const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
   const connections = fakeConnections(listed);
-  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs, plugins } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
   return { ...made, connections };
 }
@@ -168,5 +169,62 @@ describe('the Coverage tab', () => {
     await open();
     await toCoverage();
     expect(screen.queryByRole('searchbox', { name: 'Search connections' })).toBeNull();
+  });
+
+  it('says that a plugin that is switched off is not running, and not that there is no connection', async () => {
+    await open({ providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] }, []);
+    await toCoverage();
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    expect(screen.queryByText('No connections')).toBeNull();
+  });
+
+  it('puts the focus back on the place when using a source there took the pressed button with it', async () => {
+    await open();
+    await toCoverage();
+    await press(cell('Metrics for West: Nothing yet'));
+    await press(screen.getByRole('button', { name: 'Use here' }));
+    expect(screen.queryByRole('button', { name: 'Use here' })).toBeNull();
+    expect(document.activeElement).toBe(cell('Metrics for West: Main'));
+  });
+
+  it('says in the name of a place that its source fails', async () => {
+    await open({ health: [{ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 0, since: 1, class: 'denied', stopped: [], unansweredSince: 0 }] });
+    await toCoverage();
+    expect(said()[0]).toBe('Metrics for East: Main, Sign-in refused');
+  });
+
+  it('follows a source that another window deleted, when this one is looked at again', async () => {
+    const { client } = await open();
+    await toCoverage();
+    expect(said()[0]).toBe('Metrics for East: Main');
+    await client.remove({ plugin: 'alpha', connection: 'default' }, 'ds-1');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await flush();
+    expect(said()[0]).toBe('Metrics for East: Nothing yet');
+  });
+
+  it('follows a plugin that is switched off, though its connections are still listed', async () => {
+    let entries = [{ id: 'beta', phase: 'ready' }];
+    const listening = new Set<() => void>();
+    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
+      listening.add(listener);
+      return () => {
+        listening.delete(listener);
+      };
+    } };
+    const over: World = {};
+    await open(over, [EAST], plugins);
+    await toCoverage();
+    Object.assign(over, { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
+    await act(async () => {
+      entries = [];
+      for (const listener of listening) {
+        listener();
+      }
+    });
+    await flush();
+    expect(said()).toEqual(['Metrics for East: Not known']);
   });
 });

@@ -123,12 +123,13 @@ export function cellOf(snapshot: Snapshot, products: readonly Product[], row: Ro
     return { ...cell, level: 'unknown', why: row.why ?? (routes?.read === true || routes?.unread !== undefined ? 'unread' : 'checking') };
   }
 
-  if (unseen) {
-    return { ...cell, level: 'unknown', why: 'unread' };
+  // What the connection gives itself is known whatever else is not; that it lacks history is not, while something shared cannot be looked at.
+  if (own !== undefined) {
+    return { ...cell, level: own === 'current' && offers && !unseen ? 'current' : 'own' };
   }
 
-  if (own !== undefined) {
-    return { ...cell, level: own === 'current' && offers ? 'current' : 'own' };
+  if (unseen) {
+    return { ...cell, level: 'unknown', why: 'unread' };
   }
 
   if (offers) {

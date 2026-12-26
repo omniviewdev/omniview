@@ -44,8 +44,11 @@ export type Snapshot = {
 export type Reader = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => Snapshot;
-  /** Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. */
-  readonly load: (connections: readonly HostConnection[]) => Promise<void>;
+  /**
+   * Reads everything, for the connections the window lists now. What was read stays on screen until its new answer comes. `quietly`, as a second look: a catalogue that was read is not asked again unless something else changed, and a host that does not
+   * answer leaves the page as it is.
+   */
+  readonly load: (connections: readonly HostConnection[], quietly?: boolean) => Promise<void>;
   /** Reads one connection's list again. */
   readonly relist: (target: Target) => Promise<readonly Source[] | undefined>;
   /** Reads again what is saved, and then, not waited for, the catalogue of one connection, or of every one. */
@@ -271,9 +274,12 @@ export function createReader(client: DatasourcesClient): Reader {
       };
     },
     getSnapshot: () => snapshot,
-    load: async (connections) => {
+    load: async (connections, quietly = false) => {
       turn += 1;
       const mine = turn;
+      /** What the catalogues answer from. */
+      const made = () => JSON.stringify([snapshot.providers, saved, [...snapshot.kept.values()].map((each) => each.sources.map(({ datasource }) => datasource))]);
+      const before = quietly ? made() : undefined;
       // What does not run only words the page: a list that cannot be read leaves the plain words.
       const asleep = client.notRunning().catch((error: unknown) => {
         console.warn('[data-sources] the plugins that do not run could not be read', error);
@@ -283,7 +289,10 @@ export function createReader(client: DatasourcesClient): Reader {
       try {
         providers = await client.providers();
       } catch {
-        set({ phase: 'failed' });
+        if (!quietly || snapshot.phase !== 'ready') {
+          set({ phase: 'failed' });
+        }
+
         return;
       }
 
@@ -316,7 +325,7 @@ export function createReader(client: DatasourcesClient): Reader {
       await Promise.all([...keepers.map(read), heed(), resave()]);
       if (mine === turn) {
         set({ phase: 'ready' });
-        recatalogueAll(readers);
+        recatalogueAll(before === made() ? readers.filter((target) => catalogues.get(keyOf(target))?.unread !== undefined || !catalogues.has(keyOf(target))) : readers);
       }
     },
     relist: async (target) => {

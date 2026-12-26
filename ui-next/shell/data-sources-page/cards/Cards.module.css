@@ -167,6 +167,15 @@
     flex: 1 1 auto;
   }
 
+  /* Room for two figures, and none shown until they are known. */
+  .tabRow [data-ov-part='count-box'] {
+    min-inline-size: 3ch;
+  }
+
+  .tabRow[data-uncounted] [data-ov-part='count-box'] {
+    visibility: hidden;
+  }
+
   /* The panel of the tabs takes what the header leaves, and its one view fills it. */
   .tabBody,
   .tabBody > div {
