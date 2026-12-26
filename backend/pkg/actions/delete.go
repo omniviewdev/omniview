@@ -428,7 +428,7 @@ func YesHolds(ctx context.Context, digest string) bool {
 
 // stillYes refuses a delete whose yes is older than a delete may be sent after.
 func stillYes(yes time.Time) error {
-	if time.Since(yes) > deleteYesLife {
+	if time.Since(yes) >= deleteYesLife {
 		return ErrNoAnswer()
 	}
 	return nil
@@ -814,9 +814,12 @@ func (h *Hub) rereadForDelete(ctx context.Context, plan NativeDeletePlan, place 
 		return plan.Recheck(checking, place)
 	}, nil)
 	// A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
-	if unanswered(err) && ctx.Err() == nil {
+	// The end of the yes's own time says nothing of the server.
+	switch {
+	case ctx.Err() != nil || stillYes(yes) != nil:
+	case unanswered(err):
 		run.halt()
-	} else if ctx.Err() == nil {
+	default:
 		run.answered()
 	}
 	return now, err
@@ -853,14 +856,14 @@ func (h *Hub) sendDelete(
 			})
 		}, nil)
 	}
-	sent, late, refused, requestID := gate.seal()
-	if sent {
+	passed := gate.seal()
+	if passed.sent {
 		markDispatched(recording)
-	} else if ctx.Err() == nil && (refused || late && errors.Is(err, context.Canceled)) {
+	} else if ctx.Err() == nil && (passed.refused || passed.late && errors.Is(err, context.Canceled)) {
 		// Ended by the time or the silence, and not by an answer of the provider's own.
 		err = errNotSentInTime
 	}
-	return reference, requestID, sent, err
+	return reference, passed.requestID, passed.sent, err
 }
 
 type deleteSent struct {
@@ -1034,11 +1037,17 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 
 // The observer seals the gate before deciding whether cancellation lost an
 // outcome or prevented dispatch. No provider call holds the gate lock.
-func (g *nativeDeleteGate) seal() (sent, late, refused bool, requestID string) {
+func (g *nativeDeleteGate) seal() sealedGate {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.sealed = true
-	return g.sent, g.late, g.refused, g.requestID
+	return sealedGate{sent: g.sent, late: g.late, refused: g.refused, requestID: g.requestID}
+}
+
+// sealedGate is what a gate let through once nothing more passes it.
+type sealedGate struct {
+	sent, late, refused bool
+	requestID           string
 }
 
 func (g *nativeDeleteGate) refuse() {

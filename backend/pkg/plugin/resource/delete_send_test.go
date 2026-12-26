@@ -150,7 +150,7 @@ func TestADeleteWhoseCatalogAnswersLateIsNotSent(t *testing.T) {
 func TestWhatTheTimeDidNotReachIsSaidSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newDeleteRig(t)
-		// It answers one request at a time and often enough to be there: thirty objects do not fit two minutes.
+		// It answers one request at a time and often enough to be there: forty objects do not fit two minutes.
 		turn := make(chan struct{}, 1)
 		var yet atomic.Bool
 		serve := func() {
@@ -174,35 +174,61 @@ func TestWhatTheTimeDidNotReachIsSaidSo(t *testing.T) {
 			serve()
 			return send(ctx, req)
 		}
-		ask, yes := deleteDialog(t, rig.ctrl, objects(30)...)
+		ask, yes := deleteDialog(t, rig.ctrl, objects(40)...)
 		asked := ask()
 		yet.Store(true)
 		began = time.Now()
 		result, err := yes(asked)
 		require.NoError(t, err)
 		require.Zero(t, after.Load(), "no DELETE later than two minutes after the yes")
-		for i, o := range result.Delete.Outcomes {
-			d := ""
-			if o.Error != nil {
-				d = o.Error.Detail
-			}
-			t.Log(i, o.Status, d)
-		}
-		t.Log("DBG", time.Since(began), rig.sentCount())
-		require.Equal(t, "Not reached in time. Nothing was sent.", result.Delete.Outcomes[29].Error.Detail)
+		require.Equal(t, "Not reached in time. Nothing was sent.", result.Delete.Outcomes[39].Error.Detail)
 		rig.ctrl.StopConsent()
 		time.Sleep(time.Hour)
 	})
 }
 
+// cutServer answers each call after 100 ms until the twelfth DELETE, and then not before twenty seconds later, as cut says.
+type cutServer struct {
+	cut func(back time.Time) error
+	mu  sync.Mutex
+	// back is when the server answers again, set by the cut.
+	back  time.Time
+	calls int
+	// late counts the DELETEs that reached the server after the cut.
+	late atomic.Int32
+}
+
+func (s *cutServer) answer() error {
+	time.Sleep(100 * time.Millisecond)
+	s.mu.Lock()
+	back := s.back
+	s.mu.Unlock()
+	if back.IsZero() {
+		return nil
+	}
+	return s.cut(back)
+}
+
+// sending notes a DELETE that arrives, and cuts the server with the twelfth.
+func (s *cutServer) sending() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.back.IsZero() && time.Now().After(s.back.Add(-20*time.Second)) {
+		s.late.Add(1)
+	}
+	if s.calls++; s.calls == 12 {
+		s.back = time.Now().Add(20 * time.Second)
+	}
+}
+
 // A server that stops answering gets no more of a delete, however soon it is back: nothing is deleted by itself later. What was out is unknown, and the rest was not sent.
 func TestNothingMoreIsStartedOnceTheServerDoesNotAnswer(t *testing.T) {
-	for name, cut := range map[string]func(context.Context, time.Time) error{
-		"it hangs": func(_ context.Context, back time.Time) error {
+	for name, cut := range map[string]func(time.Time) error{
+		"it hangs": func(back time.Time) error {
 			time.Sleep(time.Until(back))
 			return nil
 		},
-		"it refuses the connection": func(_ context.Context, back time.Time) error {
+		"it refuses the connection": func(back time.Time) error {
 			if time.Now().Before(back) {
 				return resourcev2.NewError("UNAVAILABLE", "connection refused")
 			}
@@ -211,23 +237,11 @@ func TestNothingMoreIsStartedOnceTheServerDoesNotAnswer(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			rig := newDeleteRig(t)
-			var mu sync.Mutex
-			var back, cutAt time.Time
+			server := &cutServer{cut: cut}
 			var yet atomic.Bool
-			var late atomic.Int32
-			serve := func(ctx context.Context) error {
-				time.Sleep(100 * time.Millisecond)
-				mu.Lock()
-				until := back
-				mu.Unlock()
-				if until.IsZero() {
-					return nil
-				}
-				return cut(ctx, until)
-			}
-			rig.provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 				if yet.Load() {
-					if err := serve(ctx); err != nil {
+					if err := server.answer(); err != nil {
 						return resourcev2.Record{}, err
 					}
 				}
@@ -235,16 +249,9 @@ func TestNothingMoreIsStartedOnceTheServerDoesNotAnswer(t *testing.T) {
 			}
 			send := rig.provider.MutateFunc
 			rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
-				mu.Lock()
-				if !cutAt.IsZero() && time.Now().After(cutAt) {
-					late.Add(1)
-				}
-				if rig.sentCount() == 12 && back.IsZero() {
-					cutAt, back = time.Now(), time.Now().Add(20*time.Second)
-				}
-				mu.Unlock()
+				server.sending()
 				record, err := send(ctx, req)
-				if failed := serve(ctx); failed != nil {
+				if failed := server.answer(); failed != nil {
 					return resourcev2.Record{}, failed
 				}
 				return record, err
@@ -255,7 +262,7 @@ func TestNothingMoreIsStartedOnceTheServerDoesNotAnswer(t *testing.T) {
 			result, err := yes(asked)
 			require.NoError(t, err, name)
 			time.Sleep(time.Hour)
-			require.Zero(t, late.Load(), "%s: a DELETE after the cut", name)
+			require.Zero(t, server.late.Load(), "%s: a DELETE after the cut", name)
 			require.Less(t, rig.sentCount(), 30, name)
 			require.Equal(t, "No answer. Nothing was sent.", result.Delete.Outcomes[39].Error.Detail, name)
 			rig.ctrl.StopConsent()

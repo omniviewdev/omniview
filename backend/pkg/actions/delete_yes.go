@@ -40,8 +40,8 @@ type deleteRun struct {
 	lost func() bool
 }
 
-// newDeleteRun watches the answers of one delete until ended is called. lost may be nil.
-func newDeleteRun(lost func() bool) (_ *deleteRun, ended func()) {
+// newDeleteRun watches the answers of one delete until the returned function is called. lost may be nil.
+func newDeleteRun(lost func() bool) (*deleteRun, func()) {
 	halted, halt := context.WithCancel(context.Background())
 	run := &deleteRun{halted: halted, halt: halt, heard: atomic.Int64{}, lost: lost}
 	began, over := time.Now(), make(chan struct{})
