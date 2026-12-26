@@ -544,13 +544,13 @@ func TestWindowWaitsForTheRenderedSignalOnlyBriefly(t *testing.T) {
 			require.Equal(t, started, time.Now(), "a page that says so must not wait out the grace")
 		})
 	})
-	// A busy machine draws late: a window shown ahead of it stands empty and then changes its size.
+	// A busy machine draws late, within half a second: a window shown ahead of it stands empty and then changes its size.
 	t.Run("page draws late", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newWarmTestDialog(t.Context())
 			shown := waiting(d)
 			serve(t, d)
-			time.Sleep(time.Second)
+			time.Sleep(500 * time.Millisecond)
 			synctest.Wait()
 			require.Empty(t, shown, "the window waits for the first content")
 			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
@@ -676,6 +676,25 @@ func TestConsentWindowFitsItsContentWithinTheRangeAndTheScreen(t *testing.T) {
 	}
 }
 
+func TestAWindowThatAPersonSizedKeepsItsSize(t *testing.T) {
+	given := givenSize{width: windowWidth, height: 340, before: 300}
+	for name, test := range map[string]struct {
+		width, height int
+		byHand        bool
+	}{
+		"as the host gave it":           {windowWidth, 340, false},
+		"rounded on a scaled screen":    {windowWidth - 1, 341, false},
+		"the platform has not grown it": {windowWidth, 300, false},
+		"taller":                        {windowWidth, 500, true},
+		"wider":                         {600, 340, true},
+		"taller by less than one line":  {windowWidth, 345, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.byHand, given.byHand(application.Rect{X: 0, Y: 0, Width: test.width, Height: test.height}))
+		})
+	}
+}
+
 func TestFirstShowIsAtTheHeightTheContentNeeds(t *testing.T) {
 	screen := application.Rect{X: 0, Y: 0, Width: 1920, Height: 1080}
 	for content, want := range map[int]int{100: windowMinHeight, 340: 340, 9999: windowMaxHeight} {
@@ -774,4 +793,18 @@ func TestNoAnswerCountsAsTheWindowAppears(t *testing.T) {
 			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
 		})
 	}
+}
+
+// A page that is frozen before it drew leaves an empty window: the host offers its own way to say no until the page says it drew.
+func TestTheHostHearsWhenThePageDraws(t *testing.T) {
+	d := newTestDialog(t.Context())
+	heard := 0
+	d.onDrawn = func() { heard++ }
+	issueTestPrompt(t, d)
+	require.False(t, d.isDrawn())
+
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+
+	require.True(t, d.isDrawn())
+	require.Equal(t, 1, heard)
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
 
@@ -501,8 +502,8 @@ function windowSignals() {
       }
     },
     async rendered() {
+      // Fonts that are still on their way change the height, which is then sent as a resize.
       document.documentElement.getBoundingClientRect();
-      await document.fonts?.ready;
       drawn = true;
       send(RENDERED_PATH, height);
       await sent;
@@ -532,7 +533,11 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
     void getPrompt(lifetime.signal, onTheme).then(
       prompt => {
         if (!lifetime.signal.aborted) {
-          setState({ phase: 'confirm', prompt });
+          // The window is hidden and stays so until the page says it drew the question. WebKit is slow with the timers of a page that nobody sees, so the
+          // question is drawn, measured and reported in this turn, and nothing of it is left to a later one.
+          flushSync(() => {
+            setState({ phase: 'confirm', prompt });
+          });
         }
       },
       () => {
@@ -548,12 +553,12 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   const isConfirming = state.phase === 'confirm';
   const isEnd = isConfirming && state.prompt.request.stage === 'end-operations';
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isConfirming) {
       return undefined;
     }
 
-    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    // Once per prompt, in its first commit: styles are final and the question is in the document, measured by its own effects before this one.
     const lifetime = new AbortController();
     const drawn = signals.rendered();
     if (isEnd) {
@@ -611,6 +616,11 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme
       interaction.preventDefault(); 
     }, true);
   }
+
+  // The faces are fetched with the document, which is loaded before there is a question: the first height is then the last.
+  document.fonts?.forEach(face => {
+    void face.load().catch(() => undefined);
+  });
 
   createRoot(root).render(<ConsentPage Confirm={Confirm} onTheme={onTheme} />);
 }

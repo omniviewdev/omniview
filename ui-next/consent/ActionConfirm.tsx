@@ -494,8 +494,8 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const { isArmed, isHeld } = useArmed(refusedNos);
-  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
+  const { isArmed, isHeld } = useArmed(askedText === undefined ? '' : 'asked', refusedNos);
+  useContentHeight({ root, header, scroller }, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

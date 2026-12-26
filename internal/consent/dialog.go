@@ -36,9 +36,9 @@ const (
 )
 
 // renderGrace is how long the window stays hidden for a page that has its
-// prompt but has not said it drew it. A page that says so shows at once, and a
-// busy machine draws late: this is for a page that never says it.
-const renderGrace = 2 * time.Second
+// prompt but has not said it drew it. A page that says so shows at once, and
+// does so within this on a busy machine too: it is for a page that never says it.
+const renderGrace = 600 * time.Millisecond
 
 // aliveInterval is how long the answer to a page that says it lives is held back: the page says it again on the answer. Timers of a page
 // that nobody sees run late, and its requests do not.
@@ -72,6 +72,10 @@ type dialog struct {
 	// onResize runs after the page reports a new content height. Set before
 	// the application runs, never changed.
 	onResize func()
+	// onDrawn runs when the page first says that it drew its prompt. Set as onResize is.
+	onDrawn func()
+	// given is the size the host gave the shown window. Only the main thread reads and writes it.
+	given givenSize
 	// onRaise brings the window to the front. Set as onResize is.
 	onRaise func()
 	// beat tells the parent that the window shows the question and answers. Set as onResize is.
@@ -100,7 +104,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
-		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onRaise: nil, beat: nil, mu: sync.Mutex{},
+		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
 		followed: false, change: nil, changed: make(chan struct{}), lost: false, raised: time.Time{},
 	}
@@ -211,6 +215,13 @@ func (d *dialog) holdBack() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.raised = time.Now()
+}
+
+// isDrawn says whether the page has said that it drew its prompt.
+func (d *dialog) isDrawn() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.drawn
 }
 
 // toFront brings the window to the front, and holds back every answer for a moment.
@@ -403,6 +414,9 @@ func (d *dialog) serveRendered(w http.ResponseWriter, r *http.Request) {
 	if !accepted {
 		w.WriteHeader(http.StatusGone)
 		return
+	}
+	if d.onDrawn != nil {
+		d.onDrawn()
 	}
 	// Normally the window is not shown yet and takes the height when it is. A page
 	// that was slow enough to be shown without it gets its height now.

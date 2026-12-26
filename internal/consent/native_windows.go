@@ -58,3 +58,6 @@ func removeProfile(profile string) {
 		time.Sleep(profileReleasePoll)
 	}
 }
+
+// offerClose does nothing here: the window's title bar always has its close button, and closing denies.
+func offerClose(*application.WebviewWindow, bool) {}

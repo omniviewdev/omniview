@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 52,
+  "revision": 53,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:99af23b66703974dcebfa6e51b02e551b382ec19a0560e7b280ad25bd8ae8dd2",
+  "digest": "sha256:8fc5fb49608b4dc6bb0a08fa1bb76da0a99ec3068d343cefbc755deae55146ac",
   "items": [
     {
       "key": "export:AccessChip",
@@ -7068,6 +7068,10 @@
     {
       "key": "member:FormActionsProps.tone",
       "since": 0
+    },
+    {
+      "key": "member:FormCancel.disabledReason",
+      "since": 53
     },
     {
       "key": "member:FormCancel.label",

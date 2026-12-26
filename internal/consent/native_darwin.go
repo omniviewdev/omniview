@@ -11,6 +11,7 @@ bool omniviewIsolateConsentWebView(const char *document);
 void omniviewHideConsentFromDock(void);
 bool omniviewSystemDialogShown(void);
 void omniviewRaiseSystemDialog(void);
+void omniviewConsentEscapeCloses(bool closes);
 */
 import "C"
 
@@ -51,6 +52,17 @@ func prepareNativeWindow(view *application.WebviewWindow, d *dialog) {
 	view.OnWindowEvent(events.Mac.WebViewWebContentProcessDidTerminate, func(*application.WindowEvent) {
 		d.invalidate()
 	})
+}
+
+// offerClose gives the window its close button, and Escape pressed on it closes it, while its page has drawn nothing: closing denies. The window has neither
+// otherwise, and its page holds the Cancel and hears Escape.
+func offerClose(view *application.WebviewWindow, offered bool) {
+	state := application.ButtonHidden
+	if offered {
+		state = application.ButtonEnabled
+	}
+	view.SetCloseButtonState(state)
+	C.omniviewConsentEscapeCloses(C.bool(offered))
 }
 
 // systemDialogShown says whether the system's dialog is on screen and its main thread answers.
