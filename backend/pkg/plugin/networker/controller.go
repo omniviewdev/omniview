@@ -393,10 +393,14 @@ func (c *controller) GetPortForwardSession(
 		telemetryutil.ConnectionID(index.connectionID),
 	)
 
-	return provider.GetPortForwardSession(
+	session, err := provider.GetPortForwardSession(
 		c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID),
 		sessionID,
 	)
+	if err != nil {
+		return nil, inHostWords(err)
+	}
+	return session, nil
 }
 
 //nolint:nonamedreturns // The deferred span records the returned error.
@@ -606,6 +610,9 @@ func (c *controller) startForward(
 			"connection_id", connectionID,
 			"errorClass", telemetryutil.ErrorClass(err),
 		)
+		if attempt != nil {
+			return nil, inHostWords(err)
+		}
 		return nil, err
 	}
 
@@ -750,7 +757,7 @@ func (c *controller) closeForward(
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(ctx, "port forward close failed", "pluginID", index.pluginID,
 			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(err))
-		return nil, err
+		return nil, inHostWords(err)
 	}
 
 	c.mu.Lock()

@@ -2,6 +2,7 @@ package networker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -30,6 +32,7 @@ type tunnels struct {
 	lists    int
 	listErr  error
 	startErr error
+	getErr   error
 	// starting is told when a start came in, which then waits for its answer.
 	starting chan struct{}
 	answer   chan struct{}
@@ -79,6 +82,9 @@ func (p *tunnels) ListPortForwardSessions(*sdktypes.PluginContext) ([]*networker
 func (p *tunnels) GetPortForwardSession(_ *sdktypes.PluginContext, id string) (*networker.PortForwardSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.getErr != nil {
+		return nil, p.getErr
+	}
 	return &networker.PortForwardSession{ID: id, State: p.states[id]}, nil
 }
 
@@ -251,7 +257,7 @@ func TestAnEndedForwardStartsAgainAsItWasStarted(t *testing.T) {
 
 		plugin.set(func() { plugin.states[id] = networker.SessionStateFailed; plugin.startErr = errors.New("no target") })
 		_, err = c.RestartPortForwardSession(context.Background(), id, 0)
-		require.ErrorContains(t, err, "no target")
+		require.ErrorContains(t, err, "The provider could not complete the operation.")
 		require.Len(t, c.sessionIndex, 1, "one that did not start again stays")
 
 		plugin.set(func() { plugin.startErr = nil })
@@ -436,4 +442,49 @@ func TestAForwardOfAProcessThatIsGoneIsNotFiled(t *testing.T) {
 		require.Empty(t, c.sessionIndex)
 		pass()
 	})
+}
+
+// The row of a forward says why it could not start again, stop or go: in the host's words for the class, and never in the plugin's.
+func TestARefusalOfThePluginIsToldInTheWordsOfTheHost(t *testing.T) {
+	const words = "Enter WDJB-MJHT at login.test"
+	for name, tc := range map[string]struct {
+		refusal error
+		want    string
+	}{
+		"with a sentence and a title": {&resourcev2.ResourceOperationError{Code: "CONFLICT", Title: words, Message: words, Suggestions: []string{words}}, "The operation conflicts with current state."},
+		"wrapped":                     {fmt.Errorf("%s: %w", words, resourcev2.NewError("CONFLICT", words)), "The operation conflicts with current state."},
+		"without a class":             {errors.New(words), "The provider could not complete the operation."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, plugin, _ := watched(t)
+			id := start(t, c)
+			told := func(err error) {
+				t.Helper()
+				var app *apperror.AppError
+				require.ErrorAs(t, err, &app)
+				require.Equal(t, tc.want, app.Detail)
+				shown, encodeErr := json.Marshal(app)
+				require.NoError(t, encodeErr)
+				require.NotContains(t, string(shown)+err.Error(), "WDJB")
+				require.Equal(t, tc.want, apperror.ForResource(err, "").Detail, "nor when it is read once more")
+			}
+			plugin.set(func() { plugin.closeErr = map[string]error{id: tc.refusal} })
+			_, err := c.ClosePortForwardSession(id, 0)
+			told(err)
+			plugin.set(func() { plugin.states[id] = networker.SessionStateFailed; plugin.startErr = tc.refusal })
+			_, err = c.RestartPortForwardSession(t.Context(), id, 0)
+			told(err)
+			plugin.set(func() { plugin.getErr = tc.refusal })
+			_, err = c.RestartPortForwardSession(t.Context(), id, 0)
+			told(err)
+			// A page of the plugin starts one and shows its own plugin's sentence, as for any of its calls.
+			_, err = c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{})
+			require.Equal(t, tc.refusal, err)
+			// The row knows by the type of the host's own refusal that the forward is gone.
+			_, err = c.RestartPortForwardSession(t.Context(), "gone", 0)
+			var gone *apperror.AppError
+			require.ErrorAs(t, err, &gone)
+			require.Equal(t, apperror.TypeSessionNotFound, gone.Type)
+		})
+	}
 }

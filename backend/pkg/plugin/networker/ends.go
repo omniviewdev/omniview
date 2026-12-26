@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -188,6 +189,12 @@ func (c *controller) withdraw(sessionID string, created int64) string {
 
 func conflict(title, detail string) error {
 	return apperror.New(apperror.TypeResourceConflict, http.StatusConflict, title, detail)
+}
+
+// inHostWords is a refusal of the plugin for the row of a forward: its class, in the host's words. The error of the plugin is not kept behind it, because its sentence would
+// be read there again; its text belongs in the plugin's own log.
+func inHostWords(refusal error) error {
+	return apperror.ForResource(resourcev2.NewError(apperror.ForResource(refusal, "").Code, ""), "")
 }
 
 // RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice,
