@@ -15,6 +15,20 @@ const stampOf = (about: HostConnection): string => `${keyOf(targetOf(about))}\n$
 
 const connected = (readers: readonly HostConnection[]): readonly HostConnection[] => readers.filter((each) => each.state === 'connected');
 
+/** One object said twice: by its ID where both have one, else by where it is. */
+const same = (one: FoundSource, other: FoundSource): boolean => one.type === other.type && (one.id !== undefined && other.id !== undefined ? one.id === other.id : one.where === other.where);
+
+/** `next` with what `before` said of the kinds of object that were not read for `next`: what was not read is not gone. */
+function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer {
+  const read = next.readKinds ?? [];
+  if (before === undefined || read.length === 0) {
+    return next;
+  }
+
+  const unread = before.sources.filter((each) => (each.objectKind ?? '') !== '' && !read.includes(each.objectKind!) && !next.sources.some((one) => same(one, each)));
+  return unread.length === 0 ? next : { ...next, sources: [...next.sources, ...unread] };
+}
+
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
 
 /** A row that was hidden here, and where it stood. */
@@ -56,7 +70,7 @@ function restored(held: Said): Said {
 
     const sources = [...answer.sources];
     for (const { at, row } of gone.toReversed()) {
-      if (!sources.some((each) => each.type === row.type && each.where === row.where)) {
+      if (!sources.some((each) => same(each, row))) {
         sources.splice(at, 0, row);
       }
     }
@@ -101,7 +115,7 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
       try {
         const answer = await patient(DELAYS, async () => client.found(target));
         if (current) {
-          kept.set(({ answers, unread, gone }) => ({ answers: new Map(answers).set(stamp, answer), unread: new Set([...unread].filter((each) => each !== stamp)), gone }));
+          kept.set(({ answers, unread, gone }) => ({ answers: new Map(answers).set(stamp, merged(answers.get(stamp), answer)), unread: new Set([...unread].filter((each) => each !== stamp)), gone }));
         }
       } catch (error) {
         // A plugin that finds nothing of its kind cannot say, ever: nothing is said of it.
@@ -123,17 +137,17 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
 
   /** Hides one, with its own connection, and takes it from what is shown once the host has it. */
   const hide = async (found: Found): Promise<void> => {
-    await client.hideFound(targetOf(found.about), [{ type: found.type, where: found.where }]);
+    await client.hideFound(targetOf(found.about), [{ type: found.type, where: found.where, ...(found.id === undefined ? {} : { id: found.id }) }]);
     const stamp = stampOf(found.about);
     kept.set((held) => {
       const answer = held.answers.get(stamp);
-      const at = answer?.sources.findIndex((each) => each.type === found.type && each.where === found.where) ?? -1;
+      const at = answer?.sources.findIndex((each) => same(each, found)) ?? -1;
       if (answer === undefined || at < 0) {
         return held;
       }
 
       // One that the host would not bring back is on screen again, and still among what is counted and kept.
-      const again = held.gone.get(stamp)?.some(({ row }) => row.type === found.type && row.where === found.where) === true;
+      const again = held.gone.get(stamp)?.some(({ row }) => same(row, found)) === true;
       return {
         ...held,
         answers: new Map(held.answers).set(stamp, { ...answer, hidden: answer.hidden + (again ? 0 : 1), sources: answer.sources.toSpliced(at, 1) }),

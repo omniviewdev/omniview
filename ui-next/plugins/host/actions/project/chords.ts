@@ -6,7 +6,7 @@ import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from 
 import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
 import type { ActionHost } from '../host';
 import { followActive, triggerAction } from '../run';
-import type { ActionItemV1 } from '../types';
+import { isOfferedToPeople, type ActionItemV1 } from '../types';
 
 /**
  * Accepted action chords live in the settings category `keymap`, with the person's choices for host commands (`shell/chords/bindings.ts`). An action keeps the identity P4 gave it: never the target or its
@@ -58,8 +58,7 @@ function actionFor(items: readonly ActionItemV1[], key: ActionIdentity): ActionI
     found = item;
   }
 
-  if (found === undefined || found.disabledReason !== undefined || found.descriptor.hidden === true ||
-      (found.descriptor.effect === 'read' && found.descriptor.confirmation !== undefined)) {
+  if (found === undefined || found.disabledReason !== undefined || !isOfferedToPeople(found.descriptor)) {
     return undefined;
   }
 

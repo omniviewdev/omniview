@@ -106,7 +106,7 @@ func searchCatalogTool() *mcp.Tool {
 			Title: "Search tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
 		InputSchema: object(map[string]any{
-			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out."),
+			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out; at most 16 of -words and keys."),
 			argPlugin:               text("The id of one plugin."),
 			actions.MCPConnectionID: text("The id of one connection."),
 			"kind":                  text("A resource kind."),
@@ -230,20 +230,22 @@ func searchIdentifier(member, value string) bool {
 	return false
 }
 
-// searchPage is the reply to one search of snapshot, within the size of frame. A page that is over it is searched again with
-// half the rows, on the same snapshot, so that the cursor still passes over no hit. projected is false while the relay has
-// published no catalog, which is not to say that there is none.
+// searchPage is the reply to one search of snapshot, within the size of frame. The entries are searched once: a page that
+// is over the size is cut to half the rows of the same ranking, so that the cursor still passes over no hit. projected is
+// false while the relay has published no catalog, which is not to say that there is none.
 func searchPage(
 	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, frame replyFrame,
 ) (*mcp.CallToolResult, error) {
-	for {
-		found, err := toolcatalog.Search(snapshot, access, query)
-		switch {
-		case errors.Is(err, toolcatalog.ErrCatalogChanged):
-			return errorResult("CATALOG_CHANGED: the catalog changed, search again."), err
-		case err != nil:
-			return errorResult(codeInvalidRequest + ": " + err.Error() + "."), err
-		}
+	found, err := toolcatalog.Search(snapshot, access, query)
+	switch {
+	case errors.Is(err, toolcatalog.ErrCatalogChanged):
+		return errorResult("CATALOG_CHANGED: the catalog changed, search again."), err
+	case errors.Is(err, toolcatalog.ErrStopped):
+		return errorResult("CANCELLED: the search was stopped."), err
+	case err != nil:
+		return errorResult(codeInvalidRequest + ": " + err.Error() + "."), err
+	}
+	for limit := query.Limit; ; {
 		reply := searchReply{
 			Total: found.Total, Rows: found.Rows, Cursor: found.Cursor, Complete: found.Complete && projected,
 			SearchAgain: found.Reading || !projected, Overview: found.Overview, Note: "",
@@ -263,10 +265,11 @@ func searchPage(
 			return errorResult(toolFailed), err
 		case size <= frame.size:
 			return result, nil
-		case query.Limit <= 1 || found.Overview != nil:
+		case limit <= 1 || found.Overview != nil:
 			return frame.tooLarge(askSmallerSize), nil
 		}
-		query.Limit /= 2
+		limit /= 2
+		found = found.Shorter(limit)
 	}
 }
 
@@ -305,6 +308,8 @@ func (r *Relay) searchCatalog(ctx context.Context, req *mcp.CallToolRequest) (*m
 		if !ok {
 			return errorResult(searchArgsRefused), errArgumentsRefused
 		}
+		// The read ends with the request, and where the policy or the session moves.
+		query.Done = ctx.Done()
 		if recent := recentOf(session); recent != nil {
 			query.Recent = recent.list()
 		}

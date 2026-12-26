@@ -273,7 +273,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 		// Recheck once queued to the main thread: a revoked document must
 		// not flash onto the screen after the window began to close.
 		if d.canShow() {
-			placeWindow(app, view, d.placement(), d.contentHeight())
+			d.given = placeWindow(app, view, d.placement(), d.contentHeight())
 			// No smaller than it is shown: its facts and its commands stay in view together.
 			view.SetMinSize(windowMinWidth, view.Bounds().Height)
 			view.Show()
@@ -286,7 +286,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 // it over the host window that asked, so it is shown once, at its final size
 // and place. Without an anchor the window stays centered on the screen where it
 // was created, and without a reported height it keeps the default one.
-func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) {
+func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) givenSize {
 	frame := view.Bounds()
 	around := center(frame)
 	if anchor != nil {
@@ -307,22 +307,36 @@ func placeWindow(app *application.App, view *application.WebviewWindow, anchor *
 	case height != frame.Height:
 		view.Center()
 	}
+	return givenSize{width: frame.Width, height: height, before: frame.Height}
+}
+
+// givenSize is the size that the host gave the window, and the height it had before: some platforms still say that one for a moment.
+type givenSize struct{ width, height, before int }
+
+// byHand says that the window has another size than the host gave it, so a person sized it. A scaled screen can round by one.
+func (g givenSize) byHand(frame application.Rect) bool {
+	near := func(a, b int) bool { return a-b <= 1 && b-a <= 1 }
+	return !near(frame.Width, g.width) || !near(frame.Height, g.height) && !near(frame.Height, g.before)
 }
 
 // fitToContent resizes the shown window to the latest height its page asked
 // for, keeping its top edge where the user sees it. A window not shown yet takes
-// the height when it is shown.
+// the height when it is shown, and one that a person sized keeps its size.
 func fitToContent(app *application.App, view *application.WebviewWindow, d *dialog) {
 	content := d.contentHeight()
 	if content == 0 || !view.IsVisible() {
 		return
 	}
 	frame := view.Bounds()
+	if d.given.byHand(frame) {
+		return
+	}
 	top, height := fitted(frame.Y, content, workAreaAt(app, center(frame)))
 	if height == frame.Height && top == frame.Y {
 		return
 	}
 	view.SetSize(frame.Width, height)
+	d.given.height, d.given.before = height, frame.Height
 	// Platforms differ in which edge a resize keeps. The top is the one that stays.
 	view.SetPosition(frame.X, top)
 }

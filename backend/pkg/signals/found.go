@@ -15,10 +15,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// FoundObject names something that was found in a connection, for a person to hide: the kind of source that it looks like and where in the connection it is.
+// FoundObject names something that was found in a connection, for a person to hide: the kind of source that it looks like, where in the connection it is and what
+// its plugin knows it by. What has an ID is hidden by it, so that what is made again under its name is shown; one with none, by its place.
 type FoundObject struct {
 	Type  string `json:"type"`
 	Where string `json:"where"`
+	ID    string `json:"id,omitempty"`
 }
 
 // FoundSource is what was found, as a person may be told it. Inside says that the plugin's address is one that only the inside of a cluster reaches, which is
@@ -28,11 +30,13 @@ type FoundSource struct {
 	Inside bool
 }
 
-// FoundAnswer is what a connection holds that a window may be told. More says that it holds more than are said, and Hidden is how many of them a person hid.
+// FoundAnswer is what a connection holds that a window may be told. More says that it holds more than are said, Hidden is how many of them a person hid and
+// ReadKinds are the kinds of object that were read for it: none says nothing of kinds.
 type FoundAnswer struct {
-	Sources []FoundSource
-	More    bool
-	Hidden  int
+	Sources   []FoundSource
+	More      bool
+	Hidden    int
+	ReadKinds []string
 }
 
 // findDeadline is how long a plugin has to say what it found, which it reads from what it holds already.
@@ -71,7 +75,7 @@ func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key 
 }
 
 func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) (FoundAnswer, error) {
-	none := FoundAnswer{Sources: []FoundSource{}, More: false, Hidden: 0}
+	none := FoundAnswer{Sources: []FoundSource{}, More: false, Hidden: 0, ReadKinds: nil}
 	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
 		return none, denied()
 	}
@@ -99,23 +103,39 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	if !h.policy.Permits(caller, key) {
 		return none, denied()
 	}
-	var hidden map[FoundObject]bool
+	var hidden hiddenSet
 	if h.saved != nil {
 		hidden = h.saved.hiddenOf(key)
 	}
 	cleaned := answer.Cleaned()
 	// In the plugin's order, which gives each type and namespace its turn: the first few that a page shows are then not all of one.
-	out := FoundAnswer{Sources: []FoundSource{}, More: cleaned.More, Hidden: 0}
+	out := FoundAnswer{Sources: []FoundSource{}, More: cleaned.More, Hidden: 0, ReadKinds: cleaned.ReadKinds}
+	// The words of a kind are the plugin's: none that reads as a secret is told, and an answer cannot be told without one.
+	if slices.ContainsFunc(out.ReadKinds, looksSecret) {
+		return none, NewError(ClassFailed)
+	}
 	for _, one := range cleaned.Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
 		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) {
 			continue
 		}
-		if hidden[FoundObject{Type: one.Type, Where: one.Where}] {
+		if looksSecret(one.ID) {
+			one.ID = ""
+		}
+		if hidden.holds(one) {
 			out.Hidden++
 			continue
 		}
-		inside := insideCluster(one.Address)
+		// The cut to what is shown comes after what a person hid is taken out, so that hiding lets the next one in.
+		if len(out.Sources) == signals.MaxFoundSources {
+			out.More = true
+			continue
+		}
+		// A plugin that says nothing of it names what is inside a cluster by its address there.
+		inside := one.Reach == signals.ReachInside || one.Reach == signals.ReachUnknown && insideCluster(one.Address)
+		if inside {
+			one.Address = ""
+		}
 		one.Address = foundAddress(one.Address)
 		out.Sources = append(out.Sources, FoundSource{FoundSource: one, Inside: inside})
 	}
@@ -131,7 +151,7 @@ func (h *Hub) HideFound(_ context.Context, caller invocation.Principal, key acce
 		return NewError(ClassTooLarge)
 	}
 	for _, object := range objects {
-		if object.Type == "" || len(object.Type) > signals.MaxSettingNameBytes || len(object.Where) > signals.MaxFoundWhereBytes {
+		if object.Type == "" || len(object.Type) > signals.MaxSettingNameBytes || len(object.Where) > signals.MaxFoundWhereBytes || len(object.ID) > signals.MaxFoundIDBytes {
 			return NewError(ClassInvalid)
 		}
 	}
@@ -210,13 +230,34 @@ func numeric(label string) bool {
 	return strings.HasPrefix(label, "0x") || strings.Trim(label, "0123456789") == ""
 }
 
-func (s *Saved) hiddenOf(key access.Key) map[FoundObject]bool {
+// hiddenSet is what a person hid of one connection, by what each was hidden by.
+type hiddenSet struct {
+	ids, places, placesWithoutID map[[2]string]bool
+}
+
+// holds reports whether the person hid the source: the object of its ID, or else what stands at its place.
+func (h hiddenSet) holds(one signals.FoundSource) bool {
+	at := [2]string{one.Type, one.Where}
+	if one.ID == "" {
+		return h.places[at]
+	}
+	return h.ids[[2]string{one.Type, one.ID}] || h.placesWithoutID[at]
+}
+
+func (s *Saved) hiddenOf(key access.Key) hiddenSet {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := map[FoundObject]bool{}
+	out := hiddenSet{ids: map[[2]string]bool{}, places: map[[2]string]bool{}, placesWithoutID: map[[2]string]bool{}}
 	for _, one := range s.hidden {
-		if one.Plugin == key.Plugin && one.Connection == key.Connection {
-			out[one.FoundObject] = true
+		if one.Plugin != key.Plugin || one.Connection != key.Connection {
+			continue
+		}
+		at := [2]string{one.Type, one.Where}
+		out.places[at] = true
+		if one.ID == "" {
+			out.placesWithoutID[at] = true
+		} else {
+			out.ids[[2]string{one.Type, one.ID}] = true
 		}
 	}
 	return out
