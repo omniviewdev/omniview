@@ -401,3 +401,44 @@ func TestAStartThatNobodyPressedMakesNoNewLogin(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, starts)
 }
+
+// Nobody has to press for an agent once the login is good again. Its call looks whether it is, and makes no login for that.
+func TestAnAgentGoesOnWhenTheLoginIsGoodAgain(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	now := time.Now()
+	ctrl.health.now = func() time.Time { return now }
+	ctrl.health.after = func(time.Duration, func()) func() { return func() {} }
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+	starts, checks, said := 0, 0, types.ConnectionStatusUnauthorized
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		starts++
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		checks++
+		return types.ConnectionStatus{Status: said, Connection: &types.Connection{ID: id}}, nil
+	}
+	require.NoError(t, startCall(ctrl, "p1", "p1-native")())
+	for range 2 {
+		_, err := ctrl.CheckConnection(testInvocationContext(), "p1", "p1-native")
+		require.NoError(t, err)
+		now = now.Add(healthRetryFirst)
+	}
+	require.NotNil(t, ctrl.LoginRefused("p1", "p1-native"))
+	call := func() string {
+		_, err := ctrl.StartConnection(invocation.ForAgent("session").Context(context.Background()), "p1", "p1-native")
+		return sdkresource.ErrorCode(err)
+	}
+	checks = 0
+	for range 5 {
+		require.Equal(t, "UNAUTHORIZED", call())
+	}
+	require.Equal(t, 1, checks, "an agent that tries again and again asks each time")
+	require.Equal(t, 1, starts)
+
+	said = types.ConnectionStatusConnected
+	now = now.Add(healthRetryLongest)
+	require.Empty(t, call())
+	require.Equal(t, 2, starts)
+	require.Nil(t, ctrl.LoginRefused("p1", "p1-native"), "the windows are not told that it is good again")
+}

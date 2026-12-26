@@ -84,6 +84,8 @@ type healthEntry struct {
 	// shown says that a window's own check found one of them, or another call of a window failed since the last healthy check
 	// (healthShown), so that the window may show it.
 	shown bool
+	// looked is when an agent's call last had a refused login looked at (loginGoodAgain).
+	looked time.Time
 	// suspected says that a source asked for the next check, which is made then whatever the rows say.
 	suspected bool
 	// asked is when the last timer's check began, and due is when the next one is.
@@ -487,6 +489,29 @@ func (c *controller) healthEntryOf(pluginID, connectionID string) *healthEntry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.entries[healthKey{pluginID, connectionID}]
+}
+
+// loginGoodAgain asks a started connection whose login was refused whether its server takes it now. A check can run a login helper, so agents get one
+// in healthRetryLongest, however often they call. A connection that is not started has nothing to ask with.
+func (c *controller) loginGoodAgain(ctx context.Context, pluginID, connectionID string) bool {
+	m := &c.health
+	m.mu.Lock()
+	entry, now := m.entries[healthKey{pluginID, connectionID}], m.clock()
+	if entry == nil || now.Sub(entry.looked) < healthRetryLongest {
+		m.mu.Unlock()
+		return false
+	}
+	entry.looked = now
+	m.mu.Unlock()
+	provider, err := c.getLifecycle(ctx, pluginID)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	defer cancel()
+	status, err := provider.CheckConnection(ctx, connectionID)
+	c.healthObserveCheck(pluginID, connectionID, entry, status, err)
+	return err == nil && status.Status == types.ConnectionStatusConnected
 }
 
 // healthObserveCheck is a check a window asked for, counted as one sample of the entry it was asked of.

@@ -892,7 +892,7 @@ func (c *controller) startConnection(
 	defer finishResource(ctx, &retErr)
 	// An agent does not sign in for a person: each try can run a login program.
 	if request, _ := invocation.FromContext(ctx); request.Principal().Kind() == invocation.KindAgent || request.Principal().Kind() == invocation.KindAutomation {
-		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
 			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
 		}
 	}
