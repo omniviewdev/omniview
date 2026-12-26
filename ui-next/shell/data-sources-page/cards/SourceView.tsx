@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
+import { addressOf, addressProblem, fieldsOf, atTheAddress, givesOf, hostOf, nameOf, plainSwitch, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { GivesStrip } from '../parts/GivesStrip';
@@ -82,7 +82,11 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
     }
   });
   const refusal = refusedFields(form, edit?.tried?.result ?? precheck);
-  const wrong = unfit ?? refusedFields(form, precheck).values().next().value;
+  const unmet = refusedFields(form, precheck);
+  const wrong = unfit ?? unmet.values().next().value;
+  // As in the form of a new source: the switch for a plain address of this computer stands at it, and nothing is red while the address is typed.
+  const offered = edit === undefined || edited === undefined ? undefined : plainSwitch(addressOf(form, edited), fieldsOf(form, type), unmet, edit.values);
+  const said = (edit?.left === true || edit?.tried !== undefined) && (offered === undefined || edit.values.get(offered.name) === 'true');
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
@@ -206,10 +210,15 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
                     store.edit(source.key, { ...edit, name: value, tried: undefined });
                   }} />
                 </Field>
-                {fieldsOf(form, type).map((field) => {
+                {atTheAddress(fieldsOf(form, type), offered).map((field) => {
                   const value = edit.values.get(field.name) ?? '';
                   return (
-                    <TypeField key={field.name} field={field} value={value} error={(field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name)} onChange={(next) => {
+                    <TypeField key={field.name} field={field} value={value} error={said ? (field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name) : undefined} onBlur={field.type !== 'url' ? undefined : () => {
+                      const now = store.getSnapshot().edits.get(source.key);
+                      if (now !== undefined) {
+                        store.edit(source.key, { ...now, left: true });
+                      }
+                    }} onChange={(next) => {
                       store.edit(source.key, { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined });
                     }} />
                   );

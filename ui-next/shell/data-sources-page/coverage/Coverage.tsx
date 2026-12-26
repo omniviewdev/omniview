@@ -125,6 +125,7 @@ function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, on
           {others.length === 0 ? null : (
             <Stack gap={8}>
               <Text as="h3" variant="title">Your sources</Text>
+              <Text as="p" variant="caption" tone="muted">{`Using one tells its plugin the names, kinds and scopes of what is in ${nameOf(row.name)}, and has it run the queries of its charts.`}</Text>
               {others.map((source) => {
                 const name = nameOf(source.datasource.name);
                 return (

@@ -143,8 +143,9 @@ describe('the Workbench', () => {
     expect(part('Test').textContent).toBe('TestPassedChange');
     await click('Save source');
     expect(client.setUp).toHaveBeenCalledTimes(1);
-    expect(current()).toBe('Metrics serverTest passed');
-    expect(document.activeElement?.textContent).toBe('Metrics serverTest passed');
+    // The only connection there is was ticked, so the source that was made says who reads it.
+    expect(current()).toBe('Metrics serverEast');
+    expect(document.activeElement?.textContent).toBe('Metrics serverEast');
   });
 
   it('marks changes that are not saved in both layouts, and keeps them while another source is looked at', async () => {

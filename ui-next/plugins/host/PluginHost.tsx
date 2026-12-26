@@ -164,6 +164,7 @@ import type { UnreadSetups } from './unreadSetupNotice';
 import type { PageSharingClient } from './context/PageSharing';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
+import { watchSourceChanges, type SourceChanges } from './sourceChangedNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 import { createResourceShells } from './resourceShells';
 import { resolveIdentifier } from './graphIdentifierSource';
@@ -321,6 +322,8 @@ export type PluginHostProps = {
   readonly updates?: UpdateClient | undefined;
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
   readonly crashNotices?: CrashNoticeHost | undefined;
+  /** The data sources that this window saved, as the host says them. */
+  readonly sourceChanges?: SourceChanges | undefined;
   /** The built-ins with a setup that is not read, each answered one time (`unreadSetupNotice.ts`). Absent: the window says nothing of them. */
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
@@ -2633,7 +2636,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2817,6 +2820,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
   useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
+  useEffect(() => (sourceChanges === undefined ? undefined : watchSourceChanges(sourceChanges, host.notices.store)), [sourceChanges, host]);
   useEffect(() => {
     // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {

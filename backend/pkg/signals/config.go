@@ -3,6 +3,7 @@ package signals
 import (
 	"context"
 	"errors"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -27,6 +28,19 @@ type ConfigCall struct {
 	Current func() error
 	// Names are the names of a connection and its plugin, which a preview of another plugin's subject needs.
 	Names ConnectionNames
+	// Front says that the call is the press of a button of the host's own form, which the person is at: what sends no sign-in anywhere new is then not asked
+	// about again. Whoever sets it has held the call to the window's focus and to the rails of an unasked change.
+	Front bool
+	// Changed, where set, is told once a datasource was added or sends to another address than it did.
+	Changed func(SourceChange)
+}
+
+// SourceChange is a datasource that was added, or one that sends to another address than it did, as a person is told it: its name, and the hosts of where it sends,
+// which hold no path, query or user.
+type SourceChange struct {
+	Added   bool   `json:"added"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
 }
 
 // configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
@@ -60,6 +74,8 @@ type configTarget struct {
 	settings signals.Configurer
 	// cross is set for a preview of a subject of another plugin, whose connection the operation holds too.
 	cross *crossPreview
+	// front has the meaning of [ConfigCall.Front].
+	front bool
 }
 
 // Configure does one operation on the datasource settings of a connection, for a window that the rules let read it. Every other caller is refused before a provider is
@@ -137,7 +153,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	target.cross = cross
+	target.cross, target.front = cross, call.Front
 	h.settle(target)
 	// What a set-up left and its plugin could not remove is no datasource.
 	if h.unfinished(key.Plugin, namedDatasource(request)) {
@@ -146,12 +162,16 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if request.Save != nil && h.refusal(key.Plugin, *request.Save) != nil {
 		return none, NewError(ClassInvalid)
 	}
+	var question ConfigQuestion
 	if asked {
-		if err = h.askFirst(target, request, fresh, call.Names); err != nil {
+		if question, err = h.askFirst(target, request, fresh, call.Names); err != nil {
 			return none, err
 		}
 	}
 	response, err := h.send(target, request)
+	if err == nil && request.Save != nil && call.Changed != nil {
+		tellChanged(call.Changed, fresh, response.Saved.Name, &question)
+	}
 	if err == nil && request.Test != nil {
 		response.Test, err = h.vettedByHub(target, *request.Test, response.Test)
 	}
@@ -227,11 +247,37 @@ func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *config
 	}
 }
 
-// askFirst puts an operation that is not a read to a person.
-func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool, names ConnectionNames) error {
+// tellChanged tells of a save that added a datasource, or that sends to other hosts than the datasource did.
+func tellChanged(tell func(SourceChange), added bool, name string, question *ConfigQuestion) {
+	now := addressesOf(question.Settings)
+	if !added && (question.Replaces == nil || slices.Equal(now, addressesOf(question.Replaces.Settings))) {
+		return
+	}
+	tell(SourceChange{Added: added, Name: name, Address: hostsOf(now)})
+}
+
+// hostsOf says the origins as a person reads where something goes: the host, and the port where it is not the scheme's own.
+func hostsOf(origins []string) string {
+	hosts := make([]string, 0, len(origins))
+	for _, origin := range origins {
+		at, err := url.Parse(origin)
+		if err != nil {
+			continue
+		}
+		host := at.Host
+		if port := at.Port(); port == "443" && at.Scheme == "https" || port == "80" && at.Scheme == "http" {
+			host = strings.TrimSuffix(host, ":"+port)
+		}
+		hosts = append(hosts, host)
+	}
+	return strings.Join(hosts, ", ")
+}
+
+// askFirst puts an operation that is not a read to a person, and answers what it asked about.
+func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool, names ConnectionNames) (ConfigQuestion, error) {
 	question, err := h.question(target, request, fresh)
 	if err != nil {
-		return err
+		return question, err
 	}
 	if request.Delete != nil {
 		question.Stops = h.readersOf(target.op.key, request.Delete.ID, names)
@@ -244,7 +290,7 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 			return d.Kind == DetailSubject && d.Name == "provider" && d.Value.Text == about.Plugin
 		})
 	}
-	return h.confirm(target, question)
+	return question, h.confirm(target, question, target.front && h.formSays(target, request, &question))
 }
 
 // readersOf are the connections that read a datasource of a provider's connection: those bound to it, and those bound to every datasource of that connection. One that the
@@ -322,7 +368,7 @@ func (h *Hub) configGone(op *configOp) error {
 }
 
 func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current func() error) (configTarget, error) {
-	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil}
+	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil, front: false}
 	provider, found := h.providers.Provider(op.key.Plugin)
 	if !found || provider == nil {
 		return target, NewError(ClassUnavailable)
@@ -362,11 +408,15 @@ func GaveUp(ctx context.Context) bool {
 	return ctx.Err() != nil
 }
 
-// confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
-// the question stood.
-func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
+// confirm puts the question to a person, unless their press on the host's own form said it, and then asks again everything that let it be put: a yes does nothing for a caller,
+// a connection or a plugin that changed while the question stood. A host that could ask nobody does nothing that is asked about, whatever said it.
+func (h *Hub) confirm(target configTarget, question ConfigQuestion, said bool) error {
 	verdict := ErrNotConfirmed
-	if h.approver != nil {
+	switch {
+	case h.approver == nil:
+	case said:
+		verdict = nil
+	default:
 		// A question is taken down with the window that asked.
 		ctx, cancel := context.WithCancel(context.WithValue(target.op.ctx, gaveUpKey{}, target.op.gaveUp))
 		defer cancel()
