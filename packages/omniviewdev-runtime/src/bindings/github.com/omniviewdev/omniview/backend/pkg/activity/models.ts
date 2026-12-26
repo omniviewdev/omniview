@@ -160,6 +160,11 @@ export class Record {
      * Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
      */
     "declined"?: boolean;
+
+    /**
+     * Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
+     */
+    "unfollowed"?: boolean;
     "run"?: RunSummary | null;
 
     /**

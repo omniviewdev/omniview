@@ -198,6 +198,19 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 	return slices.Equal(*a.Values, *b.Values)
 }
 
+// StopLeavesWork says that what a task started goes on when the task is stopped, for as long as this host has its record.
+func (s *Service) StopLeavesWork(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.state.Records[id]; !ok {
+		return
+	}
+	if s.leaves == nil {
+		s.leaves = make(map[string]bool)
+	}
+	s.leaves[id] = true
+}
+
 // RegisterUserActionStop binds a negotiated stop to the initiating window after
 // the native stream commits and before its readiness is published. The grant
 // and its request state are projected from memory, never from durable history.

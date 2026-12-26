@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -113,13 +114,41 @@ func TestAStopOfARunThatCanOnlyBeLeftEndsItsFollowing(t *testing.T) {
 		require.NoError(t, result.err)
 		running := f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.State == "running" })
 		require.Equal(t, "available", running.Task.Cancellation)
+		require.EqualValues(t, sdkaction.CancellationDetach, running.Task.CancelEffect)
 		_, err := f.frontend.RequestCancellation(f.owner, running.ID)
 		require.NoError(t, err)
 		ended := f.awaitChange(t, func(record hostactivity.Record) bool { return record.FinishedAt != "" })
 		require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State)
+		require.True(t, ended.Unfollowed)
+		require.Equal(t, "What it started goes on.", ended.Presentation.Message)
 		receiveConsentTest(t, dispatch.ctx.Done())
 		require.Empty(t, f.stopped)
 	}
+}
+
+func TestAStopOfABatchSaysThatWhatHasBegunGoesOn(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityRunning, "")
+	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+	owner, _ := commandWindow(t, windows, 1)
+	frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+	batch := receiveConsentTest(t, f.start(owner)).record
+	f.awaitState(t, func(record hostactivity.Record) bool {
+		return record.ParentID == batch.ID && record.Task.State == "running"
+	})
+	asked, err := frontend.RequestCancellation(owner, batch.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, sdkaction.CancellationDetach, asked.Task.CancelEffect)
+	parent := f.terminal(t, batch)
+	require.Contains(t, parent.Presentation.Message, "Stopped by you.")
+	unfollowed := 0
+	for _, record := range f.activity.Snapshot().Records {
+		if record.Unfollowed {
+			unfollowed++
+		}
+	}
+	require.Equal(t, 1, unfollowed, "the one under way, and neither the batch nor the one that was not sent")
 }
 
 func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {

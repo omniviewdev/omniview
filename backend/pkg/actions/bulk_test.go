@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -837,7 +838,7 @@ func TestABatchGoesOnWithoutAStalledMember(t *testing.T) {
 			parent := f.terminal(t, result.record)
 			require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State)
 			require.Contains(t, parent.Presentation.Message, "2 succeeded")
-			require.Contains(t, parent.Presentation.Message, "1 stalled")
+			require.Contains(t, parent.Presentation.Message, "1 still running when the batch ended")
 			states := f.childStates(parent.ID)
 			require.Contains(t, []string{"starting", "running"}, states["deployment-0"], "its progress is committed a moment later")
 			require.Equal(t, []string{"succeeded", "succeeded"}, []string{states["deployment-1"], states["deployment-2"]})
@@ -857,6 +858,78 @@ func TestABatchGoesOnWithoutAStalledMember(t *testing.T) {
 			})
 		})
 	}
+}
+
+// followsUntilLeft is a provider whose members say how they stand, and end when they are left.
+func followsUntilLeft(sent *atomic.Int32, state resourcev2.ActivityState, reason string) func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error {
+	return func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		sent.Add(1)
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		out <- actionStreamEvent{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Restart", Run: &resourcev2.ActivityRun{
+			Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: state, Reason: reason}},
+		}}}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+func detachedBulkFixture(t *testing.T, count int) bulkTestFixture {
+	t.Helper()
+	f := newBulkTestFixture(t, count, true, nil)
+	for i := range f.input.Requests {
+		f.input.Requests[i].ExpectedDescriptor.Cancellation = sdkaction.CancellationDetach
+	}
+	f.catalog.list[0].Cancellation = sdkaction.CancellationDetach
+	f.approve()
+	return f
+}
+
+// However many members stall, the rest of the batch is sent.
+func TestStalledMembersTakeNoPlaceOfTheirWindow(t *testing.T) {
+	f := detachedBulkFixture(t, maxBulkTargets)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, maxBulkTargets, sent.Load())
+	require.Contains(t, parent.Presentation.Message, "0 failed")
+}
+
+// A paused member stands still until somebody resumes it.
+func TestABatchGoesOnWithoutAPausedMember(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityWaiting, "Paused")
+	f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, 2, sent.Load())
+}
+
+// A member that says nothing of how it stands holds the batch for memberWait, but only where a stop would leave its work going anyway.
+func TestABatchWaitsOnlySoLongForWorkThatGoesOnByItself(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	waited := make(chan time.Duration, 2)
+	f.hub.Runs().SetTimerFactory(func(d time.Duration, fn func()) *time.Timer {
+		waited <- d
+		return time.AfterFunc(0, fn)
+	})
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityRunning, "")
+	f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, 2, sent.Load())
+	require.Equal(t, 5*time.Minute, <-waited)
+}
+
+func TestMembersThatOutliveTheirBatchAreBounded(t *testing.T) {
+	runs := newRuns(nil)
+	for i := range outlivedQuota + 1 {
+		runs.entries[strconv.Itoa(i)] = &actionHandle{}
+	}
+	for i := range outlivedQuota {
+		require.True(t, runs.letGo(strconv.Itoa(i)))
+	}
+	require.False(t, runs.letGo(strconv.Itoa(outlivedQuota)), "its batch waits for it")
+	delete(runs.entries, "0")
+	require.True(t, runs.letGo(strconv.Itoa(outlivedQuota)))
+	require.False(t, runs.letGo("0"), "it has ended")
 }
 
 func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {

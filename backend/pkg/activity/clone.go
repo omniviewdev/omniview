@@ -85,6 +85,8 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			strings.HasPrefix(stored.Owner, "native:"),
 		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
 			stored.Actor != nil && stored.Actor.Kind == actorYou,
+		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
+			strings.HasPrefix(stored.Owner, "native:"),
 		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
 		AnsweredAt: s.answered[stored.Record.ID],
 	}
@@ -111,6 +113,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
 			} else if meta.BatchSize != 0 && !offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+			}
+			if s.leaves[out.ID] && out.Task.CancelEffect == cancelEffectStop {
+				out.Task.CancelEffect = cancelEffectDetach
 			}
 		}
 	}

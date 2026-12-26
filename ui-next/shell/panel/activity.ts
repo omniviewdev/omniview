@@ -56,6 +56,8 @@ export type ActivityRecordLike = {
   readonly unanswered?: boolean | undefined;
   /** The run never began: the person who started it said no to its question. */
   readonly declined?: boolean | undefined;
+  /** A person stopped following it, and its work goes on. */
+  readonly unfollowed?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
   /** RFC 3339: when that question was answered. The work began then. */
@@ -74,6 +76,8 @@ export type ActivityRecordLike = {
     readonly state: TaskState;
     /** The host's offer for this window, not a grant inferred from the actor or task state. */
     readonly cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged';
+    /** `detach`: a stop ends only the following of the work. */
+    readonly cancelEffect?: 'stop' | 'detach' | undefined;
     readonly unknownReason?: string | undefined;
   } | undefined;
   readonly alert?: { readonly key: string; readonly state: 'firing' | 'resolved' | 'unknown'; readonly occurrences: number } | undefined;

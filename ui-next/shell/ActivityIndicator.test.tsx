@@ -97,6 +97,20 @@ describe('Stop', () => {
     expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
   });
 
+  it('says what goes on where only the following ends', async () => {
+    const user = userEvent.setup();
+    const leaves = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
+    mount([record('web', 'running', { task: leaves }), record('all', 'running', { task: leaves, batchSize: 2 })]);
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    const single = within(screen.getByRole('dialog', { name: 'Stop following Restart web?' }));
+    expect(single.getByText('What it started goes on.')).toBeInTheDocument();
+    await user.click(single.getByRole('button', { name: 'Cancel' }));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
+    expect(within(screen.getByRole('dialog', { name: 'Stop Restart all?' })).getByText('What has begun goes on.')).toBeInTheDocument();
+  });
+
   it('leaves the question to the host where that asks in a window of its own, and says so until it is answered', async () => {
     const user = userEvent.setup();
     const answer = Promise.withResolvers<unknown>();

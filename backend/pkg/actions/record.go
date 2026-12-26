@@ -243,6 +243,9 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		return nil, nil, err
 	}
 	r.service.StartedIn(started.ID, caller.Principal())
+	if d := requests[0].ExpectedDescriptor; d != nil && d.Cancellation == sdkaction.CancellationDetach {
+		r.service.StopLeavesWork(started.ID)
+	}
 	var evidence RunStart
 	if r.history != nil {
 		// The batch gate admitted one descriptor and parameter set for all

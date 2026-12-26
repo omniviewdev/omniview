@@ -41,6 +41,10 @@ export type Operation = {
   readonly ofAction?: boolean;
   /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
   readonly note?: string;
+  /** A person stopped following it, and its work goes on. */
+  readonly unfollowed?: boolean;
+  /** A stop ends only the following of its work, which goes on. */
+  readonly leavesWork?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */

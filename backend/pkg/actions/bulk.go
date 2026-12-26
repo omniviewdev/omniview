@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -22,6 +23,7 @@ import (
 const (
 	maxBulkTargets        = 50
 	batchTerminalSequence = 2
+	memberWait            = 5 * time.Minute
 	actionForbiddenCode   = "FORBIDDEN"
 	actionDeclinedCode    = apperror.CodeDeclined
 	actionCancelledCode   = "CANCELLED"
@@ -455,7 +457,7 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		}
 		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
 		if snapshot.Event.Type == sdkaction.EventProgress {
-			tally.stalled++
+			tally.goesOn++
 			continue
 		}
 		outcome := snapshotOutcome(snapshot)
@@ -555,7 +557,7 @@ func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming 
 
 func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recording Recording, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool, error) {
 	settled := make(chan struct{})
-	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled, stalled: make(chan struct{})}
+	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled, held: make(chan struct{})}
 	ctx := action.Context
 	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, streamPrivate, batch)
 	if err != nil {
@@ -572,24 +574,50 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 		}
 	})
 	defer stopCancel()
-	var snapshot ActionSnapshot
-	select {
-	case snapshot = <-terminal:
-	case <-batch.stalled:
-		select {
-		case snapshot = <-terminal:
-		default:
-			// The batch goes on without it, and it can be stopped on its own.
-			request, _ := invocation.FromContext(ctx)
-			h.registerTrackedStreamStop(ctx, request, recording, id)
-			return ActionSnapshot{
-				Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Data: nil, Error: nil, Activity: nil, Run: nil},
-				Terminal: false, ResultUnavailable: false,
-			}, true, nil
-		}
+	leaves := action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationDetach
+	if h.awaitMember(id, batch.held, settled, leaves) {
+		request, _ := invocation.FromContext(ctx)
+		h.registerTrackedStreamStop(ctx, request, recording, id, leaves)
+		return ActionSnapshot{
+			Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Data: nil, Error: nil, Activity: nil, Run: nil},
+			Terminal: false, ResultUnavailable: false,
+		}, true, nil
 	}
-	<-settled // Allow the next reservation only after the private handle is gone.
-	return snapshot, proof.dispatched(), nil
+	// The private handle is gone, which the next reservation needs.
+	return <-terminal, proof.dispatched(), nil
+}
+
+// awaitMember waits for the end of a member, and says true when the batch goes on without it instead: it stalled or is paused, or it only follows work
+// that goes on by itself and took memberWait. While too many go on without their batch it waits.
+func (h *Hub) awaitMember(id string, held, ended <-chan struct{}, leaves bool) bool {
+	again := make(chan struct{}, 1)
+	var timer actionTimer
+	ask := func() {
+		timer = h.runs.after(memberWait, func() {
+			select {
+			case again <- struct{}{}:
+			default:
+			}
+		})
+	}
+	defer func() { stopActionTimer(&timer) }()
+	if leaves {
+		ask()
+	}
+	for {
+		select {
+		case <-ended:
+			return false
+		case <-held:
+			held = nil
+			stopActionTimer(&timer)
+		case <-again:
+		}
+		if h.runs.letGo(id) {
+			return true
+		}
+		ask()
+	}
 }
 
 func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording Recording, request invocation.Request, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool) {
@@ -666,7 +694,7 @@ type batchTally struct {
 	cancelled int
 	unknown   int
 	skipped   int
-	stalled   int // They go on without the batch.
+	goesOn    int // Without the batch.
 	// reason is why the first of them that failed did, where the run's record says it.
 	reason string
 }
@@ -689,12 +717,12 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	stalled := ""
-	if t.stalled > 0 {
-		stalled = fmt.Sprintf(", %d stalled", t.stalled)
+	goesOn := ""
+	if t.goesOn > 0 {
+		goesOn = fmt.Sprintf(" %d still running when the batch ended.", t.goesOn)
 	}
-	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped%s.",
-		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, stalled)
+	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.%s",
+		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, goesOn)
 	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
 		message = t.reason + " " + message
@@ -708,9 +736,9 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
 	switch {
-	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.stalled == 0:
+	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.goesOn == 0:
 		event = sdkaction.EventUnknown
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.stalled > 0 && t.cancelled+t.skipped > 0:
+	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventError
 	case t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
@@ -735,7 +763,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), stalled: 0, reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

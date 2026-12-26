@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActivityFeed, HOST_SOURCE, type ActivityFeed, type ActivityRecordLike, type ActivitySeverity, type TaskState } from '../activity';
 import { createOperations } from './model';
 import { copy, names, other, T0, task, units, type Cancellation, stamp } from './testing';
+import { faceOf } from '../../activity/model';
 import type { CancelFailure, Operation, OperationRetry, OperationsSnapshot } from './types';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114): the feed's task records as rows that hold every decision a table needs (the order, the words a producer gave, what Cancel may say, what is unread), and a
@@ -283,6 +284,23 @@ describe('bulk operations', () => {
     push([ended, done, { ...stalled, finishedAt: stamp(90), task: { state: 'failed', cancellation: 'unsupported' } }]);
     expect(row('batch').batch).not.toHaveProperty('stalled');
     expect(row('b').batch).toMatchObject({ outlived: true });
+  });
+});
+
+describe('a run that can only be left', () => {
+  it('says what a stop leaves, and that nobody follows it once it was left', () => {
+    const { push, row } = setup();
+    const run = { ...task('a'), task: { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const } };
+    push([run, task('b', { cancellation: 'available' })]);
+    expect([row('a').leavesWork, row('b').leavesWork]).toEqual([true, undefined]);
+    push([{ ...run, finishedAt: stamp(9), unfollowed: true, task: { ...run.task, state: 'cancelled' } }, task('b')]);
+    expect(faceOf(row('a')).word).toBe('No longer followed');
+  });
+
+  it('is counted by its batch while it runs after it', () => {
+    const { push, row } = setup();
+    push([{ ...task('batch', { state: 'succeeded' }), finishedAt: stamp(9), batchSize: 1 }, { ...task('a'), parentId: 'batch', batchChild: true }]);
+    expect(faceOf(row('batch')).word).toBe('1 running');
   });
 });
 

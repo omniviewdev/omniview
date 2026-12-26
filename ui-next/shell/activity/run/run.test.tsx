@@ -68,6 +68,7 @@ describe('the status bar', () => {
     expect(said(by('a', { revision: 1, blocked: true }), by('b', { revision: 1, blocked: true }))).toEqual(['2 need a look']);
     expect(said(by('a', { revision: 1, blocked: true, stalled: true }))).toEqual(['Update north stalled']);
     expect(said(by('a', { revision: 1, blocked: true })), 'it waits for something that has a name').toEqual(['Update north blocked']);
+    expect(said(by('a', { revision: 1, stalled: true }), by('b', { revision: 1, stalled: true }))).toEqual(['2 stalled']);
     expect(said(by('a', { revision: 1, failed: 2 }), by('b', { revision: 1, blocked: true })), 'one fails, the other waits').toEqual(['2 need a look']);
   });
 });

@@ -104,7 +104,7 @@ type bulkStreamAdmission struct {
 	recording Recording
 	proof     *bulkChildProof
 	settled   chan struct{}
-	stalled   chan struct{} // Closed when the member stalls, once.
+	held      chan struct{} // Closed when the member stalls or is paused, once.
 }
 
 //nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
@@ -155,11 +155,11 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	producerCtx, cancelCause := context.WithCancelCause(producerBase)
 	nativeStop := configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, publication != streamPublic)
 	if batch != nil {
-		record, stall := reservation.record, sync.OnceFunc(func() { close(batch.stalled) })
+		record, hold := reservation.record, sync.OnceFunc(func() { close(batch.held) })
 		reservation.record = func(snapshot ActionSnapshot) {
 			record(snapshot)
-			if hostactivity.Stalled(snapshot.Event.Run) {
-				stall()
+			if hostactivity.Held(snapshot.Event.Run) {
+				hold()
 			}
 		}
 	}
@@ -219,7 +219,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}
 	transferred = true
 	if publication == streamTracked && (nativeStop || reservation.detachOnly) {
-		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, handle.id)
+		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, handle.id, reservation.detachOnly)
 	}
 	go func() {
 		if batch != nil {
@@ -248,6 +248,11 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	if recording != nil {
 		reservation.record = func(snapshot ActionSnapshot) { recordActionSnapshot(recording, snapshot) }
 		reservation.affected, _ = recording.(actionAffectedObserver)
+		reservation.leave = func() *resourcev2.ActivityPresentation {
+			said := recording.Current().Presentation
+			said.Message = hostactivity.WorkGoesOn
+			return &said
+		}
 	}
 	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
 	if ok && action.ActionCancellation && action.Request.OperationID != "" && mode == sdkaction.CancellationStop {
@@ -265,7 +270,7 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	return false
 }
 
-func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, handleID string) {
+func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, handleID string, leavesWork bool) {
 	r, ok := recording.(*nativeRecording)
 	if !ok {
 		return
@@ -273,6 +278,9 @@ func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.R
 	principal := caller.Principal()
 	if principal.Kind() != invocation.KindWindow || !caller.OwnedBy(ctx) || principal.WindowLifetime().Done() == nil {
 		return
+	}
+	if leavesWork {
+		r.service.StopLeavesWork(r.id)
 	}
 	if err := r.service.RegisterUserActionStop(r.owner, r.id, caller, func() error {
 		return h.runs.requestCancellation(handleID)
