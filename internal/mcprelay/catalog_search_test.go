@@ -185,6 +185,79 @@ func TestASearchRefusesHostileArgumentsWithAFixedSentence(t *testing.T) {
 	assert.False(t, decodeArguments(json.RawMessage(`{"query":"a","query":"b"}`), &args), "a member twice")
 }
 
+// A member is read by its own name alone, at every level: a name in another case would be a second way to say it, and the
+// one that the schema of the tool did not check.
+func TestArgumentsAreReadByTheirExactNames(t *testing.T) {
+	type call struct {
+		ID        string          `json:"id"`
+		Arguments json.RawMessage `json:"arguments"`
+		Refs      []struct {
+			Name string `json:"name"`
+		} `json:"refs"`
+		Context *struct {
+			Type string `json:"resource_type"`
+		} `json:"context"`
+	}
+	for name, raw := range map[string]string{
+		"a second name in another case":  `{"id":"a","ID":"b"}`,
+		"a name in another case alone":   `{"Id":"a"}`,
+		"a name that folds to another":   "{\"ref\u017f\":[]}",
+		"inside an object":               `{"context":{"resource_type":"a","Resource_Type":"b"}}`,
+		"inside an object of a list":     `{"refs":[{"name":"a"},{"Name":"b"}]}`,
+		"an unknown member of an object": `{"context":{"other":1}}`,
+	} {
+		var out call
+		assert.False(t, decodeArguments(json.RawMessage(raw), &out), name)
+	}
+	var out call
+	require.True(t, decodeArguments(json.RawMessage(`{"id":"a","arguments":{"ID":1,"id":2},"refs":[{"name":"b"}],"context":null}`), &out),
+		"what is passed on as it is has names of its own")
+	assert.JSONEq(t, `{"ID":1,"id":2}`, string(out.Arguments))
+	var search searchArguments
+	assert.False(t, decodeArguments(json.RawMessage(`{"query":"get","QUERY":"delete"}`), &search))
+	assert.False(t, decodeArguments(json.RawMessage(`{"context":{"Resource_type":"x"}}`), &search))
+}
+
+// Another agent's use of an entry orders nothing of this one's: its pages do not end.
+func TestWhatOneSessionUsedDoesNotOrderAnothersSearch(t *testing.T) {
+	h := catalogHarness(t, 4)
+	h.relay.mu.Lock()
+	h.relay.listing.AddTool(&mcp.Tool{Name: "used", InputSchema: map[string]any{"type": "object"}},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			agent, err := h.relay.authority.Session(ctx, req.Session)
+			if err != nil {
+				return errorResult("no session"), nil //nolint:nilerr // The reply says it.
+			}
+			var args struct {
+				ID string `json:"id"`
+			}
+			if !decodeArguments(req.Params.Arguments, &args) {
+				return errorResult("no id"), nil
+			}
+			recentOf(agent).use(args.ID)
+			return new(mcp.CallToolResult), nil
+		})
+	h.relay.mu.Unlock()
+	use := func(session *mcp.ClientSession, id string) {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "used", Arguments: map[string]any{"id": id}})
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+	}
+	mine, other := h.connect(t, nil), h.connect(t, nil)
+	args := map[string]any{"query": "check", "limit": 2}
+	first, _, _ := search(t, mine, args)
+	require.NotEmpty(t, first.Cursor)
+	whole, _, _ := search(t, mine, map[string]any{"query": "check", "limit": 20})
+	last := whole.Rows[len(whole.Rows)-1].ID
+
+	use(other, last)
+	args["cursor"] = first.Cursor
+	next, _, _ := search(t, mine, args)
+	assert.Equal(t, whole.ids()[2:4], next.ids())
+	of, _, _ := search(t, other, map[string]any{"query": "check", "limit": 1})
+	assert.Equal(t, []string{last}, of.ids(), "the session that used it has it first")
+}
+
 func TestASearchPagesEveryHitUnderTheSmallestReplySize(t *testing.T) {
 	h := catalogHarness(t, 40)
 	publishPolicy(h.relay, func(c *Config) { c.Response.Bytes = agentout.MinPersonBytes })
@@ -377,18 +450,15 @@ func TestTheContextOfASearchOnlyReorders(t *testing.T) {
 	assert.Equal(t, before.Total, after.Total)
 }
 
-func TestTheRecentEntriesAreFewNewestFirstAndOfOneCredential(t *testing.T) {
+func TestTheRecentEntriesAreFewAndNewestFirst(t *testing.T) {
 	var recent recentEntries
 	for i := range 40 {
-		recent.use("one", fmt.Sprint("e", i))
+		recent.use(fmt.Sprint("e", i))
 	}
-	recent.use("one", "e20")
-	got := recent.list("one")
+	recent.use("e20")
+	got := recent.list()
 	require.Len(t, got, maxRecentEntries)
 	assert.Equal(t, []string{"e20", "e39", "e38"}, got[:3])
 	assert.Equal(t, 1, strings.Count(strings.Join(got, ",")+",", "e20,"))
-	assert.Empty(t, recent.list("two"), "a credential that was retired orders nothing")
-	recent.use("two", "x")
-	assert.Equal(t, []string{"x"}, recent.list("two"))
-	assert.Empty(t, recent.list("one"))
+	assert.Nil(t, recentOf(context.Background()), "a context of no session keeps nothing")
 }

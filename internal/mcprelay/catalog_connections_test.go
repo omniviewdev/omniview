@@ -46,8 +46,8 @@ func connectionsOf(t *testing.T, session *mcp.ClientSession, args map[string]any
 	return out, data
 }
 
-// listedOfPlugin are the rows of the plugin's own list_connections, as "owner/id name".
-func listedOfPlugin(t *testing.T, session *mcp.ClientSession, plugin string) []string {
+// listings are the rows of the plugin's own list_connections.
+func listings(t *testing.T, session *mcp.ClientSession, plugin string) []connectionListing {
 	t.Helper()
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: plugin + "_" + listConnectionsTool, Arguments: map[string]any{}})
 	require.NoError(t, err)
@@ -58,9 +58,31 @@ func listedOfPlugin(t *testing.T, session *mcp.ClientSession, plugin string) []s
 		Connections []connectionListing `json:"connections"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &out))
+	return out.Connections
+}
+
+// listedOfPlugin are the rows of the plugin's own list_connections, as "owner/id name".
+func listedOfPlugin(t *testing.T, session *mcp.ClientSession, plugin string) []string {
+	t.Helper()
 	var rows []string
-	for _, listing := range out.Connections {
+	for _, listing := range listings(t, session, plugin) {
 		rows = append(rows, listing.Owner+"/"+listing.ID+" "+listing.Name)
+	}
+	return rows
+}
+
+// usableOfPlugin are those of them with a tool on the connection that does something there: an action, or a grouped tool
+// beside the discover tool that it needs.
+func usableOfPlugin(t *testing.T, session *mcp.ClientSession, plugin string) []string {
+	t.Helper()
+	discover := plugin + "_resource_discover"
+	var rows []string
+	for _, listing := range listings(t, session, plugin) {
+		if slices.ContainsFunc(listing.EnabledTools, func(tool string) bool {
+			return !strings.HasPrefix(tool, plugin+"_resource_") || tool != discover && slices.Contains(listing.EnabledTools, discover)
+		}) {
+			rows = append(rows, listing.Owner+"/"+listing.ID+" "+listing.Name)
+		}
 	}
 	return rows
 }
@@ -288,4 +310,83 @@ func TestAPluginWhoseListIsOffIsAnsweredAsOneThatIsNotThere(t *testing.T) {
 	_, off := connectionsOf(t, session, map[string]any{"plugin": "kubernetes"})
 	_, unknown := connectionsOf(t, session, map[string]any{"plugin": "no-such-plugin"})
 	assert.Equal(t, unknown, off)
+}
+
+// Never means never: a connection on which no tool is on is no row, however the person said it.
+func TestAConnectionThatIsSetToNeverIsNoRow(t *testing.T) {
+	off := map[string]ToolOverride{}
+	for _, name := range []string{
+		"resource_discover", "resource_read", "resource_write", "resource_action", "resource_telemetry", "delete_resource",
+		"list_namespaces",
+	} {
+		off["kubernetes_"+name] = ToolOverride{Enabled: new(false)}
+	}
+	for name, policy := range map[string]Policy{"preset none": {Preset: actions.PresetNone}, "every tool off": {ToolOverrides: off}} {
+		t.Run(name, func(t *testing.T) {
+			h := lendingHarness(t)
+			publishPolicy(h.relay, func(c *Config) {
+				c.Connections["kubernetes"] = map[string]ConnectionPolicy{"test": {Access: actions.AccessInherit, Policy: policy}}
+				require.NoError(t, c.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "test"}, actions.AccessInherit))
+			})
+			session := h.connect(t, nil)
+			answer, data := connectionsOf(t, session, map[string]any{"plugin": "kubernetes"})
+			assert.Equal(t, []string{"/prod The live one"}, rowsOfPlugin(answer, "kubernetes"))
+			assert.NotContains(t, data, `"test"`)
+			assert.NotContains(t, data, "Test cluster")
+			assert.True(t, answer.Complete)
+			assert.Zero(t, answer.NotOffered)
+		})
+	}
+}
+
+// A connection whose id cannot be shown is counted only where it would be a row.
+func TestAConnectionThatIsNeverIsNotCounted(t *testing.T) {
+	rig := newAccessRig(t)
+	rig.publish(accessConfig(func(c *Config) {
+		c.Connections[accessPlugin] = map[string]ConnectionPolicy{hiddenID: {Access: actions.AccessInherit, Policy: Policy{Preset: actions.PresetNone}}}
+	}))
+	rows, notOffered, complete := rig.relay.catalogConnections(invocation.HostContext(t.Context()), rig.relay.catalogAccess(), nil, accessPlugin)
+	assert.NotEmpty(t, rows)
+	assert.Zero(t, notOffered)
+	assert.True(t, complete)
+}
+
+// A plugin's own list is not read where no tool of it can be used on a connection of its own: a failure of it says nothing.
+func TestAListThatHoldsNoRowIsNotRead(t *testing.T) {
+	h := lendingHarness(t)
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.ToolOverrides = map[string]ToolOverride{}
+		for _, name := range []string{"resource_discover", "resource_read", "resource_write", "resource_action", "resource_telemetry", "check"} {
+			c.Global.ToolOverrides["flux_"+name] = ToolOverride{Enabled: new(false)}
+		}
+	})
+	session := h.connect(t, nil)
+	h.relay.connections = failingLists{Service: h.relay.connections, plugin: "flux"}
+	answer, _ := connectionsOf(t, session, map[string]any{"plugin": "flux"})
+	assert.True(t, answer.Complete)
+	assert.NotEmpty(t, rowsOfPlugin(answer, "flux"), "what it borrows is read")
+}
+
+// What a connection allows of a type is what its discover tool lets an agent learn of.
+func TestAConnectionAllowsNoGroupThatItsDiscoverToolHides(t *testing.T) {
+	h := lendingHarness(t)
+	publishPolicy(h.relay, func(c *Config) {
+		c.Connections["kubernetes"] = map[string]ConnectionPolicy{"test": {Access: actions.AccessInherit, Policy: Policy{
+			ToolOverrides: map[string]ToolOverride{"kubernetes_resource_discover": {Enabled: new(false)}},
+		}}}
+	})
+	session := h.connect(t, nil)
+	answer, _ := connectionsOf(t, session, map[string]any{"plugin": "kubernetes"})
+	allowed := map[string][]string{}
+	for _, row := range answer.Connections {
+		allowed[row.ID] = row.Allowed
+	}
+	assert.Equal(t, []string{"connection-action"}, allowed["test"])
+	assert.Contains(t, allowed["prod"], "read")
+}
+
+// What plugins and people wrote is data to the agent that reads it, and each tool says so.
+func TestTheCatalogToolsSayWhoseWordsTheyShow(t *testing.T) {
+	assert.Contains(t, searchCatalogTool().Description, "Titles and summaries are what plugins wrote")
+	assert.Contains(t, connectionsCatalogTool().Description, "Names are what people and plugins wrote")
 }

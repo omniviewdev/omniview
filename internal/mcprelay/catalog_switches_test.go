@@ -215,8 +215,8 @@ func (one switchRow) proves(t *testing.T, rows map[string]toolcatalog.Row, said 
 	}
 }
 
-// saysNoMoreThanTheLists holds the list of connections to what each plugin's list_connections says, and to nothing where
-// that tool is not there.
+// saysNoMoreThanTheLists holds the list of connections to the connections that each plugin's list_connections says with a
+// tool on them that does more than discover, and to nothing where that tool is not there.
 func saysNoMoreThanTheLists(t *testing.T, session *mcp.ClientSession) {
 	t.Helper()
 	tools := toolNames(t, session)
@@ -224,7 +224,7 @@ func saysNoMoreThanTheLists(t *testing.T, session *mcp.ClientSession) {
 	for _, plugin := range []string{"alpha", "flux", "kubernetes"} {
 		var want []string
 		if slices.Contains(tools, ident.MCPName(plugin, listConnectionsTool)) {
-			want = listedOfPlugin(t, session, plugin)
+			want = usableOfPlugin(t, session, plugin)
 		}
 		assert.ElementsMatch(t, want, rowsOfPlugin(answer, plugin), plugin)
 	}
