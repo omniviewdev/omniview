@@ -347,14 +347,14 @@ func yesIsFor(ctx context.Context, stamp string, descriptor *sdkaction.Descripto
 
 // batchYesStands reports whether a batch came with a yes that no rail takes back: no question follows it.
 func (h *Hub) batchYesStands(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
-	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && yesIsFor(ctx, stamp, descriptor)
+	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && !(DescriptorRequiresConfirmation(*descriptor) && handsOut(descriptor)) && yesIsFor(ctx, stamp, descriptor)
 }
 
 // askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
-// apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
+// apart: by a rail, by an action that hands something out, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
 func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
 	apart := context.WithValue(ctx, approvedKey{}, false)
-	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
+	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) || DescriptorRequiresConfirmation(*descriptor) && handsOut(descriptor) {
 		return apart, nil
 	}
 	if !yesIsFor(ctx, stamp, descriptor) {

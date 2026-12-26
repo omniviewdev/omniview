@@ -51,7 +51,7 @@ func TestOneYesToAReadStandsForThatObject(t *testing.T) {
 	require.Equal(t, 1, rig.read(t, "first-name"))
 	require.Equal(t, 1, rig.read(t, "second-name"))
 	require.Equal(t, []access.Fact{
-		{Label: "Covers", Values: []access.FactValue{{Text: "Inspect", Note: "any of orders"}}},
+		{Label: "Covers", Values: []access.FactValue{{Text: "Every read like this", Note: "of orders"}}},
 		{Label: "Until", Values: []access.FactValue{{Text: "10 minutes", Note: "or a page closes, or the computer sleeps"}}},
 	}, rig.last.Facts)
 
@@ -86,17 +86,21 @@ func TestAKeptYesEndsAndCoversNothingElse(t *testing.T) {
 	require.Equal(t, 6, rig.read(t, "a"), "a machine that slept takes every yes")
 }
 
-// A yes is to one action: another read of the same object, in the same group, is asked for itself.
-func TestAKeptYesIsForTheActionItWasGivenTo(t *testing.T) {
+// A yes covers the reads of its declared group, as revealing and copying a value are, and never a write of that group.
+func TestAKeptYesCoversTheReadsOfItsGroupAlone(t *testing.T) {
 	rig := newReadRig(t)
-	other := rig.fixture.list[0]
-	other.ID = "action-other"
-	rig.fixture.list = append(rig.fixture.list, other)
+	read, write := rig.fixture.list[0], rig.fixture.list[0]
+	read.ID, write.ID, write.Effect = "action-other", "action-token", sdkaction.EffectWrite
+	rig.fixture.list = append(rig.fixture.list, read, write)
 	require.Equal(t, 1, rig.read(t, "a"))
 
-	rig.request.Action, rig.request.ExpectedDescriptor = other.ID, &rig.fixture.list[1]
+	rig.request.Action, rig.request.ExpectedDescriptor = read.ID, &rig.fixture.list[1]
+	require.Equal(t, 1, rig.read(t, "a"), "another read of the group")
 
-	require.Equal(t, 2, rig.read(t, "a"))
+	rig.request.Action, rig.request.ExpectedDescriptor = write.ID, &rig.fixture.list[2]
+	_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneRun, rig.encoded(t), "")
+	require.NoError(t, err)
+	require.Equal(t, 2, rig.apart, "a write of the group is asked for itself")
 }
 
 // The rails of a change that runs unasked hold for a read under a kept yes.

@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"sync"
@@ -11,7 +12,7 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// A person's yes to a confirmed read of one object, asked for by its plugin's page, stands for the same action on that object whatever it is asked for: the same
+// A person's yes to a confirmed read of one object, asked for by its plugin's page, stands for that object's other reads of the same declared group, as revealing and copying a value are: the same
 // incarnation on the same connection, from the same window, while the person is at that window and the rails of an unasked change hold, until a page of the
 // window closes or the machine sleeps, and for readYesLife at most. Nothing else is ever kept as allowed.
 const readYesLife = 10 * time.Minute
@@ -19,7 +20,7 @@ const readYesLife = 10 * time.Minute
 type readYesKey struct {
 	window invocation.Principal
 	// object is the reference as sent, which holds the incarnation.
-	plugin, connection, object, stamp, generation, action string
+	plugin, connection, object, stamp, generation, group string
 }
 
 type readYeses struct {
@@ -95,7 +96,7 @@ func (h *Hub) readYesKeyOf(ctx context.Context, plugin string, action *preparedA
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	return readYesKey{
 		window: mark.window, plugin: plugin, connection: action.Request.Route.Connection, object: string(object),
-		stamp: stampKey(stamp), generation: generation, action: descriptor.ID,
+		stamp: stampKey(stamp), generation: generation, group: cmp.Or(descriptor.Group, descriptor.ID),
 	}, true
 }
 
@@ -105,12 +106,12 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 }
 
 // readYesFacts is what the question of a read says its yes will stand for.
-func readYesFacts(label, object string) []access.Fact {
+func readYesFacts(object string) []access.Fact {
 	value := func(text, note string) []access.FactValue {
 		return []access.FactValue{{Text: text, Was: "", Note: note, Help: "", Warn: "", Address: false}}
 	}
 	return []access.Fact{
-		{Label: "Covers", Values: value(label, "any of "+object)},
+		{Label: "Covers", Values: value("Every read like this", "of "+object)},
 		{Label: "Until", Values: value("10 minutes", "or a page closes, or the computer sleeps")},
 	}
 }

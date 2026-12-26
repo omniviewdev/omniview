@@ -851,3 +851,35 @@ func TestAnAccessActionThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
 		})
 	}
 }
+
+// Where the action takes parameters, as Run Command does, its form's button is the one question: what script gains by it, a shell in the Pod gives already.
+func TestAnAccessActionWithAFormIsAskedOnce(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+			rig.fixture.list[0].Group = "access"
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Zero(t, rig.apart, "the form's button was the yes")
+		})
+	}
+}
+
+// A batch is held to the same rule: no yes of the window's stands for a batch of an access action with no form.
+func TestABatchOfAnAccessActionIsAskedApart(t *testing.T) {
+	rig := newBulkAskedRig(t)
+	rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+	rig.request.Input = resourcev2.Value{Kind: "null"}
+	body := `{"requests":[` + rig.encoded(t) + `]}`
+
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, body)
+	require.NoError(t, err)
+	require.Nil(t, answer.Question, "no dialog of the window asks it")
+	require.Equal(t, 1, rig.apart)
+
+	_, err = rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, body, "")
+	require.NoError(t, err)
+	require.Equal(t, 2, rig.apart)
+}
