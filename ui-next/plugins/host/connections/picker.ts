@@ -93,8 +93,8 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
     ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined ? [{ label: disconnectLabel(here.name), icon: 'unplug' as const, run: onDisconnect }] : []),
     ...(here.state === 'connecting' && onCancel !== undefined ? [{ label: 'Cancel', icon: 'unplug' as const, run: onCancel }] : []),
   ];
-  const action = here === undefined || acts.length === 0 ? undefined : acts.map(({ label, icon: glyph, run }) => ({ label, icon: glyph, onSelect: () => {
+  const actions = here === undefined || acts.length === 0 ? undefined : acts.map(({ label, icon: glyph, run }) => ({ label, icon: glyph, onSelect: () => {
     run(here.key);
   } }));
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, action };
+  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, actions };
 }

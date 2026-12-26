@@ -64,7 +64,7 @@ type Row =
   | { readonly kind: 'option'; readonly key: string; readonly option: ScopePickerOption; readonly ranges: Matched<ScopePickerOption>['ranges'] };
 
 /** The rows a query leaves. The row of every value is only there while nothing is typed, and the row of a typed value only where the picker takes one. */
-function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[], action?: ScopePickerModel['action']): Row[] {
+function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[], actions: readonly ScopePickerAction[]): Row[] {
   const rows: Row[] = [];
   if (many !== undefined && query.trim() === '') {
     rows.push({ kind: 'all', key: ALL_KEY });
@@ -81,10 +81,9 @@ function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopeP
     }
   }
 
-  if (action !== undefined && query.trim() === '') {
-    const actions: readonly ScopePickerAction[] = 'label' in action ? [action] : action;
-    for (const [index, one] of actions.entries()) {
-      rows.push({ kind: 'action', key: `${ACTION_KEY}${String(index)}`, action: one });
+  if (query.trim() === '') {
+    for (const [index, action] of actions.entries()) {
+      rows.push({ kind: 'action', key: `${ACTION_KEY}${String(index)}`, action });
     }
   }
 
@@ -183,7 +182,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   }
 
   const results = filterOptions(picker.options, query);
-  const rows = rowsOf(results, many, query, picker.options, picker.action);
+  const rows = rowsOf(results, many, query, picker.options, [...(picker.action === undefined ? [] : [picker.action]), ...(picker.actions ?? [])]);
   const found = rows.findIndex((row) => row.key === activeId);
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];

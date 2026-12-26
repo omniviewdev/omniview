@@ -915,6 +915,13 @@ func (c *controller) startConnection(
 	if err != nil {
 		return types.ConnectionStatus{}, err
 	}
+	// A window that heard that the start is under way asks again at a word of the host, and not every failure tells a status. It is told once the start is over.
+	isUnderWay := false
+	defer func() {
+		if isUnderWay && retErr != nil {
+			c.emitConnectionSync(pluginID)
+		}
+	}()
 	defer call.end()
 	// It is not cancelled when the start ends: what the provider made of it can live on.
 	ctx, cancel := context.WithCancel(ctx)
@@ -933,6 +940,7 @@ func (c *controller) startConnection(
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
 	}
+	isUnderWay = true
 	reached := c.listedTarget(pluginID, connectionID)
 	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
 		defer release()

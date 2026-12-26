@@ -77,7 +77,7 @@ describe('the picker of the connection face', () => {
 
   it('offers the sign-in of the connection the face says where its login was refused, and not while something is done to it', () => {
     const onSignIn = vi.fn();
-    const acts = (over: Parameters<typeof input>[0]) => [pickerOf(input(over))?.action ?? []].flat();
+    const acts = (over: Parameters<typeof input>[0]) => pickerOf(input(over))?.actions ?? [];
     const [action, ...others] = acts({ named: 'k2', onSignIn });
     expect(action?.label).toBe('Sign in to south');
     expect(others).toEqual([]);

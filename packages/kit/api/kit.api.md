@@ -4901,12 +4901,18 @@ export type ScopePickerModel = {
     readonly many?: undefined;
     readonly current: string | undefined;
     readonly onChoose: (id: string) => void;
-    readonly action?: ScopePickerAction | readonly ScopePickerAction[] | undefined;
+    readonly action?: {
+        readonly label: string;
+        readonly icon: IconName;
+        readonly onSelect: () => void;
+    } | undefined;
+    readonly actions?: readonly ScopePickerAction[] | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
     readonly action?: undefined;
+    readonly actions?: undefined;
 });
 
 // @public (undocumented)

@@ -882,3 +882,37 @@ func TestACheckDuringAFirstStartSaysThatItIsUnderWay(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusConnected, status.Status)
 }
+
+// A window that heard so asks again at the next word of the host. Every end of a start is one, also an end that no status tells, and by then the start is over.
+func TestAFirstStartThatEndsWithoutAStatusIsTold(t *testing.T) {
+	for name, closes := range map[string]bool{"the host refuses the catalog": false, "the window that started it closes": true} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, emitter, provider := lifecycleCallFixture(t)
+			provider.CatalogFunc = func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
+				return sdkresource.Catalog{}, sdkresource.NewError("UNAVAILABLE", "no catalog")
+			}
+			ctx, shut := context.WithCancel(context.Background())
+			defer shut()
+			wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+			provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+				status, err := wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+				require.NoError(t, err)
+				require.Equal(t, types.ConnectionStatusPending, status.Status)
+				if closes {
+					shut()
+					return types.ConnectionStatus{}, ctx.Err()
+				}
+				return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+			}
+			before := len(emitter.Events())
+			_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+			require.Error(t, err)
+			var told []string
+			for _, event := range emitter.Events()[before:] {
+				told = append(told, event.Key)
+			}
+			require.Contains(t, told, "p1/connection/sync")
+			require.False(t, ctrl.FirstStartRuns("p1", "p1-native"))
+		})
+	}
+}
