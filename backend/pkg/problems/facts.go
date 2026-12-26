@@ -59,6 +59,11 @@ type item struct {
 	published uint64
 	// shown is what the list last said of it: nil for one that it has said nothing of yet.
 	shown *Record
+	// stood is the record that was shown longest of those that another wording followed since it opened, stoodFor how
+	// long it stood while it was read, and titledAt since when the one that is shown is worded so.
+	stood    *Record
+	stoodFor time.Duration
+	titledAt time.Time
 }
 
 // flapping says whether the clears, of which the latest are last, make a record flap at now.
