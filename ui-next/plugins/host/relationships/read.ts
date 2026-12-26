@@ -18,7 +18,7 @@ import { FAILED } from './words';
 // connection (`info`), which the section reads for what the host records of it. Nothing else is read.
 //
 // WHAT FOLLOWS IT. The host: it keeps one watch of the hub for every reader of a binding in this window, reads the answer again when the hub says that what it depends on changed (the connection of the object, the connections that its links reach, and
-// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower, no timer and no read of its own, and a window that stays hidden for 5 s is read for by nobody (the host closes its
+// what the host records of the connection), and tells this window only an answer that differs from the last. The section holds no follower and no read of its own, and no timer but the wait after a reset (below), and a window that stays hidden for 5 s is read for by nobody (the host closes its
 // view, and the hook opens one again when the window is shown). It says that it is not live when the binding says that nothing keeps it current (`state.freshness`).
 //
 // THE LINKS THAT KEYS MAKE. The binding follows the sure ones (`links: 'strong'`) and, when the person turned on `graphHistory.weakLinks`, the probable ones as well (`'all'`): the binding is made again when the setting changes. The hub decides what is linked and what the caller may read of it,
@@ -27,6 +27,9 @@ import { FAILED } from './words';
 //
 // WHEN IT ASKS AGAIN. When the page's Refresh is asked, and when the person asks again after a failure: the host reads again, and the section makes the binding again with the authority that is current. A watch that the hub could not give does not make
 // the read fail: the host says by the state that the answer is not live, and the person's Refresh asks the hub for a watch again.
+//
+// It asks once by itself where the host says that what the read stood on changed (the class `retrying`, a `RESET_REQUIRED`): the authority may be another one, and the runtime asks again only for a busy host. What is drawn stands meanwhile. The host tells nothing when a read
+// fails as the last one did, so the wait has an end: after it, the failure is said. The next answer allows another ask.
 //
 // WHAT IT SAYS OF A FAILURE. The host's sentence, and whether asking again can change the answer: a refusal of the request itself, of what the connection supports, or of the caller's reach is the same each time, so it offers no Retry. An object that is not
 // found is hidden when its reference names an incarnation, because the hub holds the read to it and another object has taken the address: the section stays hidden until the page supplies a new identity. One that names none may be found by asking again.
@@ -69,6 +72,9 @@ const NO_NAMES: KindNames = new Map();
 
 /** The failures that asking again cannot change: the request, what the connection supports, and the caller's reach are the same each time. */
 const NOT_ASKED_AGAIN = /^(INVALID_REQUEST|UNSUPPORTED|FORBIDDEN|UNAUTHORIZED|PERMISSION_DENIED|GRANT_DENIED|DELEGATION_NOT_ACTIVE)$/;
+
+/** How long the read that the section asks for after a reset may take before the reset is said as a failure, in ms. */
+export const RESET_WAIT_MS = 3000;
 
 /** What a failed binding says: the host's sentence, cleaned to one line, and a Retry unless asking again is no use. */
 export function problemOf({ error, phase }: DataState): Problem {
@@ -219,6 +225,30 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [refreshBinding]);
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
 
+  // A reset is asked again once, and said when that does not answer in time.
+  const isReset = state.phase === 'failed' && state.error?.class === 'retrying';
+  const [reset, setReset] = useState<'none' | 'asked' | 'said'>('none');
+  if (isReset && reset === 'none') {
+    setReset('asked');
+    setAttempt((count) => count + 1);
+  } else if (state.phase === 'ready' && reset !== 'none') {
+    setReset('none');
+  }
+
+  useEffect(() => {
+    if (reset !== 'asked') {
+      return;
+    }
+
+    void refreshBinding().catch(() => undefined);
+    const timer = setTimeout(() => {
+      setReset('said');
+    }, RESET_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [reset, refreshBinding]);
+
   // The names of the kinds of the other connections that the answer reaches, each from its own catalog: asked once for each plugin and connection, and again when the page's names are. The section draws at once, with the types as their names, and each catalog names its
   // rows as it arrives, so that a slow one hides nothing. A catalog that cannot be read names nothing: its rows keep the types, and take no name from another connection.
   const wanted = JSON.stringify(otherConnectionsOf(data, { plugin: held.plugin, connection: held.connection }));
@@ -355,7 +385,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [present, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
   // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
-  const superseded = state.error?.reason === 'population_changed' && ready !== undefined && (state.phase === 'failed' || state.phase === 'unavailable');
+  const asking = isReset && reset !== 'said';
+  const superseded = ready !== undefined && (asking || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
     said = { kind: 'failed', problem: failure, busy };
@@ -363,7 +394,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'missing' };
   } else if (state.phase === 'not-found') {
     said = { kind: 'failed', problem: { code: 'NOT_FOUND', detail: FAILED.notFound, retry: true }, busy };
-  } else if (!superseded && (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied')) {
+  } else if (!superseded && !asking && (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied')) {
     const problem = problemOf(state);
     said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
   } else if (ready !== undefined) {
