@@ -168,17 +168,56 @@ func judgeMember(
 	return beneath, covered, refers
 }
 
-// coverFields takes out of body every value that may be secret at or beneath the fields, each the steps to one from the
-// root, and answers their RFC 6901 pointers. It judges them by the whole body, and reads nothing of it beside the way to
-// each field and what the field holds.
-func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
-	// Every field is judged before any is emptied: what one value is depends on what stands beside it.
-	var found [][]string
+// coveredFields lists every value of a whole body that may be secret at or beneath the fields, each the steps to one
+// from the root, as a pointer of a projection has them: `*` is each item of a list. It judges them by the whole body, and
+// reads nothing of it beside the way to each field and what the field holds.
+func coveredFields(body resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) [][]string {
+	// The path is one for all the fields: nothing is made for a value that holds nothing to cover, which most of a list's are.
+	found := concealer{found: nil, path: make([]string, 0, maxFieldSteps)}
 	for _, steps := range fields {
-		found = append(found, coveredAt(*body, steps, places)...)
+		found.field(body, steps, places.Paths, places.Everything, false)
 	}
+	return found.found
+}
+
+// maxFieldSteps is as deep as the field of a list commonly lies. A deeper one makes the path grow.
+const maxFieldSteps = 8
+
+// field reads the values at the steps beneath value, which lies as deep as the path is long.
+func (c *concealer) field(value resourcev2.Value, steps []string, places [][]resourcecatalog.WriteOnlyStep, secret, reference bool) {
+	step, depth := steps[0], len(c.path)
+	if member, ok := value.Map[step]; ok {
+		beneath, covered, refers := judgeMember(value.Map, step, member, places, depth, secret, reference)
+		c.stepInto(member, step, steps[1:], beneath, covered, refers)
+		return
+	}
+	if step == anyElement {
+		for i := range value.List {
+			beneath, covered := judgeItem(value.List, i, places, depth, secret, reference)
+			c.stepInto(value.List[i], strconv.Itoa(i), steps[1:], beneath, covered, reference)
+		}
+		return
+	}
+	if i, err := strconv.Atoi(step); err == nil && i >= 0 && i < len(value.List) {
+		beneath, covered := judgeItem(value.List, i, places, depth, secret, reference)
+		c.stepInto(value.List[i], step, steps[1:], beneath, covered, reference)
+	}
+}
+
+func (c *concealer) stepInto(value resourcev2.Value, step string, rest []string, places [][]resourcecatalog.WriteOnlyStep, secret, reference bool) {
+	if len(rest) == 0 {
+		c.value(value, step, places, len(c.path)+1, secret, reference)
+		return
+	}
+	c.path = append(c.path, step)
+	c.field(value, rest, places, secret, reference)
+	c.path = c.path[:len(c.path)-1]
+}
+
+// leaveOut empties the values at the paths of a body that its caller owns, and answers their RFC 6901 pointers.
+func leaveOut(body *resourcev2.Value, paths [][]string) []string {
 	var covered []string
-	for _, path := range found {
+	for _, path := range paths {
 		setNull(body, path)
 		var pointer strings.Builder
 		for _, step := range path {
@@ -188,29 +227,6 @@ func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatal
 		covered = append(covered, pointer.String())
 	}
 	return covered
-}
-
-// coveredAt lists the values to cover at or beneath the field at steps of body.
-func coveredAt(body resourcev2.Value, steps []string, places resourcecatalog.WriteOnly) [][]string {
-	value, beneath, secret, reference := body, places.Paths, places.Everything, false
-	for depth, step := range steps {
-		if member, ok := value.Map[step]; ok {
-			beneath, secret, reference = judgeMember(value.Map, step, member, beneath, depth, secret, reference)
-			value = member
-			continue
-		}
-		i, err := strconv.Atoi(step)
-		if err != nil || i < 0 || i >= len(value.List) {
-			return nil
-		}
-		beneath, secret = judgeItem(value.List, i, beneath, depth, secret, reference)
-		value = value.List[i]
-	}
-	// The path is the field's own steps, which appending the last writes back where it was: nothing is made for a value
-	// that holds nothing to cover, which most of a list's are.
-	found := concealer{found: nil, path: steps[:len(steps)-1]}
-	found.value(value, steps[len(steps)-1], beneath, len(steps), secret, reference)
-	return found.found
 }
 
 // setNull replaces the value at path of a tree that its caller owns by nothing.

@@ -64,8 +64,13 @@ function snapshotOf({ incarnation, id = 'g', phase = 'ready' }: Read, answers: n
     key: 'k', addressKey: 'a', targetId: 't', route: { connection: 'c1' },
     record: {
       reference: { address: { provider: 'cloud', authority: 'current', type: 'gadgets', scope: [], id }, ...(incarnation === undefined ? {} : { incarnation }) }, representation: { id: 'json' }, body: {},
-      // What the host says of a record that it cut from a complete one: a field that the object leaves out is not in it.
-      coverage: { kind: 'projected', paths: [], projectedFrom: 'complete' },
+      // What a record says that the host cut from a complete one: a field that the reader named and the object leaves out is not in it.
+      coverage: {
+        kind: 'partial', paths: [], projectedFrom: 'complete',
+        get fields() {
+          return (JSON.parse(world.opens.at(-1)?.request.projection ?? '{}') as { fields?: string[] }).fields;
+        },
+      },
     },
   };
   return {

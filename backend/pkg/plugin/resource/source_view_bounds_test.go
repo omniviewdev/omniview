@@ -341,11 +341,10 @@ func TestTheSizeCountedForABodyIsNeverLessThanTheBodyAndItsKinds(t *testing.T) {
 	require.NoError(t, err)
 	packed, err := proto.Marshal(wire)
 	require.NoError(t, err)
-	for _, pointers := range [][]string{nil, {"/list", "/names", "/at", "/whole", "/small"}, {"/list/999"}, {"/at"}} {
+	for _, pointers := range [][]string{nil, {"/list", "/names", "/at", "/whole", "/small"}, {"/list/999"}, {"/list/*"}, {"/at"}} {
 		mask := sourceFields(viewdata.Projection{Fields: pointers})
-		cut, decodeErr := decodeSourceBody(sourceMember{body: packed})
+		cut, decodeErr := decodeSourceBody(sourceMember{body: packed}, mask)
 		require.NoError(t, decodeErr)
-		mask.keep(&cut)
 		plain, plainErr := viewdata.NewPlainRecord(resourcev2.Record{Body: cut})
 		require.NoError(t, plainErr)
 		if pointers != nil {
@@ -420,4 +419,5 @@ func TestAViewThatAsksIsToldNoFieldThatMayBeSecret(t *testing.T) {
 	encoded, err := json.Marshal(event.Upserts[0].Record.Body)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "hunter2")
+	require.NotContains(t, string(encoded), "DB_PASSWORD", "what the value was judged by is not told either")
 }

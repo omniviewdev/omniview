@@ -115,7 +115,7 @@ func (d *packedSourceDecoder) appendGraphContainer(dst []byte, f packedSourceFie
 }
 
 func (d *packedSourceDecoder) appendOrderedObject(dst, wire []byte, depth int) ([]byte, error) {
-	value, err := d.object(wire, depth)
+	value, err := d.object(wire, depth, nil)
 	if err != nil {
 		return nil, err
 	}

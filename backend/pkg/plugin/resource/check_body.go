@@ -100,7 +100,7 @@ func (s checkSchema) reader(member sourceMember, admissions *checkAdmissions) fu
 	coverage := member.header.coverage
 	read := func(ctx context.Context) (resourcev2.Value, error) {
 		var none resourcev2.Value
-		body, err := decodeSourceBody(member)
+		body, err := decodeSourceBody(member, nil)
 		if err != nil {
 			return none, errCheckBody
 		}

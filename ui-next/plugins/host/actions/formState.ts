@@ -1,6 +1,6 @@
 import type { SchemaFormLive } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
-import { pointerOf } from './parameters';
+import { pointerOf } from '../pointer';
 
 /**
  * The answer of the read that fills an action's form (`Descriptor.formState`, `resourcev2.FormState` in the SDK): what stands now in each field the plugin knows.

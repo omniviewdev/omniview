@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { sameObject } from '../actions/availability';
 import { applyResource, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { withBase } from '../pageApply';
-import { DRAFT_TEXT_LIMIT, holdsComment, markersOf, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, storedElsewise, holds, parseYaml, printable, pointerOf, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import { pointerOf } from '../pointer';
+import { DRAFT_TEXT_LIMIT, holdsComment, markersOf, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, storedElsewise, holds, parseYaml, printable, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { useVouchedSchema } from './schema';
 import { cover, useCovered } from './conceal';

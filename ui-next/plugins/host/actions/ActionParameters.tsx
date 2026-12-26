@@ -2,10 +2,11 @@ import { Field, FormActions, Notice, SchemaForm, Stack, Text, TextArea, type Sch
 import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { pointerOf } from '../pointer';
 import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
-  emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
+  emptyParameters, EXPECTED_SOURCE_REVISION, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
 import { fillOf, liveOf, parseFormState, type FormState } from './formState';

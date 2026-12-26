@@ -1,6 +1,7 @@
 import type { SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
-import { pointerOf, readParameters } from '../../plugins/host/actions/parameters';
+import { readParameters } from '../../plugins/host/actions/parameters';
+import { pointerOf } from '../../plugins/host/pointer';
 
 // The parameters of a check between the host and the form of an action's input, which these are typed like: the form holds a number as the text that was typed.
 

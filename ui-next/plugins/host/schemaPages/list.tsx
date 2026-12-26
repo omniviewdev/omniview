@@ -8,6 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
+import { pointerOf } from '../pointer';
 import { cellAt, hasStatus, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
@@ -144,8 +145,6 @@ function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   const drawn = field !== undefined && hints.some((hint) => hint.cell === 'status' && samePath(hint.path, field));
   return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide };
 }
-
-const pointerOf = (path: FieldPath): string => path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
 /** A status that the host left out is said to be hidden: a dash would say the object has none. */
 function hiddenStatus(row: HostRecord, { statusField, conditionsField }: Status): Cell | undefined {

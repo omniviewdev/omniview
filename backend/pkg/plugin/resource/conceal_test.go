@@ -159,6 +159,11 @@ func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
 	}
 }
 
+// coverFields covers the fields of a body that is told whole.
+func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
+	return leaveOut(body, coveredFields(*body, fields, places))
+}
+
 // A list is told a covered value of none of its columns, judged by what lies beside it though no column draws that.
 func TestAListFieldThatMayBeSecretIsLeftOutByTheWholeRecord(t *testing.T) {
 	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
@@ -189,6 +194,23 @@ func TestTwoColumnsUnderOnePayloadAreBothCovered(t *testing.T) {
 	if want := []string{"/spec/data/user", "/spec/data/host"}; !slices.Equal(covered, want) {
 		t.Fatalf("covered %q, want %q", covered, want)
 	}
+}
+
+// A field of each item of a list is judged in every item, whatever stands beside it there.
+func TestAFieldOfEveryItemIsCoveredWhereItMayBeSecret(t *testing.T) {
+	pair := func(name, value string) resourcev2.Value {
+		return coveredObject(map[string]resourcev2.Value{"name": coveredText(name), "value": coveredText(value)})
+	}
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"env":  coveredList(pair("MODE", "fast"), pair("DB_PASSWORD", "hunter2"), pair("DB_TOKEN", "hunter2")),
+		"args": coveredList(coveredText("--password"), coveredText("hunter2"), coveredText("--fast")),
+	})})
+	covered := coverFields(&body, [][]string{{"spec", "env", "*", "value"}, {"spec", "args", "*"}}, resourcecatalog.WriteOnly{})
+	require.Equal(t, []string{"/spec/env/1/value", "/spec/env/2/value", "/spec/args/1"}, covered)
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "hunter2")
+	require.Contains(t, string(encoded), "fast")
 }
 
 func BenchmarkCoverFieldsOfAListRow(b *testing.B) {

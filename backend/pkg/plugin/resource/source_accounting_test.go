@@ -541,7 +541,7 @@ func TestSourceChangesInvalidSecondLeavesMembershipAndAccountingUntouched(t *tes
 	firstKey, err := sourceReferenceKey(first.Record.Reference)
 	require.NoError(t, err)
 	require.NotContains(t, s.members, firstKey)
-	retained, err := materializeSourceRecord(s.members[key])
+	retained, err := materializeSourceRecord(s.members[key], nil)
 	require.NoError(t, err)
 	require.Equal(t, original.Record, retained)
 	require.False(t, s.memberLedger.reserve(maxSourceSessionBytes-member.size+1))

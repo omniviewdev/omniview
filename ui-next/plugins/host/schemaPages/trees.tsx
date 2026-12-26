@@ -6,6 +6,7 @@ import { clipText } from '../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
+import { pointerOf } from '../pointer';
 import { coveredJSON, declaredKey, type Covered } from './conceal';
 import { treeFields, type Said } from './fields';
 import { nameWords } from './words';
@@ -62,8 +63,7 @@ export function ObjectSections({ body, covered, declared, incarnation, presentat
       return;
     }
 
-    const under = at.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
-    void copyToClipboard(kind === 'path' ? `${under}${text}` : text).then((copied) => {
+    void copyToClipboard(kind === 'path' ? `${pointerOf(at)}${text}` : text).then((copied) => {
       const done = kept === 'some' ? 'Copied to the clipboard. Hidden values were left as dots.' : 'Copied to the clipboard.';
       say?.(copied ? done : 'Couldn\'t copy. The clipboard isn\'t available here.');
     });
