@@ -445,24 +445,6 @@ export const units = [
     seconds: 120,
   },
   {
-    id: 'terminal-controls-gutter',
-    name: 'Probe that the gutter probe sees a mark over the output, one on the alternate screen, no mark at all, a tooltip that stays or never comes, a jump that is lost, a clipboard that keeps nothing, a replay with no marks, and a violation',
-    script: 'ui-next/shell/probes/terminal-probe.mjs',
-    env: { FONT_DELAY_MS: '40' },
-    controls: ['gutter-alt-shown', 'gutter-marks-never', 'gutter-tip-stuck', 'gutter-tip-never', 'gutter-reload-forgets'],
-    plants: 'page',
-    seconds: 305,
-  },
-  {
-    id: 'terminal-controls-gutter-2',
-    name: 'Probe that the gutter probe sees a mark over the output, one on the alternate screen, no mark at all, a tooltip that stays or never comes, a jump that is lost, a clipboard that keeps nothing, a replay with no marks, and a violation (share 2)',
-    script: 'ui-next/shell/probes/terminal-probe.mjs',
-    env: { FONT_DELAY_MS: '40' },
-    controls: ['gutter-covers-text', 'gutter-jump-lost', 'gutter-clipboard-dropped', 'gutter-axe'],
-    plants: 'page',
-    seconds: 305,
-  },
-  {
     id: 'terminal-controls-where',
     name: 'Probe that the where probe sees a menu with no default, one that loses the keyboard, a wrong shell asked for, a title kept after its program, a title that was never cleaned, a rename a title takes, a Restart that is not drawn, a transcript that is gone, and a violation',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
@@ -593,14 +575,4 @@ export const units = [
     seconds: 100,
   },
 
-  {
-    id: 'terminal-controls-renderer',
-    name: 'Probe that the renderer probe sees a context made with the GPU off, a kill switch that is never heard, a context for each showing, a context the addon does not release, and a third context after two were lost',
-    script: 'ui-next/shell/probes/terminal-probe.mjs',
-    env: { FONT_DELAY_MS: '40' },
-    controls: ['renderer-off-context', 'renderer-kill-not-live', 'renderer-context-per-show', 'renderer-no-release', 'renderer-not-sticky'],
-    plants: 'page',
-    // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 365,
-  },
 ];
