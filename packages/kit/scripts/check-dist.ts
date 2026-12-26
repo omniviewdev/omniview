@@ -182,23 +182,14 @@ async function checkOutput() {
   // The editor uses a separate lazy script and stylesheet. An eager asset would charge every kit consumer.
   const editorPath = `dist/${EDITOR_DIRECTORY}`;
   const editorCSS = await readFile(inDist(`${editorPath}/${EDITOR_CSS_NAME}.css`), 'utf8');
-  // The root entry is its own file and the ones it imports statically (the core; scripts/registry.ts), all beside it in dist/.
-  const rootScripts = new Set(['index.js']);
-  for (const script of rootScripts) {
-    for (const [, specifier] of (await readFile(inDist(`dist/${script}`), 'utf8')).matchAll(/^(?:import|export)\b[^'"\n]*['"]\.\/([^'"]+)['"];/gm)) {
-      rootScripts.add(specifier!);
-    }
-  }
-
-  const rootCode = (await Promise.all([...rootScripts].map(async script => readFile(inDist(`dist/${script}`), 'utf8')))).join('\n');
   for (const file of [EDITOR_CORE_FILE, EDITOR_RUNTIME_FILE]) {
     await stat(inDist(`${editorPath}/${file}`));
-    if (!rootCode.includes(`import("./${EDITOR_DIRECTORY}/${file}")`)) {
+    if (!rootScript.includes(`import("./${EDITOR_DIRECTORY}/${file}")`)) {
       problems.push(`the root must dynamically import ${file}`);
     }
   }
 
-  if (!editorCSS.includes('@layer ov.components') || /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootCode)) {
+  if (!editorCSS.includes('@layer ov.components') || /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootScript)) {
     problems.push('vendor editor styles must stay in the separate editor stylesheet');
   }
 

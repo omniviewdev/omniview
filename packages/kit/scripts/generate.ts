@@ -1,6 +1,6 @@
 /**
  * Writes the stylesheet, typed token names, palettes, theme family schema and paint vocabulary from the manifest, and the two
- * registries from the part directories (the public entry `src/index.ts` with its halves `src/core.ts` and `src/onDemand.ts`, and the examples registry `src/generated/examples.ts`, see
+ * registries from the part directories (the public entry `src/index.ts` and the examples registry `src/generated/examples.ts`, see
  * registry.ts).
  *
  *   node scripts/generate.ts                  write the kit and host paint files
@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderBarrel, renderCore, renderExamplesRegistry, renderOnDemand, scanLayout } from './registry.ts';
+import { renderBarrel, renderExamplesRegistry, scanLayout } from './registry.ts';
 import { renderLintCompiler } from './renderLintCompiler.ts';
 import { writeIfChanged } from './writeIfChanged.ts';
 import { renderFamilySchema, renderThemeVocabulary } from '../tokens/familySchema.ts';
@@ -42,9 +42,7 @@ const outputs: ReadonlyArray<readonly [string, string]> = [
   ['schema/theme/v1.json', schema],
   ['../../internal/themepack/paint_vocabulary.json', renderThemePaintVocabulary(themes)],
   ['src/generated/examples.ts', renderExamplesRegistry(layout)],
-  ['src/index.ts', renderBarrel()],
-  ['src/core.ts', renderCore(layout)],
-  ['src/onDemand.ts', renderOnDemand(layout)],
+  ['src/index.ts', renderBarrel(layout)],
 ];
 
 const stale: string[] = [];

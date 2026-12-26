@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bindingOf, exampleKey, keyLiteral, renderBarrel, renderCore, renderExamplesRegistry, renderOnDemand, scanLayout } from './registry.ts';
+import { bindingOf, exampleKey, keyLiteral, renderBarrel, renderExamplesRegistry, scanLayout } from './registry.ts';
 
 const kitRoot = path.resolve(import.meta.dirname, '..');
 const roots: string[] = [];
@@ -34,7 +34,7 @@ describe('the registries are generated from the part directories', () => {
   it('makes a new part a directory and nothing else: its index.ts and examples file reach both registries', async () => {
     const root = await tree([...FOUNDATION, 'components/Zebra/index.ts', 'components/Zebra/Zebra.examples.tsx', 'components/Alpha/index.ts', 'components/Alpha/Alpha.examples.tsx']);
     const layout = await scanLayout(root);
-    expect(renderCore(layout)).toContain(
+    expect(renderBarrel(layout)).toContain(
       ['export * from \'./components/Alpha\';', 'export * from \'./components/Zebra\';', 'export * from \'./shared\';', 'export * from \'./signals\';', 'export * from \'./theme\';', ''].join('\n'),
     );
     const registry = renderExamplesRegistry(layout);
@@ -46,14 +46,14 @@ describe('the registries are generated from the part directories', () => {
     const files = [...FOUNDATION, 'components/B/index.ts', 'components/B/B.examples.tsx', 'components/A/index.ts', 'components/A/A.examples.tsx', 'components/A/A.more.examples.tsx'];
     const forward = await scanLayout(await tree(files));
     const backward = await scanLayout(await tree([...files].reverse()));
-    expect(renderCore(backward)).toBe(renderCore(forward));
+    expect(renderBarrel(backward)).toBe(renderBarrel(forward));
     expect(renderExamplesRegistry(backward)).toBe(renderExamplesRegistry(forward));
     expect(renderExamplesRegistry(forward)).toContain('  A: aModule,\n  AMore: aMoreModule,\n  B: bModule,\n');
   });
 
   it('keeps a directory without an index.ts internal: nothing of it is public, its examples file still is registered', async () => {
     const layout = await scanLayout(await tree([...FOUNDATION, 'components/Helper/helper.ts', 'components/Helper/Helper.examples.tsx']));
-    expect(renderCore(layout)).not.toContain('Helper');
+    expect(renderBarrel(layout)).not.toContain('Helper');
     expect(renderExamplesRegistry(layout)).toContain('Helper: helperModule');
   });
 
@@ -97,21 +97,9 @@ describe('the registries are generated from the part directories', () => {
     await expect(scanLayout(await tree(['signals/index.ts', 'theme/index.ts', 'shared/other.ts', 'components/A/index.ts']))).rejects.toThrow(/src\/shared has no index\.ts/);
   });
 
-  it('writes a part no first screen draws to the on-demand half, and the entry as its two halves alone', async () => {
-    const layout = await scanLayout(await tree([...FOUNDATION, 'components/Button/index.ts', 'components/SchemaForm/index.ts']));
-    const exported = (file: string) => file.split('\n').filter((line) => line.startsWith('export'));
-
-    expect(exported(renderCore(layout))).toContain('export * from \'./components/Button\';');
-    expect(exported(renderCore(layout))).not.toContain('export * from \'./components/SchemaForm\';');
-    expect(exported(renderOnDemand(layout))).toEqual(['export * from \'./components/SchemaForm\';']);
-    expect(exported(renderBarrel())).toEqual(['export * from \'./core\';', 'export * from \'./onDemand\';']);
-  });
-
   it('matches the committed files: this is what `generate:check` fails on in CI', async () => {
     const layout = await scanLayout(path.join(kitRoot, 'src'));
-    expect(await readFile(path.join(kitRoot, 'src/index.ts'), 'utf8')).toBe(renderBarrel());
-    expect(await readFile(path.join(kitRoot, 'src/core.ts'), 'utf8')).toBe(renderCore(layout));
-    expect(await readFile(path.join(kitRoot, 'src/onDemand.ts'), 'utf8')).toBe(renderOnDemand(layout));
+    expect(await readFile(path.join(kitRoot, 'src/index.ts'), 'utf8')).toBe(renderBarrel(layout));
     expect(await readFile(path.join(kitRoot, 'src/generated/examples.ts'), 'utf8')).toBe(renderExamplesRegistry(layout));
   });
 });

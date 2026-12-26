@@ -115,12 +115,10 @@ export default defineConfig({
     emptyOutDir: true,
     license: { fileName: 'licenses.md' },
     lib: {
-      // `index` is shared with plugins; `core` and `onDemand` are not exported and only keep its two halves in files of their own (scripts/registry.ts), `examples` is development-only, `theme` is the DOM-free authoring API, `tree` is the DOM-free tree model, `splitter` is the resize engine of a separator, free of React, and `cells` is the table's cells on a shared axis, loaded when a page asks for them.
+      // `index` is shared with plugins, `examples` is development-only, `theme` is the DOM-free authoring API, `tree` is the DOM-free tree model, `splitter` is the resize engine of a separator, free of React, and `cells` is the table's cells on a shared axis, loaded when a page asks for them.
       // Markdown implementation chunks are lazy; the separately built editor runtime has its own stylesheet.
       entry: {
         index: path.join(root, 'src/entry.ts'),
-        core: path.join(root, 'src/core.ts'),
-        onDemand: path.join(root, 'src/onDemand.ts'),
         examples: path.join(root, 'src/examples.ts'),
         theme: path.join(root, 'src/themeCompiler.ts'),
         tree: path.join(root, 'src/tree/index.ts'),
