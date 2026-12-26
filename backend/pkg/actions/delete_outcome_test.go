@@ -292,15 +292,16 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		index   int
 		skipped bool
 		state   sdkaction.Outcome
+		detail  string
 	}{
-		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled},
-		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown},
+		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled, detail: "The operation exceeded its deadline."},
+		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown, detail: uncertainDeletion},
 	} {
 		id := ids[tc.index]
 		outcome := result.Outcomes[tc.index]
 		require.NotNil(t, outcome.Error, id)
 		require.Equal(t, "TIMEOUT", outcome.Error.Code, id)
-		require.Equal(t, "The operation exceeded its deadline.", outcome.Error.Detail, id)
+		require.Equal(t, tc.detail, outcome.Error.Detail, id)
 		require.Equal(t, tc.skipped, outcome.Error.NotDispatched, id)
 		require.NotEmpty(t, childIDs[id], id)
 		require.Equal(t, childIDs[id], outcome.Error.RequestID, id)

@@ -99,7 +99,7 @@ function ChoiceRange({ options, index, choose }: { readonly options: readonly Op
   );
 }
 
-function Control({ field, form, choose, unavailableOption, live }: { readonly field: FieldState; readonly form: FormStore; readonly choose: Choose; readonly unavailableOption?: UnavailableOption | undefined; readonly live?: LivePreview | undefined }) {
+function Control({ field, form, choose, unavailableOption, live, browse, browsing }: { readonly browse?: (() => void) | undefined; readonly browsing?: boolean | undefined; readonly field: FieldState; readonly form: FormStore; readonly choose: Choose; readonly unavailableOption?: UnavailableOption | undefined; readonly live?: LivePreview | undefined }) {
   const { id } = field;
   switch (field.kind) {
     case 'boolean':
@@ -174,7 +174,7 @@ function Control({ field, form, choose, unavailableOption, live }: { readonly fi
         />
       );
     case 'list':
-      return <ListControl field={field} form={form} />;
+      return <ListControl field={field} form={form} browse={browse} browsing={browsing} />;
     case 'color':
       return <ColorControl field={field} form={form} />;
     case 'multiselect':
@@ -254,6 +254,9 @@ export function SettingRow({ form, session, id, concise, helpLine, rollback, dis
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
   const row = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState('');
+  const [browsing, setBrowsing] = useState(false);
+  /** The list as it was when the person chose a path that it held already. */
+  const [held, setHeld] = useState<FieldState['value']>();
   // Reset leaves the row's control with the focus when the button that was pressed goes with the value that is the default again (S144: an action that removes the control that had focus moves it to a defined target).
   const resetting = useRef(false);
   const modified = field?.modified === true;
@@ -295,7 +298,7 @@ export function SettingRow({ form, session, id, concise, helpLine, rollback, dis
   };
 
   const drafted = field.dirty || field.secret?.changed === true;
-  const note = drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
+  const note = held !== undefined && held === field.value ? 'It is in the list already.' : drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
   const help = (!concise || helpLine) && field.help !== '' ? field.help : undefined;
   const choose: Choose = (value) => {
     const gesture = live?.commit(id);
@@ -323,8 +326,29 @@ export function SettingRow({ form, session, id, concise, helpLine, rollback, dis
     }
   };
 
+  const ask = session.browse?.(id);
+  const browse = () => {
+    if (browsing) {
+      return;
+    }
+
+    setSaveError('');
+    setHeld(undefined);
+    setBrowsing(true);
+    void ask?.().then((outcome) => {
+      setBrowsing(false);
+      if (outcome === 'there') {
+        setHeld(form.field(id)?.value);
+      } else if (outcome === 'busy') {
+        setSaveError('Another dialog is open.');
+      } else if (outcome === 'failed' || outcome === 'unavailable') {
+        setSaveError('Couldn’t add it.');
+      }
+    });
+  };
+
   const surface = SURFACE_OF[id];
-  const control = <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} live={live} />;
+  const control = <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} live={live} browse={ask === undefined ? undefined : browse} browsing={browsing} />;
   const drawn = renderControl ? renderControl(field, choose, () => control) : control;
 
   const stacked = field.kind === 'list' || field.kind === 'multiselect';

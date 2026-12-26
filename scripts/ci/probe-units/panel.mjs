@@ -10,11 +10,18 @@
 
 export const units = [
   {
-    id: 'panel',
-    name: 'Probe the bottom panel against the pinned mock reference',
+    id: 'panel-webkit',
+    name: 'Probe the bottom panel against the pinned mock reference (WebKit)',
     script: 'ui-next/shell/probes/panel-probe.mjs',
-    env: { REPORT: '$RUNNER_TEMP/panel-probe.json' },
-    seconds: 300,
+    env: { ENGINES: 'webkit', REPORT: '$RUNNER_TEMP/panel-webkit-probe.json' },
+    seconds: 285,
+  },
+  {
+    id: 'panel-chromium',
+    name: 'Probe the bottom panel against the pinned mock reference (Chromium)',
+    script: 'ui-next/shell/probes/panel-probe.mjs',
+    env: { ENGINES: 'chromium', REPORT: '$RUNNER_TEMP/panel-chromium-probe.json' },
+    seconds: 200,
   },
 
   // The frame of the panel: the region's height, the gap between a session's glyph and its name, the toggle's place, a tool tab's padding, the sidebar's place when the panel opens, and a write at the document root during a
@@ -25,7 +32,7 @@ export const units = [
     script: 'ui-next/shell/probes/panel-probe.mjs',
     controls: ['panel-height', 'session-gap', 'toggle', 'tab-padding', 'shift', 'root-write'],
     plants: 'page',
-    seconds: 160,
+    seconds: 290,
   },
 
   // The sessions their plugin's unload kept (A21): the tab of the held session is not drawn, nor is the tab of the one that had ended on its own, a tab moves, the Open button can be pressed while the plugin is off. They run
@@ -36,7 +43,7 @@ export const units = [
     script: 'ui-next/shell/probes/panel-probe.mjs',
     controls: ['held-hidden', 'held-done-hidden', 'held-moved', 'held-enabled'],
     plants: 'page',
-    seconds: 125,
+    seconds: 180,
   },
 
   // The scope of a session tab (A22): the twins' scope part is 3 px off the mock's, a tab with no twin draws a scope, the tab left when its twin closes still draws one, the name of a scoped tab leaves its scope out.
@@ -46,6 +53,6 @@ export const units = [
     script: 'ui-next/shell/probes/panel-probe.mjs',
     controls: ['twin-moved', 'twin-lone-scope', 'twin-scope-kept', 'scope-name', 'late-early'],
     plants: 'page',
-    seconds: 80,
+    seconds: 180,
   },
 ];

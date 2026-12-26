@@ -181,8 +181,8 @@ func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 	for i, state := range out.types {
 		state.within = i < l.indexed
 		state.pending = state.within && state.pending
-		// A type within the bound that declares no action has all of them.
-		state.indexed = state.within && state.indexed
+		// A type that has no action to run lacks none, and neither does one within the bound that declares none.
+		state.indexed = !state.actionable || state.within && state.indexed
 	}
 	return out
 }
@@ -234,7 +234,8 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, 
 		case resourcev2.OperationDelete:
 			names = append(names, "delete")
 		case resourcev2.OperationAction:
-			actionable = true
+			// The hub runs a resource action only as a prepared one: what a plugin cannot run is not offered.
+			actionable = answer.Features.Has(resourcev2.FeaturePreparedActions)
 		case resourcev2.OperationSourceUpdates:
 			// An agent reads; it follows nothing.
 		}

@@ -43,6 +43,7 @@ export { shardBuildCache };
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** The directories whose probe scripts must each be run by a unit. */
+const ENGINE_NAMES = ['webkit', 'chromium'];
 export const PROBE_DIRS = ['packages/kit/probes', 'ui-next/shell/probes', 'ui-next/page/probes'];
 
 /** The workflow that runs the shards. */
@@ -208,7 +209,7 @@ export function checkUnits({ units, byHand = BY_HAND, found, exists, manifest = 
       add(`${where} has no script (${unit.file})`, unit.file);
     } else {
       scriptUnits.set(unit.script, [...(scriptUnits.get(unit.script) ?? []), unit.id]);
-      if (unit.controls === undefined) probes.set(unit.script, [...(probes.get(unit.script) ?? []), unit.id]);
+      if (unit.controls === undefined) probes.set(unit.script, [...(probes.get(unit.script) ?? []), unit]);
       if (!exists(unit.script)) add(`${unit.script} is named by ${where} (${unit.file}) but does not exist: the probe was renamed or deleted; update ${unit.file}`, unit.script);
     }
 
@@ -252,7 +253,14 @@ export function checkUnits({ units, byHand = BY_HAND, found, exists, manifest = 
 
   for (const [id, declaring] of ids) if (declaring.length > 1) add(`the id "${id}" is used by two units (${say(declaring)}): an id is one unit`);
   for (const [name, byName] of names) if (byName.length > 1) add(`the name "${name}" is used by two units (${quoted(byName)}): a name is one step`);
-  for (const [script, list] of probes) if (list.length > 1) add(`${script} runs twice as a probe: the units ${quoted(list)}: a probe runs once`, script);
+  // A probe that is too long for one shard is split by ENGINES, and within an engine by VIEWPORTS: no two of its units may run the same pair, and no engine may be left out.
+  const overlap = (a, b) => a === undefined || b === undefined || a.split(',').some((one) => b.split(',').includes(one));
+  for (const [script, list] of probes) {
+    const twice = list.filter((unit) => list.some((other) => other !== unit && overlap(unit.env?.ENGINES, other.env?.ENGINES) && overlap(unit.env?.VIEWPORTS, other.env?.VIEWPORTS)));
+    if (twice.length > 0) add(`${script} runs twice as a probe: the units ${quoted(twice.map((unit) => unit.id))}: a probe runs once`, script);
+    const unrun = ENGINE_NAMES.filter((engine) => !list.some((unit) => overlap(unit.env?.ENGINES, engine)));
+    if (unrun.length > 0) add(`${script} is not probed in ${unrun.join(' and ')}: no unit of it (${quoted(list.map((unit) => unit.id))}) runs there`, script);
+  }
   for (const [key, list] of controls) {
     if (list.length > 1) {
       const [script, control] = key.split('\u0000');

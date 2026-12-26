@@ -16,7 +16,7 @@ func TestAWriteHasTheWholeTimeOfACallAfterALateYes(t *testing.T) {
 		bound, err := a.Bind(ctx, tool, "north", []byte(`{}`))
 		require.NoError(t, err)
 		relay := &Relay{authority: a}
-		attempt := &agentAttempt{call: relay.requests.enter(request{})}
+		attempt := &agentAttempt{call: relay.requests.enter(request{}, "")}
 		tool.ReadOnly = false
 		call, end := attempt.limited(bound)
 		defer end()
@@ -35,7 +35,7 @@ func TestACallThatMayNotBeginEndsNoOther(t *testing.T) {
 	bound, err := a.Bind(ctx, tool, "north", []byte(`{}`))
 	require.NoError(t, err)
 	relay := &Relay{authority: a}
-	older, newer := relay.requests.enter(request{tool: "change"}), &agentAttempt{call: relay.requests.enter(request{tool: "change"})}
+	older, newer := relay.requests.enter(request{tool: "change"}, ""), &agentAttempt{call: relay.requests.enter(request{tool: "change"}, "")}
 	asked, stop := context.WithCancelCause(context.Background())
 	defer stop(nil)
 	_, err = relay.requests.ask(older, "plugin", "north", stop)
@@ -45,4 +45,23 @@ func TestACallThatMayNotBeginEndsNoOther(t *testing.T) {
 	require.ErrorIs(t, relay.beginWrite(bound, newer, tool, nil), errConsentCancelled)
 	require.ErrorIs(t, relay.askConsent(bound, newer.call, a.confirmation(bound, true), a.Approve), errConsentCancelled)
 	require.NoError(t, asked.Err())
+}
+
+// The time of a call stands still while a person is asked, who has the time of the question.
+func TestTheTimeOfACallStandsStillWhileAPersonIsAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempt := &agentAttempt{}
+		attempt.unlimited()() // a tool that asks before its work begins
+		call, end := attempt.limited(t.Context())
+		defer end()
+		time.Sleep(toolCallTimeout - time.Second)
+		asked := attempt.unlimited()
+		time.Sleep(10 * time.Minute)
+		require.NoError(t, call.Err())
+		asked()
+		time.Sleep(toolCallTimeout - time.Second)
+		require.NoError(t, call.Err())
+		time.Sleep(2 * time.Second)
+		require.ErrorIs(t, context.Cause(call), errToolCallTimedOut)
+	})
 }

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
@@ -60,6 +60,26 @@ export function whichText({ kind, stage, target, incarnation, createdAt }: Actio
   }
 
   return kind === 'agent' && stage === 'exact' && target.Object !== '' && target.Action !== 'create' && incarnation === '' ? NOT_CHECKED : undefined;
+}
+
+/** How long ago an agent asked, once that is more than the time that any other question has. */
+export function useAskedText({ kind, requestedAt }: ActionConfirmProps['request']): string | undefined {
+  const [now, setNow] = useState(Date.now);
+  const isTimed = kind === 'agent' && requestedAt !== undefined;
+  useEffect(() => {
+    if (!isTimed) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 10_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [isTimed]);
+  const minutes = isTimed ? Math.floor((now - Date.parse(requestedAt)) / 60_000) : 0;
+  return minutes < 2 ? undefined : `${String(minutes)} min ago`;
 }
 
 /** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
@@ -418,6 +438,7 @@ function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['req
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
   const isAgent = request.kind === 'agent';
   const which = whichText(request);
+  const asked = useAskedText(request);
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
@@ -437,6 +458,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         {which !== undefined && <>
           <dt>Object</dt>
           <dd>{which}</dd>
+        </>}
+        {asked !== undefined && <>
+          <dt>Asked</dt>
+          <dd>{asked}</dd>
         </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>

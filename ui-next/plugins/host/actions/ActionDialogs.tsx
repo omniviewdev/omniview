@@ -2,6 +2,8 @@ import { FormActions, Notice, Sheet, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
+import { componentOf } from '../lazyPart';
+import type * as DialogModule from './ActionDialog';
 import type { ActionDialogProps } from './ActionDialog';
 import { loadDialogPart } from './dialogPart';
 import type { ActionRunner } from './run';
@@ -60,7 +62,7 @@ function Coming({ dismiss }: { readonly dismiss: () => void }) {
 }
 
 // The form, its preview, its schema model and what says where an action runs are one part, asked for where actions are offered (`preloadDialogPart`).
-const dialogPart = () => lazy<ComponentType<PartProps>>(async () => loadDialogPart().then(module => ({ default: module.ActionDialog }), () => ({ default: Unshown })));
+const dialogPart = () => lazy(componentOf<typeof DialogModule, ComponentType<PartProps>>(loadDialogPart, module => module.ActionDialog, Unshown));
 // Shared, so that once it has loaded a dialog takes another's place in the same commit. A part that did not load is forgotten, and the next dialog asks for it again.
 let shared = dialogPart();
 

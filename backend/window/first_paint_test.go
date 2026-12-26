@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,6 +30,9 @@ type paintTestWindow struct {
 }
 
 func (w *paintTestWindow) ID() uint { return w.id }
+
+// NativeWindow is none: there is no panel on it to end.
+func (w *paintTestWindow) NativeWindow() unsafe.Pointer { return nil }
 
 func (w *paintTestWindow) OnWindowEvent(event events.WindowEventType, fn func(*application.WindowEvent)) func() {
 	if event == events.Common.WindowClosing {
