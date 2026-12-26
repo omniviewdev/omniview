@@ -694,7 +694,7 @@ func mutationCaller(kind invocation.Kind) (bool, error) {
 func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
-		return resourcev2.Record{}, err
+		return resourcev2.Record{}, actions.MarkRefused(err)
 	}
 	if err := resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
 		return resourcev2.Record{}, err

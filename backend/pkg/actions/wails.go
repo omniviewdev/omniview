@@ -335,6 +335,9 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 		return s.dispatch(ctx, scope, pluginID, lane, encoded)
 	}
 	if approval != nil {
+		if *approval != "" {
+			ctx = context.WithValue(ctx, resentKey{}, true)
+		}
 		if *approval == "" {
 			ctx = withApproval(ctx)
 		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {

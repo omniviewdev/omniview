@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -324,11 +325,51 @@ func TestDeletingAContainerTakesItsName(t *testing.T) {
 	}
 }
 
+const deletedObject = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
+
+// A question read for longer than it lives is asked again: the delete's old token does not end it as a timeout.
+func TestAnExpiredDeleteQuestionIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
+		asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+		require.NoError(t, err)
+		time.Sleep(3 * time.Minute)
+		late, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
+		require.NoError(t, err)
+		require.NotNil(t, late.Question)
+		require.Zero(t, f.dispatched.Load())
+		done, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, late.Question.ID)
+		require.NoError(t, err)
+		require.Nil(t, done.Question)
+		require.EqualValues(t, 1, f.dispatched.Load())
+	})
+}
+
+// A server that refuses a delete answered it: the object is not deleted and the reason is the server's. One that did not answer leaves it unknown.
+func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
+	// The host words a provider's error for the public on its way out, and keeps what it was.
+	require.True(t, refused(apperror.ForResource(MarkRefused(resourcev2.NewError("FORBIDDEN", "no")), "r")))
+	require.False(t, refused(resourcev2.NewError("FORBIDDEN", "the host's own")))
+	for code, status := range map[string]string{"FORBIDDEN": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain} {
+		f := newWailsDeleteFixture(t)
+		f.reply = MarkRefused(resourcev2.NewError(code, "namespace default may not be deleted"))
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		reply := receiveConsentTest(t, done)
+		require.NoError(t, reply.err)
+		require.Equal(t, status, reply.result.Delete.Outcomes[0].Status, code)
+		if status == deleteFailed {
+			require.Contains(t, reply.result.Delete.Outcomes[0].Error.Detail, "may not be deleted", "the reason is the server's")
+		}
+	}
+}
+
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
-	require.Empty(t, windowQuestion(&confirmation, manyTargets, nil).TypedName)
-	require.Equal(t, "21", windowQuestion(&confirmation, manyTargets+1, nil).TypedName, "the count is typed")
+	require.Empty(t, windowQuestion(&confirmation, manyTargets+1, nil).TypedName, "typing is for deletes, which say so themselves")
 	require.Equal(t, "This is final.", windowQuestion(&confirmation, 1, nil).Message)
 	require.Empty(t, windowQuestion(&confirmation, 1, nil).Dependents)
 

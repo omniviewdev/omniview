@@ -40,6 +40,8 @@ type wailsDeleteFixture struct {
 	recheck       func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
 	now *DeleteEvidence
+	// reply is what the provider answers a delete with, once it was sent.
+	reply error
 	// holds says that the type deleted is a container.
 	holds bool
 	// shows is what the question shows of each target; nil is nothing.
@@ -159,6 +161,9 @@ func (f *wailsDeleteFixture) dispatch(ctx context.Context, host diagnosticHost, 
 	if err == nil {
 		f.dispatched.Add(1)
 		reference = request.Reference
+		if f.reply != nil {
+			reference, err = resourcev2.ResourceReference{}, f.reply
+		}
 	}
 	host.Finish(child, &err)
 	return reference, err
