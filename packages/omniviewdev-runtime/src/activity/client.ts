@@ -23,12 +23,16 @@ function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
 }
 
+/** With the texts of messages. Where that is refused, as to the audit browser, without them. */
+const withText = async <T>(method: 'Subscribe' | 'Attach' | 'Snapshot', ...args: unknown[]): Promise<T> =>
+  invoke<T>(`${method}WithText`, ...args).catch(async () => invoke<T>(method, ...args));
+
 // A producer capability belongs to this document, not an observing React mount.
 // Unsubscribing a view leaves this capability valid until its heartbeat expires.
 let producerSession: Promise<ActivitySubscription> | undefined;
 let unclaimedSubscription: Promise<ActivitySubscription> | undefined;
 function subscribeNative() {
-  return invoke<ActivitySubscription>('Subscribe').then(subscription => {
+  return withText<ActivitySubscription>('Subscribe').then(subscription => {
     const snapshot = projectActivityRecords(subscription.snapshot);
     return snapshot === subscription.snapshot ? subscription : { ...subscription, snapshot };
   });
@@ -71,18 +75,25 @@ async function heartbeat(): Promise<void> {
 export const activityClient = {
   heartbeat,
   subscribe,
-  attach: (id: string) => invoke<ActivitySnapshot>('Attach', id).then(snapshot => projectActivityRecords(snapshot)),
-  snapshot: () => invoke<ActivitySnapshot>('Snapshot').then(snapshot => projectActivityRecords(snapshot)),
+  attach: (id: string) => withText<ActivitySnapshot>('Attach', id).then(snapshot => projectActivityRecords(snapshot)),
+  /** Attaches again, for the texts that the first time did not bring. */
+  attachText: (id: string) => invoke<ActivitySnapshot>('AttachWithText', id).then(snapshot => projectActivityRecords(snapshot)),
+  snapshot: () => withText<ActivitySnapshot>('Snapshot').then(snapshot => projectActivityRecords(snapshot)),
   readRun: (id: string) => invoke<ActivityRunDetail>('ReadRun', id),
   unsubscribe: (id: string) => invoke<void>('Unsubscribe', id),
-  listen: (id: string, apply: (change: ActivityChange) => void) =>
-    Events.On(`activity/change/${id}`, (event) => {
+  /** The host sends on one of the two: with the texts of messages, or without. */
+  listen: (id: string, apply: (change: ActivityChange) => void) => {
+    const stops = ['text', 'change'].map((feed) => Events.On(`activity/${feed}/${id}`, (event) => {
       if (event.sender !== undefined && event.sender !== '') {
         return;
       }
 
       apply(projectActivityRecords(event.data as ActivityChange));
-    }),
+    }));
+    return () => {
+      for (const stop of stops) stop();
+    };
+  },
   listenObservationErrors: (receive: (error: ActivityObservationError) => void) =>
     Events.On('activity/observation-error', (event) => {
       if (event.sender !== undefined && event.sender !== '') {

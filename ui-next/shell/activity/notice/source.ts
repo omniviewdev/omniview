@@ -4,7 +4,9 @@ import type { ActivityFeed, NoticeTurns } from '../../panel/activity';
 import type { Operation, Operations } from '../../panel/operations/types';
 import { ANSWER } from '../../panel/operations/words';
 import { OPERATIONS_PAGE } from '../page/route';
-import { classOf, isMember, listedAs, NOTICE_TIMES, said, sourceOf, type NoticeClass } from './model';
+import { isOpenFailure } from '../model';
+import { classOf, isMember, listedAs, NOTICE_TIMES, said, saidOf, type NoticeClass } from './model';
+import { sourceOf } from '../unseen';
 
 export type RunTellerDeps = {
   readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'answer'>;
@@ -96,6 +98,12 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     return made;
   }
 
+  function messageRow(row: Operation): RunRow {
+    const made = drawn.get(row) ?? { ...saidOf(row), actions: [{ id: 'open', route: { plugin: 'host', contribution: OPERATIONS_PAGE, params: { id: row.id } } }] };
+    drawn.set(row, made);
+    return made;
+  }
+
   const write = (ids: readonly string[], what: 'clear' | 'undo'): void => {
     writes = writes.then(async () => {
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -116,10 +124,10 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   };
 
   const source: RunSource = {
-    rows: () => [...rowsById()].flatMap(([id, row]) => {
+    rows: () => [...operations.getSnapshot().messages.filter(isOpenFailure).map(messageRow), ...[...rowsById()].flatMap(([id, row]) => {
       const kind = listedAs(row) ?? (passing.has(id) ? classOf(row) : undefined);
       return kind === undefined ? [] : [drawnOf(row, kind)];
-    }),
+    })],
     subscribe: (listener) => {
       drawers.add(listener);
       return () => {
@@ -127,8 +135,11 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
       };
     },
     read: (read) => {
-      // A run that goes on has nothing to read yet.
-      const ids = read.filter((id) => rowsById().get(id)?.unread !== undefined);
+      // A run that goes on has nothing to read yet. A message is no run.
+      const ids = read.filter((id) => {
+        const run = rowsById().get(id);
+        return run === undefined || run.unread !== undefined;
+      });
       if (ids.length === 0) {
         return;
       }

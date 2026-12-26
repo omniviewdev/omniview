@@ -1,8 +1,11 @@
 import type { RunAnswer } from '../../activity/run/types';
+import { unseenOf, type Unseen } from '../../activity/unseen';
 import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver, type StopAsked } from '../activity';
 import type { ToolBadge } from '../badge';
 import { failureText } from '../../core/failure';
 import { cleanText } from '../../core/fields/text';
+import { capped } from '../../core/notices';
+import { rowOfMessage, sourceNamed } from './message';
 import { progressOf } from './progress';
 import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot } from './types';
 import { CONTACT_LOST } from './words';
@@ -25,11 +28,15 @@ type Entry = { readonly record: TaskRecord; readonly pending: Pending; readonly 
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-const EMPTY: OperationsSnapshot = Object.freeze({ rows: Object.freeze([]), active: 0, unread: Object.freeze({ ids: Object.freeze([]), errors: 0, warnings: 0 }), badge: undefined, unavailable: undefined });
+const NOT_MUTED: ReadonlySet<string> = new Set();
+
+const EMPTY: OperationsSnapshot = Object.freeze({ rows: Object.freeze([]), messages: Object.freeze([]), active: 0, unread: Object.freeze({ ids: Object.freeze([]), errors: 0, warnings: 0, questions: 0 }), muted: NOT_MUTED, badge: undefined, unavailable: undefined });
 
 /** The states that have not finished. A state this table does not know (a newer host) has finished nothing it can claim: it is not active. */
 /** The bounds of a producer's text, which is cleaned: no code that colours a terminal, and none that turns the words around. */
 const LINE = 300;
+/** The most ids that the host takes in one call. */
+const MOST_READ = 1000;
 const MESSAGE = 2000;
 const ACTIVE: Readonly<Record<OperationState, boolean>> = { starting: true, running: true, paused: true, succeeded: false, failed: false, denied: false, cancelled: false, unknown: false };
 
@@ -228,11 +235,11 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     ...(retry === undefined ? {} : { retry }),
     title: cleanText(title, LINE),
     actorLabel,
-    own: plugin !== undefined && actor === undefined && record.action === undefined,
+    own: (plugin !== undefined || record.via !== 'host') && actor === undefined && record.action === undefined,
     state,
     active,
     progress: state === 'succeeded' ? undefined : progressOf(record.presentation.progress),
-    source: resolve.plugin(plugin),
+    source: sourceNamed(record, resolve),
     target,
     ...(plugin === undefined || connection === undefined || target === undefined ? {} : { connection: { kind: 'connection', plugin, connection } }),
     startedAt: Date.parse(record.createdAt),
@@ -267,6 +274,8 @@ const startOf = (row: Operation): number => (Number.isNaN(row.startedAt) ? 0 : r
 /** S122: running work first, each group newest first; a tie of time goes by the id, so the order never depends on how the feed lists the records. */
 const byRecency = (a: Operation, b: Operation): number => Number(b.active) - Number(a.active) || startOf(b) - startOf(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+const byLastTold = (a: Operation, b: Operation): number => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt) || (a.id < b.id ? -1 : 1);
+
 function parentOf(row: Operation, entries: ReadonlyMap<string, Entry>): Operation | undefined {
   const parent = row.batch?.kind === 'child' ? entries.get(row.batch.parentId)?.row : undefined;
   return parent?.batch?.kind === 'parent' ? parent : undefined;
@@ -283,12 +292,17 @@ function inBatchOrder(a: Operation, b: Operation, entries: ReadonlyMap<string, E
 }
 
 /** S114: a dot while a failure is unread, else a dot while a warning is, never a count (running work is counted by the status bar). The words are the tab's accessible name: "Operations, 2 unread failures". */
-function badgeOf(errors: number, warnings: number): ToolBadge | undefined {
+function badgeOf({ errors, warnings, questions }: Unseen, isTold: boolean): ToolBadge | undefined {
   if (errors > 0) {
-    return { kind: 'dot', tone: 'error', label: `${String(errors)} unread ${errors === 1 ? 'failure' : 'failures'}` };
+    const noun = isTold ? 'error' : 'failure';
+    return { kind: 'dot', tone: 'error', label: `${capped(errors)} unread ${noun}${errors === 1 ? '' : 's'}` };
   }
 
-  return warnings > 0 ? { kind: 'dot', tone: 'warning', label: `${String(warnings)} unread ${warnings === 1 ? 'warning' : 'warnings'}` } : undefined;
+  if (questions > 0) {
+    return { kind: 'dot', tone: 'warning', label: `${capped(questions)} ${questions === 1 ? 'needs' : 'need'} an answer` };
+  }
+
+  return warnings > 0 ? { kind: 'dot', tone: 'warning', label: `${capped(warnings)} unread ${warnings === 1 ? 'warning' : 'warnings'}` } : undefined;
 }
 
 /** What a call of the feed does as a promise, whether it throws before it returns one or rejects after: the call is made at once, and a failure of either kind is a rejection. */
@@ -307,11 +321,13 @@ export function createOperations(deps: OperationsDeps): Operations {
   const attachments = new Set<Record<string, unknown>>();
   let stop: (() => void) | undefined;
   let stopRetry: (() => void) | undefined;
+  let stopMuted: (() => void) | undefined;
   let held: readonly ActivityRecordLike[] = NONE;
   let tasks: ReadonlyMap<string, TaskRecord> = new Map();
   let batches: ReadonlyMap<string, BatchParent> | undefined;
   let repairs: ReadonlyMap<string, number> = new Map();
   let entries = new Map<string, Entry>();
+  let messages = new Map<string, { readonly record: ActivityRecordLike; readonly row: Operation }>();
   let snapshot = EMPTY;
   /** What the feed said of whether the service can be observed when the model last read it. */
   let failure: string | undefined;
@@ -331,28 +347,43 @@ export function createOperations(deps: OperationsDeps): Operations {
     const unchanged = previous.rows.length === rows.length && previous.rows.every((row, index) => row === rows[index]);
     let active = 0;
     const ids: string[] = [];
-    let errors = 0;
-    let warnings = 0;
     for (const row of rows) {
       active += Number(row.active && ((row.batch?.kind === 'child' && row.batch.outlived === true) || parentOf(row, entries) === undefined));
       if (row.unread !== undefined) {
         ids.push(row.attempt?.id ?? row.id);
-        errors += Number(row.unread === 'error');
-        warnings += Number(row.unread === 'warning');
       }
     }
 
+    const told = [...messages.values()].map(({ row }) => row).sort(byLastTold);
+    ids.push(...told.filter((row) => row.told?.isNew).map(({ id }) => id));
+    const muted = deps.muted?.get() ?? NOT_MUTED;
+    const unseen = unseenOf([...rows, ...told], muted);
+
+    const shownMessages = previous.messages.length === told.length && previous.messages.every((row, index) => row === told[index]) ? previous.messages : told;
     const list = unchanged ? previous.rows : rows;
     const sameIds = previous.unread.ids.length === ids.length && previous.unread.ids.every((id, index) => id === ids[index]);
-    const unread = sameIds && previous.unread.errors === errors && previous.unread.warnings === warnings ? previous.unread : { ids: sameIds ? previous.unread.ids : ids, errors, warnings };
-    const wanted = badgeOf(errors, warnings);
+    const unread = sameIds && previous.unread.errors === unseen.errors && previous.unread.warnings === unseen.warnings && previous.unread.questions === unseen.questions ? previous.unread : { ids: sameIds ? previous.unread.ids : ids, ...unseen };
+    const wanted = badgeOf(unseen, unseenOf(told, muted).errors > 0);
     const badge = same(previous.badge, wanted) ? previous.badge : wanted;
-    if (list === previous.rows && unread === previous.unread && badge === previous.badge && failure === previous.unavailable) {
+    if (list === previous.rows && shownMessages === previous.messages && unread === previous.unread && badge === previous.badge && muted === previous.muted && failure === previous.unavailable) {
       return;
     }
 
-    snapshot = { rows: list, active, unread, badge, unavailable: failure };
+    snapshot = { rows: list, messages: shownMessages, active, unread, muted, badge, unavailable: failure };
     emit();
+  }
+
+  function deriveMessages(refreshNames: boolean): void {
+    const next: typeof messages = new Map();
+    for (const record of held) {
+      if (record.kind === 'message') {
+        const old = messages.get(record.id);
+        const row = !refreshNames && old?.record === record ? old.row : rowOfMessage(record, resolve);
+        next.set(record.id, { record, row: old !== undefined && same(old.row, row) ? old.row : row });
+      }
+    }
+
+    messages = next;
   }
 
   /** Unchanged attempts keep their row without asking for names or current action evidence again. */
@@ -382,6 +413,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     }
 
     entries = next;
+    deriveMessages(refreshNames);
     publish(rows.sort(batches === undefined ? byRecency : (a, b) => inBatchOrder(a, b, next)));
   }
 
@@ -539,9 +571,10 @@ export function createOperations(deps: OperationsDeps): Operations {
   }
 
   async function markRead(ids: readonly string[]): Promise<void> {
-    if (ids.length > 0) {
-      await asked(async () => feed.markRead(ids)).catch((error: unknown) => {
-        console.warn(`Could not mark ${String(ids.length)} operations read`, error);
+    for (let from = 0; from < ids.length; from += MOST_READ) {
+      const part = ids.slice(from, from + MOST_READ);
+      await asked(async () => feed.markRead(part)).catch((error: unknown) => {
+        console.warn(`Could not mark ${String(part.length)} operations read`, error);
       });
     }
   }
@@ -573,6 +606,9 @@ export function createOperations(deps: OperationsDeps): Operations {
       attachments.add(attachment);
       if (attachments.size === 1) {
         stop = feed.subscribe(read);
+        stopMuted = deps.muted?.subscribe(() => {
+          derive(false);
+        });
         stopRetry = retryAction?.subscribe(() => {
           read(true); 
         });
@@ -585,6 +621,8 @@ export function createOperations(deps: OperationsDeps): Operations {
           stop = undefined;
           stopRetry?.();
           stopRetry = undefined;
+          stopMuted?.();
+          stopMuted = undefined;
         }
       };
     },

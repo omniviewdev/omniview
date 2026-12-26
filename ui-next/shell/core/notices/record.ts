@@ -148,6 +148,8 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
     rev: rec.rev,
     source: rec.source,
     sourceName: phrase.sourceName,
+    from: rec.run?.from,
+    pile: rec.run?.pile,
     initiator: rec.initiator,
     severity: rec.severity,
     state: rec.state,

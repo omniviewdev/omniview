@@ -84,19 +84,17 @@ function LinkedBody({ authority, demand, offer, reads, Body }: {
 }
 
 /**
- * The runtime's hooks tell the window's activity centre when a read fails (`useConnections` turns the failure into an empty list and says so there). For a contributor's view that failure is the contributor's: it is told under the contributor's name, and counted (`ExtensionAuthority.backendCalls`).
+ * The runtime's hooks tell the window's activity centre when a read fails (`useConnections` turns the failure into an empty list and says so there). For a contributor's view that failure is the contributor's: it is counted (`ExtensionAuthority.backendCalls`).
  */
 function Attributed({ authority, binding, children }: { readonly authority: ExtensionAuthority; readonly binding: ExtensionBinding; readonly children: ReactNode }) {
   const actions = useContext(ActivityActionsContext);
-  const contributor = binding.offer.slice(0, binding.offer.indexOf('/'));
-  const name = authority.sourceName(contributor) ?? contributor;
   const attributed = useMemo(() => actions && {
     ...actions,
-    notify: async (options: NotificationOptions) => {
+    notify: async (options: NotificationOptions, plugin?: string) => {
       authority.countFailure(binding);
-      return actions.notify({ ...options, title: `${name} › ${options.title}` });
+      return actions.notify(options, plugin);
     },
-  }, [actions, authority, binding, name]);
+  }, [actions, authority, binding]);
   return <ActivityActionsContext.Provider value={attributed}>{children}</ActivityActionsContext.Provider>;
 }
 

@@ -389,7 +389,7 @@ describe('what else of the window hears of it', () => {
     expect(f.bar()).toEqual(['1 failed']);
     const bars: string[][] = [];
     f.runs.subscribe(() => bars.push([...f.bar()]));
-    f.markRead.mockImplementationOnce(async ([id]) => {
+    f.markRead.mockImplementationOnce(async ([id = '']) => {
       await wait(20);
       f.put({ id, visibility: { read: true } });
     });

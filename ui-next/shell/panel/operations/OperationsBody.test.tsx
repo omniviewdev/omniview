@@ -216,7 +216,7 @@ describe('the list', () => {
     const at = (hours: number) => (Date.now() - T0) / 1000 - hours * HOUR;
     const ended = (id: string, hours: number): ActivityRecordLike => ({ ...task(id, { title: id, state: 'failed', read: true, at: at(hours) }), finishedAt: new Date(Date.now() - hours * HOUR * 1000).toISOString() });
     mount([ended('yesterday', 20), ended('noon', 3), task('old run', { title: 'old run', at: at(30) }), { ...task('question', { title: 'question', state: 'starting', at: at(2) }), asking: true }, task('new run', { title: 'new run', at: at(1) })]);
-    expect(headings()).toEqual(['Needs an answer1', 'Running2', 'Ended today1', 'Earlier1']);
+    expect(headings()).toEqual(['Needs an answer1', 'Running2', 'Today1', 'Earlier1']);
     expect(titles()).toEqual(['question', 'new run', 'old run', 'noon', 'yesterday']);
     expect(stateOf('question')).toMatchObject({ role: 'attention', word: 'Needs an answer' });
   });

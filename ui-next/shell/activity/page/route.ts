@@ -27,7 +27,8 @@ export function followRunNames(operations: Pick<Operations, 'getSnapshot' | 'sub
       return;
     }
 
-    const now = new Map(operations.getSnapshot().rows.filter(({ id }) => shown.has(id)).map((row) => [row.id, nameOf(row)]));
+    const { rows, messages } = operations.getSnapshot();
+    const now = new Map([...rows, ...messages].filter(({ id }) => shown.has(id)).map((row) => [row.id, nameOf(row)]));
     if (now.size === names.size && [...now].every(([id, name]) => names.get(id) === name)) {
       return;
     }

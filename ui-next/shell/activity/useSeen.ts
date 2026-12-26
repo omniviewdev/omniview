@@ -6,7 +6,7 @@ const READ_AFTER_MS = 1000;
 
 /** What has rows that a person has not seen, and is told which ones were in sight. */
 export type Seeable = {
-  readonly getSnapshot: () => { readonly rows: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly unread: { readonly ids: readonly string[] } };
+  readonly getSnapshot: () => { readonly rows: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly messages?: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly unread: { readonly ids: readonly string[] } };
   readonly markRead: (ids: readonly string[]) => unknown;
 };
 
@@ -65,7 +65,7 @@ export function useSeen(operations: Seeable, element: HTMLElement | null, isGlan
     const run = () => {
       clearTimeout(timer);
       timer = undefined;
-      const { rows, unread } = operations.getSnapshot();
+      const { rows, messages = [], unread } = operations.getSnapshot();
       if (unread.ids.length === 0) {
         since.clear();
         return;
@@ -74,7 +74,7 @@ export function useSeen(operations: Seeable, element: HTMLElement | null, isGlan
       const shown = document.hasFocus() ? inSight(element) : new Set<string>();
       const wanted = new Set(unread.ids);
       const visible = new Set<string>();
-      for (const row of rows) {
+      for (const row of [...rows, ...messages]) {
         const id = row.attempt?.id ?? row.id;
         if (wanted.has(id) && (shown.has(row.id) || (row.batch?.kind === 'child' && shown.has(row.batch.parentId)))) {
           visible.add(id);

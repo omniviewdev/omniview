@@ -207,8 +207,9 @@ func (s *Service) dropRunsLocked(removed []string) {
 		delete(s.leaves, id)
 		delete(s.answered, id)
 		delete(s.repeats, id)
+		s.dropPageLocked(id)
 	}
-	if len(s.runs) != before {
+	if len(s.runs) != before || s.newPages {
 		s.armRunsLocked()
 	}
 }
@@ -254,6 +255,7 @@ func (s *Service) armRunsLocked() {
 func (s *Service) writeRuns() {
 	s.runsWrite.Lock()
 	defer s.runsWrite.Unlock()
+	s.writePages()
 	s.mu.Lock()
 	if s.runsTimer != nil {
 		s.runsTimer.Stop()

@@ -1,4 +1,4 @@
-import { byNeed, type Muted, type Needs, type RecordView } from '../core/notices';
+import { byNeed, foldsOf, pilesOf, type Folds, type Muted, type Needs, type RecordView } from '../core/notices';
 
 // The list of the notification centre, from the model's history (ch16 S80; the mock's `centerModel`, `listHtml` and `sourcesOf`, shell-feedback.js): the records the source filter leaves, the first fifty of them
 // until the person asks for the rest (`SHOW`, so that a history of hundreds is not drawn to be looked at for a second), and the headings between them: the open questions, what is unread, then Recent with a heading for each day.
@@ -15,14 +15,16 @@ export const SHOWN = 50;
 export type Item =
   | { readonly kind: 'label'; readonly key: string; readonly text: string }
   | { readonly kind: 'day'; readonly key: string; readonly day: number }
-  | { readonly kind: 'row'; readonly record: RecordView };
+  | { readonly kind: 'row'; readonly record: RecordView }
+  /** The line of many messages of one kind, the newest first. Its rows follow it while it is open. */
+  | { readonly kind: 'pile'; readonly id: string; readonly records: readonly [RecordView, ...RecordView[]]; readonly isOpen: boolean };
 
 export type CentreList = {
   /** What the source filter leaves, in the order of the list. */
   readonly matched: readonly RecordView[];
-  /** What is drawn of it: the first `SHOWN` and whatever else is unread or was when it opened, or all of it once asked. */
+  /** What has a row of it: the first `SHOWN` and whatever else is unread or was when it opened, or all of it once asked. */
   readonly shown: readonly RecordView[];
-  /** How many matched records are not drawn. */
+  /** How many matched records are not drawn, and in no line either. */
   readonly older: number;
   /** The headings and the rows of `shown`, in order. */
   readonly items: readonly Item[];
@@ -35,6 +37,10 @@ export type ListOptions = {
   readonly more: boolean;
   /** Where the records stood when the list was opened. Absent: it is opened now. */
   readonly opened?: Opened;
+  /** Which records take one line. Absent: as when the list is opened now. */
+  readonly folds?: Folds;
+  /** The piles that are open. */
+  readonly open?: ReadonlySet<string>;
 };
 
 export type SourceChoice = { readonly id: string; readonly label: string };
@@ -95,25 +101,34 @@ export type Opened = ReadonlyMap<string, { readonly section: Section; readonly a
 const isOpenQuestion = (record: RecordView): boolean => record.run !== undefined && record.asks === true;
 const needsOf = (record: RecordView): Needs => ({ asks: isOpenQuestion(record), unread: record.unread, rank: record.rank, time: timeOf(record) });
 
+const NONE: ReadonlySet<string> = new Set();
+
 export function openingOf(recent: readonly RecordView[]): Opened {
   const sectionOf = ({ asks, unread }: Needs): Section => (asks ? 'asks' : unread ? 'unread' : 'recent');
   return new Map(recent.map((record) => ({ record, needs: needsOf(record) })).sort((a, b) => byNeed(a.needs, b.needs))
     .map(({ record, needs }, at) => [record.id, { section: sectionOf(needs), at, time: needs.time }]));
 }
 
-export function listOf(recent: readonly RecordView[], { source, more, opened = openingOf(recent) }: ListOptions): CentreList {
+export function listOf(recent: readonly RecordView[], { source, more, opened = openingOf(recent), folds = foldsOf(recent), open = NONE }: ListOptions): CentreList {
   const placed = (source === '' ? recent : recent.filter((record) => record.source === source)).map((record) => {
     const needs = needsOf(record);
     const held = opened.get(record.id);
     // What was answered while the list is open is news: it does not stay among the questions.
     const section: Section = needs.asks ? 'asks' : held === undefined || held.section === 'asks' ? 'new' : held.section;
-    return { record, needs, section, at: section === 'asks' || section === 'new' ? -1 : (held?.at ?? -1), time: held?.time ?? needs.time };
+    return { record, needs, section, at: section === 'asks' || section === 'new' ? -1 : (held?.at ?? -1), time: held?.time ?? needs.time, pile: folds.get(record.id)?.line };
   }).sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || a.at - b.at || byNeed(a.needs, b.needs));
-  const drawn = placed.filter(({ record, section }, index) => more || index < SHOWN || section !== 'recent' || record.unread);
+  const drawn = placed.filter(({ record, section, pile }, index) => more || index < SHOWN || section !== 'recent' || record.unread || pile !== undefined);
+  const piles = pilesOf(placed, ({ pile }) => pile);
   const items: Item[] = [];
+  const shown: RecordView[] = [];
   let section: Section | undefined;
   let day: number | undefined;
   for (const one of drawn) {
+    const [newest, ...rest] = one.pile === undefined ? [] : (piles.get(one.pile) ?? []);
+    if (newest !== undefined && newest !== one) {
+      continue;
+    }
+
     if (one.section !== section) {
       section = one.section;
       items.push({ kind: 'label', key: `label:${section}`, text: TITLES[section] });
@@ -125,10 +140,19 @@ export function listOf(recent: readonly RecordView[], { source, more, opened = o
       day = start;
     }
 
-    items.push({ kind: 'row', record: one.record });
+    const records = [one.record, ...rest.map(({ record }) => record)] as const;
+    const isOpen = one.pile !== undefined && open.has(one.pile);
+    if (one.pile !== undefined) {
+      items.push({ kind: 'pile', id: one.pile, records, isOpen });
+    }
+
+    if (one.pile === undefined || isOpen) {
+      items.push(...records.map((record) => ({ kind: 'row', record }) as const));
+      shown.push(...records);
+    }
   }
 
-  return { matched: placed.map(({ record }) => record), shown: drawn.map(({ record }) => record), older: placed.length - drawn.length, items };
+  return { matched: placed.map(({ record }) => record), shown, older: placed.length - drawn.length, items };
 }
 
 /**
