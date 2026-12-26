@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm as NextActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
+import batchOf20 from '../backend/pkg/actions/testdata/bulk/consent-20.json?raw';
+import batchOf21 from '../backend/pkg/actions/testdata/bulk/consent-21.json?raw';
 
 // jsdom has no modal top layer. Keep its open state so the real controls can receive focus.
 HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
@@ -457,6 +459,32 @@ it.each([
   await user.click(allow);
   await screen.findByText('Decision sent.');
   expectDecision(fetch, true);
+});
+
+// What the host sends for a plugin's destructive batch, written by the test of the host that asks it: from twenty-one on both pages take the count.
+describe.each([
+  ['current', CurrentActionConfirm, findLegacyDialog],
+  ['next', NextActionConfirm, findPrompt],
+] as const)('a destructive batch of a plugin as the host asks it, on the %s page', (_, Confirm, find) => {
+  it.each([[20, batchOf20, undefined], [21, batchOf21, '21']] as const)('of %i targets', async (count, sent, word) => {
+    fakeClock();
+    const fetch = privateChannel(Response.json({ challenge, request: JSON.parse(sent) as unknown }));
+    render(<ConsentPage Confirm={Confirm} />);
+    const dialog = within(await find()), user = person();
+    await armed();
+    const allow = dialog.getByRole('button', { name: Confirm === CurrentActionConfirm ? 'Allow' : 'Continue' });
+    if (word === undefined) {
+      expect(dialog.queryByRole('textbox')).toBeNull();
+    } else {
+      await user.click(allow);
+      expect(exchange(fetch)).toHaveLength(1);
+      await user.type(dialog.getByRole('textbox', { name: `Type ${String(count)} to confirm` }), word);
+    }
+
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
 });
 
 // The old shell deletes one object by the lane that asks an exact question: a container takes its name there too.
@@ -1052,6 +1080,32 @@ describe('next consent window', () => {
     await person().click(allow);
     await screen.findByText('Decision sent.');
     expectDecision(fetch, true);
+  });
+
+  it('counts that moment only while the window is seen and has the focus', async () => {
+    fakeClock();
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const { fetch, prompt } = await show();
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' }), waits = async (time: number) => act(async () => {
+      vi.advanceTimersByTime(time);
+    });
+    const turn = async (has: boolean) => act(async () => {
+      focus.mockReturnValue(has);
+      window.dispatchEvent(new Event(has ? 'focus' : 'blur'));
+    });
+    await waits(5000);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await turn(true);
+    await waits(400);
+    await turn(false);
+    await waits(5000);
+    await turn(true);
+    await waits(499);
+    fireEvent.click(allow);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(exchange(fetch)).toHaveLength(1);
+    await waits(1);
+    expect(allow).not.toHaveAttribute('aria-disabled');
   });
 
   it('never keeps Cancel off, nor Escape', async () => {
