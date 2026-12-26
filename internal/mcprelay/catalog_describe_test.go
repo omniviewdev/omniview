@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -271,11 +273,13 @@ func TestAnUpdateOfAWriteOnlyTypeHasNoSchema(t *testing.T) {
 	assert.NotNil(t, describeOne(t, session, deleteEntry).InputSchema, "only an update sends values back")
 }
 
-// A description asks nobody, and a question that is open stays open over it.
+// A description of entries whose discover tool asks nobody asks nobody, whatever their calls ask, and a question that is
+// open stays open over it.
 func TestADescriptionAsksNobody(t *testing.T) {
 	h, _ := entriesRig(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, nil)
 	for _, tool := range resourceGroupTools("alpha", "Alpha") {
-		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool.MCPName, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool.MCPName,
+			ToolOverride{Enabled: new(true), Confirm: new(tool.Group != discoverGroup)}))
 	}
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())
@@ -296,6 +300,169 @@ func TestADescriptionAsksNobody(t *testing.T) {
 	reply := receiveRelay(t, done)
 	said, failed := toolText(t, reply.result, reply.err)
 	require.False(t, failed, said)
+}
+
+// silent says that no person was asked.
+func silent(t *testing.T, h *harness) {
+	t.Helper()
+	select {
+	case asked := <-h.presenter.shown:
+		t.Fatalf("a person was asked: %s", asked.request.Title)
+	default:
+	}
+}
+
+// lookQuestion is what a question says, without what differs of two questions of one thing.
+func lookQuestion(asked access.Confirmation) access.Confirmation {
+	asked.ID, asked.InvocationID, asked.RequestedAt = "", "", time.Time{}
+	asked.PolicyRevision, asked.CatalogRevision = 0, 0
+	return asked
+}
+
+// Where the person asks to be asked before a plugin is looked at, a description asks the question of the catalog
+// operation, once for a connection, and starts and reads nothing without the yes.
+func TestADescriptionAsksWhereTheCatalogOperationAsks(t *testing.T) {
+	h, provider := entriesRig(t, &generatedNativeSource{actions: true}, nil)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_discover",
+		ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	session := h.connect(t, nil)
+	starts := provider.starts.Load()
+	params := &mcp.CallToolParams{Name: describeToolName, Arguments: map[string]any{
+		argIDs: []string{deleteEntry, actionEntry}, actions.MCPConnectionID: "route-b",
+	}}
+
+	direct := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "alpha_resource_discover", Arguments: map[string]any{
+		actions.MCPConnectionID: "route-b", "operation": "catalog", "arguments": map[string]any{},
+	}})
+	directly := h.presenter.next(t)
+	directly.decide <- false
+	receiveRelay(t, direct)
+
+	reads := catalogReadsOf(provider)
+	done := asyncRelayTool(t.Context(), session, params)
+	shown := h.presenter.next(t)
+	assert.Equal(t, lookQuestion(directly.request), lookQuestion(shown.request))
+	require.Equal(t, starts, provider.starts.Load(), "nothing is started before the yes")
+	require.Equal(t, reads, catalogReadsOf(provider), "and nothing is read")
+	shown.decide <- false
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.False(t, failed, text)
+	var out describeReply
+	require.NoError(t, json.Unmarshal([]byte(body(t, text)), &out))
+	require.Len(t, out.Entries, 2)
+	for _, entry := range out.Entries {
+		assert.Equal(t, codeForbidden, entry.Error)
+		assert.Equal(t, noteNeedsYes, entry.Note)
+		assert.NotEmpty(t, entry.Title, "what a search shows stays")
+		assert.Nil(t, entry.InputSchema)
+		assert.Empty(t, entry.Digest+entry.Call+entry.Connection)
+		assert.Nil(t, entry.AsksPerson)
+	}
+	require.Equal(t, starts, provider.starts.Load())
+	require.Equal(t, reads, catalogReadsOf(provider))
+	silent(t, h)
+
+	done = asyncRelayTool(t.Context(), session, params)
+	h.presenter.next(t).decide <- true
+	reply = receiveRelay(t, done)
+	text, failed = toolText(t, reply.result, reply.err)
+	require.False(t, failed, text)
+	out = describeReply{}
+	require.NoError(t, json.Unmarshal([]byte(body(t, text)), &out))
+	for _, entry := range out.Entries {
+		assert.Empty(t, entry.Error, entry.Note)
+		assert.NotNil(t, entry.InputSchema)
+		assert.Equal(t, "route-b", entry.Connection)
+	}
+	require.Equal(t, starts+1, provider.starts.Load())
+	silent(t, h)
+}
+
+// The schema and the word on asking can differ by the connection, so the reply names the one it is of.
+func TestADescriptionNamesTheConnectionThatItDescribes(t *testing.T) {
+	h, _ := entriesRig(t, &generatedNativeSource{actions: true}, nil)
+	assert.Equal(t, "route-a", describeOne(t, h.connect(t, nil), enumerateEntry).Connection)
+
+	hub := catalogHarness(t, 0)
+	serveDescribe(hub)
+	session := hub.connect(t, nil)
+	assert.Equal(t, "test", describeOne(t, session, "kubernetes/connection-action/list_namespaces", "test").Connection)
+	assert.Empty(t, describeOne(t, session, "alpha/plugin-action/ping").Connection)
+}
+
+func TestTheCatalogToolsThatSayWordsOfPluginsSayThatTheyAreData(t *testing.T) {
+	assert.Contains(t, describeCatalogTool().Description, pluginWordsAreData)
+	assert.Contains(t, searchCatalogTool().Description, pluginWordsAreData)
+}
+
+// A schema is made of what plugins wrote: a string under the name of an id of the reply, at any depth in it, is redacted as
+// any of their words is. The ids of the reply itself stay.
+func TestAnIDInASchemaIsNotOneOfTheReply(t *testing.T) {
+	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	held := map[string]any{"id": secret, "plugin": secret, "digest": secret, "connection": secret, "connections": []any{secret}}
+	reply := describeReply{Entries: []describedEntry{{
+		ID: "host/" + secret[:8], Digest: secret[4:], InputSchema: map[string]any{"type": "object", "default": held},
+		OutputSchema: map[string]any{"examples": []any{held}},
+	}}}
+	frame := newReplyFrame(t.Context(), "omniview", kindTools, "")
+	frame.size, frame.declarations, frame.identifies, frame.textOnly = 1<<16, true, describeIdentifier, true
+	result, err := describedResult(&reply, frame)
+	require.NoError(t, err)
+	text := blockText(t, result.Content[0])
+	require.Contains(t, text, `"default"`)
+	assert.NotContains(t, text, secret)
+	assert.Contains(t, text, `"digest":"`+secret[4:]+`"`)
+}
+
+// deadlines is the lazy provider that keeps the deadline of each list of actions.
+type deadlines struct {
+	*lazyCatalogProvider
+	seen *[]time.Time
+}
+
+func (p deadlines) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	at, _ := ctx.Deadline()
+	p.catalogMu.Lock()
+	*p.seen = append(*p.seen, at)
+	p.catalogMu.Unlock()
+	return p.lazyCatalogProvider.GetActions(ctx, route, typ)
+}
+
+// Five entries of five types are read under one limit, and the connection that is named is started once.
+func TestADescriptionHasOneStartAndOneLimit(t *testing.T) {
+	var seen []time.Time
+	h, provider := entriesRig(t, &generatedNativeSource{actions: true, typeCount: 5}, func(p *lazyCatalogProvider) any {
+		return deadlines{lazyCatalogProvider: p, seen: &seen}
+	})
+	session := h.connect(t, nil)
+	ids := []string{actionEntry}
+	for i := 1; i < 5; i++ {
+		ids = append(ids, fmt.Sprintf("alpha/action/opaque/items-%d/calculate", i))
+	}
+	describe := func(args map[string]any) {
+		entries, _ := describeEntries(t, session, args)
+		for _, entry := range entries {
+			require.Empty(t, entry.Error, "%s %s", entry.ID, entry.Note)
+		}
+	}
+	starts := provider.starts.Load()
+	describe(map[string]any{argIDs: ids, actions.MCPConnectionID: "route-a"})
+	assert.Equal(t, starts+1, provider.starts.Load(), "one start")
+
+	// A start has the host read the connection again. With none named there is none, and the reads are all the description's.
+	h.relay.Catalog().Wait()
+	provider.catalogMu.Lock()
+	seen = nil
+	provider.catalogMu.Unlock()
+	describe(map[string]any{argIDs: ids})
+	provider.catalogMu.Lock()
+	defer provider.catalogMu.Unlock()
+	require.Len(t, seen, 5)
+	for _, at := range seen {
+		require.False(t, at.IsZero())
+		assert.Equal(t, seen[0], at, "one limit is over every read")
+	}
 }
 
 // A hidden entry and one that is not there are one answer.

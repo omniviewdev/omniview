@@ -1,7 +1,10 @@
 package mcprelay
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -32,6 +35,7 @@ const (
 	maxEntryIDBytes     = 300
 
 	argIDs         = "ids"
+	argArguments   = "arguments"
 	schemaMaxItems = "maxItems"
 	schemaMinItems = "minItems"
 	// operationNativeQuery is the operation of the read group that runs a query in a language.
@@ -50,6 +54,7 @@ const (
 	noteUnread            = "The plugin could not be read. Describe it again."
 	noteDescribeAlone     = "The schema does not fit this reply. Describe it alone."
 	noteSchemaTooLarge    = "The schema is larger than a reply may be."
+	noteNeedsYes          = "The schema needs the person's yes, which was not given."
 	askFewerEntries       = "Describe fewer entries."
 	describeArgsRefused   = codeInvalidRequest + ": the arguments of the description cannot be read."
 )
@@ -62,7 +67,7 @@ func describeCatalogTool() *mcp.Tool {
 	return &mcp.Tool{
 		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: describeToolName,
 		Description: "Get the input schema of up to 5 entries that a search found, and which tool calls each. " +
-			"Nothing is run and nobody is asked.",
+			"Nothing is run. Where the person asks to be asked before a plugin is looked at, they are. " + pluginWordsAreData,
 		Annotations: &mcp.ToolAnnotations{
 			Title: "Describe tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
@@ -94,24 +99,32 @@ func (a *describeArguments) bounded() bool {
 
 // describedEntry is what an agent reads of one entry. It holds no entry and no tool.
 type describedEntry struct {
-	ID              string           `json:"id"`
-	Title           string           `json:"title,omitempty"`
-	Summary         string           `json:"summary,omitempty"`
-	Plugin          string           `json:"plugin,omitempty"`
-	Kind            string           `json:"kind,omitempty"`
-	Effect          sdkaction.Effect `json:"effect,omitempty"`
-	Digest          string           `json:"digest,omitempty"`
-	Call            string           `json:"call,omitempty"`
-	Connections     []string         `json:"connections,omitempty"`
-	ConnectionCount int              `json:"connection_count,omitempty"`
-	AsksPerson      *bool            `json:"asks_person,omitempty"`
-	InputSchema     any              `json:"input_schema,omitempty"`
-	OutputSchema    any              `json:"output_schema,omitempty"`
-	Error           string           `json:"error,omitempty"`
-	Note            string           `json:"note,omitempty"`
+	ID      string           `json:"id"`
+	Title   string           `json:"title,omitempty"`
+	Summary string           `json:"summary,omitempty"`
+	Plugin  string           `json:"plugin,omitempty"`
+	Kind    string           `json:"kind,omitempty"`
+	Effect  sdkaction.Effect `json:"effect,omitempty"`
+	Digest  string           `json:"digest,omitempty"`
+	Call    string           `json:"call,omitempty"`
+	// Connection is the one that the schema and asks_person are of.
+	Connection      string   `json:"connection,omitempty"`
+	Connections     []string `json:"connections,omitempty"`
+	ConnectionCount int      `json:"connection_count,omitempty"`
+	AsksPerson      *bool    `json:"asks_person,omitempty"`
+	InputSchema     any      `json:"input_schema,omitempty"`
+	OutputSchema    any      `json:"output_schema,omitempty"`
+	Error           string   `json:"error,omitempty"`
+	Note            string   `json:"note,omitempty"`
 }
 
 func (d *describedEntry) refuse(code, note string) { d.Error, d.Note = code, note }
+
+// unapproved leaves of d what a search shows of its entry, and says why it is no more.
+func (d *describedEntry) unapproved() {
+	d.Digest, d.Call = "", ""
+	d.refuse(codeForbidden, noteNeedsYes)
+}
 
 type describeReply struct {
 	Entries []describedEntry `json:"entries"`
@@ -148,19 +161,104 @@ func (r *Relay) describeCatalog(ctx context.Context, req *mcp.CallToolRequest) (
 		}
 		view := r.catalogAccess()
 		reply, reads := describeFound(r.builder.Snapshot(), view, &args)
-		for i := range reads {
-			r.describeLive(agent, read, view, &reads[i], args.ConnectionID != "", reply.Entries)
-		}
+		// Every question comes before every read, so that nothing is started or read without the yes that it needs.
+		reads = r.approvedReads(ctx, req, view, reads, reply.Entries)
+		r.describeReads(agent, read, view, reads, args.ConnectionID != "", reply.Entries)
 		frame := newReplyFrame(read, ident.HostPlugin, kindTools, "")
 		frame.size, frame.declarations, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, true, describeIdentifier, true
 		return describedResult(&reply, frame)
 	})
 }
 
+// approvedReads are the reads that may be made. Where the person is asked before the discover tool of a plugin looks at a
+// connection, they are asked here, once for that connection, and an entry that they did not say yes to is not read.
+func (r *Relay) approvedReads(
+	ctx context.Context, req *mcp.CallToolRequest, view *catalogAccess, reads []liveRead, out []describedEntry,
+) []liveRead {
+	said := map[liveKey]bool{}
+	approved := reads[:0]
+	for _, live := range reads {
+		discover, _ := view.discovery(live.entries[0].entry) // A read is of entries of types, whose discover tool Find saw.
+		if view.cfg.Confirm(live.key.plugin, live.key.connection, *discover) {
+			asked := liveKey{plugin: live.key.plugin, connection: live.key.connection, resourceType: ""}
+			yes, known := said[asked]
+			if !known {
+				yes = r.askToLook(ctx, req, *discover, asked.connection)
+				said[asked] = yes
+			}
+			if !yes {
+				for _, described := range live.entries {
+					out[described.at].unapproved()
+				}
+				continue
+			}
+		}
+		approved = append(approved, live)
+	}
+	return approved
+}
+
+// askOnlyKey marks a call that a description makes of a discover tool to ask its question: nothing of it is dispatched.
+type askOnlyKey struct{}
+
+// askToLook asks the person what the catalog operation of discover asks before it looks at connection, and says whether
+// they said yes. It is a call of that operation, so that the question, the audit events and what an answer is remembered
+// by are those of the direct call.
+func (r *Relay) askToLook(ctx context.Context, req *mcp.CallToolRequest, discover ToolInfo, connection string) bool {
+	raw, err := json.Marshal(map[string]any{
+		actions.MCPConnectionID: connection, groupOperationArg: "catalog", argArguments: struct{}{},
+	})
+	if err != nil {
+		return false
+	}
+	result, err := r.callTool(context.WithValue(ctx, askOnlyKey{}, true), req, discover, raw,
+		calledAs{name: discover.MCPName, connections: connectionsToolName})
+	return err == nil && result != nil && !result.IsError
+}
+
+// describeReads reads each live catalog, under one limit for all of them, and starts each named connection once.
+func (r *Relay) describeReads(
+	agent, read context.Context, view *catalogAccess, reads []liveRead, named bool, out []describedEntry,
+) {
+	agent, cancel := context.WithTimeout(agent, r.readTimeout)
+	defer cancel()
+	var started []liveKey
+	for i := range reads {
+		connection := liveKey{plugin: reads[i].key.plugin, connection: reads[i].key.connection, resourceType: ""}
+		start := named && !slices.Contains(started, connection)
+		if start {
+			started = append(started, connection)
+		}
+		r.describeLive(agent, read, view, &reads[i], start, out)
+	}
+}
+
+// declaredSchemas redacts the schemas of the entries as declarations, apart from the rest of the reply: what a plugin wrote
+// in a schema under the name of an id of the reply is not one.
+func declaredSchemas(reply *describeReply) error {
+	redacted := func(schema *any) error {
+		if *schema == nil {
+			return nil
+		}
+		var buf bytes.Buffer
+		if err := encodeJSON(&buf, *schema); err != nil {
+			return err
+		}
+		*schema = json.RawMessage(agentout.RedactListing(buf.Bytes(), true, catalogIdentifier, nil))
+		return nil
+	}
+	for i := range reply.Entries {
+		if err := cmp.Or(redacted(&reply.Entries[i].InputSchema), redacted(&reply.Entries[i].OutputSchema)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // describeIdentifier says whether a string of a description is one that a caller sends back.
 func describeIdentifier(member, value string) bool {
 	switch member {
-	case "id", argPlugin, "digest", "connections":
+	case "id", argPlugin, "digest", "connection", "connections":
 		return agentout.ShownAsIs(value, agentout.DescriptionBytes)
 	}
 	return catalogIdentifier(member, value)
@@ -195,6 +293,7 @@ func describeFound(snapshot toolcatalog.Snapshot, view *catalogAccess, args *des
 			if entry.Lane == toolcatalog.LaneHost && subject.OutputSchema != nil {
 				out.OutputSchema = subject.OutputSchema
 			}
+			out.Connection = connection
 			out.AsksPerson = new(view.cfg.Confirm(entry.Plugin, connection, *subject))
 		case connection == "":
 			out.refuse(codeNotConnected, noteNotConnected)
@@ -325,6 +424,11 @@ func (r *Relay) describeLive(
 			out[described.at].refuse(code, note)
 		}
 	}
+	// The time for the reads is over.
+	if agent.Err() != nil {
+		refuse(codeUnavailable, noteUnread)
+		return
+	}
 	bound, _, err := r.authority.BindDescribe(agent, live.key.plugin, live.key.connection, live.tools, start)
 	if err != nil {
 		// The person's choice moved since the entries were found.
@@ -351,8 +455,6 @@ func (r *Relay) describeLive(
 // readLiveCatalog is the live catalog of one connection, of one type where key names one. The actions of the type are
 // listed, so that no run can be made of them and no evidence is recorded.
 func (r *Relay) readLiveCatalog(ctx context.Context, key liveKey, start bool) ([]ToolInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.readTimeout)
-	defer cancel()
 	if start {
 		if _, err := r.connections.StartConnection(ctx, key.plugin, key.connection); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
 			return nil, err
@@ -376,6 +478,7 @@ func (r *Relay) readLiveCatalog(ctx context.Context, key liveKey, start bool) ([
 func (r *Relay) describeBinding(
 	ctx context.Context, view *catalogAccess, key liveKey, described liveEntry, catalog []ToolInfo, out *describedEntry,
 ) {
+	out.Connection = key.connection
 	operation, language, action, known := entryOperation(described.entry)
 	var binding *ToolInfo
 	if known {
@@ -406,6 +509,9 @@ func (r *Relay) describeBinding(
 // describedResult is the reply within the size of frame. A schema is whole or not there: from the last entry, one that
 // does not fit is left out and says so.
 func describedResult(reply *describeReply, frame replyFrame) (*mcp.CallToolResult, error) {
+	if err := declaredSchemas(reply); err != nil {
+		return errorResult(toolFailed), err
+	}
 	for {
 		result, size, err := frame.assemble(reply)
 		switch {
