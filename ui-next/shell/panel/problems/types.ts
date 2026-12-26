@@ -1,10 +1,9 @@
-import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
 // What the Problems tool lists (ch16 S74, S121): what is wrong now. The host keeps the list (its registry, which the window reads page by page through its problems service) and the tool only draws what it answered:
 // the window merges, orders and counts nothing. The tool knows no plugin and no product.
 
-/** How bad it is, in the host's scale. An open error or fatal is counted on the tab as a number; a warning is a dot (S114), and an info is never on the tab. */
+/** How bad it is, in the host's scale. Each that is open counts on the tab, whose number has the tone of the worst. */
 export type Severity = 'fatal' | 'error' | 'warning' | 'info';
 
 /** A finding of a check, by what the host names it with: what a row of one opens. */
@@ -63,6 +62,8 @@ export type ProblemsSnapshot = {
   readonly total: number;
   /** The ones of `total` that the host could not evaluate or cannot confirm. */
   readonly unsureTotal: number;
+  /** How many of `total` somebody snoozed or suppressed, the ones that could not be evaluated left out: they are none of `open`. */
+  readonly putAway: number;
   /** How many problems the host left out, its list being full. */
   readonly leftOut: number;
   readonly severities: readonly FacetCount[];
@@ -79,8 +80,8 @@ export type ProblemsSnapshot = {
   readonly loaded: boolean;
   /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
   readonly checking: string | undefined;
-  /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
-  readonly badge: ToolBadge | undefined;
+  /** How many problems are open, whatever is searched for: the number on the tool's tab. */
+  readonly open: number;
 };
 
 /** A problem that resolved: the row it was. `resolved` says when (`02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known), and `times` how often where that was more than once. */

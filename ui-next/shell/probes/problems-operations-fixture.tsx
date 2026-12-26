@@ -42,7 +42,7 @@ import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations 
 import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
-import { createProblems } from '../panel/problems/testing';
+import { createProblems, tabOf } from '../panel/problems/testing';
 import { resolvedOf } from '../../plugins/host/problems/resolved';
 import { resolvedWorld } from '../../plugins/host/probes/resolved-world';
 import type { OpenSubject, Subject } from '../panel/subject';
@@ -341,7 +341,7 @@ const TOOLS: readonly ToolInput[] = [{ id: 'terminal', label: 'Terminal', icon: 
 const panel = staticPanel({
   tools: TOOLS,
   open: PANEL_OPEN,
-  badges: badgesOf(problems, operations),
+  badges: badgesOf(tabOf(problems), operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
       return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} resolved={RESOLVED} />);

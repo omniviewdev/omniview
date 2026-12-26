@@ -259,14 +259,19 @@ export class SearchAnswer {
     "unsure": number;
 
     /**
-     * Badge counts the open errors and fatals that are confirmed, of the whole list.
+     * PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
      */
-    "badge": number;
+    "putAway": number;
 
     /**
-     * Warnings counts the open warnings that are confirmed, of the whole list.
+     * Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
      */
-    "warnings": number;
+    "open": number;
+
+    /**
+     * Worst is the worst severity of the open ones, and is empty when there is none.
+     */
+    "worst": string;
     "leftOut": number;
     "revision": number;
 
@@ -303,11 +308,14 @@ export class SearchAnswer {
         if (!("unsure" in $$source)) {
             this["unsure"] = 0;
         }
-        if (!("badge" in $$source)) {
-            this["badge"] = 0;
+        if (!("putAway" in $$source)) {
+            this["putAway"] = 0;
         }
-        if (!("warnings" in $$source)) {
-            this["warnings"] = 0;
+        if (!("open" in $$source)) {
+            this["open"] = 0;
+        }
+        if (!("worst" in $$source)) {
+            this["worst"] = "";
         }
         if (!("leftOut" in $$source)) {
             this["leftOut"] = 0;
@@ -331,7 +339,7 @@ export class SearchAnswer {
     static createFrom($$source: any = {}): SearchAnswer {
         const $$createField0_0 = $$createType5;
         const $$createField2_0 = $$createType6;
-        const $$createField9_0 = $$createType8;
+        const $$createField10_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -340,7 +348,7 @@ export class SearchAnswer {
             $$parsedSource["facets"] = $$createField2_0($$parsedSource["facets"]);
         }
         if ("reads" in $$parsedSource) {
-            $$parsedSource["reads"] = $$createField9_0($$parsedSource["reads"]);
+            $$parsedSource["reads"] = $$createField10_0($$parsedSource["reads"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }

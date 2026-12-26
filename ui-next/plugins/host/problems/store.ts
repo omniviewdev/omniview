@@ -1,3 +1,4 @@
+import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { ToolBadge } from '../../../shell/panel/badge';
 import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes, Severity } from '../../../shell/panel/problems/types';
@@ -22,6 +23,9 @@ export type Published = {
   readonly subject: Subject | undefined;
 };
 
+/** What each answer of the host says of its whole list. */
+export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread'>;
+
 export type HostProblems = {
   /** What the tool's tab carries, and whether something resolved and whether something was not read; the same object until it says another thing. */
   readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined };
@@ -44,8 +48,12 @@ export type HostProblems = {
   /** The connections that are being made: what will be found of them is not known yet. */
   readonly connecting: () => ReadonlyArray<{ readonly plugin: string; readonly connection: string }>;
   readonly offered: () => ReadonlyMap<string, Fixes>;
-  /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. */
-  readonly follow: (changed: () => void, made: () => void) => () => void;
+  /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. While `counts` says yes, the follower's own answers count for the tab (`counted`), and nothing else is asked for it. */
+  readonly follow: (changed: () => void, made: () => void, counts?: () => boolean) => () => void;
+  /** What an answer says of the whole list, whatever it was asked: the tab and the list then say one number, at one time. */
+  readonly counted: (found: Counted) => void;
+  /** The list was not read, so its answers no longer count for the tab: the host is asked for it. */
+  readonly recount: () => void;
 };
 
 /** The bounds in bytes of what a window publishes, which the host would else refuse whole. */
@@ -87,19 +95,13 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
 export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection'], connecting: HostProblems['connecting'] = () => []): HostProblems {
   const listeners = new Set<() => void>();
-  const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
+  const followers = new Set<{ readonly changed: () => void; readonly made: () => void; readonly counts: (() => boolean) | undefined }>();
   let snapshot: ReturnType<HostProblems['getSnapshot']> = { badge: undefined };
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
 
-  const badge = reading(async () => {
-    if (!attached || api === undefined) {
-      return;
-    }
-
-    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
-    const next = badgeOf(found?.badge ?? 0, found?.warnings ?? 0);
-    const after = { badge: next, resolved: found?.resolved, unread: found?.unread };
+  function counted(found: Counted): void {
+    const after = { badge: badgeOf(found.open, found.worst), resolved: found.resolved, unread: found.unread };
     if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }
@@ -107,6 +109,19 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     snapshot = after;
     for (const listener of [...listeners]) {
       listener();
+    }
+  }
+
+  const isCounted = (): boolean => [...followers].some((follower) => follower.counts?.() === true);
+  const badge = reading(async () => {
+    if (!attached || api === undefined || isCounted()) {
+      return;
+    }
+
+    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
+    // The list can have answered meanwhile: its answer is the later one.
+    if (found !== null && !isCounted()) {
+      counted(found);
     }
   });
 
@@ -208,11 +223,19 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     nameOfConnection,
     connecting,
     offered: () => offered,
-    follow: (onChanged, onMade) => {
-      const follower = { changed: onChanged, made: onMade };
+    counted,
+    recount: () => {
+      void badge();
+    },
+    follow: (onChanged, onMade, counts) => {
+      const follower = { changed: onChanged, made: onMade, counts };
       followers.add(follower);
       return () => {
         followers.delete(follower);
+        // Its last read may not have ended, and was the only one that was to count.
+        if (counts !== undefined) {
+          void badge();
+        }
       };
     },
   };

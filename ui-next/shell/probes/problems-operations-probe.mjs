@@ -23,8 +23,8 @@
 //   tick.commits     one task of 200 ticks (its progress), or one condition of 200 changes its words (every other condition is said again as a new object, as a producer does): ONE commit, in the body of that tool alone
 //   tick.cells       the cells the table rendered, counted by the key of their row (the kit's table calls a column's `cell` to render a row): the ONE row that changed and no other, and every column of it ONCE (as many calls as the probe wrapped columns)
 //   tick.dom         the other rows' elements are the very elements they were (none was replaced), and no node changed outside the row that did (not the footer, the header, the tab strip)
-//   hidden.cost      a tool that is not on screen (another tool is, or the panel is closed) costs nothing when its feed goes on: no commit and no DOM change for 200 tasks and a tick (and for 200 conditions that no tab counts); for 200
-//                    errors the one commit and the one change are the tab's count and none is in the tool's body; the body is never in the document. The model holds every row all the while (the feed went on)
+//   hidden.cost      a tool that is not on screen (another tool is, or the panel is closed) costs nothing when its feed goes on: no commit and no DOM change for 200 tasks and a tick (and for 200 conditions that say other words); for 200
+//                    conditions that arrive the one commit and the one change are the tab's count and none is in the tool's body; the body is never in the document. The model holds every row all the while (the feed went on)
 //   hidden.back      the tool that comes back on screen says what arrived while it was hidden
 //   subscribers.body a body listens to its model while it is on screen and only then: one subscription more while it is shown, none more after it was hidden, however often it goes and comes
 //   unmount.held     when the window goes (its tree unmounted, the window's own attachment released) nothing is held: every subscription to a model and to the feed was stopped
@@ -38,7 +38,7 @@
 //   geometry.foot    the footer is the mock's 33 px, says `N problems`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
-//   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's warning and error roles (the mock's recorded error red predates the contrast change)
+//   geometry.tab     a count on a tab is plain text 4 px after the label, in the mock's size and in the role of the worst it counts; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's error role (the mock's recorded error red predates the contrast change)
 //   layout.fit       with the column of tools the table of each tool still fits the room it has at the sizes of the window (1440 x 900 and 1280 x 800, decision A15): the table's region does not scroll sideways. At 800 x 600, which is no size
 //                    of the window, the Operations table is wider than its room and scrolls with its identity column pinned, as it did before the column; the scene says so in the report and asserts nothing there
 //   layout.clip      a word that does not fit its cell is cut WITH an ellipsis (a cell says "..." where it cuts), at 1440 x 900, 1280 x 800 and 800 x 600, in every column of both tools
@@ -158,7 +158,7 @@ const MOCK = (() => {
     row: rows.firstRow.rect[3],
     head: rows.headRow[3],
     foot: { height: footer.rect[3], dx: footer.count.rect[0] - footer.rect[0], dy: footer.count.rect[1] - footer.rect[1], textHeight: footer.count.rect[3], paint: mock.styles[rows.paint.footerCount] },
-    dot: { width: dw, height: dh, top: round(dy - ty), end: round(tx + tw - dx - dw), error: paint('ops-error', 'dotError'), warning: paint('dot-warnings', 'dotWarning') },
+    dot: { width: dw, height: dh, top: round(dy - ty), end: round(tx + tw - dx - dw), error: paint('ops-error', 'dotError') },
     count: { gap: round(cx - lx - lw), height: ch, top: round(cy - ly), paint: paint('count-errors', 'countPill') },
   };
 })();
@@ -456,14 +456,15 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
         body: async (page) => {
           await quiet(page, SETTLED, 500);
           await plant(page, 'hidden');
-          // What each event is, what the tab may say of it (a count of errors is on the tab: ONE commit, in the tab), and what the model must hold after it (the feed went on).
+          // What each event is, what the tab may say of it (the number of problems is on the tab: ONE commit, in the tab), and what the model must hold after it (the feed went on).
           const events = kind === 'operations'
             ? [
               { what: '200 tasks arrive', run: () => window.__po.arrive('operations', 200), tab: false, held: () => window.__po.rows('operations').length === 200 },
               { what: 'one task ticks', run: () => window.__po.tick('bulk005', 9), tab: false, held: () => window.__po.operations.getSnapshot().rows.find((row) => row.id === 'bulk005')?.progress?.text === '9 of 200 files' },
             ]
             : [
-              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
+              { what: '200 infos arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: true, held: () => window.__po.rows('problems').length === 200 },
+              { what: 'the 200 say other words', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' }).map((row) => ({ ...row, label: 'Other words' }))), tab: false, held: () => window.__po.problems.getSnapshot().rows.every((row) => row.label === 'Other words') },
               { what: '200 errors arrive', run: () => window.__po.arrive('problems', 200), tab: true, held: () => window.__po.rows('problems').length === 400 },
             ];
           for (const event of events) {
@@ -487,8 +488,8 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               regions: document.querySelectorAll(`[role="region"][aria-label="${label}"]`).length,
               held: new Function(`return (${held})()`)(),
             }), [LABEL[kind], event.held.toString()]);
-            const inTab = read.changes.filter((part) => part === 'panelTools').length;
-            const elsewhere = read.changes.filter((part) => part !== 'panelTools');
+            const inTab = read.changes.filter((part) => part === 'panelTools' || part === 'toolBadge').length;
+            const elsewhere = read.changes.filter((part) => part !== 'panelTools' && part !== 'toolBadge');
             const wantRoot = event.tab ? 1 : 0;
             report.hidden[`${where} ${name} ${event.what}`] = { root: after.root - before.root, body: after[kind] - before[kind], changes: read.changes.length, inTab, elsewhere: elsewhere.length, regions: read.regions, held: read.held };
             check('premise', where, read.held, () => `${name}: ${event.what}: the model does not hold what the feed said (the feed did not go on, or the model did not listen): the zeros below are the zeros of a quiet feed`);
@@ -679,7 +680,8 @@ const READ_TABS = () => {
   for (const tab of document.querySelectorAll('[data-shell-part="panelTools"] [role="tab"]')) {
     const badge = tab.querySelector('[data-shell-part="toolBadge"]');
     const label = tab.querySelector('span');
-    const style = badge === null ? null : getComputedStyle(badge);
+    // The ink a person sees is that of the element the number is in, whatever the badge around it says.
+    const style = badge === null ? null : getComputedStyle(badge.firstElementChild ?? badge);
     out[tab.getAttribute('data-tab-id')] = {
       name: tab.getAttribute('aria-label') ?? tab.textContent,
       tab: rect(tab),
@@ -866,7 +868,7 @@ async function railSection({ browser, engine, vpName, viewport, production }) {
   }
 }
 
-/** The tab strip in the states of the mock's `tab-badges`: a count of errors, a dot for warnings, a dot for a failure nobody read. */
+/** The tab strip in the states of the mock's `tab-badges`: a count of what is open in the colour of the worst, a dot for a failure nobody read. */
 async function tabs(page, where) {
   const settle = () => quiet(page, SETTLED, 300);
   await page.evaluate(() => window.__po.clear());
@@ -876,12 +878,12 @@ async function tabs(page, where) {
   const counted = await page.evaluate(READ_TABS);
   const count0 = counted.problems.badge;
   const label = counted.problems.label;
-  check('geometry.tab', where, count0 !== null && count0.kind === 'count' && counted.problems.name === 'Problems 2 errors', () => `the Problems tab with two errors is named ${JSON.stringify(counted.problems.name)} and draws ${JSON.stringify(count0)}, wanted a count, named "Problems 2 errors"`);
+  check('geometry.tab', where, count0 !== null && count0.kind === 'count' && counted.problems.name === 'Problems 2 problems, worst: error', () => `the Problems tab with two errors is named ${JSON.stringify(counted.problems.name)} and draws ${JSON.stringify(count0)}, wanted a count, named "Problems 2 problems, worst: error"`);
   if (count0 !== null) {
     near('geometry.tab', where, 'the count: the distance from the label', MOCK.count.gap, count0.rect[0] - label[0] - label[2]);
     near('geometry.tab', where, 'the count: its height', MOCK.count.height, count0.rect[3]);
     near('geometry.tab', where, 'the count: its top against the label\'s', MOCK.count.top, count0.rect[1] - label[1]);
-    for (const prop of ['color', 'fontSize', 'fontWeight', 'lineHeight']) check('geometry.tab', where, count0[prop] === MOCK.count.paint[prop], () => `the count's ${prop}: mock ${String(MOCK.count.paint[prop])} ours ${String(count0[prop])}`);
+    for (const prop of ['fontSize', 'fontWeight', 'lineHeight']) check('geometry.tab', where, count0[prop] === MOCK.count.paint[prop], () => `the count's ${prop}: mock ${String(MOCK.count.paint[prop])} ours ${String(count0[prop])}`);
   }
 
   await page.evaluate(() => {
@@ -890,13 +892,36 @@ async function tabs(page, where) {
   });
   await settle();
   const warned = await page.evaluate(READ_TABS);
-  const dots = [['the warning dot of Problems', warned.problems, '--ov-warning-fg', MOCK.dot.warning, 'Problems, 2 warnings']];
+  await page.locator('[data-shell-part="panelTools"] [data-tab-id="terminal"]').click();
+  await settle();
+  const aside = await page.evaluate(READ_TABS);
+  await page.locator('[data-shell-part="panelTools"] [data-tab-id="problems"]').click();
+  await settle();
+  // On the chosen tab the tab's own ink is mixed in, for the contrast with its fill; on any other the count has the role alone.
+  for (const [which, tone, tab, ink] of [
+    ['chosen', 'error', counted.problems, 'color-mix(in srgb, var(--ov-error-fg) 70%, var(--ov-fg))'],
+    ['chosen', 'warning', warned.problems, 'color-mix(in srgb, var(--ov-warning-fg) 70%, var(--ov-fg))'],
+    ['other', 'warning', aside.problems, 'var(--ov-warning-fg)'],
+  ]) {
+    // A token that is empty or no colour has no paint: an element that is given it would answer with the inherited ink, which is this one.
+    const wanted = await page.evaluate((color) => {
+      const element = document.createElement('span');
+      element.style.color = 'rgb(1, 2, 3)';
+      const child = element.appendChild(document.createElement('span'));
+      child.style.color = color;
+      document.body.append(element);
+      const painted = getComputedStyle(child).color;
+      element.remove();
+      return painted;
+    }, ink);
+    check('geometry.tab', where, wanted !== 'rgb(1, 2, 3)' && tab.badge?.kind === 'count' && tab.badge.color === wanted && tab.name === `Problems 2 problems, worst: ${tone}`, () => `the count on the ${which} tab of Problems with the worst "${tone}" is named ${JSON.stringify(tab.name)}, in ${String(tab.badge?.color)}, wanted ${ink}, which is ${wanted}`);
+  }
+
+  check('geometry.tab', where, counted.problems.badge?.color !== warned.problems.badge?.color, () => `the count has one colour for an error and for a warning: ${String(counted.problems.badge?.color)}`);
   await page.evaluate(() => window.__po.fail('failure'));
   await settle();
   const failed = await page.evaluate(READ_TABS);
-  dots.push(['the error dot of Activity', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Activity, 1 unread failure']);
-  const fills = new Set();
-  for (const [what, tab, token, paint, name] of dots) {
+  for (const [what, tab, token, paint, name] of [['the error dot of Activity', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Activity, 1 unread failure']]) {
     const dot = tab.badge;
     check('geometry.tab', where, dot !== null && dot.kind === 'dot' && tab.name === name, () => `${what}: the tab is named ${JSON.stringify(tab.name)} and draws ${JSON.stringify(dot)}, wanted a dot, named ${JSON.stringify(name)}`);
     if (dot === null) continue;
@@ -909,10 +934,7 @@ async function tabs(page, where) {
     const fill = defined ? await resolveColor(page, token) : undefined;
     check('geometry.tab', where, dot.background === fill, () => `${what}: fill ${dot.background}, ${token} ${fill ?? 'does not resolve to a colour'}`);
     check('geometry.tab', where, dot.radius === paint.borderRadius, () => `${what}: radius ${dot.radius}, mock ${paint.borderRadius}`);
-    fills.add(dot.background);
   }
-
-  check('geometry.tab', where, fills.size === dots.length, () => `the warning and error dots are not told apart: ${[...fills].join(', ')}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -1100,7 +1122,7 @@ async function a11ySection({ browser, engine, vpName, viewport, production, axe 
     ['Operations, with rows', 'operations', () => { window.__po.layout(); return window.__po.arrive('operations', 12); }],
     ['Operations, nothing to list', 'operations', () => undefined],
     ['Problems with rows, and the dot of a failure nobody read on the Operations tab', 'problems', () => { window.__po.layout(); window.__po.fail('failure'); return window.__po.arrive('problems', 12); }],
-    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
+    ['Operations with rows, and the count of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
   ];
   for (const [name, tool, setup] of scenes) {
     await scene({

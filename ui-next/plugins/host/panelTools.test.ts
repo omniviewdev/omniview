@@ -6,7 +6,7 @@ import { makeNotices } from '../../shell/core/notices/testing';
 import { createActivityFeed, HOST_SOURCE, subjectOf, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
-import { createProblems } from '../../shell/panel/problems/testing';
+import { createProblems, tabOf } from '../../shell/panel/problems/testing';
 import { acme } from '../testing';
 import { unloadedFailure } from '../loader/failure';
 import type { ActionRunner } from './actions/run';
@@ -526,12 +526,12 @@ describe('Operations: the tasks of the activity service', () => {
 });
 
 describe('the badges of the tool tabs', () => {
-  it('are the models\' own: the count of errors on Problems, a dot for an unread failure on Operations, nothing for a tool that has none', () => {
+  it('are the models\' own: the count of what is open on Problems, a dot for an unread failure on Operations, nothing for a tool that has none', () => {
     const window = mount();
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     expect(badges.of(PROBLEMS_TOOL_ID)).toBeUndefined();
     window.plugins.set([failed('alpha', 'Alpha Cloud')]);
-    expect(badges.of(PROBLEMS_TOOL_ID)).toEqual({ kind: 'count', count: 1, label: '1 error' });
+    expect(badges.of(PROBLEMS_TOOL_ID)).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
     window.control.push([task('t-1', { task: { state: 'failed', cancellation: 'unsupported' } })]);
     expect(badges.of(OPERATIONS_TOOL_ID)).toEqual({ kind: 'dot', tone: 'error', label: '1 unread failure' });
     expect(badges.of('terminal')).toBeUndefined();
@@ -539,7 +539,7 @@ describe('the badges of the tool tabs', () => {
 
   it('are the same object while they say the same, so a tab that is not concerned does not render', () => {
     const window = mount([failed('alpha', 'Alpha Cloud')]);
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     const before = badges.of(PROBLEMS_TOOL_ID);
     window.control.push([task('t-1')]);
     expect(badges.of(PROBLEMS_TOOL_ID)).toBe(before);
@@ -547,7 +547,7 @@ describe('the badges of the tool tabs', () => {
 
   it('tell the strip when either model changes, and let go of both when the strip does', () => {
     const window = mount();
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     const heard = vi.fn();
     const stop = badges.subscribe(heard);
     window.plugins.set([failed('alpha', 'Alpha Cloud')]);

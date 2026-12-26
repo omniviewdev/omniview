@@ -41,10 +41,11 @@ type Answer struct {
 	Total int
 	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
 	Unsure int
-	// Badge counts the open errors and fatals of the whole list that are confirmed.
-	Badge int
-	// Warnings counts the open warnings of the whole list that are confirmed.
-	Warnings int
+	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+	PutAway int
+	// Open counts the open records of the whole list, whatever was asked for, and Worst is the worst severity among them.
+	Open  int
+	Worst severity.Severity
 	// LeftOut counts the records that the bounds of the list left out.
 	LeftOut  int
 	Revision uint64
@@ -99,12 +100,11 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 		if !access.Record(record) {
 			continue
 		}
-		switch {
-		case !confirmed(record):
-		case record.Severity.Rank() >= severity.Error.Rank():
-			out.Badge++
-		case record.Severity == severity.Warning:
-			out.Warnings++
+		if isOpen(record) {
+			out.Open++
+			if out.Worst == "" || record.Severity.Rank() > out.Worst.Rank() {
+				out.Worst = record.Severity
+			}
 		}
 		if (q.Group != "" && record.Group != q.Group) || !q.Match(record) {
 			continue
@@ -116,6 +116,9 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 			group, page = placeUnsure, &unsure
 		} else {
 			seen.add(record)
+			if !isOpen(record) {
+				out.PutAway++
+			}
 		}
 		if !isAfter(group, record.Order, after) {
 			continue
@@ -222,9 +225,9 @@ func (f *facets) facets() Facets {
 	}
 }
 
-// confirmed says that a record counts on the tool's tab: an open one that is neither stale nor unknown.
-func confirmed(r *problems.Record) bool {
-	return r.State == problems.StateOpen && !r.Stale && !r.Unknown
+// isOpen says that a record is one of those listed while nothing is searched: evaluated, and put away by nobody.
+func isOpen(r *problems.Record) bool {
+	return r.State != problems.StateSnoozed && r.State != problems.StateSuppressed && !r.Stale && !r.Unknown
 }
 
 // tally counts records by a value.
