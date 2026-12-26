@@ -385,7 +385,8 @@ describe('the Data sources page', () => {
     expect(screen.getByText(verdict)).toBeTruthy();
     expect(primary()).toEqual(['Change the address']);
     await click('Change the address');
-    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('The plugin does not accept this address.');
+    // Where a switch lets the address through, the switch alone is pointed at.
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ').includes('The plugin does not accept this address.')).toBe(named.length === 1);
     expect(screen.queryByText('Turn this on for this address, or change the address.') !== null).toBe(named.length === 2);
     fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
     expect(screen.queryByText(/does not accept this address|Turn this on/)).toBeNull();

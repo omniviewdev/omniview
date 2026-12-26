@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { HostConnection } from '../../plugins/host/connections';
+import { connection, createTwin, fakeConnections, filled } from '../credentials-page/testing';
+import { createDataSourcesPage } from './DataSourcesPage';
+import { source, tabStrip, world, type World } from './testing';
+import type { FoundSource } from './types';
+
+// What a connection holds that looks like a source: offered, never contacted, filled into the steps for that connection alone, and hidden when a person says so.
+
+beforeAll(() => {
+  const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+
+  dialog.close ??= function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
+
+afterEach(cleanup);
+
+const flush = async (turns = 60) => {
+  await act(async () => {
+    for (let turn = 0; turn < turns; turn += 1) {
+      await Promise.resolve();
+    }
+  });
+};
+
+const EAST = connection('beta', 'east', 'East');
+const WEST = connection('beta', 'west', 'West');
+
+const at = (where: string, address = '', type = 'metrics', inside = false): FoundSource => ({ type, name: 'prometheus', where, address, inside });
+const HELD = { 'beta/east': [at('Ingress monitoring/metrics', 'https://metrics.east.example')], 'beta/west': [at('Service monitoring/metrics', '', 'metrics', true), at('Service other/metrics')] };
+
+async function open(over: World = {}, listed: readonly HostConnection[] = [EAST, WEST]) {
+  const made = world({ found: HELD, ...over });
+  const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+  const connections = fakeConnections(listed);
+  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  await flush();
+  return made;
+}
+
+const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen, role: 'button' | 'radio' | 'checkbox' = 'button') => {
+  const pressed = scope.getByRole(role, { name });
+  pressed.focus();
+  fireEvent.click(pressed);
+  await flush();
+};
+
+const strip = () => screen.queryByRole('region', { name: 'Found in your connections' });
+const found = () => within(strip()!).getAllByRole('listitem').map((row) => row.textContent);
+const address = () => screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ }).value;
+
+describe('what was found in the connections', () => {
+  it('is offered beside the sources, each with where it is and its address or that none is known', async () => {
+    const made = await open();
+
+    expect(found()).toEqual([
+      'Metrics server in EastIngress monitoring/metrics, metrics.east.exampleHideUse it',
+      'Metrics server in WestService monitoring/metrics, only inside the clusterHideUse it',
+      'Metrics server in WestService other/metrics, address not knownHideUse it',
+    ]);
+    expect(made.client.trySource).not.toHaveBeenCalled();
+    expect(made.client.test).not.toHaveBeenCalled();
+  });
+
+  it('fills the steps for that connection alone, with no sign-in chosen and nothing contacted', async () => {
+    const made = await open();
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    expect(address()).toBe('https://metrics.east.example');
+    expect(made.client.trySource).not.toHaveBeenCalled();
+    expect(made.client.test).not.toHaveBeenCalled();
+    await click('Test');
+    expect(made.client.trySource.mock.calls[0]?.[2]).toBeNull();
+    await click('Next');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'West' }).checked).toBe(false);
+  });
+
+  it('carries nothing of one connection into what another found', async () => {
+    await open();
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Cancel');
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(address()).toBe('');
+  });
+
+  it('asks only a connection that is connected, leaves out a type that no plugin can add and an address that is saved, and says nothing of what cannot be known', async () => {
+    const made = await open({
+      saved: [source('ds-1', 'Main', 'metrics', 'https://metrics.east.example/')],
+      found: { 'beta/east': [at('Ingress monitoring/metrics', 'https://metrics.east.example'), at('Service x/logs', '', 'logs')] },
+    }, [EAST, WEST, connection('beta', 'off', 'Off', 'disconnected')]);
+
+    expect(strip()).toBeNull();
+    expect(screen.queryByText(/none found|nothing found/i)).toBeNull();
+    expect(made.client.found.mock.calls.map(([target]) => target.connection)).toEqual(['east', 'west']);
+  });
+
+  it('draws what a connection says as text', async () => {
+    await open({ found: { 'beta/east': [at('Service <img src=x onerror=alert(1)>/metrics')] } }, [EAST]);
+
+    expect(found()[0]).toContain('Service <img src=x onerror=alert(1)>/metrics');
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('hides one at a time, and brings back what was hidden of every connection', async () => {
+    const made = await open();
+
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    expect(made.client.hideFound.mock.calls).toEqual([[{ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]]]);
+    expect(found()).toHaveLength(2);
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Hidden 2', within(strip()!));
+
+    expect(made.client.showFound.mock.calls.map(([target]) => target.connection)).toEqual(['east', 'west']);
+    expect(found()).toHaveLength(3);
+  });
+
+  it('says where a connection holds more than it said', async () => {
+    await open({ found: HELD, more: ['beta/west'] });
+
+    expect(within(strip()!).getByText('More were found.')).toBeTruthy();
+  });
+
+  it('shows the whole of a long address and place, to their ends', async () => {
+    const host = `${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(40)}.owner.example`;
+    await open({ found: { 'beta/east': [at(`Ingress ${'n'.repeat(63)}/${'i'.repeat(150)}-end`, `https://${host}`)] } }, [EAST]);
+
+    expect(found()[0]).toContain(`-end, ${host}`);
+    await click('Use it', within(strip()!));
+    expect(screen.getByText((_, element) => element?.textContent === `Test contacts ${host} and sends no sign-in.`)).toBeTruthy();
+  });
+
+  it('keeps nothing that a connection said once it is no longer connected, or has moved', async () => {
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const connections = fakeConnections([EAST, WEST]);
+    render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+    await flush();
+    expect(found()).toHaveLength(3);
+
+    // East moved to another system, which cannot say yet; West left.
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not known');
+    });
+    await act(async () => {
+      connections.set([{ ...EAST, latest: 'move-2' }, { ...WEST, state: 'disconnected' }]);
+    });
+    await flush();
+    expect(within(strip()!).queryAllByRole('listitem')).toEqual([]);
+    expect(within(strip()!).getByText('Not looked at: East')).toBeTruthy();
+
+    await act(async () => {
+      connections.set([{ ...EAST, latest: 'move-2' }, WEST]);
+    });
+    await flush();
+    expect(within(strip()!).queryAllByRole('listitem')).toEqual([]);
+    expect(within(strip()!).getByText('Not looked at: East, West')).toBeTruthy();
+  });
+
+  it('is a group of the Workbench\'s list, and one of it is shown with what would be contacted', async () => {
+    const made = await open({ saved: [source('ds-1', 'Main')] });
+    await click('Workbench', screen, 'radio');
+    const list = screen.getByRole('toolbar', { name: 'Sources' });
+    expect(within(list).getByRole('heading', { name: /Found in your connections/ }).textContent).toBe('Found in your connections3');
+
+    // The place says whose it is by its end: its line is never cut.
+    expect(within(list).getByText('Ingress monitoring/metrics, metrics.east.example').hasAttribute('data-ov-clip')).toBe(false);
+    await click('Metrics server in EastIngress monitoring/metrics, metrics.east.example', within(list));
+
+    const shown = screen.getByRole('region', { name: 'Metrics server in East' });
+    expect(shown.textContent).toContain('WhereIngress monitoring/metrics');
+    expect(shown.textContent).toContain('Would contacthttps://metrics.east.example');
+    await click('Hide', within(shown));
+    expect(made.client.hideFound).toHaveBeenCalledWith({ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]);
+    expect(within(list).queryByRole('button', { name: /in East/ })).toBeNull();
+  });
+
+  it('asks before it replaces a draft that is not saved, and keeps it on a no', async () => {
+    await open();
+    await click(/^Metrics server/, within(screen.getByRole('list', { name: 'Add a source' })));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    const asked = () => screen.getByRole('dialog', { name: 'Discard your changes?' });
+    await click('Cancel', within(asked()));
+    await click('Continue');
+    expect(address()).toBe('https://typed.example');
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Discard', within(asked()));
+    expect(address()).toBe('https://metrics.east.example');
+  });
+
+  it('stands below the sources and the cards, so that nothing above it moves when it comes', async () => {
+    await open({ saved: [source('ds-1', 'Main')] });
+    const after = (node: HTMLElement) => node.compareDocumentPosition(strip()!) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+    expect(after(screen.getByRole('list', { name: 'Sources' }))).toBeTruthy();
+    expect(after(screen.getByRole('list', { name: 'Add a source' }))).toBeTruthy();
+    await click('Workbench', screen, 'radio');
+    const headings = within(screen.getByRole('toolbar', { name: 'Sources' })).getAllByRole('heading').map((heading) => heading.textContent);
+    expect(headings.at(-1)).toBe('Found in your connections3');
+  });
+
+  it('says which connections were not looked at, and nothing of one that cannot be', async () => {
+    await open({ found: { 'beta/east': HELD['beta/east'] }, unread: ['beta/west'] }, [EAST, WEST, connection('beta', 'other', 'Other')]);
+
+    expect(within(strip()!).getByText('Not looked at: West')).toBeTruthy();
+  });
+
+  it('keeps what a connection said while the page is away, when it cannot say again', async () => {
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST, WEST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    const shown = render(<page.Page {...props} />);
+    await flush();
+    shown.unmount();
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not read');
+    });
+
+    render(<page.Page {...props} />);
+    await flush();
+
+    expect(found()).toHaveLength(3);
+    expect(screen.queryByText(/Not looked at/)).toBeNull();
+  });
+
+  it('tells two connections of one name apart by their detail', async () => {
+    await open(undefined, [{ ...EAST, name: 'lab', detail: 'eu-west' }, { ...WEST, name: 'lab', detail: 'us-east' }]);
+
+    expect(found()[0]).toContain('Metrics server in lab (eu-west)');
+    expect(found()[1]).toContain('Metrics server in lab (us-east)');
+  });
+
+  it('names what the form was filled from', async () => {
+    await open();
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.getByText('From Service monitoring/metrics in West')).toBeTruthy();
+  });
+
+  it('shows five of a long list, and all of it when asked', async () => {
+    await open({ found: { 'beta/east': Array.from({ length: 8 }, (_, at_) => at(`Service a/s${String(at_)}`)) } }, [EAST]);
+
+    expect(found()).toHaveLength(5);
+    await click('Show all 8', within(strip()!));
+    expect(found()).toHaveLength(8);
+  });
+});

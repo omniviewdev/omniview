@@ -532,8 +532,8 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
 	require.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "SourceHealth",
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth",
 		"TestDatasource", "TrySource", "UpdateSelection", "Watch",
 	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")

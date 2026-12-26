@@ -7,7 +7,7 @@ import type { Refused } from './parts/refusal';
 export type Step = 'type' | 'address' | 'test' | 'use';
 
 /** `from`: the source that was open, or whose card or row gets the focus back. `native`: a plugin that takes no source, opened in the Workbench. */
-export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string };
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string } | { readonly kind: 'found'; readonly key: string };
 
 /** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
 export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
@@ -22,6 +22,8 @@ export type Draft = {
   readonly name: string;
   readonly values: ReadonlyMap<string, string>;
   readonly signIn: SignInChoice;
+  /** What the form was filled from, for a draft of something that was found. */
+  readonly from?: string | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
