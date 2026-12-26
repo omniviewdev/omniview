@@ -1,6 +1,6 @@
 import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { splitName, splitLead, splitTitle } from '../core/title';
+import { splitName, splitTitle } from '../core/title';
 import type { TabId, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -31,21 +31,17 @@ export function TabGlyph({ item }: { readonly item: { readonly icon: string; rea
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 
-/** A title in parts: the head gives way with an ellipsis, and the tail keeps its end. A generated name with such an end keeps its first word too, so what gives way first is its middle. */
-function TitleParts({ head, tail }: { readonly head: string; readonly tail: string }) {
-  const [lead, rest] = tail === '' ? ['', head] : splitLead(head);
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. `named` is a resource's name, whose beginning is kept too (the style). */
+function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
+  const of = named && tail !== '' ? '' : undefined;
   return (
     <>
-      {lead === '' ? null : (
-        <span className={styles.first}>
-          <Text>{lead}</Text>
-        </span>
-      )}
-      <span className={styles.head} data-short={rest.length < 8 ? '' : undefined}>
-        <Text>{rest}</Text>
+      <span className={styles.head} data-short={head.length < 8 ? '' : undefined} data-named={of}>
+        <Text>{head}</Text>
       </span>
       {tail === '' ? null : (
-        <span className={styles.tail}>
+        // An end of a few characters is kept whole: there is nothing to take from it.
+        <span className={styles.tail} data-named={of} data-short={tail.length < 6 ? '' : undefined}>
           <span>
             <Text>{tail}</Text>
           </span>
@@ -81,7 +77,8 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   // A twin's short name is one part and comes whole, before its qualifier: its kind, the same on every twin, is left to the glyph.
   const whole = identity.qualifier !== '' && splitTitle(name)[1] === '';
   // A resource's own name, which the short label is, keeps the same end.
-  const [head, tail] = whole ? [name, ''] : kind !== '' || title !== identity.title ? splitName(name) : splitTitle(name);
+  const named = !whole && (kind !== '' || title !== identity.title);
+  const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
   const closeLabel = `Close ${identity.title}`;
   return (
     <div
@@ -150,10 +147,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
-              {whole || kind === '' ? <TitleParts head={head} tail={tail} /> : (
+              {whole || kind === '' ? <TitleParts head={head} tail={tail} named={named} /> : (
                 <>
                   <span className={styles.name}>
-                    <TitleParts head={head} tail={tail} />
+                    <TitleParts head={head} tail={tail} named={named} />
                   </span>
                   <span className={styles.kind}>
                     <Text>{kind}</Text>

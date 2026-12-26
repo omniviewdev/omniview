@@ -209,21 +209,16 @@
     flex: 0 0 auto;
   }
 
-  /* A generated name's first word, `cart` of `cart-669569fd-2zw55`: it says which app the tab is of, so it gives way last. The middle, which says nothing to a person, gives way first, down to its ellipsis, and then the end, from its start. */
-  .first {
-    flex: 0 0 auto;
-    max-inline-size: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  /* A resource's generated name, `checkout-669569fd-2zw55`: its beginning says which app it is and its end tells siblings apart, so both are kept and the middle, which says nothing to a person, is what goes. The head has ten characters'
+     room before the end gives anything, the end never less than about four of its own, and where even that is too much the head gives way. */
+  .head[data-named] {
+    flex: 1 1 10ch;
+    max-inline-size: max-content;
   }
 
-  .first + .head {
+  .tail[data-named]:not([data-short]) {
     flex-shrink: 1000;
-    min-inline-size: 2.5ch;
-  }
-
-  .first ~ .tail {
-    max-inline-size: 100%;
+    min-inline-size: 4.5ch;
   }
 
   /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
@@ -244,9 +239,10 @@
     flex-shrink: 0;
   }
 
-  .name > .first ~ .tail {
-    flex-shrink: 1;
+  .name > .tail[data-named]:not([data-short]) {
+    flex-shrink: 1000;
   }
+
 
   .kind {
     flex: 0 0 auto;

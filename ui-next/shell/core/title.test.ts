@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SESSION_RULE, splitLead, splitName, splitTitle } from './title';
+import { SESSION_RULE, splitName, splitTitle } from './title';
 
 describe('splitTitle', () => {
   it('keeps a title of 12 graphemes or fewer whole', () => {
@@ -106,17 +106,5 @@ describe('splitName', () => {
   it('never leaves a head of under three characters', () => {
     expect(splitName('db-0')).toEqual(['db-0', '']);
     expect(splitName('web-1')).toEqual(['web', '-1']);
-  });
-});
-
-describe('splitLead', () => {
-  it('keeps the first word of a generated name, which says which app it is, and lets what follows give way', () => {
-    expect(splitLead('cart-669569fd')).toEqual(['cart', '-669569fd']);
-    expect(splitLead('orders_checkout_api')).toEqual(['orders', '_checkout_api']);
-    // One word, a first word too long to keep whole, and a path, whose first part is where the thing is and not what it is.
-    expect(splitLead('cart')).toEqual(['', 'cart']);
-    expect(splitLead('metricsscraper-7d9')).toEqual(['', 'metricsscraper-7d9']);
-    expect(splitLead('payments/checkout')).toEqual(['', 'payments/checkout']);
-    expect(splitLead('a-1')).toEqual(['', 'a-1']);
   });
 });
