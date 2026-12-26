@@ -2,8 +2,11 @@ package mcprelay
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -23,6 +26,8 @@ type oneObject struct {
 	held   *resourcev2.Record
 	failed error
 	writes []resourcev2.MutationRequest
+	// before is called when a write arrives, which the object refuses when it is no longer at the revision that was named.
+	before func()
 }
 
 func (o *oneObject) set(uid, revision string, body map[string]resourcev2.Value) {
@@ -61,9 +66,18 @@ func (o *oneObject) Get(ctx context.Context, request resourcev2.GetRequest) (res
 }
 
 func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	if o.before != nil {
+		o.before()
+	}
 	o.mu.Lock()
-	o.writes = append(o.writes, request)
+	moved := request.ExpectedRevision != nil && o.held != nil && *request.ExpectedRevision != *o.held.SourceRevision
+	if !moved {
+		o.writes = append(o.writes, request)
+	}
 	o.mu.Unlock()
+	if moved {
+		return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "moved")
+	}
 	record, err := o.lazyCatalogProvider.Mutate(ctx, request)
 	record.Reference.Incarnation = request.Reference.Incarnation
 	return record, err
@@ -122,11 +136,19 @@ func exactQuestion(t *testing.T, h *harness, done <-chan relayToolReply) shownCo
 	return shown
 }
 
+// kept is an object with what its server keeps, and with a note that an update of size and owner leaves out.
+func kept(generation, note string) map[string]resourcev2.Value {
+	return map[string]resourcev2.Value{"size": text("1"), "owner": text("me"), "note": text(note), "metadata": {Kind: "map", Map: map[string]resourcev2.Value{
+		"generation": text(generation), "resourceVersion": text(generation), "managedFields": text(generation), "creationTimestamp": text("2026-12-01T10:00:00Z"),
+	}}}
+}
+
 func TestAYesIsForTheObjectThatThePersonWasAskedAbout(t *testing.T) {
 	body := map[string]resourcev2.Value{"size": text("1"), "owner": text("me"), "status": text("fine")}
 	input := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"size": text("2"), "owner": text("me")}}
 	for _, tc := range []struct {
 		name, operation string
+		before          map[string]resourcev2.Value
 		meanwhile       func(*oneObject)
 		runs            bool
 	}{
@@ -138,6 +160,11 @@ func TestAYesIsForTheObjectThatThePersonWasAskedAbout(t *testing.T) {
 		{name: "one whose status went on is updated", operation: "update", runs: true, meanwhile: func(o *oneObject) {
 			o.set("one", "8", map[string]resourcev2.Value{"size": text("1"), "owner": text("me"), "status": text("busy")})
 		}},
+		{name: "a status that is new is none of the change", operation: "update", runs: true, before: map[string]resourcev2.Value{"size": text("1"), "owner": text("me")}, meanwhile: func(o *oneObject) {
+			o.set("one", "8", map[string]resourcev2.Value{"size": text("1"), "owner": text("me"), "status": text("new")})
+		}},
+		{name: "what the server keeps is none of the change", operation: "update", runs: true, before: kept("1", "a"), meanwhile: func(o *oneObject) { o.set("one", "8", kept("2", "a")) }},
+		{name: "what somebody else wrote is not taken away", operation: "update", before: kept("1", "a"), meanwhile: func(o *oneObject) { o.set("one", "8", kept("1", "b")) }},
 		{name: "what somebody else wrote is not undone", operation: "update", meanwhile: func(o *oneObject) {
 			o.set("one", "8", map[string]resourcev2.Value{"size": text("1"), "owner": text("you"), "status": text("fine")})
 		}},
@@ -145,6 +172,9 @@ func TestAYesIsForTheObjectThatThePersonWasAskedAbout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
 			object.set("one", "7", body)
+			if tc.before != nil {
+				object.set("one", "7", tc.before)
+			}
 			change := map[string]any{}
 			if tc.operation == "update" {
 				change["input"] = input
@@ -205,17 +235,69 @@ func TestAnObjectWithoutAnIdentityIsAskedAboutAsBefore(t *testing.T) {
 		"the plugin says none":     func(o *oneObject) { o.set("", "7", nil) },
 		"the host may not read it": func(o *oneObject) { o.failed = resourcev2.NewError("FORBIDDEN", "no") },
 	} {
-		t.Run(name, func(t *testing.T) {
+		for _, named := range []map[string]any{nil, {"incarnation": "invented"}} {
+			t.Run(fmt.Sprint(name, named), func(t *testing.T) {
+				h, object, write := newPinnedHarness(t)
+				setup(object)
+				done := write("delete", named)
+				shown := exactQuestion(t, h, done)
+				require.Empty(t, shown.request.Incarnation)
+				shown.decide <- true
+				reply := receiveRelay(t, done)
+				_, failed := toolText(t, reply.result, reply.err)
+				require.False(t, failed)
+				require.Len(t, object.written(), 1)
+			})
+		}
+	}
+}
+
+func TestTheQuestionSaysWhenTheObjectWasMade(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", kept("1", "a"))
+	done := write("delete", nil)
+	shown := exactQuestion(t, h, done)
+	require.Equal(t, "2026-12-01T10:00:00Z", shown.request.CreatedAt.Format(time.RFC3339))
+	shown.decide <- false
+	receiveRelay(t, done)
+}
+
+func TestAnUpdateOfABusyObjectIsTriedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		moves int
+		size  string
+		want  consentError
+	}{
+		{name: "a few times", moves: 3, size: "1"},
+		{name: "all the time", moves: 1000, size: "1", want: errConsentRestless},
+		{name: "by somebody", moves: 1, size: "5", want: errConsentReplaced},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
-			setup(object)
-			done := write("delete", nil)
-			shown := exactQuestion(t, h, done)
-			require.Empty(t, shown.request.Incarnation)
-			shown.decide <- true
+			body := func(size string, at int) map[string]resourcev2.Value {
+				return map[string]resourcev2.Value{"size": text(size), "status": text(strconv.Itoa(at))}
+			}
+			object.set("one", "0", body("1", 0))
+			at := 0
+			object.before = func() {
+				if at < tc.moves {
+					at++
+					object.set("one", strconv.Itoa(at), body(tc.size, at))
+				}
+			}
+			done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"size": text("2")}}})
+			exactQuestion(t, h, done).decide <- true
 			reply := receiveRelay(t, done)
+			if tc.want != "" {
+				require.Equal(t, tc.want.message(), refused(t, object, reply))
+				require.Equal(t, whyConsentEnded(tc.want), requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+				return
+			}
 			_, failed := toolText(t, reply.result, reply.err)
 			require.False(t, failed)
-			require.Nil(t, object.written()[0].Reference.Incarnation)
+			require.Len(t, object.written(), 1)
+			requireAgentActivity(t, h, sdkaction.OutcomeSucceeded)
 		})
 	}
 }

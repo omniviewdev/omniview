@@ -238,7 +238,7 @@ func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *te
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
 			exact := h.presenter.nextForCall(t.Context(), t, done)
 			require.Equal(t, "exact", exact.request.Stage)
-			require.Equal(t, tc.uid, exact.request.Incarnation)
+			require.Empty(t, exact.request.Incarnation, "the type cannot be read, so the host does not know it")
 			var approved struct {
 				Reference resourcev2.ResourceReference `json:"reference"`
 			}

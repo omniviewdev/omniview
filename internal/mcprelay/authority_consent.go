@@ -72,7 +72,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	if present {
 		// The broker isolates the immutable target scope from the presenter.
 		req.Target = c.target
-		req.Incarnation = c.incarnation
+		req.Incarnation, req.CreatedAt = c.incarnation, c.createdAt
 		if req.Target.Action == "" {
 			req.Target.Action = c.operation
 		}

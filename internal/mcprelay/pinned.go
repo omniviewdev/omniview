@@ -1,9 +1,12 @@
 package mcprelay
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -13,7 +16,7 @@ import (
 
 // observeTarget reads the object that a write names, as the host and for no agent, before a person is asked about it. The write is then for
 // that object alone: it carries its incarnation, and the question says which one it is. A write that names another one, or none that is
-// there, is refused. Where the plugin gives no identity, exact stays as it was.
+// there, is refused. Where the plugin gives no identity the question says so, whatever the agent named.
 func (r *Relay) observeTarget(ctx context.Context, tool ToolInfo, exact *resourceInvocation) error {
 	binding := tool.Resource
 	writes := binding.Operation == opResourceMutate && binding.Verb != string(resourcev2.OperationCreate) || binding.Operation == opResourceAction
@@ -25,13 +28,13 @@ func (r *Relay) observeTarget(ctx context.Context, tool ToolInfo, exact *resourc
 	case code == "NOT_FOUND":
 		return errConsentNotThere
 	case code == codeForbidden || code == codeUnsupported:
-		return nil // A credential may delete what it may not read.
+		return r.authority.pin(ctx, "", nil) // A credential may delete what it may not read.
 	case err != nil:
 		return actions.MCPPreflightError(err)
 	}
 	incarnation, revision := now.Reference.Incarnation, exact.args.ExpectedRevision
 	if incarnation == nil || *incarnation == "" {
-		return nil
+		return r.authority.pin(ctx, "", nil)
 	}
 	if named := exact.args.incarnation(); named != "" && named != *incarnation ||
 		revision != nil && now.SourceRevision != nil && *revision != *now.SourceRevision {
@@ -39,7 +42,7 @@ func (r *Relay) observeTarget(ctx context.Context, tool ToolInfo, exact *resourc
 	}
 	exact.observed = now
 	exact.args.Reference = &resourcev2.ResourceReference{Address: exact.args.Reference.Address, Incarnation: incarnation}
-	return r.authority.pin(ctx, *incarnation)
+	return r.authority.pin(ctx, *incarnation, createdAt(now.Body))
 }
 
 // checkTarget says, after the yes, that the object is still the one that the person was asked about, and that an update undoes nothing that
@@ -59,14 +62,44 @@ func (r *Relay) checkTarget(ctx context.Context, tool ToolInfo, exact *resourceI
 		return errConsentReplaced
 	}
 	if tool.Resource.Operation == opResourceMutate && tool.Resource.Verb == verbUpdate {
-		if undoes(exact.args.Input, exact.observed.Body, now.Body) {
+		if input := exact.args.Input; undoes(input, withoutKept(exact.observed.Body, input), withoutKept(now.Body, input)) {
 			return errConsentReplaced
 		}
-		if exact.args.ExpectedRevision == nil {
-			exact.args.ExpectedRevision = now.SourceRevision
+		if exact.args.ExpectedRevision == nil || exact.held {
+			exact.args.ExpectedRevision, exact.held = now.SourceRevision, now.SourceRevision != nil
 		}
 	}
 	return nil
+}
+
+// How often an update is tried again of an object that is written to between the look and the write, and how long all of that may take.
+const (
+	busyTries = 10
+	busyFor   = 5 * time.Second
+	busyPause = 20 * time.Millisecond
+)
+
+// dispatchHeld sends the write. One that the host held to a revision, and that came too late for it, is tried again after another look, as
+// long as that finds nothing that the write would undo. A conflict says that nothing was written.
+func (r *Relay) dispatchHeld(ctx context.Context, tool ToolInfo, exact *resourceInvocation) (any, error) {
+	since := time.Now()
+	for try := 1; ; try++ {
+		value, err := dispatchBoundResource(ctx, r.connections, tool, exact)
+		switch {
+		case !exact.held || resourcev2.ErrorCode(err) != "CONFLICT":
+			return value, err
+		case try == busyTries || time.Since(since) > busyFor:
+			return nil, errConsentRestless
+		}
+		select {
+		case <-ctx.Done():
+			return nil, actions.MCPPreflightError(context.Cause(ctx))
+		case <-time.After(busyPause):
+		}
+		if err = r.checkTarget(ctx, tool, exact); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // readTarget reads the object by its address, whichever one has that now.
@@ -85,8 +118,37 @@ func (r *Relay) readTarget(ctx context.Context, tool ToolInfo, exact *resourceIn
 	return &read.Record, err
 }
 
-// undoes says that writing input over an object takes back what became of it between two reads. What input leaves out and the object had,
-// such as the status that a controller goes on to write, is not looked at: the write is as it was when the person was asked.
+const metadataMember = "metadata"
+
+// createdAt is when an object was made, where its body says that in the place of a Kubernetes object, else nil.
+func createdAt(body resourcev2.Value) *time.Time {
+	said := body.Map[metadataMember].Map["creationTimestamp"]
+	at, err := time.Parse(time.RFC3339, cmp.Or(said.Timestamp, said.String))
+	if err != nil {
+		return nil
+	}
+	return &at
+}
+
+// withoutKept is the body of an object without what its server goes on to write by itself, where input leaves that out.
+func withoutKept(body, input resourcev2.Value) resourcev2.Value {
+	less := func(value, input resourcev2.Value, names ...string) resourcev2.Value {
+		value.Map = maps.Clone(value.Map)
+		for _, name := range names {
+			if _, writes := input.Map[name]; !writes {
+				delete(value.Map, name)
+			}
+		}
+		return value
+	}
+	body = less(body, input, "status")
+	if held, ok := body.Map[metadataMember]; ok {
+		body.Map[metadataMember] = less(held, input.Map[metadataMember], "managedFields", "resourceVersion", "generation")
+	}
+	return body
+}
+
+// undoes says that writing input over an object takes back or takes away what somebody wrote to it between two reads.
 func undoes(input, asked, now resourcev2.Value) bool {
 	switch {
 	case reflect.DeepEqual(asked, now) || reflect.DeepEqual(input, now):
@@ -108,7 +170,7 @@ func undoesMember(input, asked, now map[string]resourcev2.Value) bool {
 	for name, held := range now {
 		given, writes := input[name]
 		before, had := asked[name]
-		if writes && undoes(given, before, held) || !writes && !had {
+		if writes && undoes(given, before, held) || !writes && (!had || !reflect.DeepEqual(before, held)) {
 			return true
 		}
 	}

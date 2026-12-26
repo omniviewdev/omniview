@@ -35,10 +35,31 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
   });
 }
 
+/** How long ago that was. */
+function agoText(at: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (minutes < 60) {
+    return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${String(hours)} h ago` : `${String(Math.floor(hours / 24))} days ago`;
+}
+
 /** What a question says of a change that the person stopped a few minutes ago. */
 export function stoppedText(stoppedAt: string): string {
-  const minutes = Math.floor((Date.now() - Date.parse(stoppedAt)) / 60_000);
-  return `You stopped this ${minutes < 1 ? 'just now' : `${String(minutes)} min ago`} · May still run`;
+  return `You stopped this ${agoText(stoppedAt)} · May still run`;
+}
+
+const NOT_CHECKED = 'Not checked which one';
+
+/** Which object an agent's change is for, where the name alone does not say it: another one may have the name by now. */
+export function whichText({ kind, stage, target, incarnation, createdAt }: ActionConfirmProps['request']): string | undefined {
+  if (createdAt !== undefined) {
+    return `Created ${agoText(createdAt)}`;
+  }
+
+  return kind === 'agent' && stage === 'exact' && target.Object !== '' && target.Action !== 'create' && incarnation === '' ? NOT_CHECKED : undefined;
 }
 
 /** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
@@ -396,6 +417,7 @@ function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['req
 
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
   const isAgent = request.kind === 'agent';
+  const which = whichText(request);
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
@@ -411,6 +433,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         {request.stoppedAt !== undefined && <>
           <dt>Stopped</dt>
           <dd><strong>{stoppedText(request.stoppedAt)}</strong></dd>
+        </>}
+        {which !== undefined && <>
+          <dt>Object</dt>
+          <dd>{which}</dd>
         </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
@@ -464,7 +490,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
+        {(!details && (request.incarnation || (!isAgent && request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}

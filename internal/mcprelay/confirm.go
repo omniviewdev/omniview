@@ -66,6 +66,7 @@ const (
 	errConsentStopped     consentError = "stopped"
 	errConsentNotThere    consentError = "not-there"
 	errConsentReplaced    consentError = "replaced"
+	errConsentRestless    consentError = "restless"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -98,6 +99,8 @@ func (failure consentError) message() string {
 		return "there is no such object now, or it is not the one that you named; nobody was asked. Read it again before you ask"
 	case errConsentReplaced:
 		return "the object changed since the person was asked, so nothing was done. Read it again and ask anew"
+	case errConsentRestless:
+		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
 	default:
 		return "the user denied this call"
 	}
@@ -105,7 +108,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -243,6 +246,8 @@ func whyConsentEnded(err error) string {
 		return "Not found, or not the one named"
 	case errors.Is(err, errConsentReplaced):
 		return "Changed since you were asked"
+	case errors.Is(err, errConsentRestless):
+		return "Object is too busy"
 	default:
 		return ""
 	}

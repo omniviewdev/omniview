@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -46,8 +47,10 @@ type authorityCall struct {
 	operation               string
 	target                  invocation.Target
 	incarnation             string
-	bound, dispatched       bool
-	confirm, approved       bool
+	// createdAt is when the object with that incarnation was made, where that is known.
+	createdAt         *time.Time
+	bound, dispatched bool
+	confirm, approved bool
 	// accessPreflighted is set when the call's one provider access preflight began; accessOpen only while the relay asks it.
 	accessPreflighted, accessOpen bool
 	accessAuthorizations          int
@@ -408,7 +411,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
-	return resourceInvocation{args: args, target: readTarget, observed: nil}, c.confirm, nil
+	return resourceInvocation{args: args, target: readTarget, observed: nil, held: false}, c.confirm, nil
 }
 
 // beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person
@@ -440,8 +443,8 @@ func (a *Authority) beginAccessPreflight(ctx context.Context, request resourcev2
 	}, nil
 }
 
-// pin ties the call to the incarnation that the host observed, which its question says.
-func (a *Authority) pin(ctx context.Context, incarnation string) error {
+// pin has the question of the call say which object the host observed, and when that was made. An empty incarnation says that it does not know.
+func (a *Authority) pin(ctx context.Context, incarnation string, createdAt *time.Time) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
 		return errAuthority
@@ -451,7 +454,7 @@ func (a *Authority) pin(ctx context.Context, incarnation string) error {
 	if !c.dispatched || c.resolved == nil || c.approved {
 		return errAuthority
 	}
-	c.incarnation = incarnation
+	c.incarnation, c.createdAt = incarnation, createdAt
 	return nil
 }
 

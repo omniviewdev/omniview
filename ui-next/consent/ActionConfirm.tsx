@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -482,6 +482,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
+  const which = whichText(request);
   const reachId = useId();
   const wholeId = useId();
   const [open, setOpen] = useState(false);
@@ -601,6 +602,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
+              {which !== undefined && <span className={styles.line}><Text variant="caption" tone="muted">{which}</Text></span>}
               {hostID !== '' && <HostId id={hostID} />}
             </Row>
           )}
