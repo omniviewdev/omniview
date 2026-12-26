@@ -222,8 +222,20 @@ describe('a page that has shown nothing', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The bay does not answer.');
   });
 
+  it.each(['failed', 'denied', 'not-found'] as const)('offers no live values where the body says the object is %s, and offers them while it loads', (kind) => {
+    const choice = { label: 'Live metrics', value: 'normal', options: [{ id: 'normal', label: 'Normal', face: 'Live' }], onChange: () => undefined };
+    const chosen = (given: DetailSource) => <MenuHost><PageLiveProvider choice={choice}>{page(given)}</PageLiveProvider></MenuHost>;
+    const { rerender } = render(chosen(nothing({ state: { kind: 'loading' } })));
+    expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
+    rerender(chosen(nothing({ state: { kind } })));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+
   it('gives no time of what it read, and gives it where it shows what was read', () => {
     const { rerender } = render(timed(nothing()));
+    expect(screen.queryByText('As of 05:56')).toBeNull();
+    // A page still loading has shown nothing either.
+    rerender(timed(nothing({ state: { kind: 'loading' } })));
     expect(screen.queryByText('As of 05:56')).toBeNull();
     rerender(timed(source({ kind: 'ready' })));
     expect(screen.getByText('As of 05:56')).toBeInTheDocument();

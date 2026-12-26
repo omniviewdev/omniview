@@ -4069,7 +4069,7 @@ export type PageHeaderProps = {
     } & DataAttributes) | undefined;
     readonly operation?: PageOperation | null | undefined;
     readonly readAt?: number | undefined;
-    readonly unread?: boolean | undefined;
+    readonly unread?: boolean | 'loading' | undefined;
     readonly stale?: {
         readonly label: string;
         readonly graceMs?: number | undefined;

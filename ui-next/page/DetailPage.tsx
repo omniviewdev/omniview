@@ -581,7 +581,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         commands={commands}
         stale={model.failure === undefined ? undefined : { label: `${model.heading} may be out of date. Showing the last results received. Refresh to update.` }}
         readAt={model.shown ? source.readAt : undefined}
-        unread={model.body.kind !== 'tab' && model.body.kind !== 'loading'}
+        unread={model.body.kind === 'loading' ? 'loading' : model.body.kind !== 'tab'}
         menuRevision={menuRevision}
         onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
