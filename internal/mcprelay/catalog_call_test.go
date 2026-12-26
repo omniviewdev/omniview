@@ -811,6 +811,49 @@ func TestAStaleEntryReachesNoOtherType(t *testing.T) {
 	assert.Zero(t, provider.pages)
 }
 
+// An agent whose write through the catalog failed reads what is known of its end, as of a direct call.
+func TestACatalogWriteSaysWhatIsKnownOfItsEnd(t *testing.T) {
+	for name, c := range map[string]struct {
+		refuses error
+		says    string
+	}{
+		"refused with a proof": {
+			resourcev2.WriteRefused(resourcev2.NewError("FORBIDDEN", "a word of the plugin")),
+			"The operation is not permitted. Refused. Nothing was written.",
+		},
+		"a lost answer": {actions.MarkOutcomeUnknown(resourcev2.NewError(codeUnavailable, "cut")), mayBeDone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, object, _ := newPinnedHarness(t)
+			object.refuses = c.refuses
+			h.relay.resync()
+			h.relay.Catalog().Wait()
+			serveCall(h)
+			session := h.connect(t, nil)
+			catalog, err := BuildResourceCatalog(invocation.HostContext(t.Context()), h.relay.connections,
+				[]ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
+			require.NoError(t, err)
+			mutation := findGenerated(t, catalog, "route-a", opResourceMutate)
+			arguments := map[string]any{
+				"reference": laneReference(mutation, mutation.Resource.Type),
+				"input":     resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+			}
+			done := asyncRelayTool(t.Context(), session, entryParams(t, h, callToolName, createEntry, "route-a", arguments))
+			select {
+			case shown := <-h.presenter.shown:
+				shown.decide <- true
+			case early := <-done:
+				said, _ := toolText(t, early.result, early.err)
+				t.Fatalf("no question: %s", said)
+			}
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			assert.Equal(t, c.says, said)
+		})
+	}
+}
+
 // BenchmarkCatalogCallResolve is what a call of the catalog costs before it is the call of its subject: the entry is found
 // among 5,000, judged, and the arguments of the tool that runs it are written.
 func BenchmarkCatalogCallResolve(b *testing.B) {
