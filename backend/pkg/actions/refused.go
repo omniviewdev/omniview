@@ -46,6 +46,9 @@ func refusalClass(err error) string {
 	return resourcev2.ErrorCode(err)
 }
 
+// WriteRefused reports whether the provider answered that it did not make the write.
+func WriteRefused(err error) bool { return refused(err) }
+
 // refused reports whether the provider answered that it did not make the write. Its refusals are outcomes; a timeout, a lost transport or an internal failure says nothing of the write. Neither does
 // INVALID_REQUEST or UNSUPPORTED: the host's own reading of a reply says those too, of a write that was made.
 func refused(err error) bool {

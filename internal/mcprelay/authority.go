@@ -256,6 +256,17 @@ func (a *Authority) starts(ctx context.Context) bool {
 	return a.startsLocked(ctx, c)
 }
 
+// pluginEnded says whether the call ended because the plugin that it runs on did.
+func (a *Authority) pluginEnded(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return c.epoch == a.epoch && a.cfg.Enabled && c.policy == a.policy && retiredLifetime(c.generationLifetime)
+}
+
 // left says whether the call ended because its agent did, and not because the person's rules or the relay changed.
 func (a *Authority) left(ctx context.Context) bool {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)

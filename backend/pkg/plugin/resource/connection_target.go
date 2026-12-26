@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -58,6 +59,7 @@ type connectionTargets struct {
 	// system it reached before (OnConnectionAccepted).
 	ends    func(pluginID, connectionID string) error
 	revokes func(pluginID, connectionID string) error
+	stopped func(pluginID, connectionID string)
 	// given says that something was given to a connection (SetGivenConnections).
 	given func(pluginID, connectionID string) bool
 	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
@@ -82,6 +84,22 @@ func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) e
 	c.targets.mu.Lock()
 	c.targets.ends = end
 	c.targets.mu.Unlock()
+}
+
+// OnConnectionStopped tells of each connection that was disconnected, once it is.
+func (c *controller) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
+	c.targets.mu.Lock()
+	c.targets.stopped = stopped
+	c.targets.mu.Unlock()
+}
+
+func (c *controller) tellStopped(pluginID, connectionID string) {
+	c.targets.mu.Lock()
+	stopped := c.targets.stopped
+	c.targets.mu.Unlock()
+	if stopped != nil {
+		stopped(pluginID, connectionID)
+	}
 }
 
 // OnConnectionAccepted has what was given for the system a connection reached before end when a person answers its move: agent access rules and
@@ -482,6 +500,30 @@ func (c *controller) listedTarget(pluginID, connectionID string) string {
 	c.targets.mu.Lock()
 	defer c.targets.mu.Unlock()
 	return c.targets.listed[pluginID][connectionID]
+}
+
+// ConnectionReach says which system a connection reaches and how it signs in there, by what its last start or listing said. Each is a digest, for
+// the host alone to compare, and empty where the plugin says nothing.
+func (c *controller) ConnectionReach(pluginID, connectionID string) (string, string) {
+	c.connsMu.RLock()
+	at := slices.IndexFunc(c.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID })
+	var held types.Connection
+	if at >= 0 {
+		held = c.connections[pluginID][at]
+	}
+	c.connsMu.RUnlock()
+	system := targetsOf([]types.Connection{held})[held.ID]
+	if system == "" {
+		system = c.listedTarget(pluginID, connectionID)
+	}
+	var login string
+	if len(held.SignIn) != 0 {
+		if encoded, err := json.Marshal(held.SignIn); err == nil {
+			sum := sha256.Sum256(encoded)
+			login = hex.EncodeToString(sum[:16])
+		}
+	}
+	return system, login
 }
 
 // keepFirstTarget keeps what a connection reached when it was first started, as what a person has it connected to. Only their

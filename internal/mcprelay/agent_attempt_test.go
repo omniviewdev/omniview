@@ -473,9 +473,10 @@ func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
 	exact.decide <- true
 	reply := receiveRelay(t, done)
 	require.NoError(t, reply.err)
-	require.True(t, reply.result.IsError)
+	said, _ := toolText(t, reply.result, reply.err)
+	require.Equal(t, errConsentPluginEnded.message(), said)
 	require.Zero(t, provider.completedActions())
-	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
+	require.Equal(t, "Its plugin ended", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
 }
 
 func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
@@ -644,7 +645,7 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 		{
 			// The write may have happened: the agent is told to look before it asks again.
 			name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown,
-			text: "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry.",
+			text: mayBeDone,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -109,6 +109,8 @@ type Controller interface {
 	Run(context.Context)
 	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
+	// OnConnectionStopped tells of each connection that was disconnected.
+	OnConnectionStopped(stopped func(pluginID, connectionID string))
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
 	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
@@ -1111,6 +1113,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	if stops != nil {
 		stops.ConnectionStopped(pluginID, connectionID)
 	}
+	c.tellStopped(pluginID, connectionID)
 	return conn, nil
 }
 

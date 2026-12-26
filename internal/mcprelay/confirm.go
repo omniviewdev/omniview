@@ -68,8 +68,11 @@ const (
 	errConsentReplaced    consentError = "replaced"
 	errConsentRestless    consentError = "restless"
 	errConsentUnread      consentError = "unread"
-	errConsentPaused      consentError = "paused"
-	errConsentDenied      consentError = "denied"
+	// errConsentDisconnected and errConsentPluginEnded end a question while it stands.
+	errConsentDisconnected consentError = "disconnected"
+	errConsentPluginEnded  consentError = "plugin-ended"
+	errConsentPaused       consentError = "paused"
+	errConsentDenied       consentError = "denied"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -106,6 +109,10 @@ func (failure consentError) message() string {
 		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
 	case errConsentUnread:
 		return "the person said yes, but the plugin or its connection could not be read just then, so nothing was done. Ask again when it can"
+	case errConsentDisconnected:
+		return "the person disconnected the connection, so nothing was done"
+	case errConsentPluginEnded:
+		return "the plugin ended or was started anew before the answer, so nothing was done. Ask again"
 	case errConsentPaused:
 		return "the person said no three times in a row, so nobody is asked for up to 10 minutes; do not repeat the request"
 	default:
@@ -115,7 +122,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentUnread, errConsentPaused}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentUnread, errConsentDisconnected, errConsentPluginEnded, errConsentPaused}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -175,6 +182,8 @@ func (r *Relay) withdrawn(ctx context.Context) consentError {
 		return errConsentTimedOut
 	case r.authority.left(ctx):
 		return errConsentLeft
+	case r.authority.pluginEnded(ctx):
+		return errConsentPluginEnded
 	default:
 		return errConsentCancelled
 	}
@@ -263,11 +272,22 @@ func whyConsentEnded(err error) string {
 		return "Its action or type changed since you were asked"
 	case errors.Is(err, errConsentUnread):
 		return "Its plugin could not be read"
+	case errors.Is(err, errConsentMoved):
+		return "Its connection reaches another system since you were asked"
+	case errors.Is(err, errConsentDisconnected):
+		return "Disconnected"
+	case errors.Is(err, errConsentPluginEnded):
+		return "Its plugin ended"
 	case errors.Is(err, errConsentPaused):
 		return "Paused after 3 refusals"
 	default:
 		return ""
 	}
+}
+
+// ConnectionStopped ends the questions that wait about a connection that a person disconnected: no yes connects it again.
+func (r *Relay) ConnectionStopped(pluginID, connectionID string) {
+	r.requests.moved(pluginID, connectionID, errConsentDisconnected)
 }
 
 // ConnectionMoved ends the questions that wait about a connection that now reaches another system: a yes to one could no longer work.

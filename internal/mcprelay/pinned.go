@@ -89,9 +89,9 @@ func (r *Relay) dispatchHeld(ctx context.Context, tool ToolInfo, exact *resource
 	for try := 1; ; try++ {
 		value, err := dispatchBoundResource(ctx, r.connections, tool, exact)
 		switch {
-		case exact.observed != nil && tool.Resource.Operation == opResourceMutate && resourcev2.ErrorCode(err) == codeNotFound:
+		case exact.observed != nil && tool.Resource.Operation == opResourceMutate && resourcev2.ErrorCode(err) == codeNotFound && !unknownEnd(err):
 			return nil, errConsentReplaced // It went between the look and the write.
-		case !exact.held || resourcev2.ErrorCode(err) != "CONFLICT":
+		case !exact.held || resourcev2.ErrorCode(err) != codeConflict || unknownEnd(err):
 			return value, err
 		case try == busyTries || time.Since(since) > busyFor:
 			return nil, errConsentRestless
@@ -144,12 +144,33 @@ func (r *Relay) settle(ctx context.Context, exact *resourceInvocation) (context.
 	}
 }
 
+// connectionReach is the host's own view of what a connection reaches (resource.Controller).
+type connectionReach interface {
+	ConnectionReach(pluginID, connectionID string) (system, login string)
+}
+
+type reach struct{ system, login string }
+
+func (r *Relay) reaches(pluginID, connectionID string) reach {
+	host, ok := r.connections.(connectionReach)
+	if !ok {
+		return reach{system: "", login: ""}
+	}
+	system, login := host.ConnectionReach(pluginID, connectionID)
+	return reach{system: system, login: login}
+}
+
 // offeredAgain finds the change that a person was asked about in the catalog of its connection as it is now. The host looks, for no agent.
-func (r *Relay) offeredAgain(ctx context.Context, asked ToolInfo, route ResourceRoute, selection resourceActionSelection) (ToolInfo, error) {
+func (r *Relay) offeredAgain(ctx context.Context, asked ToolInfo, route ResourceRoute, selection resourceActionSelection, reached reach) (ToolInfo, error) {
 	host := invocation.HostContext(ctx)
 	if _, lifetime := asked.Resource.Observation.Generation(); retiredLifetime(lifetime) {
-		// A plugin that was started anew has none of its connections. This one ran when the person was asked.
-		if _, err := r.connections.StartConnection(host, route.PluginID, route.Route.Connection); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
+		// A plugin that was started anew has none of its connections. This one ran when the person was asked, and a Disconnect since would
+		// have ended the question.
+		_, err := r.connections.StartConnection(host, route.PluginID, route.Route.Connection)
+		switch {
+		case resourcev2.ErrorCode(err) == codeConflict: // The host starts no connection that moved.
+			return ToolInfo{}, errConsentMoved
+		case err != nil && resourcev2.ErrorCode(err) != codeUnsupported:
 			return ToolInfo{}, errConsentUnread
 		}
 	}
@@ -157,6 +178,12 @@ func (r *Relay) offeredAgain(ctx context.Context, asked ToolInfo, route Resource
 		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
 	if err != nil {
 		return ToolInfo{}, errConsentUnread
+	}
+	switch now := r.reaches(route.PluginID, route.Route.Connection); {
+	case reached.system != "" && now.system != "" && now.system != reached.system:
+		return ToolInfo{}, errConsentMoved
+	case reached.login != "" && now.login != "" && now.login != reached.login:
+		return ToolInfo{}, errConsentChanged
 	}
 	finalizeCatalog(catalog)
 	for _, tool := range catalog {

@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -13,12 +14,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const pinnedGroup = "alpha_resource_write"
@@ -32,6 +36,8 @@ type oneObject struct {
 	failed error
 	// refuses is what a write answers.
 	refuses error
+	// listed is what its connection says of itself, and reached the system that a start finds.
+	listed, reached atomic.Value
 	// unread has its plugin answer no catalog.
 	unread atomic.Bool
 	// unsaid has it give no revision any more.
@@ -86,6 +92,22 @@ func (o *oneObject) Catalog(ctx context.Context, request resourcev2.CatalogReque
 	return o.lazyCatalogProvider.Catalog(ctx, request)
 }
 
+func (o *oneObject) LoadConnections(context.Context) ([]sdktypes.Connection, error) {
+	listed, _ := o.listed.Load().(sdktypes.Connection)
+	listed.ID, listed.Name = "route-a", "Disconnected cluster"
+	return []sdktypes.Connection{listed}, nil
+}
+
+func (o *oneObject) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	status, err := o.lazyCatalogProvider.StartConnection(ctx, id)
+	if status.Connection != nil {
+		listed, _ := o.listed.Load().(sdktypes.Connection)
+		status.Connection.SignIn = listed.SignIn
+		status.Connection.Target, _ = o.reached.Load().(string)
+	}
+	return status, err
+}
+
 func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if o.before != nil {
 		o.before()
@@ -115,7 +137,17 @@ func text(value string) resourcev2.Value { return resourcev2.Value{Kind: "string
 
 func newPinnedHarness(t *testing.T) (*harness, *oneObject, func(operation string, change map[string]any) <-chan relayToolReply) {
 	t.Helper()
+	return newPinnedHarnessOf(t, "")
+}
+
+func signIn(profile string) link.SignIns { return link.SignIns{{Kind: "aws.profile", Value: profile}} }
+
+// newPinnedHarnessOf has the connection say which system it reaches.
+func newPinnedHarnessOf(t *testing.T, target string) (*harness, *oneObject, func(operation string, change map[string]any) <-chan relayToolReply) {
+	t.Helper()
 	object := &oneObject{}
+	object.listed.Store(sdktypes.Connection{Target: target, SignIn: signIn("one")})
+	object.reached.Store(target)
 	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{gets: true, writes: true, unmarked: true}, nil, func(p *lazyCatalogProvider) any {
 		object.lazyCatalogProvider = p
 		return object
@@ -479,11 +511,24 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 			catalog(o, func(source *generatedNativeSource) { source.revision, source.displayName = "two", "Other items" })
 			restart(t, h, o)
 		}},
+		{name: "its plugin was restarted, and the server behind it is another", want: errConsentMoved, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			o.reached.Store("sha256:other")
+			restart(t, h, o)
+		}},
+		{name: "its plugin was restarted, and its connection says another server", want: errConsentMoved, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			o.listed.Store(sdktypes.Connection{Target: "sha256:other", SignIn: signIn("one")})
+			o.reached.Store("sha256:other")
+			restart(t, h, o)
+		}},
+		{name: "its plugin was restarted, and it signs in otherwise", want: errConsentChanged, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			o.listed.Store(sdktypes.Connection{Target: "sha256:same", SignIn: signIn("two")})
+			restart(t, h, o)
+		}},
 		{name: "nobody can read it", want: errConsentUnread, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { o.unread.Store(true) }},
 	} {
 		for _, operation := range []string{"delete", "update"} {
 			t.Run(operation+", "+tc.name, func(t *testing.T) {
-				h, object, write := newPinnedHarness(t)
+				h, object, write := newPinnedHarnessOf(t, "sha256:same")
 				object.set("one", "7", nil)
 				change := map[string]any{}
 				if operation == "update" {
@@ -567,4 +612,53 @@ func TestAQuestionEndsWhenItsPluginStaysAway(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		require.Error(t, ctx.Err())
 	})
+}
+
+func TestAnAgentHearsThatItsWriteMayHaveBeenDone(t *testing.T) {
+	maybe := []string{"UNAVAILABLE", "TIMEOUT", "INTERNAL", "RESET_REQUIRED", "INVALID_REQUEST"}
+	for _, code := range append(maybe, "FORBIDDEN", "NOT_FOUND", "CONFLICT") {
+		t.Run(code, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.refuses = resourcev2.NewError(code, "a word of the plugin")
+			done := write("create", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+			exactQuestion(t, h, done).decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			state := h.endedRecords(t, 1)[0].Task.State
+			if slices.Contains(maybe, code) {
+				require.Equal(t, mayBeDone, said)
+				require.Equal(t, string(sdkaction.OutcomeUnknown), state)
+				return
+			}
+			require.NotEqual(t, mayBeDone, said, "the cluster said that it did not do it")
+			require.Equal(t, string(sdkaction.OutcomeFailed), state)
+		})
+	}
+}
+
+func TestAConflictOfAnUnknownOutcomeIsNotTriedAgain(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	sends := 0
+	object.before = func() { sends++ }
+	object.refuses = actions.MarkOutcomeUnknown(resourcev2.NewError("CONFLICT", "half of it"))
+	done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+	exactQuestion(t, h, done).decide <- true
+	receiveRelay(t, done)
+	require.Equal(t, 1, sends)
+}
+
+func TestADisconnectEndsTheQuestionsAboutTheConnection(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	done := write("delete", nil)
+	shown := exactQuestion(t, h, done)
+	h.relay.ConnectionStopped("alpha", "another")
+	require.NoError(t, shown.ctx.Err())
+	h.relay.ConnectionStopped("alpha", "route-a")
+	receiveRelay(t, shown.ctx.Done())
+	shown.decide <- true
+	require.Equal(t, errConsentDisconnected.message(), refused(t, object, receiveRelay(t, done)))
+	require.Equal(t, "Disconnected", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
 }

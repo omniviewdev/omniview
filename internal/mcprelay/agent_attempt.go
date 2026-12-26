@@ -268,7 +268,6 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		return ctx, r.explained(ctx, attempt, err)
 	}
 	if exact != nil && exact.again != nil {
-		var err error
 		if ctx, err = r.settle(ctx, exact); err != nil {
 			return ctx, r.explained(ctx, attempt, err)
 		}
@@ -390,8 +389,7 @@ func agentOperationOutcome(err error, dispatched bool) sdkaction.Outcome {
 	if errors.Is(err, errAgentRecordUnavailable) {
 		return sdkaction.OutcomeDenied
 	}
-	var unobserved interface{ ActionOutcomeUnknown() bool }
-	if errors.As(err, &unobserved) && unobserved.ActionOutcomeUnknown() {
+	if unknownEnd(err) {
 		return sdkaction.OutcomeUnknown
 	}
 	if errors.Is(err, errAuthority) || errors.Is(err, errResultRetired) ||
