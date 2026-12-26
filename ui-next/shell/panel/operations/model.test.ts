@@ -1102,6 +1102,33 @@ describe('cancelling a task', () => {
     expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'h', title: 'Syncing the window', plugin: undefined }));
   });
 
+  it('waits for the person again when the way it gave is used and a window of the host\'s asks: nothing stops yet', async () => {
+    const cancel = vi.fn<(id: string, question?: string) => Promise<unknown>>().mockRejectedValueOnce(new Error('nobody answered')).mockReturnValue(new Promise(() => undefined));
+    const askStop = vi.fn().mockResolvedValueOnce({ id: 'q-1', apart: true }).mockResolvedValueOnce({ id: 'q-2', apart: true });
+    const { operations, push, fail, row } = setup({ feed: { askStop, cancel } });
+    push([cancellable()]);
+    await operations.askStop('a');
+    await operations.cancel('a');
+    fail.mock.calls[0][0].retry();
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenLastCalledWith('a', 'q-2');
+    });
+    expect(row('a').cancel).toBe('asking');
+  });
+
+  it('waits for the person as well where the question failed at first and the host asks after the yes', async () => {
+    const cancel = vi.fn<(id: string, question?: string) => Promise<unknown>>().mockReturnValue(new Promise(() => undefined));
+    const askStop = vi.fn().mockRejectedValueOnce(new Error('no answer')).mockResolvedValueOnce({ id: 'q-2', apart: true });
+    const { operations, push, row } = setup({ feed: { askStop, cancel } });
+    push([cancellable()]);
+    await operations.askStop('a');
+    void operations.cancel('a');
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledExactlyOnceWith('a', 'q-2');
+    });
+    expect(row('a').cancel).toBe('asking');
+  });
+
   it('asks the feed again when the way it gave is used, and tells the host again if that fails too: once for each failure', async () => {
     const { operations, push, cancel, fail, row } = setup({
       cancel: async () => {
@@ -1112,11 +1139,10 @@ describe('cancelling a task', () => {
     await operations.cancel('a');
     const [first] = fail.mock.calls[0];
     first.retry();
-    expect(cancel).toHaveBeenCalledTimes(2);
-    expect(row('a').cancel).toBe('requested');
     await vi.waitFor(() => {
       expect(fail).toHaveBeenCalledTimes(2);
     });
+    expect(cancel).toHaveBeenCalledTimes(2);
     expect(row('a').cancel).toBe('available');
     const [second] = fail.mock.calls[1];
     expect(second.id).toBe('a');
@@ -1138,7 +1164,9 @@ describe('cancelling a task', () => {
     push([cancellable()]);
     await operations.cancel('a');
     (fail.mock.calls[0])[0].retry();
-    expect(cancel).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledTimes(2);
+    });
     expect(row('a').cancel).toBe('requested');
     gate.resolve(undefined);
     await vi.waitFor(() => {
@@ -1158,6 +1186,9 @@ describe('cancelling a task', () => {
     await operations.cancel('a');
     push([{ ...record, task: { state: 'succeeded', cancellation: 'unsupported' } }]);
     (fail.mock.calls[0])[0].retry();
+    await new Promise((done) => {
+      setTimeout(done);
+    });
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
@@ -1288,17 +1319,19 @@ describe('cancelling a task', () => {
   });
 
   it('says the work is still running for the first failure and not running for the second, when the task finished while the way to ask again was in flight', async () => {
-    const { operations, push, fail } = setup({
-      cancel: async () => {
-        throw new Error('no');
-      },
-    });
+    const again = Promise.withResolvers<unknown>();
+    const cancel = vi.fn<(id: string) => Promise<unknown>>().mockRejectedValueOnce(new Error('no')).mockReturnValueOnce(again.promise);
+    const { operations, push, fail } = setup({ feed: { cancel } });
     const record = cancellable();
     push([record]);
     await operations.cancel('a');
     expect(fail.mock.calls[0][0].running).toBe(true);
     fail.mock.calls[0][0].retry();
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledTimes(2);
+    });
     push([{ ...record, task: { state: 'failed', cancellation: 'unsupported' } }]);
+    again.reject(new Error('no'));
     await vi.waitFor(() => {
       expect(fail).toHaveBeenCalledTimes(2);
     });

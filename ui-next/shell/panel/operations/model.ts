@@ -280,7 +280,7 @@ export function createOperations(deps: OperationsDeps): Operations {
   /** The cancels this window asked for and the host has not answered: while one is here the row says `requested`. */
   const inflight = new Map<string, { readonly done: Promise<void>; readonly says: Pending }>();
   /** The host's question for the stop of an attempt, from when the window drew it until the yes. */
-  const questions = new Map<string, { readonly answer: Promise<StopAsked | undefined>; apart: boolean }>();
+  const questions = new Map<string, { readonly answer: Promise<StopAsked | undefined>; apart: boolean; failed: boolean }>();
   /** Attempt ID to root ID, from explicit launch through admission until the feed catches up. */
   const openingRetry = new Map<string, string>();
   /** Who is attached to the feed. The feed has one listener of the model's for as long as there is any. */
@@ -427,13 +427,21 @@ export function createOperations(deps: OperationsDeps): Operations {
 
   async function askStop(id: string, attemptId = id): Promise<boolean> {
     // A question that did not come is asked for again with the yes, and its failure is told then.
-    const question = { answer: asked(async () => feed.askStop(attemptId)).catch(() => undefined), apart: false };
+    const question: { answer: Promise<StopAsked | undefined>; apart: boolean; failed: boolean } = { answer: asked(async () => feed.askStop(attemptId)).catch(() => {
+      question.failed = true;
+      return undefined;
+    }), apart: false, failed: false };
     questions.set(attemptId, question);
     question.apart = (await question.answer)?.apart === true;
     return question.apart;
   }
 
   async function cancel(id: string, attemptId = id): Promise<void> {
+    // Who asks is known before the row says that the run stops.
+    if (questions.get(attemptId)?.failed === true) {
+      await askStop(id, attemptId);
+    }
+
     const question = questions.get(attemptId);
     questions.delete(attemptId);
     const pending = inflight.get(attemptId);
@@ -464,7 +472,7 @@ export function createOperations(deps: OperationsDeps): Operations {
         derive(false);
         if (failed !== undefined) {
           report({ id: attemptId, title, plugin, error: failed.error, running: currentAttempt(id, attemptId)?.row.active ?? false, retry: () => {
-            void cancel(id, attemptId);
+            void askStop(id, attemptId).then(async () => cancel(id, attemptId));
           } });
         }
       } finally {
