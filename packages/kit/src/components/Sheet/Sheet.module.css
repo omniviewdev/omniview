@@ -60,8 +60,9 @@
 
   /* A held top edge (`holdTop`): the frame hangs from there, and scrolls where what it gained has no room below. */
   .frame[data-ov-held]:not([data-ov-size='settings']) {
+    /* The top edge in pixels, as `Sheet` measured it: its margin too. */
+    --_held: 0px;
     align-self: start;
-    margin-block-start: var(--_held);
     max-block-size: calc(100dvh - var(--_held) - var(--ov-spacing-12));
   }
 

@@ -105,11 +105,14 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
   // The sheet is centred, so that what it gains moves its head. A caller that is about to show more where a person's hand is, holds the top edge first: measured in the commit that says so, before it has grown.
   useLayoutEffect(() => {
     const frame = holdTop ? dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]') : null;
-    if (frame && frame.dataset.ovHeld === undefined) {
-      frame.style.setProperty('--_held', `${String(frame.getBoundingClientRect().top)}px`);
+    // The settings window fills the page: it has no edge to hold.
+    if (frame && size !== 'settings' && frame.dataset.ovHeld === undefined) {
+      const top = `${String(frame.getBoundingClientRect().top)}px`;
+      frame.style.setProperty('--_held', top);
+      frame.style.marginBlockStart = top;
       frame.dataset.ovHeld = '';
     }
-  }, [holdTop]);
+  }, [holdTop, size]);
 
   // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
   useLayoutEffect(() => {
