@@ -93,6 +93,9 @@ type Manager struct {
 	closeWait time.Duration
 	// drainCap bounds the post-exit drain. Tests may shorten it before starting a session.
 	drainCap time.Duration
+	// readyWait, when set, is how long a launch waits for the shell's word that the integration loaded, in place of the kind's own wait: a test
+	// that asserts the word waits for it however slow the machine is.
+	readyWait time.Duration
 	// replayBytes is how much of a terminal's output its replay ring keeps (ReplayBytes): a field, so that a test
 	// can state it.
 	replayBytes int
@@ -159,7 +162,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 	detachments, _ := sink.(DetachmentSink)
 	m := &Manager{
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
-		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap,
+		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap, readyWait: 0,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
 		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, onAppliedLook: nil,
 	}
@@ -723,6 +726,8 @@ func (m *Manager) spawnIntegrated(id, path string, args []string, dir string, en
 			telemetryutil.LogError(m.ctx, m.log, logging.LevelWarn, "the shell integration could not be prepared: the shell starts without it", err,
 				"session", id)
 			fact = Integration{State: IntegrationFailed, Reason: FailSetup}
+		} else if m.readyWait > 0 {
+			inj.readyWait = m.readyWait
 		}
 	}
 	first, err := m.spawn(id, path, args, dir, env, size, inj)
