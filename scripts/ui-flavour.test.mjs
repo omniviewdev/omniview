@@ -90,24 +90,30 @@ async function assertConsentAssets(output, files) {
   assert.deepEqual([...new Set([...links, ...fonts].map(requireConsentAsset))].sort(), consentFiles);
 }
 
-function initialEditorFiles({ chunks, initialAssets }) {
+// What the window loads before its first screen: the entry, what it imports statically, and what its page links.
+function firstLoad({ chunks, initialAssets }) {
   const byFile = new Map(chunks.map(chunk => [chunk.file, chunk]));
   const pending = [...chunks.filter(chunk => chunk.entry).map(chunk => chunk.file), ...initialAssets];
-  const seen = new Set();
-  const editor = new Set();
+  const files = new Set();
+  const modules = new Set();
   while (pending.length) {
     const file = pending.pop();
-    if (seen.has(file)) continue;
-    seen.add(file);
-    if (EDITOR_STYLES_ASSET.test(file) || EDITOR_WORKER_ASSET.test(file)) editor.add(file);
+    if (files.has(file)) continue;
+    files.add(file);
     const chunk = byFile.get(file);
     if (!chunk) continue;
-    for (const id of chunk.modules) {
-      if (EDITOR_MODULE.test(id)) editor.add(id);
-    }
+    for (const id of chunk.modules) modules.add(id);
     pending.push(...chunk.imports, ...chunk.assets);
   }
-  return [...editor];
+  return { files: [...files], modules: [...modules] };
+}
+
+function initialEditorFiles(bundle) {
+  const { files, modules } = firstLoad(bundle);
+  return [
+    ...files.filter(file => EDITOR_STYLES_ASSET.test(file) || EDITOR_WORKER_ASSET.test(file)),
+    ...modules.filter(id => EDITOR_MODULE.test(id)),
+  ];
 }
 
 test('the stable build output holds nothing from ui-next', async () => {
@@ -193,6 +199,17 @@ describe('UI Next production bundle', () => {
     assert.deepEqual(oldUiModules(modules), []);
     assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
     assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');
+  });
+
+  // What no first screen draws stays in files of its own (ON_DEMAND_PARTS in packages/kit/scripts/registry.ts). The kit's chunks have no stable names, so the files are read.
+  test('the window starts without the forms, dialog parts and large views of the kit', async () => {
+    const onDemand = /^function (?:SchemaForm|Slider|DiffView|GraphCanvas|ObjectTree)\(/m;
+    const holds = async ids => {
+      const kit = ids.filter(id => /\/packages\/kit\/dist\/[^/]+\.js$/.test(id));
+      return (await Promise.all(kit.map(async id => ({ id, held: onDemand.test(await readFile(id, 'utf8')) })))).filter(file => file.held).map(file => file.id);
+    };
+    assert.ok((await holds(bundle.chunks.flatMap(chunk => chunk.modules))).length > 0, 'the parts are in the build');
+    assert.deepEqual(await holds(firstLoad(bundle).modules), [], 'the first load holds one: something that starts with the window imports it');
   });
 });
 
