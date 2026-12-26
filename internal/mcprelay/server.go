@@ -149,6 +149,7 @@ type Relay struct {
 	authority            *Authority
 	broker               *actions.Broker
 	requests             requests
+	recent               recentEntries // the entries called lately (catalog_search.go)
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
