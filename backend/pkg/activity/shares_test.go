@@ -119,6 +119,7 @@ func fillHistory(s *Service, owner string, count int, state, details string) []s
 		v.Record.Presentation = taskSpec(strconv.Itoa(i)).Presentation
 		v.Record.Presentation.Details = details
 		s.state.Records[v.Record.ID] = v
+		s.tally = nil
 		ids = append(ids, v.Record.ID)
 	}
 	return ids
@@ -150,6 +151,7 @@ func TestTheRunsOfAnAgentGoBeforeThoseOfThePerson(t *testing.T) {
 		v := s.state.Records[id]
 		v.Actor = &storedActor{Kind: actorAgent, SessionID: "11111111-1111-4111-8111-111111111111"}
 		s.state.Records[id] = v
+		s.tally = nil
 	}
 	last := endedTask(t, s, owner, "also mine", stateFailed)
 	require.True(t, holds(s, mine))
@@ -482,6 +484,7 @@ func TestTheTimeOfTheDayChangesOnlyWhatIsShown(t *testing.T) {
 			for id, v := range s.state.Records {
 				v.Record.CreatedAt, v.Record.UpdatedAt = "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z"
 				s.state.Records[id] = v
+				s.tally = nil
 			}
 		}
 		reporter := s.Reporter("alpha", "1")
@@ -526,6 +529,7 @@ func TestAMarkThatCannotBeKeptLeavesTheOthers(t *testing.T) {
 	v := s.state.Records[broken]
 	v.Record.Severity = ""
 	s.state.Records[broken] = v
+	s.tally = nil
 	require.NoError(t, s.markRead([]string{broken, fine}))
 	require.True(t, s.state.Records[fine].Record.Visibility.Read)
 }
@@ -639,6 +643,8 @@ func (f *flood) unseen() map[string]unit {
 func (f *flood) checkedStep() int {
 	before := f.unseen()
 	f.step()
+	requireTallied(f.t, f.s)
+	requireNothingGoes(f.t, f.s)
 	all := maps.Clone(before)
 	maps.Copy(all, f.unseen())
 	var total amount
@@ -780,6 +786,7 @@ func TestOnlyAMessageThatWasSeenHasAnAge(t *testing.T) {
 			at := time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339Nano)
 			v.Record.CreatedAt, v.Record.UpdatedAt = at, at
 			s.state.Records[id] = v
+			s.tally = nil
 		}
 		publish(t, other, "after it was set back", "info")
 		for _, id := range append(unseen, run, ahead, readAhead) {

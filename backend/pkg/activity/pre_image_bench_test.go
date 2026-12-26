@@ -34,16 +34,19 @@ func BenchmarkFixRunPersist(b *testing.B) {
 			row.Record.Task.State, row.Record.FinishedAt = stateSucceeded, row.Record.UpdatedAt
 		}
 		s.state.Records[row.Record.ID] = row
+		s.tally = nil
 	}
 	s.state.Revision = maxPersistedActivities
 	require.NoError(b, validatePersistedState(s.state))
 	changes := largestPreImage(b)
 	delete(s.state.Records, run.ID)
+	s.tally = nil
 	err = s.persistStateLocked()
 	require.NoError(b, err)
 	withoutRun, err := root.Stat(actionBaselineFile)
 	require.NoError(b, err)
 	s.state.Records[run.ID] = initial
+	s.tally = nil
 	err = s.persistStateLocked()
 	require.NoError(b, err)
 	before, err := root.Stat(actionBaselineFile)
@@ -56,6 +59,7 @@ func BenchmarkFixRunPersist(b *testing.B) {
 		row := s.state.Records[run.ID]
 		row.PreImage = nil
 		s.state.Records[run.ID] = row
+		s.tally = nil
 		b.StartTimer()
 	}
 	after, err := root.Stat(actionBaselineFile)
