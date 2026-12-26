@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -265,6 +266,9 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
+		if failure := snapshot.Event.Error; failure != nil {
+			r.Failed(failure.Code)
+		}
 		_ = r.Finish(snapshotOutcome(snapshot))
 	}
 }
@@ -329,6 +333,15 @@ func (r *AgentRun) Retitle(title string) error {
 		r.committed = record
 	}
 	return err
+}
+
+// Failed keeps the class of the error that the run ends with, which its activity then says in the host's words, unless more is known.
+func (r *AgentRun) Failed(code string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = apperror.ClassTitle(code)
+	}
 }
 
 // Explain keeps why the run ends without having been done, which its activity then says.

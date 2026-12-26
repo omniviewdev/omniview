@@ -157,6 +157,9 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 		outcome = agentOperationOutcome(err, attempt.dispatched || attempt.begun && errors.As(err, new(stoppedWriteError)) && !attestedNotDispatched(err))
 	}
 	if attempt.run != nil {
+		if said := new(consentError); err != nil && outcome != sdkaction.OutcomeCancelled && !errors.As(err, said) && !errors.As(err, new(stoppedWriteError)) {
+			attempt.run.Failed(agentReplyCode(err))
+		}
 		finishErr := attempt.run.Finish(outcome)
 		// A precise native terminal may already have won. Audit it rather than
 		// reconstructing an outcome from a transport error or record write.

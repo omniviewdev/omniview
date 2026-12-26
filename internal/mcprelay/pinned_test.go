@@ -25,6 +25,8 @@ type oneObject struct {
 	mu     sync.Mutex
 	held   *resourcev2.Record
 	failed error
+	// refuses is what a write answers.
+	refuses error
 	// unsaid has it give no revision any more.
 	unsaid bool
 	writes []resourcev2.MutationRequest
@@ -73,6 +75,9 @@ func (o *oneObject) Get(ctx context.Context, request resourcev2.GetRequest) (res
 func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	if o.before != nil {
 		o.before()
+	}
+	if o.refuses != nil {
+		return resourcev2.Record{}, o.refuses
 	}
 	o.mu.Lock()
 	if o.held == nil && o.failed == nil {
@@ -333,4 +338,26 @@ func TestAnUpdateIsNotTriedAgainWithoutARevision(t *testing.T) {
 	done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
 	exactQuestion(t, h, done).decide <- true
 	require.Equal(t, errConsentReplaced.message(), refused(t, object, receiveRelay(t, done)))
+}
+
+func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
+	for code, want := range map[string]string{"FORBIDDEN": "Access denied", "INVALID_REQUEST": "Invalid request", "UNAVAILABLE": "Source unavailable"} {
+		failure := resourcev2.NewError(code, "a word of the plugin")
+		t.Run("action "+code, func(t *testing.T) {
+			h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { return failure })
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+			exactQuestion(t, h, done).decide <- true
+			receiveRelay(t, done)
+			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+		})
+		t.Run("update "+code, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.set("one", "7", nil)
+			object.refuses = failure
+			done := write("delete", nil)
+			exactQuestion(t, h, done).decide <- true
+			receiveRelay(t, done)
+			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+		})
+	}
 }
