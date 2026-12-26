@@ -297,6 +297,7 @@ func TestTelemetryRepliesThroughTheRelayObeyTheSize(t *testing.T) {
 	metrics := &fakeMetricReader{response: &sdkmetric.QueryResponse{Success: true, Results: []sdkmetric.MetricResult{
 		{TimeSeries: &sdkmetric.TimeSeries{MetricID: "cpu", DataPoints: somePoints(10000)}},
 	}}}
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
@@ -342,6 +343,7 @@ func TestLogsThroughTheRelayObeyTheSize(t *testing.T) {
 	service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
 	require.Len(t, tools, 1)
 	h := newHarness(t)
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,

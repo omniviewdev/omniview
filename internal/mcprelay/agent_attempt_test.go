@@ -654,6 +654,7 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 			h.relay.recorder = actions.NewAgentRecorder(h.activity, history)
 			controller, _ := generatedController(t)
 			service := &mutationReplyService{laneService: newLaneService(t, controller), err: tc.err, requests: make(chan resourcev2.MutationRequest, 1)}
+			h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 			h.relay.connections = &laneHTTPConnections{
 				fakeConnections: &fakeConnections{
 					Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}},

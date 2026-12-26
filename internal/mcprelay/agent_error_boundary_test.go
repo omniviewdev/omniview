@@ -85,6 +85,7 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 			controller, source := generatedController(t)
 			source.gets = true
 			failing := &failingEventsService{laneService: newLaneService(t, controller), err: tc.err}
+			h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 			h.relay.connections = &laneHTTPConnections{
 				fakeConnections: &fakeConnections{
 					Service:     failing,
