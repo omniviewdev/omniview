@@ -3,6 +3,8 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -10,11 +12,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
 // listPage is one page of a list, as an agent reads it.
@@ -240,109 +246,226 @@ func TestAContinuationWhoseFetchFailedIsKept(t *testing.T) {
 	assert.Equal(t, continuationGone, readListPage(t, session, cursor).refused, "a page that was given is not given again")
 }
 
-// largeObjects is the provider whose objects of some ids are large.
+// largeObjects is the provider whose objects of some ids are large: of one long value, or of many small members.
 type largeObjects struct {
 	*lazyCatalogProvider
-	sizes map[string]int
+	sizes   map[string]int
+	members map[string]int
 }
 
 func (p largeObjects) Enumerate(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 	page, err := p.lazyCatalogProvider.Enumerate(ctx, request)
 	for i := range page.Records {
-		if size := p.sizes[page.Records[i].Reference.Address.ID]; size > 0 {
-			page.Records[i].Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-				"data": {Kind: "string", String: strings.Repeat("a few words ", size/12)},
-			}}
+		id := page.Records[i].Reference.Address.ID
+		body := map[string]resourcev2.Value{}
+		if size := p.sizes[id]; size > 0 {
+			body["data"] = resourcev2.Value{Kind: "string", String: strings.Repeat("a few words ", size/12)}
+		}
+		for member := range p.members[id] {
+			body[fmt.Sprintf("member-%04d", member)] = resourcev2.Value{Kind: "string", String: "v"}
+		}
+		if len(body) > 0 {
+			page.Records[i].Body = resourcev2.Value{Kind: "map", Map: body}
 		}
 	}
 	return page, err
 }
 
+type namedRecord struct {
+	Record struct {
+		Reference struct {
+			Address struct {
+				ID string `json:"id"`
+			} `json:"address"`
+		} `json:"reference"`
+		Body struct {
+			Kind string `json:"kind"`
+		} `json:"body"`
+	} `json:"record"`
+	LeftOut string `json:"leftOut"`
+}
+
+type namedPage struct {
+	Records      []namedRecord `json:"records"`
+	Continuation string        `json:"continuation"`
+	Cut          *cutNotice    `json:"cut"`
+}
+
+func readNamedPage(t *testing.T, session *mcp.ClientSession, cursor string, limit int) namedPage {
+	t.Helper()
+	arguments := map[string]any{"limit": limit}
+	if cursor != "" {
+		arguments["cursor"] = cursor
+	}
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{
+		"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": arguments,
+	}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, blockText(t, result.Content[0]))
+	require.LessOrEqual(t, len(blockText(t, result.Content[0])), agentout.DefaultResponseBytes)
+	payload, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	var page namedPage
+	require.NoError(t, json.Unmarshal(payload, &page))
+	return page
+}
+
+func (p namedPage) ids() []string {
+	var ids []string
+	for _, record := range p.Records {
+		ids = append(ids, record.Record.Reference.Address.ID)
+	}
+	return ids
+}
+
+func largeHarness(t *testing.T, sizes, members map[string]int) *mcp.ClientSession {
+	t.Helper()
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{}, nil, func(p *lazyCatalogProvider) any {
+		return largeObjects{lazyCatalogProvider: p, sizes: sizes, members: members}
+	})
+	return h.connect(t, nil)
+}
+
 // An object that no reply holds is named and left out, wherever it stands in its page, and the list goes on.
 func TestAnObjectTooLargeForAReplyDoesNotEndTheList(t *testing.T) {
-	// 16 KiB is just over what a reply of 32 KiB holds, as it holds a record twice; 300 KiB is over every reply.
-	sizes := map[string]int{"1": 16 << 10, "3": 300 << 10, "8": 16 << 10, "9": 300 << 10}
-	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{}, nil, func(p *lazyCatalogProvider) any {
-		return largeObjects{lazyCatalogProvider: p, sizes: sizes}
-	})
-	session := h.connect(t, nil)
-	type record struct {
-		Record struct {
-			Reference struct {
-				Address struct {
-					ID string `json:"id"`
-				} `json:"address"`
-			} `json:"reference"`
-		} `json:"record"`
-		LeftOut string `json:"leftOut"`
-	}
+	// 16 KiB is just over what a reply of 32 KiB holds, as it holds a record twice; 300 KiB is over every reply. The object
+	// of many members is large by its names, which its values hidden would not make small.
+	session := largeHarness(t, map[string]int{"1": 16 << 10, "3": 300 << 10, "8": 16 << 10, "9": 300 << 10}, map[string]int{"11": 2000})
 	said := map[string]string{}
 	var ids []string
 	cursor := ""
 	// Pages of three: an object stands in the middle, first and last of one, and one alone.
 	for _, limit := range []int{3, 3, 3, 1, 3} {
-		arguments := map[string]any{"limit": limit}
-		if cursor != "" {
-			arguments["cursor"] = cursor
-		}
-		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{
-			"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": arguments,
-		}})
-		require.NoError(t, err)
-		require.False(t, result.IsError, blockText(t, result.Content[0]))
-		payload, err := json.Marshal(result.StructuredContent)
-		require.NoError(t, err)
-		var page struct {
-			Records      []record `json:"records"`
-			Continuation string   `json:"continuation"`
-		}
-		require.NoError(t, json.Unmarshal(payload, &page))
-		require.Len(t, page.Records, limit, string(payload))
+		page := readNamedPage(t, session, cursor, limit)
+		require.Len(t, page.Records, limit, "after %v", ids)
 		require.NotEmpty(t, page.Continuation, "the list goes on after %v", ids)
-		require.LessOrEqual(t, len(blockText(t, result.Content[0])), agentout.DefaultResponseBytes)
 		cursor = page.Continuation
+		ids = append(ids, page.ids()...)
 		for _, one := range page.Records {
-			ids = append(ids, one.Record.Reference.Address.ID)
 			if one.LeftOut != "" {
 				said[one.Record.Reference.Address.ID] = one.LeftOut
+				assert.Equal(t, "null", one.Record.Body.Kind, "nothing of it but its reference")
 			}
 		}
 	}
 	require.Equal(t, []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}, ids)
-	assert.Equal(t, map[string]string{"1": leftOutForNow, "3": leftOutAlways, "8": leftOutForNow, "9": leftOutAlways}, said)
+	assert.Equal(t, map[string]string{
+		"1": leftOutForNow, "3": leftOutAlways, "8": leftOutForNow, "9": leftOutAlways, "11": leftOutForNow,
+	}, said)
 }
 
-// manyEvents is the service whose object has some events.
-type manyEvents struct {
-	resource.Service
+// A later page that is cut for its size keeps the place: the same continuation reads it with a smaller limit.
+func TestACutPageGivesItsContinuationBack(t *testing.T) {
+	session := largeHarness(t, map[string]int{"2": 10 << 10, "3": 10 << 10}, nil)
+	first := readNamedPage(t, session, "", 2)
+	cut := readNamedPage(t, session, first.Continuation, 3)
+	require.NotNil(t, cut.Cut)
+	require.Empty(t, cut.Continuation)
+	require.Equal(t, askSmallerLimit, cut.Cut.Ask)
+
+	next := readNamedPage(t, session, first.Continuation, 1)
+	require.Equal(t, []string{"2"}, next.ids())
+	require.NotEmpty(t, next.Continuation)
+	assert.Equal(t, []string{"3"}, readNamedPage(t, session, next.Continuation, 1).ids())
+	assert.Equal(t, continuationGone, readListPage(t, session, first.Continuation).refused, "a page that was shown whole is not given again")
+}
+
+// eventSource is a plugin whose object has some events, behind the SDK's own server.
+type eventSource struct {
+	*generatedNativeSource
 	held int
 }
 
-func (s manyEvents) GetResourceEvents(_ context.Context, _ string, _ resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
-	return make([]resourcev2.ResourceEvent, min(s.held, int(limit))), nil
+func (eventSource) GetHealth(context.Context, resourcev2.GetRequest, resourcev2.Value) (*resourcev2.ResourceHealth, error) {
+	return nil, nil
 }
 
-// A read of events that does not give them all says so.
+func (s eventSource) GetResourceEvents(_ context.Context, _ resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
+	out := make([]resourcev2.ResourceEvent, min(s.held, int(limit)))
+	for i := range out {
+		out[i] = resourcev2.ResourceEvent{Type: resourcev2.SeverityNormal, Reason: "Seen", Message: "seen", FirstSeen: time.Unix(1, 0), LastSeen: time.Unix(2, 0)}
+	}
+	return out, nil
+}
+
+// overSDK is the resource service as far as events go: the SDK's client, which refuses what a plugin may not be asked.
+type overSDK struct {
+	resource.Service
+	client *resourceplugin.Client
+}
+
+func (s overSDK) GetResourceEvents(ctx context.Context, _ string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
+	return s.client.GetResourceEvents(ctx, request, limit)
+}
+
+// It answers with a context that has accepted the catalog, which the SDK's client asks of every read.
+func sdkEvents(t *testing.T, held int) (context.Context, overSDK) {
+	t.Helper()
+	epoch, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	listener := bufconn.Listen(1 << 20)
+	server := grpc.NewServer()
+	resourceplugin.RegisterServer(server, eventSource{generatedNativeSource: &generatedNativeSource{epoch: epoch, revision: "one"}, held: held})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///events", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	client := resourceplugin.NewClient(conn)
+	catalog, err := client.Catalog(t.Context(), resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: "route-a"}})
+	require.NoError(t, err)
+	return resourcev2.WithCatalogRevision(t.Context(), catalog.Revision), overSDK{client: client}
+}
+
+// A read of events that does not give them all says so, and one of the most that a read gives is still one that the SDK
+// takes.
 func TestEventsSayThatThereAreMore(t *testing.T) {
-	tool := ToolInfo{Resource: &ResourceBinding{Operation: opGetResourceEvents}}
+	tool := ToolInfo{Resource: &ResourceBinding{Operation: opGetResourceEvents, Route: resourcev2.AccessRoute{Connection: "route-a"}}}
+	reference := &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+		Provider: "fixture-native", Authority: "authority", Type: "opaque/items", ID: "item", Scope: []resourcev2.ScopeEntry{},
+	}}
+	target := resourcev2.ReadTarget{Representation: generatedRepresentation().ID}
 	for name, c := range map[string]struct {
 		held  int
 		limit uint32
 		given int
 		more  string
 	}{
-		"more than the limit":    {held: 300, limit: 100, given: 100, more: moreEvents},
-		"as many as the limit":   {held: 100, limit: 100, given: 100},
-		"fewer":                  {held: 40, given: 40},
-		"more than the default":  {held: 300, given: agentout.EventsDefault, more: moreEvents},
-		"more than a read gives": {held: 300, limit: agentout.EventsMax, given: agentout.EventsMax, more: mostEvents},
+		"more than the limit":              {held: 300, limit: 100, given: 100, more: moreEvents},
+		"as many as the limit":             {held: 100, limit: 100, given: 100},
+		"fewer":                            {held: 40, given: 40},
+		"more than the default":            {held: 300, given: agentout.EventsDefault, more: moreEvents},
+		"one under the most":               {held: 300, limit: agentout.EventsMax - 1, given: agentout.EventsMax - 1, more: moreEvents},
+		"more than a read gives":           {held: 300, limit: agentout.EventsMax, given: agentout.EventsMax, more: mostEvents},
+		"fewer than the most, at the most": {held: 40, limit: agentout.EventsMax, given: 40},
 	} {
-		value, err := dispatchRouteLane(t.Context(), manyEvents{held: c.held}, tool,
-			resourceArguments{Reference: &resourcev2.ResourceReference{}, Limit: c.limit}, resourcev2.ReadTarget{})
+		ctx, service := sdkEvents(t, c.held)
+		value, err := dispatchRouteLane(ctx, service, tool, resourceArguments{Reference: reference, Limit: c.limit}, target)
 		require.NoError(t, err, name)
 		result, ok := value.(ResourceEventsResult)
 		require.True(t, ok, name)
 		assert.Len(t, result.Events, c.given, name)
 		assert.Equal(t, c.more, result.More, name)
 	}
+}
+
+// A reply of events that is cut asks for a smaller limit, and says nothing of a larger one.
+func TestACutReplyOfEventsAsksOneThingOnly(t *testing.T) {
+	said := func(count int, message string) string {
+		events := make([]resourcev2.ResourceEvent, count)
+		for i := range events {
+			events[i] = resourcev2.ResourceEvent{Message: message}
+		}
+		result, err := resourceReply(sizedContext(agentout.DefaultResponseBytes), replyTool(opGetResourceEvents),
+			ResourceEventsResult{Reference: fixtureReference(), Events: events, More: moreEvents})
+		require.NoError(t, err)
+		return blockText(t, result.Content[0])
+	}
+	whole := said(10, "seen")
+	assert.Contains(t, whole, moreEvents)
+	assert.NotContains(t, whole, askSmallerLimit)
+	cut := said(agentout.EventsMax-1, "seen")
+	assert.Contains(t, cut, askSmallerLimit)
+	assert.NotContains(t, cut, moreEvents)
 }

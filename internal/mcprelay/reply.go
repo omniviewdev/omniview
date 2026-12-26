@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -442,6 +443,9 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 		plan = listPlan(v.Events, false, askSmallerLimit, nil, func(kept []json.RawMessage, cut *cutNotice) any {
 			out := eventsDoc{ResourceEventsResult: v, Events: kept}
 			out.Cut = cut
+			if cut != nil {
+				out.More = "" // A reply that was cut asks for a smaller limit, and for nothing else.
+			}
 			return out
 		})
 	case ResourceMetricsResult:
@@ -459,9 +463,15 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 	if err != nil {
 		return nil, err
 	}
-	if collection, ok := value.(ResourceCollection); ok && !answer.whole && collection.Continuation != nil {
-		// The page was not shown whole, so its continuation would skip records. Nothing can use it now.
-		forgetResourceCursor(*collection.Continuation)
+	if collection, ok := value.(ResourceCollection); ok && !answer.whole {
+		// The page was not shown whole, so its continuation would skip records. Nothing can use it now; the one that the
+		// page was read by is good again, for a smaller limit.
+		if collection.Continuation != nil {
+			forgetResourceCursor(*collection.Continuation)
+		}
+		if collection.giveBack != nil {
+			collection.giveBack()
+		}
 	}
 	return answer.result, nil
 }
@@ -493,7 +503,13 @@ func collectionPlan(f replyFrame, v ResourceCollection, ruled func(body []byte) 
 		if !alone(encoded, agentout.MaxResponseBytes) {
 			note = leftOutAlways
 		}
-		named := viewdata.NewHostRecord(record.Key, record.AddressKey, record.TargetID, withheldRecord(record.Record), record.Route, nil)
+		// The reference names the object. Nothing else of it is here: names and entries alone can be more than a reply holds.
+		only := record.Record
+		var none resourcev2.Value
+		none.Kind = jsonNull
+		only.Body, only.Derived = none, nil
+		only.Coverage = resourcev2.Coverage{Kind: only.Coverage.Kind, Paths: []string{}, Reason: ""}
+		named := viewdata.NewHostRecord(record.Key, record.AddressKey, record.TargetID, only, record.Route, nil)
 		return ruledRecord{value: &ResourceRecord{HostRecord: named, Derived: nil, LeftOut: note}, ruled: ruled}
 	}
 	return listPlan(v.Records, false, askSmallerLimit, entry, func(kept []json.RawMessage, cut *cutNotice) any {

@@ -30,6 +30,8 @@ type ResourceCollection struct {
 	Continuation *string                       `json:"continuation,omitempty"`
 	// Cut says that the reply left records out because they did not fit the size of a reply. Such a reply has no continuation.
 	Cut *cutNotice `json:"cut,omitempty"`
+	// giveBack makes the continuation that this page was read by good again; nil for a first page.
+	giveBack func()
 }
 type resourceContinuation struct {
 	expires     time.Time
@@ -191,7 +193,7 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
 	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
-		Returned: 0, Truncated: false, Continuation: nil, Cut: nil}
+		Returned: 0, Truncated: false, Continuation: nil, Cut: nil, giveBack: nil}
 	limit := args.Limit
 	if limit == 0 {
 		limit = agentout.ListDefault
@@ -209,9 +211,13 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		return result, err
 	}
 	collected, err := collectPages(ctx, service, tool, args, target, result, int(limit), held)
-	// A read that fails gave out nothing: its place is kept for another try. One whose source cannot go on keeps none.
-	if err != nil && !errors.Is(err, errContinuationGone) {
-		keepResourceCursor(*args.Cursor, held)
+	// A read that fails gave out nothing: its place is kept for another try, as it is where the reply cannot show the page
+	// whole. One whose source cannot go on keeps none.
+	giveBack := func() { keepResourceCursor(*args.Cursor, held) }
+	if err == nil {
+		collected.giveBack = giveBack
+	} else if !errors.Is(err, errContinuationGone) {
+		giveBack()
 	}
 	return collected, err
 }
