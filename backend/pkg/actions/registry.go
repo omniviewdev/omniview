@@ -265,21 +265,25 @@ func descriptorKey(key registryType, catalog *catalogSnapshot) registryEntry {
 	return registryEntry{registryCatalog: registryCatalog{registryRoute: key.registryRoute, stamp: catalog.value.Stamp}, typ: key.typ, version: catalog.version}
 }
 
-// Declared is an action of a type of a plugin's connection as it was last listed, however long ago. It asks no plugin.
-func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
+// Declared is an action of a type of a plugin's connection in the newest list that is held of it, however long ago. listed
+// says that there is such a list: the descriptor is zero where that list lacks the action. It asks no plugin.
+func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (found sdkaction.Descriptor, listed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var found sdkaction.Descriptor
-	var newest uint64
+	var newest *descriptorSnapshot
+	var version uint64
 	for key, snapshot := range r.descriptors {
-		if key.plugin != plugin || key.route != route || key.typ != typ || key.version < newest {
-			continue
-		}
-		if i, ok := snapshot.byID[id]; ok {
-			found, newest = snapshot.list[i].Clone(), key.version
+		if key.plugin == plugin && key.route == route && key.typ == typ && key.version >= version {
+			newest, version = snapshot, key.version
 		}
 	}
-	return found, found.ID != ""
+	if newest == nil {
+		return found, false
+	}
+	if i, ok := newest.byID[id]; ok {
+		found = newest.list[i].Clone()
+	}
+	return found, true
 }
 
 func (r *Registry) List(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {

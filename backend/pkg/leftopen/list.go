@@ -120,13 +120,15 @@ func (s *Store) List() Listing {
 		case shown:
 			row.State, since = StateOpen, e.At
 		}
-		// The opposite is looked up each time: what a plugin declares now may not be what it declared at the run.
+		// The opposite is looked up each time: what a plugin declares now may not be what it declared at the run. With no list
+		// held there is nothing to refuse it by: the window's path lists, checks and says why not.
 		route := resourcev2.AccessRoute{Connection: e.Connection}
-		if opposite, listed := s.config.Descriptors(e.Plugin, route, e.Reference.Address.Type, e.Reverse); listed && runnable(opposite) {
+		opposite, listed := s.config.Descriptors(e.Plugin, route, e.Reference.Address.Type, e.Reverse)
+		if opposite.ID != "" {
 			row.Reverse.Label = opposite.Label
-			if row.State == StateOpen {
-				row.Target = &Target{Reference: reference, Route: route}
-			}
+		}
+		if row.State == StateOpen && (!listed || runnable(opposite)) {
+			row.Target = &Target{Reference: reference, Route: route}
 		}
 		if e.Unknown && row.State != StateOpen && e.Verdict.IsZero() {
 			row.State, since = StateNotKnown, e.At
@@ -157,8 +159,8 @@ func (s *Store) learn() {
 	s.mu.Unlock()
 	for i := range unruled {
 		e := &unruled[i]
-		opposite, listed := s.config.Descriptors(e.Plugin, resourcev2.AccessRoute{Connection: e.Connection}, e.Reference.Address.Type, e.Reverse)
-		if !listed {
+		opposite, _ := s.config.Descriptors(e.Plugin, resourcev2.AccessRoute{Connection: e.Connection}, e.Reference.Address.Type, e.Reverse)
+		if opposite.ID == "" {
 			continue
 		}
 		rule, ok := declared(opposite, e.Action)

@@ -47,6 +47,7 @@ type host struct {
 	time        time.Time
 	runs        int
 	incarnation string
+	unlisted    bool
 }
 
 func (h *host) Reach(string, string) leftopen.Reach { return h.reach }
@@ -90,8 +91,7 @@ func (h *host) open(t *testing.T) {
 	h.store = leftopen.Open(leftopen.Config{
 		Database: h.db, Connections: h,
 		Descriptors: func(_ string, _ resourcev2.AccessRoute, _, id string) (sdkaction.Descriptor, bool) {
-			d, ok := h.declared[id]
-			return d, ok
+			return h.declared[id], !h.unlisted
 		},
 		Now: func() time.Time { h.mu.Lock(); defer h.mu.Unlock(); h.time = h.time.Add(time.Second); return h.time },
 	})
@@ -344,7 +344,12 @@ func TestAButtonNeedsAnOppositeThatAPersonCanRun(t *testing.T) {
 	}
 	delete(h.declared, "resume")
 	shown, _ = button()
-	assert.False(t, shown, "not listed")
+	assert.False(t, shown, "left out of the list")
+	// Nothing listed is no refusal: the window's own path lists, checks and says why not.
+	h.unlisted = true
+	shown, label = button()
+	assert.True(t, shown, "no list")
+	assert.Equal(t, "Resume", label)
 }
 
 // An agent has one row for each call, also a call that the relay says in a group.

@@ -14,11 +14,14 @@ func TestDeclaredAnswersAnActionThatWasListed(t *testing.T) {
 	hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
 	input := pipelineGuardRequest(fixture)
 	typ := input.TypeTarget.Type
-	_, found := hub.Declared(pipelineGuardPlugin, input.Route, typ, fixture.list[0].ID)
-	require.False(t, found)
+	_, listed := hub.Declared(pipelineGuardPlugin, input.Route, typ, fixture.list[0].ID)
+	require.False(t, listed)
 	_, _, err := hub.ObserveActions(ctx, pipelineGuardPlugin, input.Route, typ)
 	require.NoError(t, err)
-	got, found := hub.Declared(pipelineGuardPlugin, input.Route, typ, fixture.list[0].ID)
-	require.True(t, found)
+	got, listed := hub.Declared(pipelineGuardPlugin, input.Route, typ, fixture.list[0].ID)
+	require.True(t, listed)
 	require.Equal(t, sdkaction.ScopeType, got.Scope)
+	got, listed = hub.Declared(pipelineGuardPlugin, input.Route, typ, "absent")
+	require.True(t, listed, "a list that lacks the action is still a list")
+	require.Empty(t, got.ID)
 }

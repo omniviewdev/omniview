@@ -38,8 +38,9 @@ type Database interface {
 	SaveCategory(categoryID string, values map[string]any) error
 }
 
-// Descriptors answers the declaration of an action of a type as the host last read it. It asks no plugin.
-type Descriptors func(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool)
+// Descriptors answers the declaration of an action of a type in the list that the host last read. listed says that there is
+// a list, and the descriptor is zero where it lacks the action. It asks no plugin.
+type Descriptors func(plugin string, route resourcev2.AccessRoute, typ, id string) (found sdkaction.Descriptor, listed bool)
 
 // Reach is what the host knows of a connection without asking anyone.
 type Reach struct {
@@ -386,8 +387,8 @@ func declared(opposite sdkaction.Descriptor, action string) (*Rule, bool) {
 func (s *Store) opening(start *actions.RunStart) *entry {
 	request := &start.Request
 	plugin, typ := start.PluginID, request.Reference.Address.Type
-	action, found := s.config.Descriptors(plugin, request.Route, typ, request.Action)
-	if !found || action.ReversedBy == "" || action.ReversedBy == action.ID {
+	action, _ := s.config.Descriptors(plugin, request.Route, typ, request.Action)
+	if action.ReversedBy == "" || action.ReversedBy == action.ID {
 		return nil
 	}
 	e := &entry{
@@ -396,7 +397,7 @@ func (s *Store) opening(start *actions.RunStart) *entry {
 		Who: Who{Kind: start.ActorKind, Label: start.SessionLabel}, RunID: start.RunID,
 	}
 	// A list that rights or an optional part made may lack the opposite: its rule is learnt later.
-	if opposite, listed := s.config.Descriptors(plugin, request.Route, typ, action.ReversedBy); listed {
+	if opposite, _ := s.config.Descriptors(plugin, request.Route, typ, action.ReversedBy); opposite.ID != "" {
 		rule, ok := declared(opposite, action.ID)
 		if !ok {
 			return nil
