@@ -40,12 +40,12 @@ func TestACatalogCallsQuestionRecordAndAuditNameTheEntry(t *testing.T) {
 	events := captureRelayAudit(h.relay)
 	session := h.connect(t, nil)
 
-	// The operation declares no question of its own, so the entry titles it.
+	// The question is the direct tool's, with its title; the record and the audit name the entry.
 	asked, result := answeredCall(t, h, entryParams(t, h, callToolName, deleteEntry, "route-a", removalOf(t, h)), session, true)
 	require.False(t, result.IsError, blockText(t, result.Content[0]))
 	require.NotEmpty(t, asked)
 	for _, question := range asked {
-		assert.Equal(t, "Items delete (alpha)", question.Title)
+		assert.Equal(t, "Items delete", question.Title)
 		assert.Equal(t, "alpha_resource_write", question.MCPName, "the tool that is asked about is the one that runs")
 	}
 	assert.Equal(t, []string{"Delete an Items (alpha)"}, titlesOf(h), "the record says what the host knows of the object")
@@ -56,7 +56,7 @@ func TestACatalogCallsQuestionRecordAndAuditNameTheEntry(t *testing.T) {
 		assert.Equal(t, "alpha_resource_write", tools[i])
 	}
 
-	// A declared question keeps its own title; the record is still the entry's.
+	// A declared question has its own title; the record is still the entry's.
 	asked, result = answeredCall(t, h, entryParams(t, h, callToolName, cleanEntry, "route-a", cleanArguments()), session, true)
 	require.False(t, result.IsError, blockText(t, result.Content[0]))
 	assert.Equal(t, "Clean resources", asked[len(asked)-1].Title)
@@ -99,7 +99,7 @@ func TestARefusedCatalogCallIsAuditedWithItsEntry(t *testing.T) {
 	}
 }
 
-// A title of a plugin reaches the question and the record cleaned and capped.
+// A title of a plugin reaches the record of a call of the catalog cleaned and capped.
 func TestAHostileTitleOfAnEntryIsCleanedAndCapped(t *testing.T) {
 	for name, label := range map[string]string{
 		"controls":     "Wipe\x1b[31m\u202e\n\tall\u200b of it",
@@ -123,12 +123,11 @@ func TestAHostileTitleOfAnEntryIsCleanedAndCapped(t *testing.T) {
 			require.Len(t, asked, 1)
 			titles := titlesOf(h)
 			require.Len(t, titles, 1)
-			for _, title := range []string{asked[0].Title, titles[0]} {
-				assert.True(t, strings.HasPrefix(title, "Wipe"), title)
-				assert.True(t, strings.HasSuffix(title, " (Kubernetes)"), title)
-				assert.LessOrEqual(t, utf8.RuneCountInString(title), maxTitleRunes+maxTitleOwnerRunes+3, title)
-				assert.False(t, strings.ContainsFunc(title, func(r rune) bool { return !unicode.IsPrint(r) }), "%q", title)
-			}
+			title := titles[0]
+			assert.True(t, strings.HasPrefix(title, "Wipe"), title)
+			assert.True(t, strings.HasSuffix(title, " (Kubernetes)"), title)
+			assert.LessOrEqual(t, utf8.RuneCountInString(title), maxTitleRunes+maxTitleOwnerRunes+3, title)
+			assert.False(t, strings.ContainsFunc(title, func(r rune) bool { return !unicode.IsPrint(r) }), "%q", title)
 		})
 	}
 }

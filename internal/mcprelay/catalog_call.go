@@ -26,6 +26,7 @@ const (
 
 	catalogNoEntry          = codeNotFound + ": " + noteNoEntry
 	catalogNoConnection     = codeNotFound + ": " + noteNoConnection
+	catalogNotAllowed       = codeForbidden + ": " + noteNotAllowed
 	catalogDescribeAgain    = codeDescriptorChanged + ": The entry changed since it was described. Describe it again."
 	catalogUseCall          = codeUseCall + ": This entry is not a read. Call it with " + callToolName + "."
 	catalogNeedsConnection  = actions.MCPConnectionID + " is required; call " + connectionsToolName
@@ -128,6 +129,9 @@ func resolveCall(
 	}
 	connection, known := entryConnection(snapshot.Inventory, access, found, asked.ConnectionID)
 	if !known {
+		if view.notAllowed(snapshot.Inventory, found.Entry, asked.ConnectionID) {
+			return out, catalogNotAllowed
+		}
 		// A connection that the agent may not use and one that is not there are one answer.
 		return out, catalogNoConnection
 	}
@@ -200,7 +204,21 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 	if !ok {
 		return r.refusalResult(callArgsRefused), nil
 	}
-	call, refusal := resolveCall(r.builder.Snapshot(), r.catalogAccess(), &asked, readsOnly)
+	view := r.catalogAccess()
+	code, note := "", ""
+	if asked.ConnectionID != "" {
+		code, note = r.connect(requestCtx, ctx, req, view, pluginOf(asked.ID), asked.ConnectionID)
+	}
+	call, refusal := resolveCall(r.builder.Snapshot(), view, &asked, readsOnly)
+	if refusal == catalogNoEntry {
+		named, more := view.unconnected(r.builder.Snapshot().Inventory, pluginOf(asked.ID))
+		switch {
+		case code != "":
+			refusal = code + ": " + note
+		case asked.ConnectionID == "" && (more || len(named) > 0):
+			refusal += " " + unconnectedNote(named, more)
+		}
+	}
 	if refusal != "" {
 		if call.subject != nil {
 			r.authority.refuseTool(context.WithValue(ctx, calledAsKey{}, calledAs{

@@ -435,8 +435,13 @@ func TestACatalogCallRefusesAConnectionItMayNotUse(t *testing.T) {
 			refused, failed := callNow(t, session, entryParams(t, h, callToolName, deleteResourceEntry, "test", map[string]any{"name": "cm"}))
 			require.True(t, failed)
 			unknown, _ := callNow(t, session, entryParams(t, h, callToolName, deleteResourceEntry, "no-such", map[string]any{"name": "cm"}))
-			assert.Equal(t, catalogNoConnection, refused)
-			assert.Equal(t, refused, unknown, "a connection that is not allowed and one that is not there are one answer")
+			// One that the list of connections gives is said to not allow this; one that it does not give is as none.
+			assert.Equal(t, catalogNoConnection, unknown)
+			if name == "blocked" {
+				assert.Equal(t, unknown, refused)
+			} else {
+				assert.Equal(t, catalogNotAllowed, refused)
+			}
 			assert.NotContains(t, refused, "test")
 			assert.NotContains(t, refused, "Test cluster")
 			require.Len(t, events, 2)

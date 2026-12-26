@@ -116,18 +116,31 @@ func (a *catalogAccess) searched() toolcatalog.Access {
 	return out
 }
 
-// askForSearch asks what a search of the connections that query names would give of each: their names, and what they hold.
-// A connection that the agent may not be told of is asked about by no one.
-func (r *Relay) askForSearch(
-	ctx context.Context, req *mcp.CallToolRequest, view *catalogAccess, inventory toolcatalog.Inventory, query toolcatalog.Query,
-) {
-	for _, connection := range query.NamedConnections() {
+// prepareSearch asks what a search of the connections that query names would give of each, their names and what they hold,
+// and connects those that are not connected. A connection that the agent may not be told of is asked about by no one. It
+// answers what the reply says of what is not listed, or "": of a search that names no connection, which connections are not
+// connected.
+func (r *Relay) prepareSearch(
+	ctx, agent context.Context, req *mcp.CallToolRequest, view *catalogAccess, query toolcatalog.Query,
+) string {
+	inventory := r.builder.Snapshot().Inventory
+	named := query.NamedConnections()
+	if len(named) == 0 {
+		return unconnectedNote(view.unconnected(inventory, query.Plugin))
+	}
+	note := ""
+	for _, connection := range named {
 		for _, of := range holders(inventory, connection) {
-			if view.name(of.plugin, of.owner, connection).told && r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: ""}) && of.owner == "" {
-				r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: connection})
+			if !view.name(of.plugin, of.owner, connection).told || !r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: ""}) || of.owner != "" {
+				continue
+			}
+			r.ask(ctx, req, view, sayGate{plugin: of.plugin, connection: connection})
+			if _, failed := r.connect(ctx, agent, req, view, of.plugin, connection); failed != "" {
+				note = failed
 			}
 		}
 	}
+	return note
 }
 
 // holders are the plugins whose connections, their own or lent to them, hold the id connection, in order.

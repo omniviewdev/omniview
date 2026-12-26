@@ -504,7 +504,7 @@ func TestASearchStopsWithItsRead(t *testing.T) {
 				return errorResult("no read"), nil //nolint:nilerr // The reply says it.
 			}
 			publishPolicy(h.relay, func(c *Config) { c.Global.Preset = actions.PresetReadOnly })
-			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`), func(*catalogAccess, toolcatalog.Query) {})
+			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`), func(*catalogAccess, toolcatalog.Query) string { return "" })
 			record = h.relay.authority.EndRead(read, stopped)
 			return new(mcp.CallToolResult), nil
 		})

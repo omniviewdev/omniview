@@ -226,6 +226,7 @@ type searchReply struct {
 	Complete    bool                  `json:"complete"`
 	SearchAgain bool                  `json:"search_again"`
 	Overview    *toolcatalog.Overview `json:"overview,omitempty"`
+	Unmatched   []string              `json:"unmatched_words,omitempty"`
 	Note        string                `json:"note,omitempty"`
 }
 
@@ -242,7 +243,7 @@ func searchIdentifier(member, value string) bool {
 // is over the size is cut to half the rows of the same ranking, so that the cursor still passes over no hit. projected is
 // false while the relay has published no catalog, which is not to say that there is none.
 func searchPage(
-	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, withheld *bool, frame replyFrame,
+	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, gap func() string, frame replyFrame,
 ) (*mcp.CallToolResult, error) {
 	found, err := toolcatalog.Search(snapshot, access, query)
 	switch {
@@ -256,7 +257,7 @@ func searchPage(
 	for limit := query.Limit; ; {
 		reply := searchReply{
 			Total: found.Total, Rows: found.Rows, Cursor: found.Cursor, Complete: found.Complete && projected,
-			SearchAgain: found.Reading || !projected, Overview: found.Overview, Note: "",
+			SearchAgain: found.Reading || !projected, Overview: found.Overview, Unmatched: found.Unmatched, Note: "",
 		}
 		if reply.Overview != nil {
 			reply.Rows = nil
@@ -264,8 +265,8 @@ func searchPage(
 		switch {
 		case reply.SearchAgain:
 			reply.Note = noteReading
-		case withheld != nil && *withheld:
-			reply.Complete, reply.Note = false, noteWithheld
+		case gap != nil && gap() != "":
+			reply.Complete, reply.Note = false, gap()
 		case !reply.Complete:
 			reply.Note = noteNotListed
 		}
@@ -309,17 +310,17 @@ func (r *Relay) catalogRead(
 // searchCatalog is the handler of [searchToolName].
 func (r *Relay) searchCatalog(request context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return r.catalogRead(request, req.Session, ToolsSearch, searchToolName, func(session, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
-		return r.searchAnswer(session, ctx, call, req.Params.Arguments, func(view *catalogAccess, query toolcatalog.Query) {
-			r.askForSearch(request, req, view, r.builder.Snapshot().Inventory, query)
+		return r.searchAnswer(session, ctx, call, req.Params.Arguments, func(view *catalogAccess, query toolcatalog.Query) string {
+			return r.prepareSearch(request, session, req, view, query)
 		})
 	})
 }
 
 // searchAnswer is the reply to the arguments raw, and the error that the record says it failed for. session is the context
 // of the agent's session, and ctx that of the read, whose end ends the search. ask asks what the search would give of the
-// connections that it names.
+// connections that it names, connects them, and answers what the reply says of what it does not list.
 func (r *Relay) searchAnswer(
-	session, ctx context.Context, call BoundRead, raw json.RawMessage, ask func(*catalogAccess, toolcatalog.Query),
+	session, ctx context.Context, call BoundRead, raw json.RawMessage, prepare func(*catalogAccess, toolcatalog.Query) string,
 ) (*mcp.CallToolResult, error) {
 	var args searchArguments
 	var query toolcatalog.Query
@@ -336,10 +337,16 @@ func (r *Relay) searchAnswer(
 		query.Recent = recent.list()
 	}
 	view := r.catalogAccess()
-	ask(view, query)
+	note := prepare(view, query)
 	frame := newReplyFrame(ctx, ident.HostPlugin, kindTools, "")
 	frame.size, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, searchIdentifier, true
-	return searchPage(r.builder.Snapshot(), view.searched(), query, view.projected, &view.withheld, frame)
+	gap := func() string {
+		if view.withheld {
+			return noteWithheld
+		}
+		return note
+	}
+	return searchPage(r.builder.Snapshot(), view.searched(), query, view.projected, gap, frame)
 }
 
 var errArgumentsRefused = errors.New("the arguments were refused")

@@ -49,6 +49,7 @@ const (
 	noteNoEntry           = "No entry has this id. Search again."
 	noteNotConnected      = "Give the id of a connection of this plugin that omniview_connections lists, or connect one."
 	noteNoConnection      = "No connection of this plugin has this id. Give one that omniview_connections lists."
+	noteNotAllowed        = "This is not allowed on that connection."
 	noteDescriptorChanged = "The action changed since it was listed. Search again."
 	noteNotServed         = "The connection does not serve this operation now. Search again."
 	noteUnread            = "The plugin could not be read. Describe it again."
@@ -160,7 +161,9 @@ func (r *Relay) describeCatalog(ctx context.Context, req *mcp.CallToolRequest) (
 			return errorResult(describeArgsRefused), errArgumentsRefused
 		}
 		view := r.catalogAccess()
+		failed := r.connectFor(ctx, agent, req, view, args.IDs, args.ConnectionID)
 		reply, reads := describeFound(r.builder.Snapshot(), view, &args)
+		explainMissing(r.builder.Snapshot().Inventory, view, &args, failed, reply.Entries)
 		// Every question comes before every read, so that nothing is started or read without the yes that it needs.
 		reads = r.approvedReads(ctx, req, view, reads, reply.Entries)
 		r.describeReads(agent, read, view, reads, args.ConnectionID != "", reply.Entries)
@@ -261,7 +264,11 @@ func describeFound(snapshot toolcatalog.Snapshot, view *catalogAccess, args *des
 		connection, known := entryConnection(snapshot.Inventory, access, found, args.ConnectionID)
 		if !known {
 			// A connection that the agent may not use and one that is not there are one answer.
-			out.refuse(codeNotFound, noteNoConnection)
+			if view.notAllowed(snapshot.Inventory, entry, args.ConnectionID) {
+				out.refuse(codeForbidden, noteNotAllowed)
+			} else {
+				out.refuse(codeNotFound, noteNoConnection)
+			}
 			continue
 		}
 		switch {
@@ -279,6 +286,58 @@ func describeFound(snapshot toolcatalog.Snapshot, view *catalogAccess, args *des
 		}
 	}
 	return reply, reads
+}
+
+// connectFor connects the connection that a description names, for each plugin that an id of it is of, and answers by
+// plugin why one is not up.
+func (r *Relay) connectFor(
+	ctx, agent context.Context, req *mcp.CallToolRequest, view *catalogAccess, ids []string, connection string,
+) map[string]describedEntry {
+	failed := map[string]describedEntry{}
+	if connection == "" {
+		return failed
+	}
+	for i, id := range ids {
+		plugin := pluginOf(id)
+		if slices.ContainsFunc(ids[:i], func(before string) bool { return pluginOf(before) == plugin }) {
+			continue
+		}
+		if code, note := r.connect(ctx, agent, req, view, plugin, connection); code != "" {
+			failed[plugin] = describedEntry{Error: code, Note: note} //nolint:exhaustruct // Why it is not there.
+		}
+	}
+	return failed
+}
+
+// explainMissing says of an id that no entry was found for why that may be so: its connection could not be started, or a
+// connection of its plugin is not connected and none was named. Neither says whether there is such an entry.
+func explainMissing(
+	inventory toolcatalog.Inventory, view *catalogAccess, args *describeArguments,
+	failed map[string]describedEntry, out []describedEntry,
+) {
+	for i := range out {
+		if out[i].Error != codeNotFound || out[i].Note != noteNoEntry {
+			continue
+		}
+		plugin := pluginOf(out[i].ID)
+		if why, ok := failed[plugin]; ok {
+			out[i].refuse(why.Error, why.Note)
+			continue
+		}
+		if named, more := view.unconnected(inventory, plugin); args.ConnectionID == "" && (more || len(named) > 0) {
+			out[i].Note += " " + unconnectedNote(named, more)
+		}
+	}
+}
+
+// notAllowed says whether connection is one of entry's that the agent sees in the list of connections, and on which entry
+// may not run. One that the list does not give is as one that is not there.
+func (a *catalogAccess) notAllowed(inventory toolcatalog.Inventory, entry *toolcatalog.Entry, connection string) bool {
+	if connection == "" || !listedFor(inventory, entry, connection) || !a.name(entry.Plugin, entry.Owner, connection).named {
+		return false
+	}
+	route := connectionTools{plugin: entry.Plugin, owner: entry.Owner}
+	return len(a.allowedOn(route, connection, a.connectionRoutes(entry.Plugin)[route])) > 0
 }
 
 // say writes what the entry says of itself, the tool that calls it and the connections it runs on.
