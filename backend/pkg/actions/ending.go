@@ -335,12 +335,51 @@ type EndWindow interface {
 	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
 }
 
+// AlsoEnds counts what the end of a connection ends beside its operations, by kind.
+type AlsoEnds []AlsoEnd
+
+// AlsoEnd is one kind of it, such as 2 of "terminal".
+type AlsoEnd struct {
+	Noun  string
+	Count int
+}
+
+// String words it as "2 terminals, 1 port forward", empty where nothing ends.
+func (a AlsoEnds) String() string {
+	var ends []string
+	for _, kind := range a {
+		switch kind.Count {
+		case 0:
+		case 1:
+			ends = append(ends, "1 "+kind.Noun)
+		default:
+			ends = append(ends, fmt.Sprintf("%d %ss", kind.Count, kind.Noun))
+		}
+	}
+	return strings.Join(ends, ", ")
+}
+
+// covers says that a yes to this is one to what would end now: no more of any kind.
+func (a AlsoEnds) covers(now AlsoEnds) bool {
+	return !slices.ContainsFunc(now, func(kind AlsoEnd) bool {
+		at := slices.IndexFunc(a, func(named AlsoEnd) bool { return named.Noun == kind.Noun })
+		return kind.Count > 0 && (at < 0 || a[at].Count < kind.Count)
+	})
+}
+
+func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
+	if e.AlsoEnds == nil || scope.ConnectionID == "" {
+		return nil
+	}
+	return e.AlsoEnds(scope.PluginID, scope.ConnectionID)
+}
+
 // Endings asks the person before an end cuts off running operations, stops them, and waits for them.
 type Endings struct {
 	runs *Runs
 	ask  EndWindow
-	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said. Set during native composition.
-	AlsoEnds func(pluginID, connectionID string) string
+	// AlsoEnds is what else the end of a connection ends. Nil: nothing is said. Set during native composition.
+	AlsoEnds func(pluginID, connectionID string) AlsoEnds
 	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
 	PluginName func(pluginID string) string
 	// Unsaved is what the windows hold that an end of the host would lose: their tabs with unsaved changes. It is read again after every answer
@@ -408,6 +447,91 @@ func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved fun
 			e.rise(now.open, endDeclined()) // Those who joined close nothing.
 			return closed, unasked
 		}
+	}
+}
+
+// PrepareRestart is PrepareConnection for a stop that a start follows, which asks also where nothing runs and something else ends, such as terminals. A yes
+// covers what its question named: where more would end by now, the person is asked anew, and nothing ended.
+func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error) {
+	ending := Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}
+	var named AlsoEnds
+	for {
+		if decided, _ := e.runs.decided(ending.Scope); decided {
+			return nil, apperror.ForResource(endDeclined(), uuid.NewString()) // A larger end is under way.
+		}
+		if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 {
+			if err := e.confirmAlsoEnds(ctx, ending, now); err != nil {
+				return nil, apperror.ForResource(err, uuid.NewString())
+			}
+			named = now
+			continue
+		}
+		release, asked, _, err := e.prepare(ctx, ending, nil)
+		if err != nil {
+			return nil, apperror.ForResource(err, uuid.NewString())
+		}
+		if asked != nil {
+			named = asked
+		}
+		if named.covers(e.alsoEnds(ending.Scope)) {
+			return release, nil
+		}
+		release()
+	}
+}
+
+// Raise brings the open question about the end of a connection to the front. Without one it does nothing.
+func (e *Endings) Raise(pluginID, connectionID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.open == nil || e.open.ending.Scope != (EndScope{PluginID: pluginID, ConnectionID: connectionID}) {
+		return
+	}
+	select {
+	case e.open.raise <- struct{}{}:
+	default:
+	}
+}
+
+// confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error.
+func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds) error {
+	if e.ask == nil {
+		return apperror.ConfirmationUnavailable()
+	}
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for {
+		if decided, _ := e.runs.decided(ending.Scope); decided {
+			return endDeclined() // It ends by a larger end, which the person was asked about.
+		}
+		now, waits, err := e.next(ending, place)
+		place = waits
+		switch {
+		case err != nil:
+			return err
+		case now.joined != nil:
+			join(ctx, now.joined) // It was asked again. The one that asked first goes on with the answer.
+			return endDeclined()
+		case now.over != nil:
+			if err = place.wait(ctx, now.over); err != nil {
+				return err
+			}
+			continue
+		}
+		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
+		answer := e.present(asked, now.open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+			c.Title, c.Label, c.AlsoEnds = ending.Verb+"?", "End and "+ending.Do, also.String()
+		})
+		cancel()
+		e.rise(now.open, endDeclined())
+		switch answer {
+		case endApproved:
+			return nil
+		case endUnasked:
+			return apperror.ConfirmationUnavailable()
+		case endDenied, endRestate:
+		}
+		return endDeclined()
 	}
 }
 
@@ -525,7 +649,7 @@ func countOfTabs(n int) string {
 // stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
 // that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
 func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
-	release, _, err := e.prepare(ctx, ending, again)
+	release, _, _, err := e.prepare(ctx, ending, again)
 	return release, err
 }
 
@@ -542,10 +666,12 @@ type openEnd struct {
 	raise  chan struct{} // A person asked for the same end again.
 	joined []chan endOutcome
 	over   chan struct{} // Closed once it has its outcome.
+	also   AlsoEnds      // What the question named beside the operations, once it has a yes.
 }
 
 type endOutcome struct {
 	release func()
+	also    AlsoEnds
 	err     error
 }
 
@@ -584,7 +710,7 @@ func (e *Endings) next(ending Ending, waiting *waitingEnd) (turn, *waitingEnd, e
 	switch open := e.open; {
 	case open != nil && open.ending == ending:
 		if len(open.joined) == endingWaitLimit {
-			open.joined[0] <- endOutcome{release: nil, err: tooManyEnds()}
+			open.joined[0] <- endOutcome{release: nil, also: nil, err: tooManyEnds()}
 			open.joined = open.joined[1:]
 		}
 		outcome := make(chan endOutcome, 1)
@@ -598,7 +724,7 @@ func (e *Endings) next(ending Ending, waiting *waitingEnd) (turn, *waitingEnd, e
 		if open != nil {
 			open.leave()
 		}
-		now.open = &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{})}
+		now.open = &openEnd{ending: ending, seated: nil, leave: nil, raise: make(chan struct{}, 1), joined: nil, over: make(chan struct{}), also: nil}
 		now.open.seated, now.open.leave = context.WithCancel(context.Background())
 		e.open = now.open
 	default:
@@ -658,7 +784,7 @@ func (e *Endings) rise(open *openEnd, err error) {
 		e.open = nil
 	}
 	for _, joined := range open.joined {
-		outcome := endOutcome{release: nil, err: err}
+		outcome := endOutcome{release: nil, also: open.also, err: err}
 		if err == nil {
 			hold := e.runs.holdScope(open.ending.Scope)
 			e.runs.settle(hold)
@@ -688,20 +814,22 @@ func endDeclined() error {
 	return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 }
 
-// prepare also says whether anything ran there when it began, which is when the person was asked. One end at a time has a window. An end that
+// prepare also says what the question named beside the operations, and whether anything ran there when it began, which is when the person was asked. One end at a time has a window. An end that
 // another replaced waits for that one, and is asked about again if it still can cut anything off.
-func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), bool, error) {
+//
+//nolint:gocognit // One loop over the turns of an end; splitting it would hide which of them ends it.
+func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), AlsoEnds, bool, error) {
 	var place *waitingEnd
 	defer func() { e.leaveLine(place) }()
 	for asked := false; ; asked = true {
 		decided, settled := e.runs.decided(ending.Scope)
 		unnamed := e.uncovered(ending.Scope)
 		if settled && !unnamed {
-			return func() {}, true, nil
+			return func() {}, nil, true, nil
 		}
 		if !decided && !unnamed {
 			if hold := e.runs.holdIdle(ending.Scope); hold != nil {
-				return e.runs.unhold(hold), asked, nil
+				return e.runs.unhold(hold), nil, asked, nil
 			}
 		}
 		now, waits, err := e.next(ending, place)
@@ -716,15 +844,16 @@ func (e *Endings) prepare(ctx context.Context, ending Ending, again <-chan struc
 				outcome = join(ctx, now.joined)
 			} else {
 				outcome.release, outcome.err = e.conduct(ctx, now.open, again, decided)
+				outcome.also = now.open.also
 				e.rise(now.open, outcome.err)
 			}
 			if !errors.Is(outcome.err, errEndReplaced) {
-				return outcome.release, true, outcome.err
+				return outcome.release, outcome.also, true, outcome.err
 			}
 			place, err = e.lineUp(ending)
 		}
 		if err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 	}
 }
@@ -870,10 +999,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID == "" {
 		verb += " “" + e.nameOf(ending.Scope.PluginID) + "”"
 	}
-	var also string
-	if e.AlsoEnds != nil && ending.Scope.ConnectionID != "" {
-		also = e.AlsoEnds(ending.Scope.PluginID, ending.Scope.ConnectionID)
-	}
+	also := e.alsoEnds(ending.Scope)
 	var idle *endHold
 	wholesale := len(named) != 0 && attempt.wholesale()
 	// The words of a question about operations that then ended are of them no more. One about drafts alone says nothing that goes stale: what
@@ -891,7 +1017,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 		}
 		return restate
 	}, func(c *access.Confirmation, running []RunningOperation) {
-		c.AlsoEnds, c.Unsaved, c.Discards = also, len(named) != 0, listedNames(named)
+		c.AlsoEnds, c.Unsaved, c.Discards = also.String(), len(named) != 0, listedNames(named)
 		stops := "stop " + countOf(running, "running activity", "running activities")
 		switch loses := "discard " + discards(named, wholesale); {
 		case len(named) == 0:
@@ -906,7 +1032,10 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	case restate && answer != endDenied:
 		return endRestate, nil
 	case idle != nil:
+	case answer == endApproved && !also.covers(e.alsoEnds(ending.Scope)):
+		return endRestate, nil // More would end than the question named.
 	case answer == endApproved:
+		open.also = also
 		e.runs.answered(attempt, named, wholesale)
 	case answer == endUnasked && ending.Certain:
 		e.takeAll(attempt, named)
@@ -937,8 +1066,8 @@ func (e *Endings) present(
 			}
 			next := e.endConfirmation(ending, operationsOf(runs), word)
 			var send chan<- access.EndChange
-			// A question about unsaved changes is one with no operation too.
-			if (len(runs) != 0 || next.Unsaved) && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
+			// A question about unsaved changes, or about what else ends, is one with no operation too.
+			if (len(runs) != 0 || next.Unsaved || next.AlsoEnds != "") && (raise || next.Title != last.Title || !slices.Equal(next.Operations, last.Operations)) {
 				send = changes
 			}
 			select {
@@ -1060,7 +1189,7 @@ func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struc
 
 // PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
 func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
-	release, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
+	release, _, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
 	if err != nil {
 		return nil, ran, apperror.ForResource(err, uuid.NewString())
 	}

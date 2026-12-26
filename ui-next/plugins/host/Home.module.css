@@ -154,6 +154,14 @@
     cursor: default;
   }
 
+  /* A row with a button beside it: the row gives way, the button stays whole. */
+  .signIn {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-end: var(--ov-spacing-12);
+  }
+
   /* The last thing on a row goes to the end: the chevron of a plugin, the state of a connection. */
   .row > :last-child {
     margin-inline-start: auto;

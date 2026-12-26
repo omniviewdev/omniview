@@ -3005,6 +3005,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           onDisconnect: host.verbs === undefined ? undefined : (key) => {
             void host.verbs?.disconnect(route.plugin, key);
           },
+          onSignIn: host.verbs === undefined ? undefined : (key) => {
+            void host.verbs?.connect(route.plugin, key);
+          },
         }),
     hostName,
     controls,

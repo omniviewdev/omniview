@@ -30,6 +30,12 @@ type ServiceWrapper struct {
 	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error)
 	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said.
 	AlsoEnds func(pluginID, connectionID string) string
+	// PrepareRestart is PrepareEnd for a stop that a start follows: it asks about all that ends, also where no operation runs. Nil asks nothing.
+	PrepareRestart func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error)
+	// RaiseQuestion brings the open question of PrepareRestart to the front. Nil does nothing.
+	RaiseQuestion func(pluginID, connectionID string)
+
+	signIns signIns
 }
 
 func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
@@ -141,8 +147,9 @@ func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, c
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID)
 }
+
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
 	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
 	if err != nil {
@@ -167,7 +174,14 @@ func (s *ServiceWrapper) StopConnectionInUse(ctx context.Context, pluginID strin
 	return err == nil, err
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	return s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	if err == nil && status.Status == types.ConnectionStatusDisconnected {
+		// A page starts one that it finds stopped, by itself. One whose login was refused waits for a person.
+		if refusal := s.Ctrl.LoginRefused(pluginID, connectionID); refusal != nil {
+			status.Status, status.Error = types.ConnectionStatusUnauthorized, refusal.Detail
+		}
+	}
+	return status, err
 }
 func (s *ServiceWrapper) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
 	return s.Ctrl.LoadConnections(s.realmContext(ctx), pluginID)

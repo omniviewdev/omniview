@@ -53,7 +53,10 @@ func (d *dialog) askSystem(app *application.App) {
 	d.mu.Unlock()
 	var also string
 	if ends := d.prompt.Request.AlsoEnds; ends != "" {
-		also = "Also ends: " + ends
+		also = "Ends: " + ends
+		if len(d.prompt.Request.Operations)+len(d.prompt.Request.Discards) != 0 {
+			also = "Also ends: " + ends
+		}
 	}
 	if discards := d.prompt.Request.Discards; len(discards) != 0 {
 		also = strings.TrimSpace("Unsaved changes in: " + strings.Join(discards, ", ") + "\n" + also)

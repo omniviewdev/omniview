@@ -397,8 +397,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   if (stage === 'end-operations') {
     const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
-    // A question about unsaved changes may have no operation: every other has one.
-    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true) && (stopping === undefined || stopping === true)
+    // A question about unsaved changes, or about what else ends, may have no operation: every other has one.
+    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true || alsoEnds !== '') && (stopping === undefined || stopping === true)
       && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
       ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
   }
