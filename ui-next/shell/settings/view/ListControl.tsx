@@ -1,4 +1,4 @@
-import { IconButton, tip, useField } from '@omniviewdev/kit';
+import { Button, IconButton, tip, useField } from '@omniviewdev/kit';
 import { useRef, useState } from 'react';
 import type { FieldState, FormStore } from '../../core/fields';
 import styles from './SettingRow.module.css';
@@ -6,7 +6,7 @@ import styles from './SettingRow.module.css';
 type Slot = number | 'new';
 
 /** Each entry is one string, even if it contains a comma, a space or a newline. Only finished edits reach the list model, which applies each change immediately. */
-export function ListControl({ field, form }: { readonly field: FieldState; readonly form: FormStore }) {
+export function ListControl({ field, form, browse, browsing }: { readonly field: FieldState; readonly form: FormStore; readonly browse?: (() => void) | undefined; readonly browsing?: boolean | undefined }) {
   const binding = useField();
   const add = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState<{ readonly base: FieldState['value']; readonly slot: Slot; readonly value: string }>();
@@ -89,6 +89,11 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
     <div className={styles.list} role="group" aria-labelledby={binding?.labelId}>
       {items.map((item, index) => entry(index, item))}
       {(locked === undefined || items.length === 0) && entry('new', '')}
+      {browse !== undefined && locked === undefined && (
+        <div>
+          <Button size="compact" busy={browsing === true} description={`Add a ${field.spec.pathKind === 'directory' ? 'folder' : 'file'} to ${field.label}`} onClick={browse}>Browse…</Button>
+        </div>
+      )}
     </div>
   );
 }
