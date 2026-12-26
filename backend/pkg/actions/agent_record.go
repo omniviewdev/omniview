@@ -273,7 +273,7 @@ func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 				r.Explain(failure.Title)
 			// What was sent and failed is said as a person's row says it.
 			case r.dispatched.Load() && snapshotOutcome(snapshot) == sdkaction.OutcomeFailed:
-				r.Say(apperror.ChangeSentence(failure.Code))
+				r.Say(apperror.WriteSentence("", failure.Code))
 			default:
 				r.Failed(failure.Code)
 			}

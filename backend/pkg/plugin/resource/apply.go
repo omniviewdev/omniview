@@ -375,7 +375,7 @@ func applyProviderSentence(err error, written applyWritten) error {
 	case "":
 		return resourcev2.NewError("PROVIDER_ERROR", "The plugin could not apply the change.")
 	default:
-		return resourcev2.NewError(code, apperror.ChangeSentence(code))
+		return resourcev2.NewError(code, apperror.WriteSentence("update", code))
 	}
 }
 

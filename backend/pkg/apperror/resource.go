@@ -209,9 +209,28 @@ const (
 	ChangeConflicts   = "The resource changed since it was read."
 	ChangeExists      = "The resource already exists."
 	ChangeGone        = "The resource was not found."
-	ChangeReplaced    = "The resource was replaced since it was read."
+	ChangeReplaced    = "The resource or its connection changed since it was read."
 	ChangeUnsupported = "This change is not supported."
 )
+
+// What [WriteSentence] says where the class says less of the write than of an edit: a plugin refuses an action or a create for reasons of its own, and
+// neither read what it would have replaced.
+const (
+	writeConflicts = "The change conflicts with what is there."
+	actionMoved    = "The action or its target changed since it was read."
+)
+
+// WriteSentence is why a write of the verb was not made: "create", "update", "delete", and anything else for an action. It is what its caller, its record and
+// the person's row read.
+func WriteSentence(verb, code string) string {
+	switch {
+	case code == "CONFLICT" && verb != "update" && verb != "delete":
+		return writeConflicts
+	case code == "RESET_REQUIRED" && verb != "create" && verb != "update" && verb != "delete":
+		return actionMoved
+	}
+	return ChangeSentence(code)
+}
 
 // ChangeSentence is the host's one sentence for a change that failed with the class.
 func ChangeSentence(code string) string {

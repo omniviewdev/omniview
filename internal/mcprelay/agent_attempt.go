@@ -204,7 +204,7 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 			switch {
 			// A class's title alone would say that a write of which nobody knows the end failed.
 			case outcome == sdkaction.OutcomeUnknown && (attempt.verb == verbCreate || attempt.verb == verbUpdate):
-				attempt.run.Say(actions.UntoldChange(apperror.ChangeSentence(agentReplyCode(err))))
+				attempt.run.Say(actions.UntoldChange(apperror.WriteSentence(attempt.verb, agentReplyCode(err))))
 			case outcome == sdkaction.OutcomeUnknown && attempt.verb == verbDelete:
 				problem := apperror.ForResource(err, "")
 				// An agent's row holds no word of a plugin.
@@ -213,7 +213,7 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 				attempt.run.Say(problem.Detail)
 			// The plugin answered that it did not make the write: its row says what a person's says.
 			case outcome == sdkaction.OutcomeFailed && (resourcev2.IsWriteRefused(err) || actions.PluginAnswered(err)):
-				attempt.run.Say(changeSentence(attempt.verb, agentReplyCode(err)))
+				attempt.run.Say(apperror.WriteSentence(attempt.verb, agentReplyCode(err)))
 			default:
 				attempt.run.Failed(agentReplyCode(err))
 			}
