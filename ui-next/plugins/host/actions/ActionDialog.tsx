@@ -52,7 +52,7 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
 export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
   if (dialog.kind === 'question') {
     // A new question starts clean: nothing typed for another one counts.
-    return <QuestionDialog key={dialog.question.id} dialog={dialog} names={names} />;
+    return <QuestionDialog key={dialog.mount ?? dialog.question.id} dialog={dialog} names={names} />;
   }
 
   if (dialog.kind !== 'parameters') {

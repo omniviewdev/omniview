@@ -31,7 +31,7 @@ const item = (id: string, zone = 'payments'): ActionItemV1 => ({
   },
 });
 
-function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}, items: readonly ActionItemV1[] = [item('web')]) {
+function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}, items: readonly ActionItemV1[] = [item('web')], client = new QueryClient()) {
   const names = new ConnectionNames();
   names.learn('acme', 'north-1f2e', 'North lab');
   const answer = vi.fn();
@@ -40,7 +40,7 @@ function show(over: Partial<Extract<Dialog, { readonly kind: 'question' }>> = {}
     id: 1, kind: 'question', about: { items, subject: undefined }, blocked: undefined, answer, dismiss,
     question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true }, ...over,
   };
-  render(<QueryClientProvider client={new QueryClient()}><ActionDialog dialog={dialog} names={names} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><ActionDialog dialog={dialog} names={names} /></QueryClientProvider>);
   return { answer, dismiss, verb: screen.getByRole('button', { name: dialog.question.label }) };
 }
 
@@ -55,7 +55,7 @@ it('asks in one small dialog: the title, what goes with it, where it is, Cancel 
   // Data is lost: the focus starts where Enter does no harm.
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
   fireEvent.click(verb);
-  expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+  expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(dismiss).toHaveBeenCalledOnce();
 });
@@ -78,7 +78,7 @@ it('asks for the name only where the host says so', () => {
   expect(answer).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('textbox', { name: 'Type payments to delete' }), { target: { value: 'payments' } });
   fireEvent.click(verb);
-  expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+  expect(answer).toHaveBeenCalledExactlyOnceWith(true, 'payments');
 });
 
 it('says why it can no longer run, with its button off', () => {
@@ -104,11 +104,47 @@ it('has its button off while the window is hidden', () => {
   expect(answer).not.toHaveBeenCalled();
   turn('visible');
   fireEvent.click(verb);
-  expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+  expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
 });
 
 it('lists the values the person did not enter, by their name', () => {
   show({ question: { id: 'q-1', title: 'Set image?', label: 'Set', given: [{ name: 'image', value: 'registry/web:2', label: 'Image' }] } });
   expect(words()).toContain('Image');
   expect(words()).toContain('registry/web:2');
+});
+
+const catalog = (deletesContents: boolean) => {
+  const client = new QueryClient();
+  client.setQueryData(['acme', 'resource-v2', 'catalog', { connection: 'north-1f2e' }, 1], { types: [{ type: 'gadgets', displayName: 'Gadget', deletesContents }] });
+  return client;
+};
+const reading = { reading: true, pressed: false, question: { id: '', title: '', label: 'Delete', destructive: true }, mount: 'early' } as const;
+
+it('says what is deleted before the host has answered, from what the window holds, and keeps a line for what goes with it', () => {
+  const { answer, verb } = show(reading, [item('web')], catalog(false));
+  expect(screen.getByRole('dialog', { name: 'Delete Gadget web?', description: 'This cannot be undone.' })).toBeDefined();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('\u00a0');
+  fireEvent.click(verb);
+  expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
+});
+
+it('asks for the name at once of a type whose delete takes its contents', () => {
+  const { answer, verb } = show(reading, [item('web')], catalog(true));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Type web to delete' }), { target: { value: 'web' } });
+  fireEvent.click(verb);
+  expect(answer).toHaveBeenCalledExactlyOnceWith(true, 'web');
+});
+
+it('shows a yes given early at work on the verb, and lets the person still leave', () => {
+  const { dismiss, verb } = show({ ...reading, pressed: true }, [item('web')], catalog(false));
+  expect(verb.getAttribute('aria-busy')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(dismiss).toHaveBeenCalledOnce();
+});
+
+it('says that something was not known at the press, and puts the focus back on Cancel', () => {
+  show({ notice: 'This was not known when you pressed Delete.', question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, dependents: '3 gadgets depend on it' }, mount: 'early' });
+  expect(screen.getByRole('status').textContent).toBe('This was not known when you pressed Delete.');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
 });

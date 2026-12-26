@@ -1,13 +1,15 @@
 import { ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { drawnText } from '../../../consent/words';
 import type { ConnectionNames } from '../connectionName';
-import { ActionPlace } from './ActionPlace';
+import { ActionPlace, useHeldType } from './ActionPlace';
 import type { ActionDialog } from './run';
 import styles from './ActionDialogs.module.css';
 
 /** The most targets of a batch that the question names; the rest are counted. */
 const NAMED = 5;
+/** The most targets that are deleted with nothing typed, as the host holds it. */
+const MANY = 20;
 
 const followVisibility = (changed: () => void) => {
   document.addEventListener('visibilitychange', changed);
@@ -20,12 +22,38 @@ const isHidden = () => document.visibilityState === 'hidden';
 
 type Question = Extract<ActionDialog, { readonly kind: 'question' }>;
 
+/** What a delete's dialog says before the host has asked, from what the window holds: its title, and the text to type where the type's delete takes its contents, or where there are many. */
+function useReading({ about: { items }, reading }: Question) {
+  const [{ descriptor, ref: { target } }] = items;
+  const type = useHeldType(descriptor.connectionOwner ?? target.pluginID, target.route, reading === true ? target.reference?.address.type : undefined);
+  if (reading !== true) {
+    return undefined;
+  }
+
+  const count = items.length;
+  const name = target.reference?.address.id ?? '';
+  const typed = count > MANY || type?.deletesContents === true ? (count > 1 ? String(count) : name) : undefined;
+  return { title: count > 1 ? `Delete ${String(count)} resources?` : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
+}
+
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
-  const { question: { title, message, dependents, label, destructive, typedName, given }, about: { items } } = dialog;
+  const { question, about: { items }, notice, mount } = dialog;
+  const { message, dependents, label, destructive, given } = question;
+  const reading = useReading(dialog);
+  const title = reading?.title ?? question.title;
+  const typedName = reading === undefined ? question.typedName : reading.typedName;
+  // A delete whose dialog is drawn before its question keeps a line for what goes with it, so that it arrives without a jump.
+  const early = mount !== undefined;
   // One line of what goes with it; a second is kept quiet under it.
-  const line = message ?? dependents;
-  const quiet = message === undefined ? undefined : dependents;
+  const line = message ?? (early ? 'This cannot be undone.' : dependents);
+  const quiet = early || message !== undefined ? dependents : undefined;
+  // A question that shows more than was pressed for starts again from Cancel.
+  useEffect(() => {
+    if (notice !== undefined) {
+      document.querySelector<HTMLElement>('dialog [data-ov-part="cancel"]')?.focus();
+    }
+  }, [notice]);
   const hidden = useSyncExternalStore(followVisibility, isHidden);
   const more = items.length - NAMED;
   return (
@@ -35,10 +63,12 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
       confirmLabel={drawnText(label)}
       tone={destructive === true ? 'danger' : 'neutral'}
       typedName={typedName === '' ? undefined : typedName}
+      busy={dialog.pressed}
       disabledReason={dialog.blocked ?? (hidden ? 'This window is hidden.' : undefined)}
       details={
         <Stack gap={8} align="stretch">
-          {quiet === undefined ? null : <Text tone="muted">{drawnText(quiet)}</Text>}
+          {quiet === undefined && !early ? null : <div data-ov-dependents=""><Text tone="muted">{quiet === undefined ? '\u00a0' : drawnText(quiet)}</Text></div>}
+          {notice === undefined ? null : <div role="status"><Text>{notice}</Text></div>}
           {items.length < 2 ? null : (
             <ul className={styles.targets}>
               {items.slice(0, NAMED).map(({ ref: { target } }) => {
@@ -62,7 +92,7 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
         </Stack>
       }
       onConfirm={() => {
-        dialog.answer(true);
+        dialog.answer(true, typedName);
       }}
       onCancel={dialog.dismiss}
     />

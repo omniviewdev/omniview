@@ -1,4 +1,5 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
+import { System } from '@wailsio/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
@@ -13,6 +14,7 @@ import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
+import type { Standing } from './asking';
 import { loadAsking } from './dialogPart';
 import type { ActionHost } from './host';
 import { declaredBeside, recordRevisionOf, type ActionStore } from './store';
@@ -94,7 +96,16 @@ export type ActionDialog = DialogBase & (
     readonly kind: 'question'; readonly question: ActionQuestion;
     /** Why it can no longer be approved: it then stays, saying so, with its button off. */
     readonly blocked: string | undefined;
-    readonly answer: (yes: boolean) => void; readonly dismiss: () => void;
+    /** The dialog is drawn before the host has asked: what the window holds says what it is on. */
+    readonly reading?: boolean | undefined;
+    /** The verb was pressed before the host asked: it works until the question is here. */
+    readonly pressed?: boolean | undefined;
+    /** Why a press from before the question did not count. */
+    readonly notice?: string | undefined;
+    /** What keeps one dialog through its question's arrival; else each question has its own. */
+    readonly mount?: string | undefined;
+    /** `typed`: what was typed for the yes, where something had to be. */
+    readonly answer: (yes: boolean, typed?: string) => void; readonly dismiss: () => void;
   }
 );
 
@@ -122,7 +133,7 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
-export const remade = 'The connection changed. Open the action again.';
+const remade = 'The connection changed. Open the action again.';
 export const changedPage = 'This page changed.';
 const elsewhereNow = 'This connection now points at another cluster.';
 const lapses = {
@@ -682,6 +693,8 @@ type Intent = {
   readonly cancel: () => void;
   readonly withdraw: (issue: RunIssue) => void;
   readonly approval: (ask: Asked) => Approval;
+  /** `approval` whose dialog is drawn at once, before the host asks; `close` takes it off where the host never did. */
+  readonly early: (ask: Asked) => Approval & { readonly close: () => Promise<void> };
 };
 /** How the host's question of a run is put to the person. */
 export type Asked = {
@@ -880,27 +893,44 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       });
     };
 
-    const approval = (asked: Asked): Approval => ({
-      reviewed: asked.reviewed,
-      ask: async question => {
-        const { putQuestion } = await loadAsking();
-        const sentAs = written;
-        // Nothing runs while the person is asked.
-        written = undefined;
-        const yes = await putQuestion({
-          id, signal, show, shown: () => dialog, ready: () => ready,
-          hold: next => {
-            recheck = next;
-          },
-          lose: () => {
-            ready = false;
-            recheck?.();
-          },
-        }, asked, question);
-        written = yes && sentAs !== undefined ? { asked: false } : undefined;
-        return yes;
-      },
-    });
+    const questions = (asked: Asked, early: boolean) => {
+      let standing: Promise<Standing> | undefined;
+      const stand = async () => (standing ??= loadAsking().then(({ standQuestion }) => standQuestion({
+        id, signal, show, shown: () => dialog, ready: () => ready,
+        hold: next => {
+          recheck = next;
+        },
+        lose: () => {
+          ready = false;
+          recheck?.();
+        },
+      }, asked)));
+      if (early) {
+        // A dialog that did not load is said by the question itself.
+        void stand().then(question => {
+          question.open();
+        }, () => undefined);
+      }
+
+      return {
+        reviewed: asked.reviewed,
+        ask: async (question: ActionQuestion) => {
+          const put = await stand();
+          const sentAs = written;
+          // Nothing runs while the person is asked.
+          written = undefined;
+          const yes = await put.ask(question);
+          written = yes && sentAs !== undefined ? { asked: false } : undefined;
+          return yes;
+        },
+        close: async () => {
+          (await standing?.catch(() => undefined))?.close();
+        },
+      };
+    };
+
+    const approval = (asked: Asked): Approval => questions(asked, false);
+    const early = (asked: Asked) => questions(asked, true);
 
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
     active = { abort, changed: showErrors ? changed : () => recheck?.() };
@@ -917,7 +947,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw, approval };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -1341,7 +1371,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
-    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval }) => {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
@@ -1357,9 +1387,17 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
       delegated = true;
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
-      return execute({
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined };
+      const asked: Asked = { about, stands, follows: { pluginID, route } };
+      // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
+      let down = false;
+      watchHostActionReadiness(pluginID, route, () => {
+        down = true;
+      })();
+      const question = System.IsDesktop() && !down ? early(asked) : undefined;
+      const work = execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
-        approval: approval({ about: { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined }, stands, follows: { pluginID, route } }),
+        approval: question ?? approval(asked),
         watch: changed => {
           const both = () => {
             changed();
@@ -1376,6 +1414,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves): ActionRun
           };
         },
       });
+      return question === undefined ? work : work.finally(question.close);
     }, { showErrors: false }).catch((error: unknown) => {
       if (delegated) {
         throw error;

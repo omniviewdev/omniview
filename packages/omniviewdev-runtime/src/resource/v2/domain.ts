@@ -86,6 +86,8 @@ export interface ResourceType {
   writeOnly?: WriteOnlyValues;
   /** What the plugin declared of the type's history. `sensitive`: the values of its objects are not to be recorded or shown where the host draws them on its own. */
   history?: { readonly sensitive?: boolean };
+  /** The type is a container of separate things that people put there, which deleting one deletes with it: a person types a name before such a delete. */
+  deletesContents?: boolean;
 }
 /** Plain keys from the root of a record's body: no wildcard, filter or index. */
 export type FieldPath = readonly string[];
