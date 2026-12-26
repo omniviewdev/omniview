@@ -355,7 +355,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	window := newEndWindow()
 	endings := NewEndings(f.hub, window)
 	connection := f.request.Request.Route.Connection
-	endings.AlsoEnds = func(_, id string) string { return "2 terminals on " + id }
+	endings.AlsoEnds = func(_, id string) AlsoEnds { return AlsoEnds{{Noun: "terminal on " + id, Count: 1}} }
 	type result struct {
 		ran bool
 		err error
@@ -365,7 +365,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 		_, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, connection, "Disconnect", "disconnect")
 		done <- result{ran, err}
 	}()
-	require.Equal(t, "2 terminals on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
+	require.Equal(t, "1 terminal on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
 	window.answer <- false
 	kept := receiveConsentTest(t, done)
 	require.True(t, kept.ran)
@@ -377,41 +377,80 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	release()
 }
 
-// A stop with nothing running asks only where it ends something else, and says in the question what.
-func TestWhatElseAConnectionEndsIsAskedAboutWithNothingRunning(t *testing.T) {
+// countedEnds is what else a connection ends, as it changes while a question is open.
+type countedEnds struct{ terminals, forwards atomic.Int32 }
+
+func (c *countedEnds) now(string, string) AlsoEnds {
+	return AlsoEnds{{Noun: "terminal", Count: int(c.terminals.Load())}, {Noun: "port forward", Count: int(c.forwards.Load())}}
+}
+
+func restarted(t *testing.T, e *Endings, connection string) <-chan endResult {
+	t.Helper()
+	done := make(chan endResult, 1)
+	go func() {
+		release, err := e.PrepareRestart(t.Context(), pipelineGuardPlugin, connection, "Sign in again", "sign in")
+		done <- endResult{release, err}
+	}()
+	return done
+}
+
+// A restart with nothing running asks only where it ends something else, and says in the question what. A yes covers no more than that.
+func TestARestartAsksAboutAllThatItEnds(t *testing.T) {
 	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
-	window := newEndWindow()
+	window, ends := newEndWindow(), &countedEnds{}
 	endings := NewEndings(f.hub, window)
-	var also string
-	endings.AlsoEnds = func(string, string) string { return also }
-	ask := func() <-chan bool {
-		said := make(chan bool, 1)
-		go func() {
-			yes, err := endings.ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
-			said <- yes && err == nil
-		}()
-		return said
-	}
-	require.True(t, receiveConsentTest(t, ask()), "nothing else ends, so nobody is asked")
-	also = "2 terminals, 1 port forward"
-	for _, answer := range []bool{false, true} {
-		said := ask()
+	endings.AlsoEnds = ends.now
+	asks := func(also string) {
+		t.Helper()
 		question := receiveConsentTest(t, window.shown)
 		require.Equal(t, "Sign in again?", question.Title)
 		require.Equal(t, "End and sign in", question.Label)
 		require.Equal(t, also, question.AlsoEnds)
 		require.Empty(t, question.Operations)
-		window.reply(t, answer)
-		require.Equal(t, answer, receiveConsentTest(t, said))
 	}
+	receiveConsentTest(t, restarted(t, endings, "prod")).release() // Nothing else ends, so nobody is asked.
 
-	_, err := NewEndings(f.hub, nil).ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
-	require.NoError(t, err)
-	unasked := NewEndings(f.hub, nil)
-	unasked.AlsoEnds = endings.AlsoEnds
-	yes, err := unasked.ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
-	require.False(t, yes)
-	require.Error(t, err, "without a window nothing ends")
+	ends.terminals.Store(2)
+	ends.forwards.Store(1)
+	done := restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+
+	done = restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	ends.terminals.Store(1) // Fewer of one kind does not make up for more of another.
+	ends.forwards.Store(2)
+	window.reply(t, true)
+	asks("1 terminal, 2 port forwards")
+	ends.forwards.Store(1)
+	window.reply(t, true)
+	allowed := receiveConsentTest(t, done)
+	require.NoError(t, allowed.err, "fewer than the question named")
+	allowed.release()
+
+	endings.ask = nil
+	require.Error(t, receiveConsentTest(t, restarted(t, endings, "prod")).err, "without a window nothing ends")
+}
+
+// Nor does a yes to the question about operations. They run on until every question is answered.
+func TestAYesToStopOperationsCoversNoMoreOfTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	question := receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1)
+	require.Equal(t, "1 terminal", question.AlsoEnds)
+	ends.terminals.Store(2)
+	window.reply(t, true)
+	question = receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1, "the operation was stopped before the person was asked anew")
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
 }
 
 // endOf is the end of the fixture's connection, or without one of its whole plugin.

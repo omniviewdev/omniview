@@ -30,8 +30,8 @@ type ServiceWrapper struct {
 	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error)
 	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said.
 	AlsoEnds func(pluginID, connectionID string) string
-	// ConfirmAlsoEnds asks about that where no operation runs. False: the person said no. Nil asks nothing.
-	ConfirmAlsoEnds func(ctx context.Context, pluginID, connectionID, verb, do string) (bool, error)
+	// PrepareRestart is PrepareEnd for a stop that a start follows: it asks about all that ends, also where no operation runs. Nil asks nothing.
+	PrepareRestart func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error)
 }
 
 func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
@@ -161,21 +161,18 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 
 // stopToSignIn stops a connection, unless the person keeps what that ends.
 func (s *ServiceWrapper) stopToSignIn(ctx context.Context, pluginID string, connectionID string) (bool, error) {
-	const verb, do = "Sign in again", "sign in"
-	if s.ConfirmAlsoEnds != nil {
-		if yes, err := s.ConfirmAlsoEnds(ctx, pluginID, connectionID, verb, do); err != nil || !yes {
+	release := func() {}
+	if s.PrepareRestart != nil {
+		var err error
+		if release, err = s.PrepareRestart(ctx, pluginID, connectionID, "Sign in again", "sign in"); err != nil {
+			if apperror.ForResource(err, "").Code == apperror.CodeDeclined {
+				err = nil
+			}
 			return false, err
 		}
 	}
-	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, verb, do)
-	if err != nil {
-		if apperror.ForResource(err, "").Code == apperror.CodeDeclined {
-			err = nil
-		}
-		return false, err
-	}
 	defer release()
-	_, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
+	_, err := s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
 	return err == nil, err
 }
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {

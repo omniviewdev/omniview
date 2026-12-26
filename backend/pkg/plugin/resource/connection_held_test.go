@@ -9,7 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -171,23 +173,19 @@ func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 		require.Equal(t, []string{"start", "start", "stop", "start"}, did)
 		require.Equal(t, "new", held)
 
-		// What runs on it is asked about, as before every stop, and a no leaves the connection as it is.
-		login = "newer"
-		wrapper.PrepareEnd = func(context.Context, string, string, string, string) (func(), bool, error) {
-			return nil, true, errors.New("no")
+		// The person is asked about what that ends. After a no the login is refused as before, and nothing failed.
+		login, did = "newer", nil
+		var answer error
+		wrapper.PrepareRestart = func(context.Context, string, string, string, string) (func(), error) {
+			return func() { did = append(did, "release") }, answer
 		}
-		require.ErrorContains(t, start(wrapper), "no")
-		require.Equal(t, "new", held)
-
-		// So is what else it ends, before that. After a no the login is refused as before, and nothing failed.
-		did = nil
-		answer := false
-		wrapper.PrepareEnd = nil
-		wrapper.ConfirmAlsoEnds = func(context.Context, string, string, string, string) (bool, error) { return answer, nil }
+		answer = errors.New("no window")
+		require.ErrorContains(t, start(wrapper), "no window")
+		answer = sdkresource.NewError(apperror.CodeDeclined, "no")
 		require.NoError(t, start(wrapper))
 		require.Empty(t, did)
-		answer = true
+		answer = nil
 		require.NoError(t, start(wrapper))
-		require.Equal(t, []string{"stop", "start"}, did)
+		require.Equal(t, []string{"stop", "release", "start"}, did)
 	}
 }
