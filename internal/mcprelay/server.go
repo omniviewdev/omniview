@@ -1378,8 +1378,8 @@ type writeOnlyMarks interface {
 }
 
 func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, toolCallTimeout, errToolCallTimedOut)
-	defer cancel()
+	ctx, end := attempt.limited(ctx)
+	defer end()
 	var result *mcp.CallToolResult
 	err := r.authority.Dispatch(ctx, func(callCtx context.Context) error {
 		var dispatchErr error

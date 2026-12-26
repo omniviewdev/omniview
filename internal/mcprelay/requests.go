@@ -12,6 +12,12 @@ type request struct {
 	arguments                 [sha256.Size]byte
 }
 
+// change is the request without who asks: an agent that connected anew asks from another session.
+func (r request) change() request {
+	r.session = ""
+	return r
+}
+
 // agentCall is one call of a request. It goes on, asks a person, or runs its write; requests holds which.
 type agentCall struct {
 	request request
@@ -28,7 +34,7 @@ type agentCall struct {
 }
 
 // requests holds the calls of agents that are not over, and keeps one rule: an equal request is one question and one run. A call that asks or begins ends the question of
-// an older equal one, which then goes no further at whatever stage it is; while an equal one runs, it is refused; when that one is over, it is a request like any other.
+// an older equal one, which then goes no further at whatever stage it is; while an equal one runs, of any agent, it is refused; when that one is over, it is a request like any other.
 type requests struct {
 	mu     sync.Mutex
 	number uint64
@@ -60,10 +66,7 @@ func (r *requests) claimLocked(call *agentCall) (bool, error) {
 		return false, errConsentRepeated
 	}
 	for other := range r.calls {
-		if other == call || other.request != call.request {
-			continue
-		}
-		if other.runs {
+		if other != call && other.runs && other.request.change() == call.request.change() {
 			return false, errConsentRunning
 		}
 	}

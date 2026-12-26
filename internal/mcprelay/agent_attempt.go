@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -30,6 +31,8 @@ type agentAttemptKey struct{}
 // agentAttempt stays with the bound call across group and exact admission.
 // Starting a connection or reading its catalog does not dispatch the change.
 type agentAttempt struct {
+	// limit ends the work of the call; nil before it begins.
+	limit       *time.Timer
 	call        *agentCall
 	connection  *sdktypes.Connection
 	run         *actions.AgentRun
@@ -38,6 +41,13 @@ type agentAttempt struct {
 	dispatched  bool
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
+}
+
+// limited is ctx for the work of the call, which ends after toolCallTimeout.
+func (a *agentAttempt) limited(ctx context.Context) (context.Context, func()) {
+	ctx, end := context.WithCancelCause(ctx)
+	a.limit = time.AfterFunc(toolCallTimeout, func() { end(errToolCallTimedOut) })
+	return ctx, func() { a.limit.Stop(); end(nil) }
 }
 
 // connectionID is the id of the connection the call acts on, or "" for a call that acts on none.
@@ -53,7 +63,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer call.cancel()
 	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)})
 	defer r.requests.leave(asks)
-	attempt := &agentAttempt{call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	attempt := &agentAttempt{limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -163,7 +173,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		}
 	}
 	if !confirm {
-		return ctx, r.explained(ctx, attempt, r.beginWrite(attempt, tool, exact))
+		return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
 	}
 	// Without a name for the connection the question says its id.
 	req.ShowConnectionID = req.ConnectionID != ""
@@ -173,15 +183,25 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
-	return ctx, r.explained(ctx, attempt, r.beginWrite(attempt, tool, exact))
+	return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
 }
 
 // beginWrite has the call run what it asked for. A group of tools is still to find that, and a read changes nothing when it is done twice.
-func (r *Relay) beginWrite(attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation) error {
+func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation) error {
 	if tool.ReadOnly || exact == nil && tool.Group != "" {
 		return nil
 	}
-	return r.requests.begin(attempt.call)
+	if !r.authority.starts(ctx) {
+		return r.withdrawn(ctx)
+	}
+	if err := r.requests.begin(attempt.call); err != nil {
+		return err
+	}
+	if attempt.limit != nil {
+		// What was spent on finding the change and asking about it is not the write's.
+		attempt.limit.Reset(toolCallTimeout)
+	}
+	return nil
 }
 
 // explained has the activity of an attempt say why it did not begin.

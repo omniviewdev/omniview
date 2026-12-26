@@ -232,7 +232,18 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 // startsLocked says whether what the call asks for may begin: it is still allowed, and its agent still waits for the answer. A yes to a question of an agent that has gone
 // starts nothing. What began goes on without its agent.
 func (a *Authority) startsLocked(ctx context.Context, c *authorityCall) bool {
-	return ctx.Err() == nil && !retiredLifetime(c.caller) && a.allowedLocked(c)
+	return ctx.Err() == nil && !retiredLifetime(c.caller) && !retiredLifetime(c.sessionLifetime) && a.allowedLocked(c)
+}
+
+// starts is startsLocked for the call that ctx was bound for.
+func (a *Authority) starts(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.startsLocked(ctx, c)
 }
 
 // left says whether the call ended because its agent did, and not because the person's rules or the relay changed.

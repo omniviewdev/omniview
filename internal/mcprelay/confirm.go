@@ -61,7 +61,7 @@ func (failure consentError) message() string {
 	case errConsentRepeated:
 		return "the same request was asked again, and only the later one waits for an answer"
 	case errConsentRunning:
-		return "the same request is already running; nothing was started, and nobody was asked"
+		return "the same request is already running; nothing was started, and nobody was asked. When it is over, check the result before you ask again"
 	default:
 		return "the user denied this call"
 	}
@@ -79,6 +79,9 @@ func (failure consentError) outcome() sdkaction.Outcome {
 // authority checks the current stage, lifetime and policy again on approval.
 func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Confirmation, approve func(context.Context) error) error {
 	r.authority.Record(ctx, "consent-requested")
+	if !r.authority.starts(ctx) {
+		return r.endConsent(ctx, r.withdrawn(ctx))
+	}
 	asked, end := context.WithCancelCause(ctx)
 	defer end(nil)
 	plugin, connection := r.authority.reaches(ctx)
@@ -103,13 +106,22 @@ func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Conf
 		}
 		reason = string(errConsentCancelled)
 	}
-	if reason == string(errConsentCancelled) && errors.Is(context.Cause(ctx), errToolCallTimedOut) {
-		reason = string(errConsentTimedOut)
-	}
-	if reason == string(errConsentCancelled) && r.authority.left(ctx) {
-		reason = string(errConsentLeft)
+	if reason == string(errConsentCancelled) {
+		return r.endConsent(ctx, r.withdrawn(ctx))
 	}
 	return r.endConsent(ctx, consentError(reason))
+}
+
+// withdrawn is why a call may not go on that nobody said no to.
+func (r *Relay) withdrawn(ctx context.Context) consentError {
+	switch {
+	case errors.Is(context.Cause(ctx), errToolCallTimedOut):
+		return errConsentTimedOut
+	case r.authority.left(ctx):
+		return errConsentLeft
+	default:
+		return errConsentCancelled
+	}
 }
 
 // endConsent has the audit say why a question ended without a yes.

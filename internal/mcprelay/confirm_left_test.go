@@ -209,9 +209,12 @@ func TestTheSameRequestIsNotRunTwiceAtOnce(t *testing.T) {
 	_, again := c.remove(t, 8, "api")
 	require.Contains(t, receiveRelay(t, again), "already running")
 	require.Empty(t, h.presenter.shown, "nobody is asked")
+	_, anew := h.rawConnect(t).remove(t, 8, "api")
+	require.Contains(t, receiveRelay(t, anew), "already running", "an agent that connected anew is the same change")
+	require.Empty(t, h.presenter.shown)
 
 	close(finish)
-	h.endedRecords(t, 2)
+	h.endedRecords(t, 3)
 	_, later := c.remove(t, 9, "api")
 	h.presenter.next(t).decide <- true
 	require.Contains(t, receiveRelay(t, later), "done delete_resource", "when the first is over it is a request like any other")
