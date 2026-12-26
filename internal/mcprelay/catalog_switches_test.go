@@ -70,10 +70,6 @@ func switchHarness(t *testing.T) *harness {
 	})
 	t.Cleanup(h.relay.Catalog().HoldResources())
 	h.relay.Catalog().Wait()
-	h.relay.mu.Lock()
-	h.relay.listing.AddTool(searchCatalogTool(), h.relay.searchCatalog)
-	h.relay.mu.Unlock()
-	serveConnections(h.relay)
 	return h
 }
 

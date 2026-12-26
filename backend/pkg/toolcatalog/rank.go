@@ -47,6 +47,8 @@ type ranking struct {
 	keep   int
 	// compared, where set, is told how many one-edit comparisons the typos of the query cost.
 	compared *int
+	// matched, where set, is given the words that some visible entry matches, a bit for each.
+	matched *uint16
 }
 
 // hit is one entry that a query finds, with how many connections the view left of it and those of them that a row can
@@ -219,10 +221,14 @@ func rank(entries []*Entry, view viewFunc, q ranking) ([]hit, int) {
 	if q.compared != nil {
 		*q.compared = maxTypoComparisons - max(left, 0)
 	}
+	read := &loose
 	if left < 0 {
-		return strict.best(q.keep)
+		read = &strict
 	}
-	return loose.best(q.keep)
+	if q.matched != nil {
+		*q.matched = read.known
+	}
+	return read.best(q.keep)
 }
 
 func up(heap keptHits, at int) {

@@ -97,12 +97,6 @@ func rowsOfPlugin(answer connectionsAnswer, plugin string) []string {
 	return rows
 }
 
-func serveConnections(relay *Relay) {
-	relay.mu.Lock()
-	defer relay.mu.Unlock()
-	relay.listing.AddTool(connectionsCatalogTool(), relay.listCatalogConnections)
-}
-
 // lendingHarness is a harness in which flux borrows the connections of kubernetes, which a person named.
 func lendingHarness(t *testing.T) *harness {
 	t.Helper()
@@ -123,7 +117,6 @@ func lendingHarness(t *testing.T) *harness {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 		require.NoError(t, c.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"}, actions.AccessAllowed))
 	})
-	serveConnections(h.relay)
 	return h
 }
 
@@ -284,7 +277,6 @@ func TestTheConnectionsAreReadUnderTheSessionOverTheController(t *testing.T) {
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	cleanupRelayListener(t, relay)
-	serveConnections(relay)
 	h := &harness{relay: relay, url: service.statusView().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
 	started := provider.starts.Load()
@@ -352,19 +344,27 @@ func TestAConnectionThatIsNeverIsNotCounted(t *testing.T) {
 }
 
 // A plugin's own list is not read where no tool of it can be used on a connection of its own: a failure of it says nothing.
+// A grouped tool can be used on none where its plugin's discover tool is off.
 func TestAListThatHoldsNoRowIsNotRead(t *testing.T) {
-	h := lendingHarness(t)
-	publishPolicy(h.relay, func(c *Config) {
-		c.Global.ToolOverrides = map[string]ToolOverride{}
-		for _, name := range []string{"resource_discover", "resource_read", "resource_write", "resource_action", "resource_telemetry", "check"} {
-			c.Global.ToolOverrides["flux_"+name] = ToolOverride{Enabled: new(false)}
-		}
-	})
-	session := h.connect(t, nil)
-	h.relay.connections = failingLists{Service: h.relay.connections, plugin: "flux"}
-	answer, _ := connectionsOf(t, session, map[string]any{"plugin": "flux"})
-	assert.True(t, answer.Complete)
-	assert.NotEmpty(t, rowsOfPlugin(answer, "flux"), "what it borrows is read")
+	for name, off := range map[string][]string{
+		"every tool is off":        {"resource_discover", "resource_read", "resource_write", "resource_action", "resource_telemetry", "check"},
+		"the discover tool is off": {"resource_discover", "check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := lendingHarness(t)
+			publishPolicy(h.relay, func(c *Config) {
+				c.Global.ToolOverrides = map[string]ToolOverride{}
+				for _, tool := range off {
+					c.Global.ToolOverrides["flux_"+tool] = ToolOverride{Enabled: new(false)}
+				}
+			})
+			session := h.connect(t, nil)
+			h.relay.connections = failingLists{Service: h.relay.connections, plugin: "flux"}
+			answer, _ := connectionsOf(t, session, map[string]any{"plugin": "flux"})
+			assert.True(t, answer.Complete)
+			assert.NotEmpty(t, rowsOfPlugin(answer, "flux"), "what it borrows is read")
+		})
+	}
 }
 
 // What a connection allows of a type is what its discover tool lets an agent learn of.

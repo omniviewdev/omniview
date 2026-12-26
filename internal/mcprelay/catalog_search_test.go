@@ -31,8 +31,7 @@ func publishPolicy(r *Relay, edit func(*Config)) {
 	r.projectPolicyLocked(r.configRevision, true)
 }
 
-// catalogHarness is a harness whose kubernetes declares checks more actions, that serves the tools of the catalog, and
-// whose policy allows everything.
+// catalogHarness is a harness whose kubernetes declares checks more actions, and whose policy allows everything.
 func catalogHarness(t *testing.T, checks int) *harness {
 	t.Helper()
 	h := newHarnessWith(t, func(o *Options) {
@@ -49,9 +48,6 @@ func catalogHarness(t *testing.T, checks int) *harness {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	h.relay.mu.Lock()
-	h.relay.listing.AddTool(searchCatalogTool(), h.relay.searchCatalog)
-	h.relay.mu.Unlock()
 	return h
 }
 
@@ -349,7 +345,7 @@ func pageOf(t *testing.T, snapshot toolcatalog.Snapshot, query toolcatalog.Query
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
 	frame.identifies, frame.textOnly = searchIdentifier, true
-	result, err := searchPage(snapshot, open, query, projected, frame)
+	result, err := searchPage(snapshot, open, query, projected, nil, frame)
 	require.NoError(t, err)
 	var out searchAnswer
 	require.NoError(t, json.Unmarshal([]byte(body(t, blockText(t, result.Content[0]))), &out))
@@ -486,7 +482,7 @@ func TestAPageOverTheReplySizeIsNotSearchedAgain(t *testing.T) {
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
 	frame.size, frame.identifies, frame.textOnly = 1, searchIdentifier, true
-	result, err := searchPage(snapshot, open, toolcatalog.Query{Text: "widget", Limit: 20}, true, frame)
+	result, err := searchPage(snapshot, open, toolcatalog.Query{Text: "widget", Limit: 20}, true, nil, frame)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, len(snapshot.Entries), judged)
@@ -508,7 +504,7 @@ func TestASearchStopsWithItsRead(t *testing.T) {
 				return errorResult("no read"), nil //nolint:nilerr // The reply says it.
 			}
 			publishPolicy(h.relay, func(c *Config) { c.Global.Preset = actions.PresetReadOnly })
-			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`))
+			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`), func(*catalogAccess, toolcatalog.Query) string { return "" })
 			record = h.relay.authority.EndRead(read, stopped)
 			return new(mcp.CallToolResult), nil
 		})

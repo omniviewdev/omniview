@@ -33,14 +33,6 @@ const (
 	pingEntry           = "alpha/plugin-action/ping"
 )
 
-// serveCall serves the tools of the catalog that run an entry, and the ones that find and describe it.
-func serveCall(h *harness) {
-	h.relay.mu.Lock()
-	defer h.relay.mu.Unlock()
-	h.relay.listing.AddTool(callCatalogTool(), h.relay.callAnyEntry)
-	h.relay.listing.AddTool(callReadCatalogTool(), h.relay.callEntryRead)
-}
-
 // entryDigest is the digest of the entry that the catalog holds under id, whatever the policy says of it.
 func entryDigest(t *testing.T, h *harness, id string) string {
 	t.Helper()
@@ -89,14 +81,12 @@ func cleanRig(t *testing.T, source *generatedNativeSource) (*harness, *lazyCatal
 		source = &generatedNativeSource{gets: true, writes: true, actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}
 	}
 	h, provider := entriesRig(t, source, nil)
-	serveCall(h)
 	return h, provider
 }
 
 func hubRig(t *testing.T) *harness {
 	t.Helper()
 	h := catalogHarness(t, 0)
-	serveCall(h)
 	return h
 }
 
@@ -240,7 +230,6 @@ func TestACatalogCallOfAHostToolRunsIt(t *testing.T) {
 	publishPolicy(h.relay, func(c *Config) {
 		c.Global.Preset, c.Global.ToolOverrides = actions.PresetAll, map[string]ToolOverride{}
 	})
-	serveCall(h)
 	session := h.connect(t, nil)
 	const id = "omniview/dev.status.v1"
 	text, failed := callNow(t, session, entryParams(t, h, callReadToolName, id, "", map[string]any{}))
@@ -446,8 +435,13 @@ func TestACatalogCallRefusesAConnectionItMayNotUse(t *testing.T) {
 			refused, failed := callNow(t, session, entryParams(t, h, callToolName, deleteResourceEntry, "test", map[string]any{"name": "cm"}))
 			require.True(t, failed)
 			unknown, _ := callNow(t, session, entryParams(t, h, callToolName, deleteResourceEntry, "no-such", map[string]any{"name": "cm"}))
-			assert.Equal(t, catalogNoConnection, refused)
-			assert.Equal(t, refused, unknown, "a connection that is not allowed and one that is not there are one answer")
+			// One that the list of connections gives is said to not allow this; one that it does not give is as none.
+			assert.Equal(t, catalogNoConnection, unknown)
+			if name == "blocked" {
+				assert.Equal(t, unknown, refused)
+			} else {
+				assert.Equal(t, catalogNotAllowed, refused)
+			}
 			assert.NotContains(t, refused, "test")
 			assert.NotContains(t, refused, "Test cluster")
 			require.Len(t, events, 2)
@@ -467,7 +461,6 @@ func TestACatalogCallOfABorrowedConnectionWithoutAllowanceIsOfAMissingOne(t *tes
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}}}
 	h, hub := newHubHarnessLending(t, hubDeclared(), lent)
 	enableTools(t, h, "gadgets_borrow")
-	serveCall(h)
 	session := h.connect(t, nil)
 	const id = "gadgets/connection-action/borrow"
 	digest := entryDigest(t, h, id)
@@ -863,7 +856,6 @@ func TestACatalogWriteSaysWhatIsKnownOfItsEnd(t *testing.T) {
 			object.refuses = c.refuses
 			h.relay.resync()
 			h.relay.Catalog().Wait()
-			serveCall(h)
 			session := h.connect(t, nil)
 			catalog, err := BuildResourceCatalog(invocation.HostContext(t.Context()), h.relay.connections,
 				[]ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
@@ -897,7 +889,10 @@ func BenchmarkCatalogCallResolve(b *testing.B) {
 	for _, tool := range group {
 		published[tool.MCPName] = tool
 	}
-	view := &catalogAccess{cfg: DefaultConfig("token"), groups: map[subjectKey]*ToolInfo{}, opGroups: map[string]string{"enumerate": resourceReadGroup}}
+	view := &catalogAccess{
+		cfg: DefaultConfig("token"), groups: map[subjectKey]*ToolInfo{}, opGroups: map[string]string{"enumerate": resourceReadGroup},
+		runs: map[toolOn]bool{}, named: map[connectionOf]bool{}, answers: map[sayGate]sayState{},
+	}
 	for _, tool := range group {
 		view.groups[subjectKey{plugin: "alpha", name: tool.Group, owner: ""}] = &tool
 	}

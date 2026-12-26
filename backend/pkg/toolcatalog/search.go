@@ -63,6 +63,8 @@ type Result struct {
 	Complete bool
 	Reading  bool
 	Overview *Overview
+	// Unmatched are the words of the query that nothing that the caller sees matches: the hits are of the others.
+	Unmatched []string
 
 	// ranked are the hits of the pages before and of this one, offset those before it, and asked what was searched for:
 	// a shorter page is cut from them.
@@ -106,9 +108,10 @@ func Search(s Snapshot, access Access, q Query) (Result, error) {
 		return none, ErrCatalogChanged
 	}
 	plugins, unlistable := map[string]bool{}, false
+	known := uint16(0)
 	hits, total := rank(s.Entries, until(q.Done, asked.allowing(access.view(plugins), &unlistable)), ranking{
 		words: asked.words, hint: q.Hint, recent: q.Recent[:min(len(q.Recent), maxRecent)], first: asked.wanted(q.Hint),
-		keep: offset + limit, compared: nil,
+		keep: offset + limit, compared: nil, matched: &known,
 	})
 	if stopped(q.Done) {
 		return none, ErrStopped
@@ -121,7 +124,12 @@ func Search(s Snapshot, access Access, q Query) (Result, error) {
 	rows := page(hits[offset:], limit, func(entry *Entry) (bool, bool) { return s.lacks(access, entry) })
 	out := Result{
 		Total: total, Rows: rows, Cursor: "", Complete: proof.Complete, Reading: proof.Reading, Overview: nil,
-		ranked: hits, offset: offset, asked: asked,
+		Unmatched: nil, ranked: hits, offset: offset, asked: asked,
+	}
+	for i, word := range asked.words {
+		if known&(1<<i) == 0 {
+			out.Unmatched = append(out.Unmatched, word)
+		}
 	}
 	out.Cursor = out.cursor()
 	return out, nil
@@ -201,7 +209,7 @@ func (p *parsedQuery) allowing(view viewFunc, unlistable *bool) viewFunc {
 // overviewResult is the result of a query that asks nothing.
 func overviewResult(overview *Overview) Result {
 	return Result{
-		Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview,
+		Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview, Unmatched: nil,
 		ranked: nil, offset: 0, asked: parsedQuery{words: nil, excluded: nil, filters: nil},
 	}
 }
