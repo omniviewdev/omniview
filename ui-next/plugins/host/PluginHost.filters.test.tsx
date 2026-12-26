@@ -359,7 +359,7 @@ describe('a filter list under contributionV1', () => {
     expect(old.usePage).not.toHaveBeenCalled();
   });
 
-  it('keeps the real Refresh button and operation slot through handoff, and blocks refresh on denial', async () => {
+  it('keeps the real Refresh button and operation slot through handoff, and asks again after a denial', async () => {
     vi.useFakeTimers();
     try {
       const ready = READABLE_FILTERING;
@@ -425,11 +425,11 @@ describe('a filter list under contributionV1', () => {
         vi.advanceTimersByTime(FELT_MS); 
       });
       expect(screen.getByRole('alert')).toHaveTextContent('Access to Widgets denied');
-      expect(refreshButton).toHaveAttribute('aria-disabled', 'true');
+      expect(refreshButton).not.toHaveAttribute('aria-disabled', 'true');
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Act on widgets' })).toBeNull();
       fireEvent.click(refreshButton);
-      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(3);
       expect(retry).not.toHaveBeenCalled();
     } finally {
       cleanup();

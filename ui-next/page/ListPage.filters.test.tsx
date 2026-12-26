@@ -223,7 +223,7 @@ describe('structured list refresh', () => {
       expect(screen.queryByRole('table')).toBeNull();
     });
 
-    it('disables inline retry while the next scope has no receipt, and removes it on denial', async () => {
+    it('disables inline retry while the next scope has no receipt, and drops it on denial, where Refresh asks again', async () => {
       const read = Promise.withResolvers<void>();
       const { rerender } = render(page({ ...source(), refresh: async () => read.promise }));
       press('Refresh Items');
@@ -250,10 +250,38 @@ describe('structured list refresh', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
       expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Access denied' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
       press('Refresh Items');
-      expect(nextRefresh).not.toHaveBeenCalled();
+      expect(nextRefresh).toHaveBeenCalledOnce();
       expect(deniedRetry).not.toHaveBeenCalled();
+    });
+    it('asks a refused list again, as often as the person does, and shows what the answer gives', async () => {
+      const refresh = vi.fn(async () => undefined);
+      const refused = { ...source({ access: 'denied', received: 'none', enumeration: 'unknown' }, []), refresh };
+      const { rerender } = render(page(refused));
+      const press500 = async () => {
+        press('Refresh Items');
+        expect(screen.getByRole('article', { name: /Refresh Items/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Refresh Items/ })).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FELT_MS);
+        });
+        expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      };
+
+      // Nothing asks by itself.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      await press500();
+      await press500();
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
+
+      rerender(page({ ...source(), refresh }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(names()).toContain('alpha/core');
     });
   });
 });
