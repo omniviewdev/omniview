@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
@@ -1234,10 +1235,17 @@ export function createMenuController(rootId: string): MenuController {
       }
     },
     panelReady,
-    panelBlur(level: MenuLevel) {
-      if (session?.view.levels[level.depth] === level) {
-        close(false);
-      }
+    panelBlur({ depth, epoch: at }: MenuLevel) {
+      closeAfterBlur({
+        holdsFocus: () => {
+          const active = session?.trigger.element.ownerDocument.activeElement;
+          return session !== undefined && active != null && inMenu(session, active);
+        },
+        isOpen: () => session?.view.levels[depth]?.epoch === at,
+        close: () => {
+          close(false);
+        },
+      });
     },
     keyDown,
     pointerMove,

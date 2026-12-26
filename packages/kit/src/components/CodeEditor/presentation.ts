@@ -3,6 +3,7 @@ import { StableEditorScrollState } from 'monaco-editor/esm/vs/editor/browser/sta
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
 import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
 import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
@@ -368,13 +369,16 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
       fit(widget.getLayoutInfo());
       resizeDetails = widget.onDidLayoutChange(fit);
-      overlay = {
+      const shownNow: editor.IOverlayWidget = {
         getId: () => 'ov-line-annotations',
         getDomNode: () => node,
         getPosition: () => ({ preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER }),
       };
 
-      node.addEventListener('blur', closeDetails, { once: true });
+      overlay = shownNow;
+      node.addEventListener('blur', () => {
+        closeAfterBlur({ holdsFocus: () => document.activeElement === node, isOpen: () => overlay === shownNow, close: closeDetails });
+      });
       node.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !event.isComposing) {
           event.preventDefault();

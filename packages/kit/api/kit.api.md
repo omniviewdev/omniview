@@ -567,6 +567,16 @@ export function chordKeys(chord: string, platform: KeyboardPlatform): string;
 export function chordName(chord: string, platform: KeyboardPlatform): string;
 
 // @public
+export function closeAfterBlur(input: ClosesAfterBlur): void;
+
+// @public
+export type ClosesAfterBlur = {
+    readonly holdsFocus: () => boolean;
+    readonly isOpen: () => boolean;
+    readonly close: () => void;
+};
+
+// @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
     preload(): Promise<void>;
     supportsPresentation: true;

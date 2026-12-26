@@ -2478,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 40,
+      "revision": 41,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b8df6f7c6cdac06d58f0f9b3f2af7dee61f0155dbbcdeb5b32e6846230eb5254",
+      "digest": "sha256:712abe3441bfcf90e94394ca29c743244c1f9a5c0210c76329a8ebd47caf718d",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2781,6 +2781,10 @@
         {
           "key": "export:ChooserPanelProps",
           "since": 0
+        },
+        {
+          "key": "export:ClosesAfterBlur",
+          "since": 41
         },
         {
           "key": "export:CodeEditor",
@@ -5973,6 +5977,10 @@
         {
           "key": "export:chordName",
           "since": 0
+        },
+        {
+          "key": "export:closeAfterBlur",
+          "since": 41
         },
         {
           "key": "export:compactAge",

@@ -412,6 +412,36 @@ describe('a person in the list', () => {
     expect(document.activeElement).toHaveAttribute('data-run', 'new');
   });
 
+  it('keeps the rows still through a blur to nothing, and puts them in order a task later unless the focus is back', () => {
+    vi.useFakeTimers();
+    try {
+      const { push } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+      const row = screen.getByRole('button', { name: 'b' });
+      act(() => {
+        row.focus();
+      });
+      push([run('new', 'running', 9), run('a', 'running', 3), run('b', 'failed', 2)]);
+      act(() => {
+        row.blur();
+      });
+      expect(titles(), 'no row moves in the blur').toEqual(['a', 'b']);
+      act(() => {
+        row.focus();
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['a', 'b']);
+      act(() => {
+        row.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['new', 'a', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sees the list in its order again when the pointer has left', async () => {
     const { push, user } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
     await user.hover(rowOf('b'));
