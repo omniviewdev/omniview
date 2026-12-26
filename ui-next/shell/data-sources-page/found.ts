@@ -202,9 +202,15 @@ export function offered({ answers, unread }: Said, readers: readonly HostConnect
       return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) ? [] : [{ ...each, key: `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`, about, called: called(about), product }];
     }),
   }));
-  // The cut comes last: what cannot be offered takes no place from what can.
+  // The cut comes last: what cannot be offered takes no place from what can. Each connection then gives one in turn, so that the first few shown are not all of one.
+  const cut = offerable.map(({ rows }) => rows.slice(0, SHOWN));
+  const found: Found[] = [];
+  for (let at = 0; cut.some((rows) => at < rows.length); at += 1) {
+    found.push(...cut.flatMap((rows) => rows.slice(at, at + 1)));
+  }
+
   return {
-    found: offerable.flatMap(({ rows }) => rows.slice(0, SHOWN)),
+    found,
     more: offerable.some(({ answer, rows }) => answer.more || rows.length > SHOWN),
     hidden: said.reduce((sum, { answer }) => sum + answer.hidden, 0),
     notLookedAt: asked.filter((about) => unread.has(stampOf(about)) && !answers.has(stampOf(about))).map(called),

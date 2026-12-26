@@ -203,9 +203,7 @@ func foundAddress(address string) string {
 	}
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
 	if ip, bad := netip.ParseAddr(host); bad == nil {
-		ip = ip.Unmap()
-		// The last two hand a cloud's machine its own credentials, as a link-local address does.
-		if ip.Zone() != "" || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.String() == "100.100.100.200" || ip.String() == "fd00:ec2::254" {
+		if ip.Zone() != "" || notOffered(ip.Unmap()) || notOffered(heldIn(ip)) || localTranslation(ip) {
 			return ""
 		}
 		return address
@@ -217,6 +215,32 @@ func foundAddress(address string) string {
 		return ""
 	}
 	return address
+}
+
+// notOffered reports an IP address of this machine, of a link or of a metadata service.
+func notOffered(ip netip.Addr) bool {
+	// The last two hand a cloud's machine its own credentials, as a link-local address does.
+	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.String() == "100.100.100.200" || ip.String() == "fd00:ec2::254"
+}
+
+// heldIn is the IPv4 address that an IPv6 address holds and so may reach, and the address itself where it holds none: it stands after the prefix of 6to4, and
+// else in the last four bytes, of an IPv4-compatible (::/96), an IPv4-translated (::ffff:0:0:0/96) or a NAT64 (64:ff9b::/96) address.
+func heldIn(ip netip.Addr) netip.Addr {
+	bytes := ip.As16()
+	if bytes[0] == 0x20 && bytes[1] == 0x02 {
+		return netip.AddrFrom4([4]byte(bytes[2:6]))
+	}
+	switch [12]byte(bytes[:12]) {
+	case [12]byte{}, [12]byte{8: 0xff, 9: 0xff}, [12]byte{1: 0x64, 2: 0xff, 3: 0x9b}: //nolint:mnd // The bytes of a prefix.
+		return netip.AddrFrom4([4]byte(bytes[12:]))
+	}
+	return ip.Unmap()
+}
+
+// localTranslation reports an address of 64:ff9b:1::/48, a network's own translation: where in it the address that it reaches stands is that network's to choose.
+func localTranslation(ip netip.Addr) bool {
+	bytes := ip.As16()
+	return [6]byte(bytes[:6]) == [6]byte{1: 0x64, 2: 0xff, 3: 0x9b, 5: 0x01} //nolint:mnd // The bytes of a prefix.
 }
 
 func notOfAName(r rune) bool {

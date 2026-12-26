@@ -399,6 +399,24 @@ describe('what was found in the connections', () => {
     expect(within(strip()!).getByText('More were found.')).toBeTruthy();
   });
 
+  it('says nothing red of a form that it filled before anything is done', async () => {
+    await open({ found: { 'beta/east': [at('Ingress monitoring/metrics', 'http://metrics.east.example')] }, refusal: () => ({ ok: false, issues: [{ field: 'url', code: 'invalid' }] }) }, [EAST]);
+    const red = () => screen.queryByText(/does not accept|Turn this on|Start with|not an address/, { ignore: '[hidden]' });
+
+    await click('Use it', within(within(strip()!).getByRole('listitem')));
+    expect(red()).toBeNull();
+
+    fireEvent.blur(screen.getByRole('textbox', { name: /^Address/ }));
+    await flush();
+    expect(red()).not.toBeNull();
+  });
+
+  it('gives each connection its turn in what it shows first', async () => {
+    await open({ found: { 'beta/east': [1, 2, 3, 4, 5, 6].map((each) => at(`Service east/${String(each)}`)), 'beta/west': [at('Service west/1'), at('Service west/2')] } });
+
+    expect(found().map((row) => /Service (\w+\/\d)/.exec(row ?? '')?.[1])).toEqual(['east/1', 'west/1', 'east/2', 'west/2', 'east/3']);
+  });
+
   it('keeps "Hidden" for what the host could not bring back, and tries all of that again', async () => {
     const made = await open();
     const before = found();

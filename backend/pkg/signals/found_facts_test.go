@@ -126,3 +126,26 @@ func TestTheKindsThatWereReadAreTold(t *testing.T) {
 	assert.Equal(t, []string{"Service", "Ingress"}, found.ReadKinds)
 	assert.Equal(t, "Service", found.Sources[0].ObjectKind)
 }
+
+// An IPv6 address that holds an IPv4 address reaches what that one reaches: where that one is not offered, neither is this.
+func TestAnAddressWrappedInIPv6IsOfferedOnlyWhereTheOneInItIs(t *testing.T) {
+	refused := []string{
+		"[64:ff9b::a9fe:a9fe]", "[64:ff9b::7f00:1]", "[64:ff9b:1::a9fe:a9fe]", "[::127.0.0.1]", "[::a9fe:a9fe]", "[::ffff:127.0.0.1]", "[::ffff:0:a9fe:a9fe]",
+		"[2002:7f00:1::1]", "[2002:a9fe:a9fe::]", "[64:ff9b::6464:64c8]",
+	}
+	offered := []string{"[64:ff9b::808:808]", "[2002:808:808::1]", "[2001:db8::1]"}
+	var found signals.FoundSources
+	for i, host := range append(append([]string{}, refused...), offered...) {
+		found.Sources = append(found.Sources, prometheus("Service a/"+strconv.Itoa(i), "http://"+host+":9090"))
+	}
+
+	got := finding(t, foundHub(t, &finder{Fake: hubtest.NewFake(), found: found}, memoryStore{}))
+
+	require.Len(t, got.Sources, len(refused)+len(offered))
+	for i, host := range refused {
+		assert.Empty(t, got.Sources[i].Address, host)
+	}
+	for i, host := range offered {
+		assert.Equal(t, "http://"+host+":9090", got.Sources[len(refused)+i].Address, host)
+	}
+}
