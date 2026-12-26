@@ -203,6 +203,27 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       }
     });
 
+    it('says of which object an agent speaks, or that nobody looked', async () => {
+      const cases = [
+        [{ incarnation: 'one', createdAt: new Date(Date.now() - 3 * 86_400_000 - 5000).toISOString() }, 'Created 3 days ago'],
+        [{ incarnation: 'one', createdAt: new Date(Date.now() - 5 * 60_000 - 5000).toISOString() }, 'Created 5 min ago'],
+        [{ incarnation: '' }, 'Not checked which one'],
+      ] as const;
+      for (const [which, words] of cases) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...which } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect((await find()).textContent).toContain(words);
+        await leave();
+      }
+
+      for (const other of [{ incarnation: 'one' }, { incarnation: '', target: { ...request.target, Action: 'create' } }, { incarnation: '', kind: 'window' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...other } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect((await find()).textContent).not.toMatch(/Created \d|Not checked which one/u);
+        await leave();
+      }
+    });
+
     it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
       const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
       const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';
@@ -744,7 +765,8 @@ it('preserves legacy exact deletion requests with an explicitly unpinned incarna
 
   const dialog = within(await findDialog());
   expect(dialog.getByText('Exact action')).toBeVisible();
-  expect(dialog.getByText('Incarnation').nextElementSibling).toHaveTextContent('Not pinned');
+  expect(dialog.getAllByText('Not checked which one')).not.toHaveLength(0);
+  expect(dialog.queryByText('Not pinned')).toBeNull();
 });
 
 it.each([

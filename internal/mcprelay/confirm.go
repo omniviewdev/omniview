@@ -64,6 +64,9 @@ const (
 	errConsentRepeated    consentError = "repeated"
 	errConsentRunning     consentError = "running"
 	errConsentStopped     consentError = "stopped"
+	errConsentNotThere    consentError = "not-there"
+	errConsentReplaced    consentError = "replaced"
+	errConsentRestless    consentError = "restless"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -92,6 +95,12 @@ func (failure consentError) message() string {
 		return "the same request is already running; nothing was started, and nobody was asked. When it is over, check the result before you ask again"
 	case errConsentStopped:
 		return "the person stopped the same request a few minutes ago, and it may still be at work: it runs again only after their yes, and nobody was asked now"
+	case errConsentNotThere:
+		return "there is no such object now, or it is not the one that you named; nobody was asked. Read it again before you ask"
+	case errConsentReplaced:
+		return "the object changed since the person was asked, so nothing was done. Read it again and ask anew"
+	case errConsentRestless:
+		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
 	default:
 		return "the user denied this call"
 	}
@@ -99,7 +108,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -233,6 +242,12 @@ func whyConsentEnded(err error) string {
 		return "Already running"
 	case errors.Is(err, errConsentStopped):
 		return "Stopped by you before"
+	case errors.Is(err, errConsentNotThere):
+		return "Not found, or not the one named"
+	case errors.Is(err, errConsentReplaced):
+		return "Changed since you were asked"
+	case errors.Is(err, errConsentRestless):
+		return "Object is too busy"
 	default:
 		return ""
 	}
