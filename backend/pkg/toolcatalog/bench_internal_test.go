@@ -98,3 +98,19 @@ func BenchmarkCatalogEntryWords(b *testing.B) {
 		entry.words = wordsOfEntry(entry)
 	}
 }
+
+// BenchmarkCatalogFind is a lookup of the last of 500 entries: one scan, and the slice of its connections.
+func BenchmarkCatalogFind(b *testing.B) {
+	builder := New(Options{Source: benchSource()})
+	defer builder.Close()
+	builder.Build(b.Context())
+	snapshot := builder.Snapshot()
+	id := snapshot.Entries[len(snapshot.Entries)-1].ID
+	access := open()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, ok := Find(snapshot, access, id); !ok {
+			b.Fatal("not found")
+		}
+	}
+}
