@@ -271,12 +271,12 @@ func TestAnEmptySlotIsNoError(t *testing.T) {
 // without its filter is another page.
 func TestASavedLinkNamesAPageAndAnObject(t *testing.T) {
 	kept := map[string]notice{
-		"a page":                 {},
-		"an object":              {"connection": "prod-eu", "type": "core::v1::Pod", "namespace": "shop", "name": "checkout-7f9c5d-x2k"},
-		"a dashboard":            {"connection": "metrics", "uid": "k8s-views_global"},
-		"an object of a schema":  {"type": "ec2::Instance", "id": "arn:aws:ec2:eu-west-1:1234:instance/i-0abc", "scope.region": "=eu-west-1", "scope.zone": "="},
-		"a cluster with an at":   {"connection": "kubernetes-admin@prod/eu"},
-		"a role with its prefix": {"name": "system:controller:job-controller"},
+		"a page":                {},
+		"an object":             {"connection": "prod-eu", "type": "k8s:apps/deployments", "namespace": "shop", "name": "checkout-7f9c5d-x2k"},
+		"a dashboard":           {"connection": "metrics", "uid": "k8s-views"},
+		"a UUID":                {"id": "0F8FAD5B-D9CB-469F-A165-70867728950E"},
+		"a type of a program":   {"connection": "Prod_EU.1", "type": "core::v1::Pod"},
+		"an object of a schema": {"type": "ec2::Instance", "id": "i-0abc", "scope.region": "=eu-west-1", "scope.zone": "="},
 	}
 	for name, params := range kept {
 		raw, err := json.Marshal(notice{"plugin": "acme", "contribution": "service", "params": params})
@@ -297,6 +297,14 @@ func TestASavedLinkNamesAPageAndAnObject(t *testing.T) {
 		"an object":           notice{"id": notice{"token": "abc"}},
 		"a long one":          notice{"name": strings.Repeat("a", 600)},
 		"a list":              []any{"web"},
+		"a login":             notice{"connection": "me:pw@db.example"},
+		"a login in a path":   notice{"connection": "//me:pw"},
+		"a name with an at":   notice{"name": "admin@prod"},
+		"percent signs":       notice{"id": "https%3A%2F%2Fme%3Apw%40h"},
+		"a path":              notice{"name": "a/b"},
+		"a word of any shape": notice{"id": "Zq7xK2mPw9RtL4vBn8Yc"},
+		"a scope of any name": notice{"scope.password": "=abc"},
+		"another parameter":   notice{"source": "registry"},
 	}
 	for name, params := range gone {
 		raw, err := json.Marshal(notice{"plugin": "acme", "contribution": "service", "params": params})
@@ -305,4 +313,5 @@ func TestASavedLinkNamesAPageAndAnObject(t *testing.T) {
 	}
 	require.Nil(t, keptRoute(json.RawMessage(`{"plugin":"acme","contribution":"a page?token=abc","params":{}}`)))
 	require.Nil(t, keptRoute(json.RawMessage(`{"plugin":"acme","params":{}}`)))
+	require.Nil(t, keptRoute(json.RawMessage(`{"plugin":"me:pw","contribution":"service","params":{}}`)))
 }

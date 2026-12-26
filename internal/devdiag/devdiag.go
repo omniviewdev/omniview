@@ -77,8 +77,10 @@ var (
 	flagValue  = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+["']?)[^\s"',;<>-][^\s"',;]*`)
 	// The cookies of a header, each a name and a value. "setting a cookie: failed" is a sentence.
 	cookies = regexp.MustCompile(`(?i)(cookie["']?\s*:\s*["']?)[^\s=;,"']+=[^\s;,"']*(?:;\s*[^\s=;,"']+(?:=[^\s;,"']*)?)*`)
+	// An API server says what it refuses, in quotes: `spec.password: Invalid value: "…": too short`.
+	refusedValue = regexp.MustCompile(`(?i)\b([a-z0-9_.\[\]-]*(?:` + textWords + `)[a-z0-9_.\[\]"'-]*:\s*(?:invalid|unsupported|duplicate) value:\s*)(?:"(?:[^"\\\n]|\\.)*"?|\\+"(?:[^"\\\n]|\\[^"\\\n])*(?:\\+")?)`)
 	// A private key, to its end, or as far as it can be one where it has no end.
-	keyBlock = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:(?s:.*?)-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:\s*[A-Za-z0-9+/=]{16,})*)`)
+	keyBlock = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:[^-]|-{1,4}[^-])*-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{16,})*)`)
 	// Credentials with a recognizable shape wherever they appear, including URL
 	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs.
 	// An AWS access key id is found after a letter or a digit too: the escape sequence of a terminal ends in a letter, and once it is

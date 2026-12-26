@@ -3,6 +3,7 @@ package devdiag
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -106,17 +107,34 @@ func TestRedactLeavesTheSentencesOfTools(t *testing.T) {
 		require.Empty(t, spans, text)
 	}
 	for text, want := range map[string]string{
-		"kubectl --token abc123 get pods":                    "kubectl --token [REDACTED] get pods",
-		"helm pull x --password hunter --username me":        "helm pull x --password [REDACTED] --username me",
-		"docker login --username me --password issue-7":      "docker login --username me --password [REDACTED]",
-		`aws configure --secret-key "is a pass phrase"`:      `aws configure --secret-key "[REDACTED]"`,
-		"git -c http.extraHeader='Authorization: Basic abc'": "git -c http.extraHeader='Authorization: [REDACTED]'",
-		"gh secret set X --token 'and'":                      "gh secret set X --token '[REDACTED]'",
-		"Set-Cookie: session=abc; Path=/; HttpOnly was sent": "Set-Cookie: [REDACTED] was sent",
-		`{"cookie":"sid=abc","zone":"eu"}`:                   `{"cookie":"[REDACTED]","zone":"eu"}`,
-		"password=required":                                  "password=[REDACTED]",
-		`password: "invalid"`:                                `password: "[REDACTED]"`,
+		"kubectl --token abc123 get pods":                                  "kubectl --token [REDACTED] get pods",
+		"helm pull x --password hunter --username me":                      "helm pull x --password [REDACTED] --username me",
+		"docker login --username me --password issue-7":                    "docker login --username me --password [REDACTED]",
+		`aws configure --secret-key "is a pass phrase"`:                    `aws configure --secret-key "[REDACTED]"`,
+		"git -c http.extraHeader='Authorization: Basic abc'":               "git -c http.extraHeader='Authorization: [REDACTED]'",
+		"gh secret set X --token 'and'":                                    "gh secret set X --token '[REDACTED]'",
+		"Set-Cookie: session=abc; Path=/; HttpOnly was sent":               "Set-Cookie: [REDACTED] was sent",
+		`{"cookie":"sid=abc","zone":"eu"}`:                                 `{"cookie":"[REDACTED]","zone":"eu"}`,
+		`spec.password: Invalid value: "a \"b\" c": too short`:             `spec.password: Invalid value: [REDACTED]: too short`,
+		`{"e":"data[token]: Unsupported value: \"abc\": supported"}`:       `{"e":"data[token]: Unsupported value: [REDACTED]: supported"}`,
+		`users[0].secretKey: Duplicate value: "abc"`:                       `users[0].secretKey: Duplicate value: [REDACTED]`,
+		`metadata.name: Invalid value: "Web": must be lower case`:          `metadata.name: Invalid value: "Web": must be lower case`,
+		`"-----BEGIN PRIVATE KEY-----\nQUJDQUJDQUJDQUJD\nQUJDQUJDQUJDQUJD`: `"[REDACTED]`,
+		"password=required":   "password=[REDACTED]",
+		`password: "invalid"`: `password: "[REDACTED]"`,
 	} {
 		require.Equal(t, want, Redact(text))
+	}
+}
+
+func TestKeyBlocksWithoutAnEndTakeNoLongTime(t *testing.T) {
+	text := strings.Repeat("-----BEGIN PRIVATE KEY-----", 1<<13)
+	done := make(chan string, 1)
+	go func() { done <- Redact(text) }()
+	select {
+	case got := <-done:
+		require.NotContains(t, got, "BEGIN")
+	case <-time.After(5 * time.Second):
+		t.Fatal("not done after five seconds")
 	}
 }

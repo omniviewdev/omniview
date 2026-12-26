@@ -89,34 +89,28 @@ type noticeAction struct {
 	Command json.RawMessage `json:"command,omitempty"`
 }
 
-// routeNames are the parameters of a page that say which object it shows. A page of an object of a schema also has one "scope.<dimension>"
-// for each dimension, with a "=" before its value.
-const routeNames = ` account authority capability channel cluster connection container group id kind name namespace plugin project provider region
-	resource source type uid version zone `
-
-const (
-	scopePrefix   = "scope."
-	mostRouteName = 512
+var (
+	// pageID is the form of the id of a plugin and of one of its pages, and hostID that of a connection and of a type.
+	pageID = regexp.MustCompile(`^[A-Za-z0-9]+(?:[._-]+[A-Za-z0-9]+)*$`)
+	hostID = regexp.MustCompile(`^[A-Za-z0-9]+(?:(?:[._-]+|/|::?/?)[A-Za-z0-9]+)*$`)
+	// objectName is the name of an object, as Kubernetes has them, or a UUID.
+	objectName = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$`)
 )
 
-// keptRoute is a route as it is kept, or nil. It says which page and which object to open again, and holds nothing that is written freely,
-// such as a filter, a query or an address.
+const mostRouteName = 253
+
+// keptRoute is a route as it is kept, or nil. It says which page and which object to open again, and holds nothing else.
 func keptRoute(raw json.RawMessage) json.RawMessage {
 	var route struct {
 		Plugin       string            `json:"plugin"`
 		Contribution string            `json:"contribution"`
 		Params       map[string]string `json:"params"`
 	}
-	if json.Unmarshal(raw, &route) != nil || !isIdentity(route.Plugin) || !isIdentity(route.Contribution) {
+	if json.Unmarshal(raw, &route) != nil || !isNamed(pageID, route.Plugin) || !isNamed(pageID, route.Contribution) {
 		return nil
 	}
 	for name, value := range route.Params {
-		if dimension, isScope := strings.CutPrefix(name, scopePrefix); isScope {
-			written, isValue := strings.CutPrefix(value, "=")
-			if !isIdentity(dimension) || !isValue || written != "" && !isIdentity(written) {
-				return nil
-			}
-		} else if !slices.Contains(strings.Fields(routeNames), name) || !isIdentity(value) {
+		if !keepsParam(name, value) {
 			return nil
 		}
 	}
@@ -130,12 +124,24 @@ func keptRoute(raw json.RawMessage) json.RawMessage {
 	return kept
 }
 
-// isIdentity says whether text can be the name or the id of something: one word, no address, no assignment, no credential.
-func isIdentity(text string) bool {
-	return text != "" && len(text) <= mostRouteName && !strings.Contains(text, "://") &&
-		!strings.ContainsFunc(text, func(r rune) bool {
-			return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("?&#=<>\"'`\\{}", r)
-		}) && agentout.Redact(text) == text
+// keepsParam says whether a parameter names an object or where it is. A page of an object of a schema has a "scope.<dimension>" for each
+// dimension, with a "=" before its value.
+func keepsParam(name, value string) bool {
+	switch name {
+	case "connection", "type":
+		return isNamed(hostID, value)
+	case "cluster", "container", "id", "name", "namespace", "uid":
+		return isNamed(objectName, value)
+	case "scope.account", "scope.cluster", "scope.location", "scope.namespace", "scope.project", "scope.region", "scope.resource_group",
+		"scope.subscription", "scope.zone":
+		written, isValue := strings.CutPrefix(value, "=")
+		return isValue && (written == "" || isNamed(objectName, written))
+	}
+	return false
+}
+
+func isNamed(form *regexp.Regexp, text string) bool {
+	return len(text) <= mostRouteName && form.MatchString(text) && agentout.Redact(text) == text
 }
 
 // keptState is the state of a slot as the host keeps it. It is false when the state cannot be cleaned.
