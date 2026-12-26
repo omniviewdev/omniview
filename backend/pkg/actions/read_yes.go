@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"sync"
@@ -12,15 +11,15 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// A person's yes to a confirmed read of one object, asked for by its plugin's page, stands for that object's other reads of the same declared group: the same
+// A person's yes to a confirmed read of one object, asked for by its plugin's page, stands for the same action on that object whatever it is asked for: the same
 // incarnation on the same connection, from the same window, while the person is at that window and the rails of an unasked change hold, until a page of the
-// window closes, the screen locks or the machine sleeps, and for readYesLife at most. Nothing else is ever kept as allowed.
+// window closes or the machine sleeps, and for readYesLife at most. Nothing else is ever kept as allowed.
 const readYesLife = 10 * time.Minute
 
 type readYesKey struct {
 	window invocation.Principal
 	// object is the reference as sent, which holds the incarnation.
-	plugin, connection, object, stamp, generation, group string
+	plugin, connection, object, stamp, generation, action string
 }
 
 type readYeses struct {
@@ -67,7 +66,7 @@ func (h *Hub) ForgetReads(window invocation.Principal) {
 	h.yeses.forget(func(key readYesKey) bool { return key.window == window })
 }
 
-// ForgetAllReads drops every yes: the screen locked or the machine is going to sleep.
+// ForgetAllReads drops every yes: the machine is going to sleep.
 func (h *Hub) ForgetAllReads() { h.yeses.forget(func(readYesKey) bool { return true }) }
 
 // readYesKeyOf is what a yes to this run would stand for, and false where none is kept: anything but a confirmed read of one object's incarnation, from a page of
@@ -96,7 +95,7 @@ func (h *Hub) readYesKeyOf(ctx context.Context, plugin string, action *preparedA
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	return readYesKey{
 		window: mark.window, plugin: plugin, connection: action.Request.Route.Connection, object: string(object),
-		stamp: stampKey(stamp), generation: generation, group: cmp.Or(descriptor.Group, descriptor.ID),
+		stamp: stampKey(stamp), generation: generation, action: descriptor.ID,
 	}, true
 }
 
@@ -106,13 +105,13 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 }
 
 // readYesFacts is what the question of a read says its yes will stand for.
-func readYesFacts(object string) []access.Fact {
+func readYesFacts(label, object string) []access.Fact {
 	value := func(text, note string) []access.FactValue {
 		return []access.FactValue{{Text: text, Was: "", Note: note, Help: "", Warn: "", Address: false}}
 	}
 	return []access.Fact{
-		{Label: "Covers", Values: value("Every read like this", "of "+object)},
-		{Label: "Until", Values: value("10 minutes", "or a page closes, or the screen locks")},
+		{Label: "Covers", Values: value(label, "any of "+object)},
+		{Label: "Until", Values: value("10 minutes", "or a page closes, or the computer sleeps")},
 	}
 }
 
@@ -127,7 +126,8 @@ func (h *Hub) keepReadYes(ctx context.Context, plugin string, key readYesKey, ac
 	request.ExpectedDescriptor = nil
 	request.Input = nullValue()
 	presentation := actionRecordPresentation(&request)
-	presentation.Title = "Opened " + caller.Target().Object
+	// The read has not answered yet: the record says what was allowed, not that anything was read.
+	presentation.Title = "Allowed reading " + caller.Target().Object
 	recording, err := h.recorder.Begin(context.WithoutCancel(ctx), plugin, request, &presentation, "")
 	if err != nil {
 		return

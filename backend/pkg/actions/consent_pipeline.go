@@ -745,7 +745,7 @@ func (h *Hub) actionQuestion(ctx context.Context, plugin string, action *prepare
 	}
 	confirmation.PageOf = pageOf(ctx, request.Target())
 	if _, kept := h.readYesKeyOf(ctx, plugin, action); kept && h.recorder != nil {
-		confirmation.Facts = readYesFacts(request.Target().Object)
+		confirmation.Facts = readYesFacts(action.Request.ExpectedDescriptor.Label, request.Target().Object)
 	}
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)

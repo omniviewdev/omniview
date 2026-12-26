@@ -51,13 +51,13 @@ func TestOneYesToAReadStandsForThatObject(t *testing.T) {
 	require.Equal(t, 1, rig.read(t, "first-name"))
 	require.Equal(t, 1, rig.read(t, "second-name"))
 	require.Equal(t, []access.Fact{
-		{Label: "Covers", Values: []access.FactValue{{Text: "Every read like this", Note: "of orders"}}},
-		{Label: "Until", Values: []access.FactValue{{Text: "10 minutes", Note: "or a page closes, or the screen locks"}}},
+		{Label: "Covers", Values: []access.FactValue{{Text: "Inspect", Note: "any of orders"}}},
+		{Label: "Until", Values: []access.FactValue{{Text: "10 minutes", Note: "or a page closes, or the computer sleeps"}}},
 	}, rig.last.Facts)
 
 	records := rig.records.Snapshot().Records
 	require.Len(t, records, 1)
-	assert.Equal(t, "Opened orders", records[0].Presentation.Title)
+	assert.Equal(t, "Allowed reading orders", records[0].Presentation.Title, "said before the answer, so it claims no more")
 	assert.NotContains(t, records[0].Presentation.Message+records[0].Presentation.Title, "first-name")
 }
 
@@ -83,7 +83,20 @@ func TestAKeptYesEndsAndCoversNothingElse(t *testing.T) {
 	require.Equal(t, 5, rig.read(t, "a"), "ten minutes after the yes, however often it was used")
 
 	rig.hub.ForgetAllReads()
-	require.Equal(t, 6, rig.read(t, "a"), "a screen that locked takes every yes")
+	require.Equal(t, 6, rig.read(t, "a"), "a machine that slept takes every yes")
+}
+
+// A yes is to one action: another read of the same object, in the same group, is asked for itself.
+func TestAKeptYesIsForTheActionItWasGivenTo(t *testing.T) {
+	rig := newReadRig(t)
+	other := rig.fixture.list[0]
+	other.ID = "action-other"
+	rig.fixture.list = append(rig.fixture.list, other)
+	require.Equal(t, 1, rig.read(t, "a"))
+
+	rig.request.Action, rig.request.ExpectedDescriptor = other.ID, &rig.fixture.list[1]
+
+	require.Equal(t, 2, rig.read(t, "a"))
 }
 
 // The rails of a change that runs unasked hold for a read under a kept yes.

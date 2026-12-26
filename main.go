@@ -1875,10 +1875,8 @@ func main() {
 	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
-	// A yes to a read that stands for more ends when the person leaves the machine.
-	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
-		app.Event.OnApplicationEvent(away, func(_ *application.ApplicationEvent) { resourceController.ForgetAllReads() })
-	}
+	// A yes to a read that stands for more ends when the machine sleeps. Wails tells a locked screen on phones alone.
+	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { resourceController.ForgetAllReads() })
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
 	// What came due while the machine slept is settled now.
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { problemList.Wake() })
