@@ -14,5 +14,16 @@ func AuthorityCursorOwner(ctx context.Context) string {
 	if !ok || !c.bound {
 		return ""
 	}
-	return c.credential + "\x00" + c.session
+	return c.credential + cursorOwnerSeparator + c.session
+}
+
+// cursorOwnerSeparator parts the credential from the session in the label of a cursor's owner.
+const cursorOwnerSeparator = "\x00"
+
+// sessionLifetimeOf ends with the session of the bound call of ctx; nil for a context of none.
+func sessionLifetimeOf(ctx context.Context) context.Context {
+	if c, ok := ctx.Value(authorityContextKey{}).(*authorityCall); ok && c.bound {
+		return c.sessionLifetime
+	}
+	return nil
 }
