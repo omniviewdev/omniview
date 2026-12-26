@@ -225,16 +225,19 @@ func groupArgumentError(err error) error {
 }
 
 // catalogArguments are what a call of the catalog operation asks for besides a resource type, which it names in its arguments:
-// {"action": id} for one action in full, and {"after": key} for the tools that follow the last of a compact list.
-func catalogArguments(arguments json.RawMessage) (string, string) {
+// {"operation": name}, with a language where there are several, or {"action": id} for one of them in full, and {"after": key} for the tools that follow the last of a compact list.
+func catalogArguments(arguments json.RawMessage) catalogRequest {
 	var asked struct {
-		Action string `json:"action"`
-		After  string `json:"after"`
+		Action    string `json:"action"`
+		After     string `json:"after"`
+		Operation string `json:"operation"`
+		Language  string `json:"language"`
 	}
-	if json.Unmarshal(arguments, &asked) != nil {
-		return "", ""
+	var want catalogRequest
+	if json.Unmarshal(arguments, &asked) == nil {
+		want.action, want.after, want.operation, want.language = asked.Action, asked.After, asked.Operation, asked.Language
 	}
-	return asked.Action, asked.After
+	return want
 }
 
 // resolveResourceGroupTool chooses only a freshly observed catalog binding of
@@ -294,6 +297,9 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		selected = tool
 	}
 	if selected == nil {
+		if languages := queryLanguages(catalog, pluginID, connectionID, request.ResourceType); op.selector == "language" && len(languages) > 0 {
+			return ToolInfo{}, nil, errors.New("language must be one of: " + echoed(pluginID, strings.Join(languages, ", ")))
+		}
 		return ToolInfo{}, nil, errors.New("resource operation is not advertised for this connection and type")
 	}
 	// Said before the schema, which would only say that the arguments do not match it.
@@ -322,13 +328,25 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		return ToolInfo{}, nil, err
 	}
 	if err := resolved.Validate(args); err != nil {
-		return ToolInfo{}, nil, errors.New("arguments do not match live resource schema")
+		return ToolInfo{}, nil, shapeRefusal(pluginID, &schema, args)
 	}
 	encoded, err := json.Marshal(original)
 	if err != nil {
 		return ToolInfo{}, nil, err
 	}
 	return *selected, encoded, nil
+}
+
+// queryLanguages are the languages in which a resource type of a connection can be queried. Each can be shown as it is: a catalog has no other.
+func queryLanguages(catalog []ToolInfo, pluginID, connectionID, resourceType string) []string {
+	var languages []string
+	for i := range catalog {
+		b := catalog[i].Resource
+		if b != nil && b.Language != "" && b.PluginID == pluginID && b.Route.Connection == connectionID && b.Type == resourceType {
+			languages = append(languages, b.Language)
+		}
+	}
+	return languages
 }
 
 type resourceGroupDescriptor struct {
@@ -424,8 +442,9 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	finalizeCatalog(catalog)
 	if op.operation == "resource.Catalog" {
-		action, after := catalogArguments(request.Arguments)
-		return catalogResult(ctx, t.PluginID, connection.ID, catalogRequest{resourceType: request.ResourceType, action: action, after: after, notOffered: left},
+		want := catalogArguments(request.Arguments)
+		want.resourceType, want.notOffered = request.ResourceType, left
+		return catalogResult(ctx, t.PluginID, connection.ID, want,
 			resourceGroupCatalogDescriptors(t.PluginID, catalog))
 	}
 	tool, args, err := resolveResourceGroupTool(op, t.PluginID, connection.ID, argsJSON, catalog)
