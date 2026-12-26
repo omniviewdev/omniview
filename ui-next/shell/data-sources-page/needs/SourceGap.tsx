@@ -26,12 +26,14 @@ export type SourceGapProps = {
   /** The section of the chart, and its card as the page draws it with no reading. */
   readonly section: DetailChartSection;
   readonly drawn: ReactNode;
+  /** The card stood at its chart's height before this was drawn. */
+  readonly waited?: boolean | undefined;
   /** How long a busy connection is waited for, each time it is asked again. */
   readonly delays?: readonly number[] | undefined;
 };
 
-/** What the host draws for a chart that needs a source: the card itself where there is nothing to say, and else a card of one line. While the readings are on their way it keeps the chart's height, from the chart and the card's switch drawn unseen. */
-export function SourceGap({ about: { plugin, connection }, client, connections, tabs, tabId, section, drawn, delays }: SourceGapProps): ReactNode {
+/** What the host draws for a chart that needs a source: the card itself where there is nothing to say, and else a card of one line. While the readings are on their way it keeps the chart's height, from the chart and the card's switch drawn unseen, and a card that has held it keeps it: nothing under it moves. */
+export function SourceGap({ about: { plugin, connection }, client, connections, tabs, tabId, section, drawn, waited = false, delays }: SourceGapProps): ReactNode {
   const { connections: listed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   // `null`: it could not be read, which is said; it is never taken for nothing to say.
   const [need, setNeed] = useState<Need | null | undefined>(undefined);
@@ -44,6 +46,11 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
   useEffect(() => client.onHealth(readAgain), [client, readAgain]);
   const shape = listed.map((each) => `${each.plugin}\n${each.key}`).join('\n');
   const waiting = section.loading === true;
+  const [held, setHeld] = useState(waiting || waited);
+  if (waiting && !held) {
+    setHeld(true);
+  }
+
   useEffect(() => {
     if (waiting) {
       return undefined;
@@ -114,24 +121,9 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
     }}>Open source</Button>
   );
 
-  // Readings that are on their way keep the chart's height, which the chart and its switch give unseen: they are expected to stand there.
-  if (waiting) {
-    const { series, range, format, min, max, thresholds, height } = section;
-    return (
-      <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
-        <div className={styles.gap}>
-          <div className={styles.unseen} inert aria-hidden="true">
-            <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
-          </div>
-          <LoadingRegion label="history" lines={5} />
-        </div>
-      </SectionCard>
-    );
-  }
-
   // With nothing to draw no chart takes room: one line says why, with the way to mend it.
-  return (
-    <SectionCard title={section.title} count={section.count} pad data-detail-section={section.id}>
+  const line = waiting ? <LoadingRegion label="history" lines={5} /> : (
+    <div>
       <div className={styles.line}>
         {said === undefined ? <LoadingRegion label="data sources" lines={1} /> : said === null ? <Text as="p">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p">No history yet</Text> : (
           <Text as="p">
@@ -144,6 +136,22 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
         {ways}
       </div>
       {refused === undefined ? null : <Text as="p" tone="muted">{refused}</Text>}
+    </div>
+  );
+  if (!held) {
+    return <SectionCard title={section.title} count={section.count} pad data-detail-section={section.id}>{line}</SectionCard>;
+  }
+
+  // Readings that are on their way keep the chart's height, which the chart and its switch give unseen: they are expected to stand there. Where none come, what is said stands in the same room.
+  const { series, range, format, min, max, thresholds, height } = section;
+  return (
+    <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
+      <div className={styles.gap}>
+        <div className={styles.unseen} inert aria-hidden="true">
+          <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
+        </div>
+        {line}
+      </div>
     </SectionCard>
   );
 }

@@ -122,6 +122,30 @@ describe('the way in from a chart', () => {
     expect(window.activate).toHaveBeenCalledWith('charted');
   });
 
+  it('keeps the height it held while readings were on their way, when it then has none to draw: nothing under it moves', async () => {
+    const made = world();
+    const props = { about: ABOUT, client: made.client, connections: fakeConnections([EAST]).source, tabs: tabs().strip, tabId: 'charted', drawn: <div>the chart</div> };
+    const shown = render(<SourceGap {...props} section={{ id: 'history', kind: 'chart', title: 'CPU, last hour', series: [], loading: true }} />);
+    const held = () => document.querySelector('[data-detail-section="history"] [inert]');
+    expect(held()).not.toBeNull();
+
+    shown.rerender(<SourceGap {...props} section={SECTION} />);
+    await flush();
+
+    expect(screen.getByText('No history yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add source' })).toBeTruthy();
+    expect(held()).not.toBeNull();
+  });
+
+  it('keeps the height of a card that waited before the way in was there to see it', async () => {
+    const made = world();
+    render(<SourceGap about={ABOUT} client={made.client} connections={fakeConnections([EAST]).source} tabs={tabs().strip} tabId="charted" section={SECTION} drawn={<div>the chart</div>} waited />);
+    await flush();
+
+    expect(screen.getByText('No history yet')).toBeTruthy();
+    expect(document.querySelector('[data-detail-section="history"] [inert]')).not.toBeNull();
+  });
+
   it('takes one line once no reading is on its way: no chart is held for its height while it reads, offers or says a failure', async () => {
     await gap();
     const held = () => [document.querySelector('[data-detail-section="history"] [inert]'), screen.queryByRole('radiogroup')];
