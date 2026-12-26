@@ -37,7 +37,8 @@
   }
 
   .root[data-ov-windowed] {
-    --_head-height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_head-row: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_head-height: var(--_head-row);
     --_frame: 2px;
 
     position: relative;
@@ -60,16 +61,29 @@
   }
 
   .root[data-ov-windowed]:not([data-ov-controls]) {
-    --_head-height: var(--ov-row-height);
+    --_head-row: var(--ov-row-height);
+  }
+
+  .root[data-ov-windowed][data-ov-column-groups] {
+    --_head-height: calc(2 * var(--_head-row));
   }
 
   .root[data-ov-windowed] thead th {
     position: sticky;
     z-index: 2;
     inset-block-start: 0;
-    block-size: var(--_head-height);
+    block-size: var(--_head-row);
     border-block-end: 1px solid var(--ov-border-subtle);
     background-color: var(--ov-bg-inline);
+  }
+
+  /* Two lines of heads are pinned together: the names under their groups. */
+  .root[data-ov-windowed][data-ov-column-groups] thead .column {
+    inset-block-start: var(--_head-row);
+  }
+
+  .root[data-ov-windowed][data-ov-column-groups] thead :is(.corner, .groupCorner) {
+    block-size: var(--_head-height);
   }
 
   /* The pinned target heading is both a column head and the left edge as the table scrolls on both axes. */
@@ -211,6 +225,7 @@
 
   .corner,
   .column,
+  .columnGroup,
   .groupCorner,
   .groupHeader,
   .rowHeader,
@@ -473,6 +488,54 @@
   .root[data-ov-windowed] .groupName {
     position: sticky;
     inset-block-start: var(--_head-height);
+  }
+
+  /* A group of columns: its name begins with its first column, and stays beside the pinned names while its columns pass under them. A name longer than its columns makes them wider, up to the width of a group of rows. */
+  .columnGroup {
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  .root[data-ov-column-groups] .columnGroup .groupName {
+    position: sticky;
+    inset-block-start: auto;
+    inset-inline-start: calc(var(--_pinned, 0px) + var(--ov-spacing-8));
+    contain: none;
+    inline-size: max-content;
+    max-inline-size: 180px;
+    min-block-size: 0;
+  }
+
+  /* The end of a group passes under the pinned names, and not over them. */
+  .root[data-ov-column-groups] .corner {
+    z-index: 1;
+  }
+
+  :is(.columnGroup, .column, .cell)[data-ov-group-start] {
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  /* One line for the first glyph of a column and one for its texts, whether a text has a glyph or not. */
+  .root[data-ov-mark-align='start'] :is(.column, .cell) {
+    text-align: start;
+  }
+
+  .root[data-ov-mark-align='start'] :is(.heading, .windowFace, .mark) {
+    justify-content: flex-start;
+  }
+
+  /* The dash of an unmarked pair stands where the first glyph would. */
+  .root[data-ov-mark-align='start'] .cell > [role='img']:not(.mark) {
+    margin-inline-start: var(--ov-spacing-4);
+  }
+
+  .root[data-ov-mark-align='start'] .mark > .text:first-child::before {
+    display: inline-block;
+    inline-size: calc(16px + var(--ov-spacing-2));
+    content: '';
   }
 
   .skeletonCell {
