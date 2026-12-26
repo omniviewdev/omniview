@@ -2242,6 +2242,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;
@@ -2273,6 +2274,12 @@ export interface LogSessionCause {
 }
 
 // @public
+export interface LogSessionContinuation {
+    readonly missing: boolean;
+    readonly request: LogSessionOpenRequest;
+}
+
+// @public
 export interface LogSessionDimension {
     // (undocumented)
     readonly key: string;
@@ -2290,6 +2297,7 @@ export interface LogSessionOpenRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
+    readonly opening?: string | undefined;
     readonly origins: readonly LogSessionOrigin[];
     readonly plugin: string;
     readonly previous?: boolean | undefined;

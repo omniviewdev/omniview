@@ -137,6 +137,8 @@ export interface LogSessionOpenRequest {
   readonly sinceSeconds?: number | undefined;
   /** Start from this time. Not with `sinceSeconds`. */
   readonly sinceTime?: Date | undefined;
+  /** A line that the log begins with, in its own words and of no source: what a reader has to know of the lines that follow. */
+  readonly opening?: string | undefined;
   /** Read the previous instance of each source (for a container, the one that exited). */
   readonly previous?: boolean | undefined;
   /**
@@ -172,6 +174,14 @@ export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'conne
 
 /** Why a source waits: the session's limit on the sources that stream at once, or a breaker that holds promotions back after failures of one class. A reason this runtime does not know is none. */
 export type LogSessionWaitingReason = 'limit' | 'breaker';
+
+/** How a session is read on ({@link LogSession.continuation}). */
+export interface LogSessionContinuation {
+  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A resource that knows no Since is read from its own tail. */
+  readonly request: LogSessionOpenRequest;
+  /** A source was so far behind the others that the request does not reach back to its latest line, or had not come to its first. */
+  readonly missing: boolean;
+}
 
 /** A source of a session, as far as the host's listing and events tell. An object for a source is the same until something in it changes. */
 export interface LogSessionSource {
@@ -426,4 +436,9 @@ export interface LogSession {
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
+  /**
+   * How the session is read on in another one, as plain data that can be kept over a reload of the window. The record of a resource is not in it (it can hold what must not be kept), so there is none for a session with an origin that has no reference to read
+   * it by. Absent: the session cannot be read on.
+   */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 }

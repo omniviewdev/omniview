@@ -427,6 +427,7 @@ export type {
   LogSessionCause,
   LogSessionDimension,
   LogSessionOpenOptions,
+  LogSessionContinuation,
   LogSessionOpenRequest,
   LogSessionOption,
   LogSessionOrigin,

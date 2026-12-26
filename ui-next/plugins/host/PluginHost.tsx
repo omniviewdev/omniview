@@ -31,6 +31,7 @@ import {
   LOGS_TOOL,
   LOGS_TOOL_ID,
   LogsBody,
+  sessionLogKeep,
   nativeSave,
   normaliseRoute,
   platformOf,
@@ -101,6 +102,7 @@ import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
 import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { openLogSession } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
@@ -755,7 +757,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   } });
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
-  const logs = createLogStreams(store);
+  const logs = createLogStreams(store, { keep: { ...sessionLogKeep(window), open: openLogSession } });
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
   frames.follow(tabs);
   const navigation = createTabNavigation(tabs, windows === undefined ? undefined : async unsaved => windows.confirmDiscard(await windows.name(), unsaved));
@@ -1829,7 +1831,7 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
     }
 
     // The visual of the page's header is its header's to say (`RouteTile`).
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, drawn: frames.get(routeKey(route))?.drawn, path, scope: scope.length === 0 ? undefined : scope });
+    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, drawn: frames.get(routeKey(route))?.drawn, qualifier: frames.get(routeKey(route))?.qualifier, path, scope: scope.length === 0 ? undefined : scope });
   }, [frames, route, face.title, page.icon, path, name, followed, generation]);
 
   return null;
@@ -2181,7 +2183,7 @@ function useMovedPage(store: ConnectionsStore | undefined, entries: readonly Plu
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
  * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
- * The tab in turn takes the visual that the header names itself, as the logo of a chart, until that header names another one or none: for a page that the plugin draws whole. A list and an object say the visual of their tab themselves, which this never touches.
+ * The tab in turn takes the visual that the header names itself, as the logo of a chart, and the words that tell it apart, until that header names others or none: for a page that the plugin draws whole. A list and an object say the visual of their tab themselves, which this never touches.
  */
 function RouteTile({ store, frames, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly frames: PageFrames; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
   const moved = useMovedPage(store, entries, route);
@@ -2194,16 +2196,17 @@ function RouteTile({ store, frames, route, entries, plugin, face, children }: { 
   const title = drawn?.title ?? '';
   const icon = drawn?.icon;
   const generation = useRouteGeneration(frames, route);
-  const onVisual = useCallback((visual: string | undefined, before: string | undefined) => {
+  const [onVisual, onQualifier] = useMemo(() => (['drawn', 'qualifier'] as const).map((what) => (value: string | undefined, before: string | undefined) => {
     const key = routeKey(route);
     const held = frames.get(key);
-    if (generation !== 0 && (visual !== undefined || held?.drawn === before)) {
-      frames.publish(key, { path: [], tab: { title, icon: icon !== undefined && isIconName(icon) ? icon : 'box' }, ...held, drawn: visual });
+    if (generation !== 0 && (value !== undefined || held?.[what] === before)) {
+      // A page that takes its words back says that it has none, so that the tab does not keep them as those of a page that has not said yet.
+      frames.publish(key, { path: [], tab: { title, icon: icon !== undefined && isIconName(icon) ? icon : 'box' }, ...held, [what]: value ?? (what === 'qualifier' ? '' : undefined) });
     }
-  }, [frames, route, title, icon, generation]);
+  }), [frames, route, title, icon, generation]);
 
   return (
-    <PageTileProvider tile={pageTile(entries, plugin, drawn)} onVisual={onVisual}>
+    <PageTileProvider tile={pageTile(entries, plugin, drawn)} onVisual={onVisual} onQualifier={onQualifier}>
       <PageLiveMetrics>{moved ?? children}</PageLiveMetrics>
     </PageTileProvider>
   );
