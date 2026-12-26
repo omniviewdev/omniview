@@ -1,10 +1,28 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { useSyncExternalStore } from 'react';
+import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
 import { ConnectionNames } from '../connectionName';
+import { link } from '../relationships/testing';
 import { ActionDialog } from './ActionDialog';
 import type { ActionDialog as Dialog } from './run';
 import type { ActionItemV1 } from './types';
+
+// The reads of the graph that the dialog makes: each is of one target, and answers when the test says.
+const graph = vi.hoisted(() => ({ answers: new Map<string, unknown>(), heard: new Set<() => void>() }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useGraphBinding: (binding: { readonly request: { readonly target: { readonly reference: { readonly address: { readonly id: string } } } } } | undefined) => {
+    const data = useSyncExternalStore((heard) => {
+      graph.heard.add(heard);
+      return () => {
+        graph.heard.delete(heard);
+      };
+    }, () => graph.answers.get(binding?.request.target.reference.address.id ?? ''));
+    return { data: data ?? undefined, state: { phase: data === undefined ? 'loading' : data === null ? 'failed' : 'ready' } };
+  },
+}));
 
 const prototype = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
 
@@ -20,7 +38,9 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  graph.answers.clear();
 });
 
 const item = (id: string, zone = 'payments'): ActionItemV1 => ({
@@ -125,7 +145,7 @@ it('says what is deleted before the host has answered, from what the window hold
   const { answer, verb } = show(reading, [item('web')], catalog(false));
   expect(screen.getByRole('dialog', { name: 'Delete Gadget web?', description: 'This cannot be undone.' })).toBeDefined();
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('\u00a0');
+  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('Looking for what uses it…');
   fireEvent.click(verb);
   expect(answer).toHaveBeenCalledExactlyOnceWith(true, undefined);
 });
@@ -172,23 +192,106 @@ it('draws a warning of the host\'s as one', () => {
   expect(screen.getByRole('alert').textContent).toBe('A finalizer keeps it.');
 });
 
-it('says quietly how many use what is deleted, on the line of what goes with it, and names them to the pointer and the reader', () => {
-  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: 'Dependents not known.', usedBy: 'Used by 3', usedByNames: ['api-1', 'api-2\u202egnp', 'api-3'] } });
-  const used = screen.getByRole('button', { name: 'Used by 3: api-1, api-2⟦U+202E⟧gnp, api-3' });
-  expect(used.textContent).toBe('Used by 3');
-  expect(used.getAttribute('data-ov-tip')).toBe('api-1\napi-2⟦U+202E⟧gnp\napi-3');
-  // The names open away from the buttons, which they would else cover.
-  expect(used.getAttribute('data-ov-tip-side')).toBe('top');
-  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('Dependents not known.Used by 3');
-  cleanup();
-  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, usedBy: 'Used by 1', usedByNames: ['api-1'] }, mount: 'early' });
-  expect(document.querySelector('[data-ov-dependents]')?.textContent).toBe('Used by 1');
-});
+describe('who uses what a delete is of', () => {
+  const catalog = () => {
+    const client = new QueryClient();
+    client.setQueryData(['acme', 'resource-v2', 'catalog', { connection: 'north-1f2e' }, 1], { types: [{ type: 'gadgets', displayName: 'Gadget' }, { type: 'widgets', displayName: 'Widget' }] });
+    return client;
+  };
 
-// A tip of names that wrap is twice as tall, and finds no room but over the buttons.
-it('keeps each name in the tip to one line, cut in the middle, and says it whole to the reader', () => {
-  const name = 'Gadget a-very-long-workload-name-of-a-team-3-7c9f4d6b8-2kq8d';
-  show({ question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, usedBy: 'Used by 1', usedByNames: [name] } });
-  const used = screen.getByRole('button', { name: `Used by 1: ${name}` });
-  expect(used.getAttribute('data-ov-tip')).toBe('Gadget a-very-long-w…7c9f4d6b8-2kq8d');
+  /** The graph's answer about `id`: what uses it, by name. */
+  const usedBy = (id: string, ...users: readonly string[]) => neighbourhood([node('gadgets', id, 0), ...users.map((name) => node('widgets', name, 1))], users.map((_, at) => link(at + 1, 0, 'uses')));
+  const say = (id: string, answer: unknown) => {
+    act(() => {
+      graph.answers.set(id, answer);
+      for (const heard of graph.heard) {
+        heard();
+      }
+    });
+  };
+
+  const early = { mount: 'early', reading: true, question: { id: '', title: '', label: 'Delete', destructive: true } } as const;
+  const line = () => document.querySelector('[data-ov-dependents]')?.textContent;
+  const used = () => screen.getByRole('button', { name: /^Used by/ });
+
+  it('is looked for from the moment the dialog opens, and said when the read ends, a second later, on the same line', async () => {
+    vi.useFakeTimers();
+    setTimeout(() => {
+      say('web', usedBy('web', 'api-2', 'api-1'));
+    }, 1000);
+    const { verb } = show(early, [item('web')], catalog());
+    const held = document.querySelector('[data-ov-dependents]');
+    expect(line()).toBe('Looking for what uses it…');
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(line()).toBe('Looking for what uses it…');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(line()).toBe('Used by 2');
+    expect(used().getAttribute('aria-label')).toBe('Used by 2: Widget api-1, Widget api-2');
+    expect(used().getAttribute('data-ov-tip-side')).toBe('top');
+    // The answer changes the line and nothing else: the same line, the same verb, as it was.
+    expect(document.querySelector('[data-ov-dependents]')).toBe(held);
+    expect(screen.getByRole('button', { name: 'Delete' })).toBe(verb);
+  });
+
+  it('is said at once where the window already holds the answer, beside what the host says goes with it', () => {
+    graph.answers.set('web', usedBy('web', 'api-1'));
+    show({ mount: 'early', question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: 'Dependents not known.' } }, [item('web')], catalog());
+    expect(line()).toBe('Dependents not known.Used by 1');
+  });
+
+  it('counts each user of a batch once', () => {
+    graph.answers.set('web', usedBy('web', 'api-1', 'api-2'));
+    graph.answers.set('api', usedBy('api', 'api-1'));
+    show(early, [item('web'), item('api')], catalog());
+    expect(used().textContent).toBe('Used by 2');
+  });
+
+  it('is at least what was read where a read ends short, and more is read than it names', () => {
+    const users = Array.from({ length: 12 }, (_, i) => `api-${String(i).padStart(2, '0')}`);
+    graph.answers.set('web', usedBy('web', ...users));
+    graph.answers.set('api', null);
+    show(early, [item('web'), item('api')], catalog());
+    expect(used().textContent).toBe('Used by at least 12');
+    expect(used().getAttribute('data-ov-tip')?.split('\n')).toEqual([...users.slice(0, 10).map((name) => `Widget ${name}`), 'and 2 more']);
+  });
+
+  it('says nothing where nothing uses it, and that it is not known only where it is not', async () => {
+    graph.answers.set('web', usedBy('web'));
+    show(early, [item('web')], catalog());
+    // The line keeps its place.
+    expect(line()).toBe('\u00a0');
+    cleanup();
+    for (const short of [
+      neighbourhood([node('gadgets', 'web', 0)], [], { partial: true }),
+      neighbourhood([node('gadgets', 'web', 0), stubNode('other', 'widgets', 1)], [link(1, 0, 'uses')]),
+      null,
+    ]) {
+      graph.answers.set('web', short);
+      show(early, [item('web')], catalog());
+      expect(line()).toBe('What uses it is not known.');
+      cleanup();
+    }
+
+    vi.useFakeTimers();
+    graph.answers.clear();
+    show(early, [item('web')], catalog());
+    await act(async () => vi.advanceTimersByTimeAsync(4999));
+    expect(line()).toBe('Looking for what uses it…');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(line()).toBe('What uses it is not known.');
+    // An answer that comes after all is still said.
+    say('web', usedBy('web', 'api-1'));
+    expect(line()).toBe('Used by 1');
+  });
+
+  it('says where users are that would read alike, keeps each name in the tip to one line, and draws no raw text', () => {
+    const long = 'a-very-long-workload-name-of-a-team-3-7c9f4d6b8-2kq8d';
+    graph.answers.set('web', neighbourhood(
+      [node('gadgets', 'web', 0), node('widgets', 'db', 1, 'live', [['zone', 'shop']]), node('widgets', 'db', 1, 'live', [['zone', 'test']]), node('widgets', long, 1), farNode('other', 'south', 'sprockets', 'x\u202egnp', 1)],
+      [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses'), link(4, 0, 'uses')],
+    ));
+    show(early, [item('web')], catalog());
+    expect(used().getAttribute('aria-label')).toBe(`Used by 4: Widget ${long}, Widget db (shop), Widget db (test), x⟦U+202E⟧gnp`);
+    expect(used().getAttribute('data-ov-tip')?.split('\n')[0]).toBe('Widget a-very-long-w…7c9f4d6b8-2kq8d');
+  });
 });

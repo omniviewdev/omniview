@@ -80,23 +80,10 @@ type DependentCounter interface {
 	CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts
 }
 
-// User is a resource that uses another: the far end of a link of the relationship "uses" that points at it, however the link was made.
-type User struct {
-	Plugin, Type, Connection, Scope, Name string
-	// In is the scope as a person reads it, said where two users would read alike.
-	In string
-}
-
-// Users is who was read to use one resource. More says that there may be others: not every link was read, or one of them is out of the person's reach.
-type Users struct {
-	Read []User
-	More bool
-}
-
-// LinkReader reads what keys link to one resource and who uses it, for the same question. A [DependentCounter] that is one too is asked both about a target, side by side and in one place of the counts that are outstanding. It reads as the person who is asked, and
+// LinkReader reads what keys link to one resource, for the same question. A [DependentCounter] that is one too is asked both about a target, side by side and in one place of the counts that are outstanding. It reads as the person who is asked, and
 // answers [access.LinksNotChecked] for anything that kept it from an answer, and nil where it read everything and nothing is linked.
 type LinkReader interface {
-	LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) (*access.LinkedEvidence, Users)
+	LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) *access.LinkedEvidence
 }
 
 // TargetEvidence is what the graph says of one target of a question.
@@ -104,8 +91,6 @@ type TargetEvidence struct {
 	Counts access.DependentCounts
 	// Linked is nil where the question carries no linked resources.
 	Linked *access.LinkedEvidence
-	// Users is who was read to use the target, by the same read as Linked.
-	Users Users
 }
 
 // SetDependents installs the counter of what depends on the target of a destructive action before the hub begins serving requests. A hub with none says that nothing was counted.
@@ -129,8 +114,7 @@ func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []Depende
 	evidence := make([]TargetEvidence, len(targets))
 	links, _ := h.dependents.(LinkReader)
 	for i := range evidence {
-		// Until a target's links are read, who uses it is not known.
-		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil, Users: Users{Read: nil, More: true}}
+		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil}
 		if links != nil {
 			evidence[i].Linked = new(access.LinksNotChecked())
 		}
@@ -163,16 +147,15 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 		}
 	}
 	counted := countEach(ctx, counter, plugin, targets, ended)
-	var linked <-chan linkRead
+	var linked <-chan *access.LinkedEvidence
 	var linkDone <-chan struct{}
 	if reads {
 		deadline, _ := ctx.Deadline()
 		reading, stop := context.WithDeadline(ctx, deadline.Add(-min(linkReadMargin, time.Until(deadline)/shortWaitMarginShare)))
 		defer stop()
 		linkDone = reading.Done()
-		linked = readEach(reading, len(targets), ended, func(i int) linkRead {
-			evidence, users := links.LinkedResources(reading, plugin, targets[i].Route, targets[i].Reference)
-			return linkRead{evidence: evidence, users: users}
+		linked = readEach(reading, len(targets), ended, func(i int) *access.LinkedEvidence {
+			return links.LinkedResources(reading, plugin, targets[i].Route, targets[i].Reference)
 		})
 	}
 	counts, found := 0, 0
@@ -191,27 +174,20 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 			case !open:
 				linked = nil
 			case ctx.Err() == nil:
-				evidence[found].Linked, evidence[found].Users = h.boundLinkedEvidence(one.evidence), plainUsers(one.users)
+				evidence[found].Linked = h.boundLinkedEvidence(one)
 				found++
 			}
 		case <-linkDone:
 			// What was answered in time is in the channel already.
 			linkDone = nil
 			for ; len(linked) > 0 && ctx.Err() == nil; found++ {
-				one := <-linked
-				evidence[found].Linked, evidence[found].Users = h.boundLinkedEvidence(one.evidence), plainUsers(one.users)
+				evidence[found].Linked = h.boundLinkedEvidence(<-linked)
 			}
 			linked = nil
 		case <-ctx.Done():
 			return
 		}
 	}
-}
-
-// linkRead is what one read of a target's links gave.
-type linkRead struct {
-	evidence *access.LinkedEvidence
-	users    Users
 }
 
 // countEach starts the count of each target.
@@ -294,23 +270,6 @@ func (h *Hub) boundLinkedEvidence(found *access.LinkedEvidence) *access.LinkedEv
 		return new(access.LinksNotChecked())
 	}
 	return &bounded
-}
-
-// plainUsers leaves out a user whose name is not one to draw as it is, and says that there are more.
-func plainUsers(users Users) Users {
-	read := users.Read[:0]
-	for _, user := range users.Read {
-		if user.Name == "" || !plainLinked(user.Name) {
-			users.More = true
-			continue
-		}
-		if !plainLinked(user.In) {
-			user.In = ""
-		}
-		read = append(read, user)
-	}
-	users.Read = read
-	return users
 }
 
 // maxLinkedRunes is over every bound of a string of a linked resource, so that nothing is ever cut.

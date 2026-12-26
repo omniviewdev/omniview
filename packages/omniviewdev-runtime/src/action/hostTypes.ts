@@ -83,9 +83,6 @@ export type ActionQuestion = {
   readonly destructive?: boolean;
   readonly typedName?: string;
   readonly dependents?: string;
-  /** How many use what is deleted, where links that say so were read in time, and who. */
-  readonly usedBy?: string;
-  readonly usedByNames?: readonly string[] | null;
   /** What the host marks as a warning (a finalizer that blocks, another cluster): a yes given before the question does not stand against it. */
   readonly warning?: string;
   /** The host asks in a window of its own: this one draws nothing, and sends the question's id back at once. */

@@ -76,13 +76,13 @@ func BenchmarkLinkedResources(b *testing.B) {
 	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p1", Authority: "a", Type: "machines", Scope: []resourcev2.ScopeEntry{}, ID: "machine"}}
 	route := resourcev2.AccessRoute{Connection: "busy"}
 	require.Eventually(b, func() bool {
-		evidence, _ := asked.LinkedResources(reader.ctx, "p1", route, reference)
+		evidence := asked.LinkedResources(reader.ctx, "p1", route, reference)
 		return len(evidence.Items) == linked && !evidence.Partial
 	}, 10*time.Second, time.Millisecond, "the history takes the listings")
 
 	b.ReportAllocs()
 	for b.Loop() {
-		if evidence, _ := asked.LinkedResources(reader.ctx, "p1", route, reference); len(evidence.Items) != linked {
+		if evidence := asked.LinkedResources(reader.ctx, "p1", route, reference); len(evidence.Items) != linked {
 			b.Fatalf("read %d links", len(evidence.Items))
 		}
 	}
