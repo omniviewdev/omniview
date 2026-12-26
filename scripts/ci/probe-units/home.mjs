@@ -19,7 +19,7 @@ export const units = [
     name: 'Probe what the Home page costs',
     script: 'ui-next/shell/probes/home-perf-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/home-perf-probe.json' },
-    seconds: 35,
+    seconds: 45,
   },
 
   // The negative controls of the page's cost (all counts), each a fault planted in the loaded page or in what the probe does to it, seen by the assertion it is named for and by no other, and passing undetected with ASSERTION_OFF set to that

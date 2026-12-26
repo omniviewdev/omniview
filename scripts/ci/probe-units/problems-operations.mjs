@@ -15,7 +15,7 @@ export const units = [
     name: 'Probe the Problems and Operations tools',
     script: 'ui-next/shell/probes/problems-operations-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/problems-operations-probe.json' },
-    seconds: 240,
+    seconds: 330,
   },
 
   // The negative controls of the counts (rule 28): a producer that hands its tasks over one at a time (the commits of an arrival), a body that gives every row a new object on a change and a table that calls every cell of a row twice (the
@@ -43,6 +43,6 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'dot-tone', 'count-colour', 'clip-off', 'spill', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
     plants: 'page',
-    seconds: 120,
+    seconds: 180,
   },
 ];

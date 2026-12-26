@@ -7,6 +7,6 @@ export const units = [
     script: 'ui-next/shell/probes/selection-probe.mjs',
     env: { REPORT: '$RUNNER_TEMP/selection-probe.json' },
     // An estimate, not a runner's number: 56 and 64 s measured on a laptop under load (load average 10 to 15), 7 s of it the build of the fixtures, times 1.25 and 1.15 as the terminal unit does. Set it from the first nightly run's shard summary.
-    seconds: 95,
+    seconds: 150,
   },
 ];
