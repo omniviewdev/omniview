@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT } from './api';
+import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT } from './api';
 import { PLUGIN_STOPPED } from './model';
 import { COPIED_MS, createPortsStore, type PortsStore } from './PortsStore';
 import { fakePorts, session, settle, type FakePorts } from './testing';
@@ -65,6 +65,18 @@ describe('a forward that ended by itself', () => {
     fake.emit(ENDED_EVENT, session('c', { state: 'FAILED', created_at: '2026-11-24T11:00:00Z' }));
     expect(words(store)).toEqual(['a Ended', 'b Running', 'c Running']);
     expect(store.getSnapshot().rows[0]?.reason).toBeUndefined();
+    expect(fake.listed()).toBe(listed);
+  });
+
+  it('is Reconnecting while the host says so, and Running again after', async () => {
+    const { fake, store } = await ready([session('a'), session('b')]);
+    const listed = fake.listed();
+    fake.emit(CHANGED_EVENT, session('a', { reconnecting: true, reason: { code: 'TUNNEL_LOST', text: 'Looking for another' } }));
+    fake.emit(CHANGED_EVENT, session('b', { reconnecting: true, created_at: '2026-11-24T11:00:00Z' }));
+    expect(words(store)).toEqual(['a Reconnecting', 'b Running']);
+    expect(store.getSnapshot().rows[0]).toMatchObject({ reason: 'The tunnel broke.', said: 'Looking for another' });
+    fake.emit(CHANGED_EVENT, session('a'));
+    expect(words(store)).toEqual(['a Running', 'b Running']);
     expect(fake.listed()).toBe(listed);
   });
 
@@ -205,10 +217,10 @@ describe('a forward that ended by itself', () => {
 });
 
 describe('the first subscriber', () => {
-  it('asks the host for the list once and listens for the three events on forwards, the plugin that stops, the plugin that runs and the connection that changes, and for the names of connections', () => {
+  it('asks the host for the list once and listens for the four events on forwards, the plugin that stops, the plugin that runs and the connection that changes, and for the names of connections', () => {
     const { fake } = mount();
     expect(fake.listed()).toBe(1);
-    expect(fake.on()).toBe(6);
+    expect(fake.on()).toBe(7);
     for (const name of [CREATED_EVENT, CLOSED_EVENT, ENDED_EVENT, UNLOADED_EVENT, STATE_CHANGE_EVENT, CONNECTION_EVENT]) {
       expect(fake.handlers(name)).toBe(1);
     }
@@ -231,12 +243,12 @@ describe('the first subscriber', () => {
     const { fake, store, stop } = mount();
     const second = store.subscribe(() => undefined);
     expect(fake.listed()).toBe(1);
-    expect(fake.on()).toBe(6);
+    expect(fake.on()).toBe(7);
     stop();
     expect(fake.off()).toBe(0);
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     second();
-    expect(fake.off()).toBe(6);
+    expect(fake.off()).toBe(7);
     expect(fake.handlers()).toBe(0);
     expect(fake.names.listeners()).toBe(0);
   });
@@ -245,8 +257,8 @@ describe('the first subscriber', () => {
     const { fake, stop } = mount();
     stop();
     stop();
-    expect(fake.off()).toBe(6);
-    expect(fake.on()).toBe(6);
+    expect(fake.off()).toBe(7);
+    expect(fake.on()).toBe(7);
   });
 
   it('starts again from loading when somebody comes back, and asks again: a store that is not looked at holds nothing, and what it held is not known to be true', async () => {
@@ -256,7 +268,7 @@ describe('the first subscriber', () => {
     expect(store.getSnapshot()).toMatchObject({ status: 'loading', rows: [] });
     store.subscribe(() => undefined);
     expect(fake.listed()).toBe(2);
-    expect(fake.on()).toBe(12);
+    expect(fake.on()).toBe(14);
     expect(store.getSnapshot()).toMatchObject({ status: 'loading', rows: [] });
     await fake.answer([session('c')]);
     expect(ids(store)).toEqual(['c']);
@@ -277,7 +289,7 @@ describe('the first subscriber', () => {
     const { fake, store, stop } = mount();
     stop();
     const stay = store.subscribe(() => undefined);
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     await fake.answer([session('stale')]);
     await fake.answer([session('current')]);
     expect(ids(store)).toEqual(['current']);
@@ -949,15 +961,15 @@ describe('the same listener', () => {
     const listener = vi.fn();
     const first = store.subscribe(listener);
     const second = store.subscribe(listener);
-    expect(fake.on()).toBe(6);
+    expect(fake.on()).toBe(7);
     expect(fake.listed()).toBe(1);
     await fake.answer([session('a')]);
     expect(listener).toHaveBeenCalledTimes(2);
     first();
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     second();
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(6);
+    expect(fake.off()).toBe(7);
   });
 });
 
@@ -1097,7 +1109,7 @@ describe('a burst of events, each handed over in a task of its own', () => {
     expect(first).toHaveBeenCalledTimes(told);
     expect(second).toHaveBeenCalledTimes(1);
     expect(ids(store)).toEqual(['b', 'c']);
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     expect(fake.frames.cancelled()).toBe(1);
   });
 });
@@ -1603,7 +1615,7 @@ describe('a store that cannot listen to the host', () => {
     const { fake, store } = failing();
     expect(() => store.subscribe(() => undefined)).toThrow('the events are not there');
     const stop = store.subscribe(() => undefined);
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     expect(fake.listed()).toBe(1);
     stop();
     expect(fake.handlers()).toBe(0);

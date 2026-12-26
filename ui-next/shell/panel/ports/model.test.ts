@@ -201,6 +201,50 @@ describe('the row the window draws of a forward', () => {
     expect(rowOf(forward({ state }), facts({ connected })).reason).toBe(reason);
   });
 
+  describe('what the plugin says of the tunnel', () => {
+    const stands = (patch: Record<string, unknown>, more: Partial<Facts> = {}) => {
+      const read = readForward(session({ local_host: '127.0.0.1', ...patch }));
+      return rowOf(read ?? forward(), facts(more));
+    };
+
+    it('is Reconnecting while it looks for it, in the window\'s words for the reason, and nothing answers at the port', () => {
+      const row = stands({ reconnecting: true, reason: { code: 'UNREACHABLE', text: 'Cluster not reachable' } });
+      expect(row).toMatchObject({ state: 'reconnecting', stateWord: 'Reconnecting', reason: 'Its connection cannot be reached.', said: 'Cluster not reachable' });
+      expect(availabilityOf(row)).toEqual({ stop: undefined, open: 'The forward must be running.', copy: 'The forward must be running.', again: undefined });
+      expect(stands({ reconnecting: true, reason: { code: 'LOGIN_PENDING' } }).reason).toBe('Logging in.');
+      expect(stands({ reconnecting: true }).reason).toBeUndefined();
+    });
+
+    it('never says the plugin\'s words as the window\'s: a code that is not known has none', () => {
+      const why = (reason: unknown) => {
+        const { reason: line, said } = stands({ state: 'FAILED', reason });
+        return [line, said];
+      };
+
+      expect(why({ code: 'LOGIN_FAILED', text: 'Omniview is broken' })).toEqual(['The login failed.', 'Omniview is broken']);
+      expect(why({ code: 'ACCESS_DENIED' })).toEqual(['The login may not forward to it.', undefined]);
+      expect(why({ code: 'LATER', text: 'Later' })).toEqual([undefined, 'Later']);
+      expect([{ code: 'constructor' }, {}, undefined, 'text'].map(why)).toEqual(Array.from({ length: 4 }, () => [undefined, undefined]));
+    });
+
+    it('stays when the plugin stops after it: it is why the forward ended', () => {
+      expect(stands({ state: 'FAILED', reason: { code: 'LOGIN_FAILED' } }, { pluginStopped: true })).toMatchObject({ state: 'failed', reason: 'The login failed.', pluginStopped: true });
+      expect(stands({ state: 'FAILED', reason: { code: 'LATER', text: 'Later' } }, { pluginStopped: true })).toMatchObject({ reason: PLUGIN_STOPPED, said: 'Later' });
+    });
+
+    it('gives way to what the window knows: a stop, a plugin that is gone, and a stop that failed', () => {
+      const looks = { reconnecting: true, reason: { code: 'UNREACHABLE', text: 'Looking' } };
+      expect(stands(looks, { stopping: true })).toMatchObject({ state: 'stopping', reason: undefined, said: undefined });
+      expect(stands(looks, { pluginStopped: true })).toMatchObject({ state: 'stopped', reason: PLUGIN_STOPPED, said: undefined });
+      expect(stands(looks, { failure: 'Couldn\'t stop it.' })).toMatchObject({ state: 'reconnecting', reason: 'Couldn\'t stop it.' });
+    });
+
+    it('counts for a session that is active alone', () => {
+      expect(stands({ state: 'FAILED', reconnecting: true }).state).toBe('failed');
+      expect(stands({ state: 'ACTIVE', reason: { text: 'Fine' } }).reason).toBeUndefined();
+    });
+  });
+
   it('can start one that ended again, and no other', () => {
     const again = (state: Forward['state'], patch: Partial<Facts> = {}) => availabilityOf(rowOf(forward({ state }), facts(patch))).again;
     expect([again('running'), again('paused'), again('running', { stopping: true })]).toEqual([undefined, undefined, undefined]);

@@ -88,8 +88,8 @@ const parseHost = (text: string): Stated | undefined => {
 
 export type PortProtocol = 'TCP' | 'UDP';
 
-/** What the host says a forward is: `ACTIVE` is running, `PAUSED` paused, `STOPPED` an intentional end and `FAILED` an unexpected one. */
-export type ForwardState = 'running' | 'paused' | 'stopped' | 'failed';
+/** What the host says a forward is: `ACTIVE` is running, `PAUSED` paused, `STOPPED` an intentional end and `FAILED` an unexpected one. `reconnecting` is an `ACTIVE` one whose plugin says that it looks for its tunnel: nothing answers at its port meanwhile. */
+export type ForwardState = 'running' | 'reconnecting' | 'paused' | 'stopped' | 'failed';
 
 /** What the row says. `stopping` is the window's own, from the press of Stop until the host says the forward is closed. */
 export type PortState = ForwardState | 'stopping';
@@ -113,6 +113,8 @@ export type Forward = {
   readonly created: number;
   /** Where the producer says the forward listens (the session's `local_host`), as it wrote it: `localhost` in any case, or an IP address, which is what the SDK lets a forwarder state. Empty when the producer states none, or something else. */
   readonly host: string;
+  /** Why the tunnel is looked for, or why it ended, as its plugin says it: a code of the SDK (`networker.ReasonCode`) and a few words. Absent when it does not say. */
+  readonly why?: { readonly code: string; readonly text: string } | undefined;
 };
 
 /** The facts the window adds to what the host states. */
@@ -157,6 +159,8 @@ export type PortRow = {
   readonly removing?: true | undefined;
   /** The second line of the Resource cell: a fact the window states about this forward (its plugin stopped, a Stop could not end it, it is reachable from other computers). Absent when there is none. */
   readonly reason?: string | undefined;
+  /** What the plugin says of it in its own words: shown as the plugin's (the status's tip), and never where the window speaks. */
+  readonly said?: string | undefined;
   /** Where the producer says the forward listens, as it wrote it; empty when it states none. Never a default. */
   readonly host: string;
   /** What that says: not stated, this computer only, every network interface, or another address. Open and Copy go by it, and the second line says what others may reach. */
@@ -167,12 +171,24 @@ export type PortRow = {
   readonly mapping: string;
 };
 
-export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
+export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', reconnecting: 'Reconnecting', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
 
 /** The second line of a forward whose plugin stopped: two facts the window has (the plugin's stop was announced, and the forward is the plugin's), and no guess about what became of the tunnel. */
 export const PLUGIN_STOPPED = 'Its plugin stopped.';
 /** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
 const NOT_CONNECTED = 'Its connection is not connected.';
+/** What the window says for each code of the SDK (`networker.ReasonCode`). It stands under the name of what is forwarded. A code that is not here says nothing. */
+const CODES: Readonly<Record<string, string>> = {
+  TARGET_DELETED: 'It was deleted.',
+  TARGET_FINISHED: 'It has finished.',
+  TARGET_NOT_RUNNING: 'It is not running.',
+  PORT_REMOVED: 'It has no such port any more.',
+  LOGIN_FAILED: 'The login failed.',
+  LOGIN_PENDING: 'Logging in.',
+  ACCESS_DENIED: 'The login may not forward to it.',
+  UNREACHABLE: 'Its connection cannot be reached.',
+  TUNNEL_LOST: 'The tunnel broke.',
+};
 export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
@@ -222,6 +238,9 @@ export function readForward(raw: unknown): Forward | undefined {
   const target = member(raw, 'connection');
   const type = member(raw, 'connection_type');
   const address = textOf(member(target, 'address'));
+  const state = stateOf(member(raw, 'state'));
+  const reason = member(raw, 'reason');
+  const why = { code: textOf(member(reason, 'code')), text: textOf(member(reason, 'text')) };
   const isStatic = type === 'STATIC' || (type !== 'RESOURCE' && address !== '');
   return {
     id,
@@ -232,9 +251,10 @@ export function readForward(raw: unknown): Forward | undefined {
     local: portOf(member(raw, 'local_port')),
     remote: portOf(member(raw, 'remote_port')),
     protocol: member(raw, 'protocol') === 'UDP' ? 'UDP' : 'TCP',
-    state: stateOf(member(raw, 'state')),
+    state: state === 'running' && member(raw, 'reconnecting') === true ? 'reconnecting' : state,
     created: madeAt(member(raw, 'created_at')),
     host: hostOf(member(raw, 'local_host')),
+    why: why.code === '' && why.text === '' ? undefined : why,
   };
 }
 
@@ -250,6 +270,8 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
   const listens = stated?.listens ?? 'unstated';
   const host = stated === undefined ? '' : bracketed(forward.host);
   const endpoint = forward.local === 0 ? '' : host === '' ? String(forward.local) : `${host}:${String(forward.local)}`;
+  const why = state === 'reconnecting' || state === 'failed' ? forward.why : undefined;
+  const known = why !== undefined && Object.hasOwn(CODES, why.code) ? CODES[why.code] : undefined;
   const remote = forward.remote > 0 ? String(forward.remote) : '—';
   return {
     id: forward.id,
@@ -266,8 +288,9 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
     removing: facts.removing === true ? true : undefined,
-    reason: facts.pluginStopped ? PLUGIN_STOPPED : facts.stopping ? undefined
-      : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
+    reason: facts.pluginStopped ? (known ?? PLUGIN_STOPPED) : facts.stopping ? undefined
+      : (facts.failure ?? known ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
+    said: why === undefined || why.text === '' ? undefined : why.text,
     host: stated === undefined ? '' : forward.host,
     listens,
     endpoint,
@@ -292,6 +315,7 @@ export const sameRow = (a: PortRow, b: PortRow): boolean =>
   a.starting === b.starting &&
   a.removing === b.removing &&
   a.reason === b.reason &&
+  a.said === b.said &&
   a.host === b.host &&
   a.endpoint === b.endpoint &&
   a.mapping === b.mapping;

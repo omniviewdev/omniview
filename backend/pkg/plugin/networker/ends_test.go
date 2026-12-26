@@ -3,6 +3,7 @@ package networker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -21,9 +22,11 @@ import (
 // tunnels is a plugin whose forwards end when a test says so.
 type tunnels struct {
 	Provider
-	mu       sync.Mutex
-	started  []networker.PortForwardSessionOptions
-	states   map[string]networker.SessionState
+	mu      sync.Mutex
+	started []networker.PortForwardSessionOptions
+	states  map[string]networker.SessionState
+	// stands is how the tunnel of an id stands, where the plugin says more than its state.
+	stands   map[string]networker.ForwarderUpdate
 	lists    int
 	listErr  error
 	startErr error
@@ -68,7 +71,7 @@ func (p *tunnels) ListPortForwardSessions(*sdktypes.PluginContext) ([]*networker
 	}
 	var all []*networker.PortForwardSession
 	for id, state := range p.states {
-		all = append(all, &networker.PortForwardSession{ID: id, State: state})
+		all = append(all, &networker.PortForwardSession{ID: id, State: state, Reconnecting: p.stands[id].Reconnecting, Reason: p.stands[id].Reason})
 	}
 	return all, nil
 }
@@ -160,6 +163,36 @@ func TestAForwardThatEndsByItselfIsToldOnce(t *testing.T) {
 		before := plugin.asked()
 		pass()
 		require.Equal(t, before, plugin.asked(), "nothing runs, so nothing is asked")
+	})
+}
+
+func TestAForwardThatLooksForItsTunnelIsToldAndWhyItEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, plugin, _ := watched(t)
+		var heard []string
+		c.told = func(event string, session *networker.PortForwardSession) {
+			if event == PortForwardSessionChanged || event == PortForwardSessionEnded {
+				heard = append(heard, fmt.Sprint(event, " ", session.State, " ", session.Reconnecting, " ", session.Reason.Text, " ", session.LocalPort))
+			}
+		}
+		id := start(t, c)
+		stands := func(update networker.ForwarderUpdate) {
+			plugin.set(func() { plugin.stands = map[string]networker.ForwarderUpdate{id: update} })
+			pass()
+			pass()
+		}
+		pass()
+		stands(networker.ForwarderUpdate{Reconnecting: true})
+		stands(networker.ForwarderUpdate{Reconnecting: true, Reason: networker.Reason{Code: networker.ReasonUnreachable, Text: "Not reachable"}})
+		stands(networker.ForwarderUpdate{})
+		plugin.set(func() { plugin.states[id] = networker.SessionStateFailed })
+		stands(networker.ForwarderUpdate{Reason: networker.Reason{Code: networker.ReasonLoginFailed, Text: "Login failed"}})
+		require.Equal(t, []string{
+			PortForwardSessionChanged + " ACTIVE true  40000",
+			PortForwardSessionChanged + " ACTIVE true Not reachable 40000",
+			PortForwardSessionChanged + " ACTIVE false  40000",
+			PortForwardSessionEnded + " FAILED false Login failed 40000",
+		}, heard, "each once")
 	})
 }
 
