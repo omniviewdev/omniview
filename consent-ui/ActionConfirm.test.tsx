@@ -1439,6 +1439,11 @@ describe('next consent window', () => {
     expect(within(factOf(prompt, 'Shared with')).getByText(name)).toBeInTheDocument();
   });
 
+  it('draws what the host says a yes stands for beside a plugin\'s own question', async () => {
+    const { prompt } = await show({ providerDeclared: true, facts: [{ label: 'Covers', values: [{ text: 'Every read like this', note: 'of orders' }] }] });
+    expect(factOf(prompt, 'Covers')).toHaveTextContent('Every read like thisof orders');
+  });
+
   it('draws a change as what was and what is, with an arrow of the host\'s own', async () => {
     const { prompt } = await show({ stage: 'settings', providerDeclared: false, facts: [{ label: 'Changes', values: [{ text: 'yes', was: 'no', note: 'Skip verify' }] }] });
     expect(factOf(prompt, 'Changes')).toHaveTextContent('nois nowyesSkip verify');

@@ -191,12 +191,17 @@ func tellWindow(ctx context.Context, change hubsignals.SourceChange) {
 	}
 }
 
+// windowFocused says that the window a call came from is the one the person is at. A remote window is none.
+func windowFocused(ctx context.Context) bool {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	return ok && window.IsFocused()
+}
+
 // formPress says whether a call that a window sends as the press of a form of the host's own may be taken as the person's yes: the window that calls is the focused one,
 // and the rails of an unasked change hold. A window that is not looked at, a remote one among them, is asked as any caller is.
 func formPress(stands func(invocation.Principal) bool) func(context.Context, invocation.Principal) bool {
 	return func(ctx context.Context, caller invocation.Principal) bool {
-		window, ok := ctx.Value(application.WindowKey).(application.Window)
-		return ok && window.IsFocused() && stands(caller)
+		return windowFocused(ctx) && stands(caller)
 	}
 }
 

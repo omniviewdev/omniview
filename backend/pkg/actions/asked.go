@@ -25,6 +25,26 @@ import (
 // accessGroup is the declared group of the actions that hand out access (`sdkaction.Descriptor.Group`).
 const accessGroup = "access"
 
+// handsOut reports an action whose yes no form, sheet or dialog of the window stands for: a read, which gives something out, and an action of the access group
+// that declares no parameters or is closed to agents, as a token request. Another of the group, as running a command, is asked once, by its form's button.
+func handsOut(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup && (!hasParameters(descriptor) || closedToAgents(descriptor))
+}
+
+// closedToAgents reports a declaration that says no agent may run the action. One that says nothing is not taken to say it.
+func closedToAgents(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.Presentation != nil && descriptor.Presentation.Agent != nil && !*descriptor.Presentation.Agent
+}
+
+func hasParameters(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.ParamsSchema != nil && len(descriptor.ParamsSchema.Properties) > 0
+}
+
+// mustAskApart reports an action that needs a yes and hands out ([handsOut]).
+func mustAskApart(descriptor *sdkaction.Descriptor) bool {
+	return DescriptorRequiresConfirmation(*descriptor) && handsOut(descriptor)
+}
+
 // Who is asked before an admitted action runs is decided here and nowhere else.
 type asked uint8
 
@@ -61,10 +81,8 @@ func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) 
 	if needsYes && h.unbacked() {
 		return askApart
 	}
-	// A read that needs a yes hands something out, and so does an action of the access group, which gives a credential or widens who holds one: the yes is given
-	// in the host's own window, which script in the window cannot press. No form, sheet or dialog of the window stands for it, so a call that says it was
-	// approved is asked as any other.
-	if needsYes && (descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup) {
+	// What hands something out is asked in the host's own window, which script in the window cannot press: a call that says it was approved is asked as any other.
+	if needsYes && handsOut(descriptor) {
 		return askApart
 	}
 	if descriptor.Effect != sdkaction.EffectRead {
@@ -158,7 +176,7 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 		if _, page := ctx.Value(pageLaneKey{}).(pageLaneMark); page {
 			return true
 		}
-		return descriptor.ParamsSchema != nil && len(descriptor.ParamsSchema.Properties) > 0
+		return hasParameters(descriptor)
 	}
 	digest, err := sdkaction.DescriptorDigest(*descriptor)
 	return err == nil && digest == bound

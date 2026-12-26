@@ -6,6 +6,7 @@ import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } f
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { objectReads } from './objectReads';
 import { runFrontAction, runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { mayGoWithout } from './noConnectionGate';
 import { pageFront, runPageRequest, watchedRun } from './pageApplyGate';
@@ -157,6 +158,10 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     }
 
     const own = { ...request, route: { connection } };
+    // A read of one incarnation is what the host may keep a person's yes for, until a page is left.
+    if ('reference' in own && own.reference?.incarnation !== undefined) {
+      objectReads.asked = true;
+    }
 
     const bound = underLoad(signal, requestSignal);
     try {

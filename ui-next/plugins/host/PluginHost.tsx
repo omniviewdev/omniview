@@ -107,6 +107,7 @@ import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, Cont
 import { canRetry } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
+import { forgetReadsOfPagesLeft } from './pageLeft';
 import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
@@ -795,6 +796,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   };
 
   tabs.subscribe(showPage);
+  forgetReadsOfPagesLeft(tabs);
   connections?.store.subscribe(showPage);
   // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
   connections?.store.onMoves((moves) => {

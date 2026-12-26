@@ -67,6 +67,7 @@ type wailsController interface {
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
+	ForgetReads(invocation.Principal)
 }
 
 // CatalogRoute selects an action catalog. An empty connection selects the
@@ -826,6 +827,16 @@ func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error)
 		return ActionSnapshot{}, err
 	}
 	return s.controller.AttachStreamAction(ctx, id)
+}
+
+// ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+func (s *Service) ForgetPageReads(ctx context.Context) error {
+	_, scope, err := s.admit(ctx)
+	if err != nil {
+		return err
+	}
+	s.controller.ForgetReads(scope.Principal())
+	return nil
 }
 
 // Cancel applies the pipeline's cancellation policy to an owned stream.
