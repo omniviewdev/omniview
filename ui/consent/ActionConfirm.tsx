@@ -4,12 +4,19 @@ import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_EDI
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
 
+const TYPED_LIMIT = 100;
+
 export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const deny = useRef<HTMLElement>(null);
   const ending = request.stage === 'end-operations' ? request : undefined;
+  // A name with a hidden character, or too long to read, cannot be typed as it is: the word is then the host's.
+  const word = request.typedName;
+  const phrase = word === undefined ? undefined : word.length <= TYPED_LIMIT && visibleText(word) === word ? word.trim() : 'delete';
+  const [typed, setTyped] = useState('');
+  const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   // The wait opens where the question was: a second click of the press that answered it must not end the wait.
   const [isArmed, setArmed] = useState(ending === undefined);
@@ -55,11 +62,19 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
           <ConsentDetails request={request} />
         </>}
       </section>
+      {phrase !== undefined && (
+        <label className={styles.typed}>
+          {`Type ${phrase} to confirm`}
+          <input autoComplete="off" spellCheck={false} value={typed} onChange={event => {
+            setTyped(event.target.value);
+          }} />
+        </label>
+      )}
       <footer className={styles.actions}>
         {ending?.stopping !== true && <Button ref={deny} type="button" tabIndex={0} variant="outline" onClick={() => {
           onDecision(false); 
         }}>{ending === undefined ? 'Deny' : ending.unsaved ? KEEP_EDITING : KEEP_RUNNING}</Button>}
-        <Button type="button" tabIndex={0} variant="solid" color="danger" disabled={!isArmed} onClick={() => {
+        <Button type="button" tabIndex={0} variant="solid" color="danger" disabled={!isArmed || !isTyped} onClick={() => {
           onDecision(true); 
         }}>{ending?.label ?? CONSENT_ALLOW}</Button>
       </footer>

@@ -118,6 +118,8 @@ type Question struct {
 	Destructive bool `json:"destructive,omitempty"`
 	// TypedName is what the person types before the verb works; empty where nothing is typed.
 	TypedName string `json:"typedName,omitempty"`
+	// Apart says that the question is asked in a window of the host's and there is nothing here to draw: the caller takes away what it drew itself and sends the yes with [Question.ID] at once.
+	Apart bool `json:"apart,omitempty"`
 	// Dependents is one quiet line of what else it takes with it, where the host knows.
 	Dependents string `json:"dependents,omitempty"`
 	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
@@ -342,14 +344,17 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 		}
 		if *approval == "" {
 			ctx = withApproval(ctx)
-		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok {
+		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok && asked.apart {
+			// What the window was told is asked apart is no yes.
+			ctx = context.WithValue(ctx, apartKey{}, true)
+		} else if ok {
 			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
 			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
 			ctx = context.WithValue(ctx, askedStampKey{}, asked.stamp)
 		}
 		// A spent, expired, unknown or changed question is no yes: the run is judged again and asked again.
 	}
-	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: ""}
+	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: false}
 	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
 	if slot.question != nil {
 		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)

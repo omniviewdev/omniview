@@ -86,7 +86,8 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
-	if hasDialog(admitted) && !h.unbacked() && !h.bursting(admitted) {
+	_, whole := showable(&confirmation)
+	if hasDialog(admitted) && whole && !h.unbacked() && !h.bursting(admitted) {
 		if !approvedFor(admitted, first.ExpectedDescriptor) {
 			counts := make([]*access.DependentCounts, len(evidence))
 			for i := range evidence {

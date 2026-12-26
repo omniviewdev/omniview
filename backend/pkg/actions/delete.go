@@ -351,8 +351,14 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	if err != nil {
 		return result, err
 	}
-	// Where a rail holds, the delete is asked once, apart.
-	if hasDialog(ctx) && (h.unbacked() || h.bursting(ctx)) {
+	// Where a rail holds, the delete is asked once, apart. A window that draws its own dialog ahead of the question is told so first, so that the two do not stand together; the yes it sends back has the
+	// host's window ask, whether or not the rail still holds: nobody saw anything yet.
+	sent, _ := ctx.Value(apartKey{}).(bool)
+	if slot, asking := ctx.Value(questionSlotKey{}).(*questionSlot); sent || asking && (h.unbacked() || h.bursting(ctx)) {
+		if !sent {
+			slot.question, slot.apart = &Question{Apart: true}, true
+			return result, errAsked
+		}
 		ctx = context.WithValue(ctx, approvedKey{}, false)
 	} else if hasDialog(ctx) {
 		// The yes of a delete is to its question, and to what that showed: a form's button is none, and what has changed since is asked again.
@@ -377,14 +383,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 			}
 			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
 			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-				slot.question.Warning = heldByFinalizers(plan.Evidence)
-			}
-			// Typing is for deletes: many at once types the count, a container its name.
-			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok && (len(requests) > manyTargets || plan.DeletesContents) {
-				slot.question.TypedName = strconv.Itoa(len(requests))
-				if len(requests) == 1 {
-					slot.question.TypedName = confirmation.Subject.Name
-				}
+				slot.question.Warning = keptBy(plan.Evidence)
 			}
 			return result, err
 		}
@@ -847,6 +846,13 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(encoded), plan.Revision, sdkaction.EffectDestructive, text, incarnation)
 	confirmation.Stage = "resource-delete"
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, len(requests))
+	// Typing is for deletes: many at once types the count, a container its name. The window's dialog and the host's ask for the same word.
+	if len(requests) > manyTargets || plan.DeletesContents {
+		confirmation.TypedName = strconv.Itoa(len(requests))
+		if len(requests) == 1 {
+			confirmation.TypedName = confirmation.Subject.Name
+		}
+	}
 	if changed == "" {
 		titleDelete(&confirmation, len(requests))
 	}
@@ -895,7 +901,25 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 	if sent {
 		markDispatched(recording)
 	}
-	return deleteChildOutcome(request, reference, requestID, sent, err)
+	outcome, snapshot := deleteChildOutcome(request, reference, requestID, sent, err)
+	if reason := refusalReason(err); sent && reason != "" {
+		// A denial is worded by the host alone, so the plugin's sentence stands there only as its own.
+		if code := resourcev2.ErrorCode(err); code == actionForbiddenCode || code == "UNAUTHORIZED" {
+			reason = h.speaker(caller.Target().Provider) + " says: " + reason
+		}
+		outcome.Error.Detail = reason
+	}
+	return outcome, snapshot
+}
+
+// speaker is what a plugin is called where its words are quoted: its name, else its id.
+func (h *Hub) speaker(pluginID string) string {
+	if h.pluginNames != nil {
+		if name, shown := apperror.PublicText(h.pluginNames(pluginID), subjectLabelRunes); shown {
+			return name
+		}
+	}
+	return pluginID
 }
 
 type nativeDeleteGate struct {
@@ -996,9 +1020,6 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		}
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
-		if reason := refusalReason(err); sent && reason != "" {
-			outcome.Error.Detail = reason
-		}
 	}
 	return outcome, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,

@@ -282,24 +282,26 @@ type Confirmation struct {
 	// ShowConnectionID says that the name of the connection does not say which one it is: the window draws its id beside it.
 	ShowConnectionID bool `json:"showConnectionID,omitempty"`
 	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
-	ArgumentsJSON    string            `json:"argumentsJSON"`
-	RequestedAt      time.Time         `json:"requestedAt"`
-	Kind             string            `json:"kind"`
-	CredentialID     string            `json:"credentialID"`
-	SessionID        string            `json:"sessionID"`
-	InvocationID     string            `json:"invocationID"`
-	Target           invocation.Target `json:"target"`
-	PolicyRevision   uint64            `json:"policyRevision"`
-	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch, resource-delete or end-operations
-	Title            string            `json:"title"`
-	Message          string            `json:"message"`
-	Label            string            `json:"label"`
-	Effect           string            `json:"effect"`
-	ProviderDeclared bool              `json:"providerDeclared"`
-	DescriptorDigest string            `json:"descriptorDigest"`
-	Generation       string            `json:"generation"`
-	Incarnation      string            `json:"incarnation"`
+	ArgumentsJSON   string            `json:"argumentsJSON"`
+	RequestedAt     time.Time         `json:"requestedAt"`
+	Kind            string            `json:"kind"`
+	CredentialID    string            `json:"credentialID"`
+	SessionID       string            `json:"sessionID"`
+	InvocationID    string            `json:"invocationID"`
+	Target          invocation.Target `json:"target"`
+	PolicyRevision  uint64            `json:"policyRevision"`
+	CatalogRevision uint64            `json:"catalogRevision"`
+	Stage           string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch, resource-delete or end-operations
+	Title           string            `json:"title"`
+	Message         string            `json:"message"`
+	Label           string            `json:"label"`
+	// TypedName is what a person types before the yes works, of a deletion that takes much with it; empty where nothing is typed. The host sets it.
+	TypedName        string `json:"typedName,omitempty"`
+	Effect           string `json:"effect"`
+	ProviderDeclared bool   `json:"providerDeclared"`
+	DescriptorDigest string `json:"descriptorDigest"`
+	Generation       string `json:"generation"`
+	Incarnation      string `json:"incarnation"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
 	GrantID string   `json:"grantID,omitempty"`
