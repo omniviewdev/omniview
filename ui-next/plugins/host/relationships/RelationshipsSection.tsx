@@ -204,6 +204,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
           )) : (
             <RelationshipGraph
               data={graph}
+              live={live}
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {

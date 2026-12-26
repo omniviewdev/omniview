@@ -12,6 +12,8 @@ import type { Refreshes } from './refreshes';
 
 /** The step the section reads each way around the object. */
 const STEPS = 1;
+/** What the graph says of the state of a resource: its word and what the word means. They come with the read that the section makes anyway, and a resource that holds none has none. */
+const STATE_FACTS = ['status', 'statusRole'];
 
 /** The binding of a neighbourhood: the one read that the section binds. */
 export type NeighbourhoodBinding = Extract<GraphBinding, { readonly read: 'neighbourhood' }>;
@@ -103,7 +105,7 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
         resolving.then(({ target }): NeighbourhoodBinding => ({
           source: 'graph',
           read: 'neighbourhood',
-          request: { target: { pluginID: plugin, route: { connection }, reference: { ...reference, address: { ...reference.address, authority: target.authority } } }, up: STEPS, down: STEPS, links: weak ? 'all' : 'strong' },
+          request: { target: { pluginID: plugin, route: { connection }, reference: { ...reference, address: { ...reference.address, authority: target.authority } } }, up: STEPS, down: STEPS, attributes: STATE_FACTS, links: weak ? 'all' : 'strong' },
         })),
         () => undefined,
       );

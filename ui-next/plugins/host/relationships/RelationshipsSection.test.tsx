@@ -331,6 +331,48 @@ describe('the one-step relationship graph', () => {
     }
   });
 
+  describe('the state of the resources', () => {
+    const stated = (id: string, status?: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(status === undefined ? {} : { attributes: { status, ...(statusRole === undefined ? {} : { statusRole }) } }) });
+    const around = (...held: Array<ReturnType<typeof stated>>) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses')));
+    const cards = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')];
+    const named = (name: RegExp) => within(graph()).getByRole('img', { name });
+
+    it('is said by a card that the read has it of, and by no other', async () => {
+      const { user } = await open(around(stated('bad', 'CrashLoopBackOff', 'error'), stated('odd', 'Pondering', 'no such role'), stated('mute')));
+      await user.click(showGraph());
+      expect(named(/^bad\b/)).toHaveAccessibleName(/CrashLoopBackOff/);
+      expect(named(/^odd\b/)).toHaveAccessibleName(/Pondering/);
+      expect(named(/^mute\b/)).toHaveAccessibleName('mute, Gadget, Exists');
+    });
+
+    it('is the worst of its members on a stack, with how many, and changes without moving a card or opening the stack', async () => {
+      const five = (word: string, role: string) => around(...['a', 'b', 'c', 'd'].map((id) => stated(id, 'Running', 'healthy')), stated('e', word, role));
+      const { user, binding } = await open(five('Running', 'healthy'));
+      await user.click(showGraph());
+      const places = () => cards().map(({ dataset, style }) => [dataset.ovId, style.cssText]);
+      const before = places();
+      expect(before).toHaveLength(2);
+      expect(graph()).not.toHaveTextContent(/1 of 5/);
+
+      act(() => {
+        binding.say(five('CrashLoopBackOff', 'error'));
+      });
+      expect(graph()).toHaveTextContent(/1 of 5/);
+      expect(places()).toEqual(before);
+    });
+
+    it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
+      const gone = { ...stated('gone', 'Running', 'healthy'), state: 'removed' as const };
+      const { user, binding } = await open(around(stated('bad', 'CrashLoopBackOff', 'error'), gone));
+      await user.click(showGraph());
+      expect(named(/^gone\b/)).not.toHaveAccessibleName(/Running/);
+      act(() => {
+        binding.sayState(stateOf({ freshness: 'stale' }));
+      });
+      expect(named(/^bad\b/)).not.toHaveAccessibleName(/CrashLoopBackOff/);
+    });
+  });
+
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
