@@ -71,14 +71,15 @@ describe('the events on a chart', () => {
     const many = Array.from({ length: EVENT_LIMITS.shown + 1 }, (_, index) => ({ id: String(index), label: `No ${String(index)}`, startMs: start + index * MINUTE }));
     const { items, cut } = eventsOf(readEvents([...many].reverse()), chart);
     expect(items.map(({ id }) => id)).toEqual(many.slice(1).map(({ id }) => id));
-    expect(cut).toBe(true);
-    expect(eventsOf(readEvents(many.slice(1)), chart).cut).toBe(false);
+    expect(cut).toBe('Earlier events not shown');
+    expect(eventsOf(readEvents(many.slice(1)), chart).cut).toBeUndefined();
     // One that is outside the window is not said to be left out.
-    expect(eventsOf(readEvents([...many.slice(1), { ...release, startMs: start - 1 }]), chart).cut).toBe(false);
+    expect(eventsOf(readEvents([...many.slice(1), { ...release, startMs: start - 1 }]), chart).cut).toBeUndefined();
   });
 
   it('reads so many and says when there are more', () => {
     const far = Array.from({ length: EVENT_LIMITS.read + 1 }, (_, index) => ({ id: String(index), label: 'Early', startMs: start - HOUR }));
-    expect(eventsOf(readEvents(far), chart)).toMatchObject({ items: [], cut: true });
+    // Which ones it did not read is not known, so not that they are earlier.
+    expect(eventsOf(readEvents(far), chart)).toEqual({ items: [], cut: 'Some events not shown' });
   });
 });

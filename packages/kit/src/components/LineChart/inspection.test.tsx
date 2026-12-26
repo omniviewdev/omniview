@@ -22,6 +22,7 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
   expect(screen.queryByText('Previous')).toBeNull();
   const bands = () => [...document.querySelectorAll('[data-ov-part="annotations"] rect')].map(rect => [rect.getAttribute('x'), rect.getAttribute('width')]);
   expect(bands()).toEqual([['0', '200'], ['800', '200']]);
+  fireEvent.click(screen.getByRole('button', { name: '2 more' }));
   const button = screen.getByRole('button', { name: 'Incident' });
   fireEvent.click(button);
   expect(onSelect).toHaveBeenCalledWith('b');
@@ -68,11 +69,21 @@ it('keeps the labels of many events to the latest three and the chosen one, with
   const more = screen.getByRole('button', { name: '2 more', expanded: false });
   fireEvent.click(more);
   expect(names()).toEqual(['Event 5', 'Event 4', 'Event 3', 'Event 2', 'Event 1', 'Event 0', 'Show fewer']);
-  expect(more).toHaveAttribute('aria-expanded', 'true');
+  expect(more.getAttribute('aria-expanded')).toBe('true');
   expect(onSelect).not.toHaveBeenCalled();
   // New data leaves the set open.
   view.rerender(draw(5));
   expect(names()).toHaveLength(6);
+
+  // The label that was pressed last stays when it is let go, and with it the focus.
+  view.rerender(draw(6, '0'));
+  fireEvent.click(more);
+  const old = screen.getByRole('button', { name: 'Event 0' });
+  old.focus();
+  fireEvent.click(old);
+  view.rerender(draw(6));
+  expect(names()).toEqual(['Event 5', 'Event 4', 'Event 3', 'Event 0', '2 more']);
+  expect(document.activeElement).toBe(old);
 });
 
 const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];

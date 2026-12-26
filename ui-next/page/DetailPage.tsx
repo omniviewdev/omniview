@@ -37,6 +37,7 @@ import {
 import { createContext, Suspense, use, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { CoveredChecks } from './coveredChecks';
+import { eventsOf, readEvents, type PageEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
@@ -134,11 +135,23 @@ function LinkedBars(props: BarChartProps) {
   return <BarChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
 }
 
-/** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
-function LinkedCharts({ children }: { readonly children: ReactNode }) {
+/** The events of an Overview and the one a person chose, which every chart then draws alone. */
+type SharedEvents = { readonly given: PageEvents; readonly selectedId: string | null; readonly onSelect: (id: string | null) => void };
+const EventsContext = createContext<SharedEvents>({ given: { events: [], more: false }, selectedId: null, onSelect: () => undefined });
+
+/** Holds the inspected time and the events beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
+function LinkedCharts({ events, children }: { readonly events: unknown; readonly children: ReactNode }) {
   const [timeMs, onChange] = useState<number | null>(null);
-  const value = useMemo(() => ({ timeMs, onChange }), [timeMs]);
-  return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
+  const time = useMemo(() => ({ timeMs, onChange }), [timeMs]);
+  const given = useMemo(() => readEvents(events), [events]);
+  const [selectedId, onSelect] = useState<string | null>(null);
+  // An event that is gone is let go, so that it is not chosen when it is there again.
+  if (selectedId !== null && !given.events.some(({ id }) => id === selectedId)) {
+    onSelect(null);
+  }
+
+  const shared = useMemo(() => ({ given, selectedId, onSelect }), [given, selectedId]);
+  return <InspectedTimeContext value={time}><EventsContext value={shared}>{children}</EventsContext></InspectedTimeContext>;
 }
 
 /** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. */
@@ -149,8 +162,12 @@ const GapContext = createContext<Gap | undefined>(undefined);
 function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
   const gap = use(GapContext);
-  const { range, format, max, thresholds, height } = section;
-  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
+  const { series, range, format, max, thresholds, height } = section;
+  const bucketMs = section.kind === 'buckets' ? section.bucketMs : undefined;
+  const { given, selectedId, onSelect } = use(EventsContext);
+  const { items, cut: cutEvents } = useMemo(() => eventsOf(given, { series, range, bucketMs }), [given, series, range, bucketMs]);
+  const annotations = useMemo(() => (items.length === 0 ? undefined : { items, selectedId, onSelect }), [items, selectedId, onSelect]);
+  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height, annotations };
   const refused = cut?.spent === true
     ? 'Not drawn: the charts above it hold as many readings as a page draws.'
     : cut?.unstackable === undefined ? undefined : `Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`;
@@ -166,6 +183,7 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
     <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
       {section.kind === 'buckets' ? <LinkedBars {...shared} series={section.series} bucketMs={section.bucketMs} /> : <LinkedChart {...shared} series={section.series} min={section.min} />}
       <More cut={cut} />
+      {cutEvents === undefined ? null : <div className={styles.more}><Text tone="muted" variant="caption">{cutEvents}</Text></div>}
     </SectionCard>
   );
   // The card as it is drawn stands while the host's way in is loaded.
@@ -412,7 +430,7 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab} events={own(body.content, 'events')}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
   }
 
   return null;

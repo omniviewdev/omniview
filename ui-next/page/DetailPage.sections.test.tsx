@@ -1116,7 +1116,7 @@ describe('the charts of an Overview (kit wave B)', () => {
     it('names them in the table too, and says when some are left out', () => {
       const many = Array.from({ length: 13 }, (_, index) => ({ ...release, id: String(index), label: `Release ${String(index)}` }));
       render(withEvents([trend], many));
-      expect(section('trend')).toHaveTextContent('Some events not shown');
+      expect(section('trend')).toHaveTextContent('Earlier events not shown');
       fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
       expect(section('trend')).toHaveTextContent(/\d\d:\d\d Release 12/);
       expect(section('trend')).not.toHaveTextContent('Release 0');

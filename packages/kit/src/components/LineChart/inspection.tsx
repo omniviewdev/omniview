@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Notice } from '../Notice';
 import { RovingGroup } from '../RovingGroup';
 import styles from './LineChart.module.css';
@@ -20,12 +20,51 @@ export type ChartAnnotation = {
 };
 
 export type ChartAnnotations = {
-  /** At most 32, with unique IDs. Two events may share an instant. */
+  /** At most 32, with unique IDs. Two events may share an instant. Of more than four, the latest three labels stand under the plot, and a button shows the others. */
   readonly items: readonly ChartAnnotation[];
   /** Isolate one visible annotation. null shows the whole set. */
   readonly selectedId: string | null;
   readonly onSelect: (id: string | null) => void;
 };
+
+/** How many labels stand while the others are folded. One fold saves no room, so it takes two. */
+const STANDING = 3;
+
+type EventLabelsProps = { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly chosen: ChartAnnotation | undefined; readonly onSelect: ChartAnnotations['onSelect'] };
+
+function EventLabels({ label, events, chosen, onSelect }: EventLabelsProps) {
+  const [open, setOpen] = useState(false);
+  // The label pressed last: it has the focus, so it stays when it is let go.
+  const [pressed, setPressed] = useState<string>();
+  const folds = events.length > STANDING + 1;
+  const standing = new Set(folds && !open ? [...events].sort((a, b) => a.startMs - b.startMs).slice(-STANDING) : events);
+  for (const event of events) {
+    if (event === chosen || event.id === pressed) {
+      standing.add(event);
+    }
+  }
+
+  return (
+    <RovingGroup label={`${label} annotations`} wrap gap={4}>
+      {events.filter(event => standing.has(event)).map(event => (
+        <button key={event.id} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={event.tone} data-ov-band={event.endMs === undefined ? undefined : true}
+          data-ov-hidden={chosen && chosen !== event ? true : undefined} aria-pressed={chosen === event} onClick={() => {
+            setPressed(event.id);
+            onSelect(chosen === event ? null : event.id);
+          }}>
+          {event.label}
+        </button>
+      ))}
+      {folds && (
+        <button key="more" className={`${styles.annotation} ${styles.more}`} type="button" aria-expanded={open} onClick={() => {
+          setOpen(!open);
+        }}>
+          {open ? 'Show fewer' : `${String(events.length - standing.size)} more`}
+        </button>
+      )}
+    </RovingGroup>
+  );
+}
 
 export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot) {
   if (items.length > 32) {
@@ -85,18 +124,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
         })}
       </svg>
     ),
-    key: (
-      <RovingGroup label={`${label} annotations`} wrap gap={4}>
-        {visible.map(item => (
-          <button key={item.id} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={item.tone} data-ov-band={item.endMs === undefined ? undefined : true}
-            data-ov-hidden={chosen && chosen !== item ? true : undefined} aria-pressed={chosen === item} onClick={() => {
-              onSelect(chosen === item ? null : item.id);
-            }}>
-            {item.label}
-          </button>
-        ))}
-      </RovingGroup>
-    ),
+    key: <EventLabels label={label} events={visible} chosen={chosen} onSelect={onSelect} />,
   };
 }
 
