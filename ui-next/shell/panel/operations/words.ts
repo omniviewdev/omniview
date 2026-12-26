@@ -1,5 +1,5 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
-import type { OperationState } from './types';
+import type { Operation, OperationState } from './types';
 
 // The words and glyphs of the Operations table (ch16 S122; the mock's `stateWords` and `STATE_FACE`, shell-panel.js:2258-2266). One glyph carries one meaning (X2): work under way is the loader, work that waits is the clock, a
 // finished outcome is a check, a cross or a warning, and a task that was cancelled or paused is the neutral minus. The word is the platform's own and keeps its spelling; the role chooses the glyph.
@@ -28,6 +28,10 @@ export const BATCH_WORDS = [
 
 /** S84: a request to stop is "Stopping…" until the producer acknowledges it, and never claims a rollback. A change is in motion, so the loader, whatever state the work was in. */
 export const CANCELING = 'Stopping…';
+/** While a window of the host's asks whether to stop it: nothing stops yet. */
+export const ASKING_STOP = 'Waiting for your answer';
+/** Why Stop cannot be pressed now, if it cannot. */
+export const stopHeld = (cancel: Operation['cancel']): string | undefined => (cancel === 'asking' ? ASKING_STOP : cancel === 'requested' ? CANCELING : undefined);
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };

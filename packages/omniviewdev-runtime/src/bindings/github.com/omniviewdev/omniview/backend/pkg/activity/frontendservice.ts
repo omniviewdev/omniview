@@ -24,18 +24,27 @@ import * as activity$0 from "../../../../plugin-sdk/pkg/activity/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AskStop answers the question that comes before a stop, to a window that may stop the run. It stops nothing, in no build.
+ */
+export function AskStop(id: string): $CancellablePromise<$models.StopQuestion> {
+    return $Call.ByID(1627124106, id).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
  * Attach arms publication under the same lock used to capture the snapshot.
  * Clients install their subscription listener before calling this barrier.
  */
 export function Attach(id: string): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(358383748, id).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
 export function BeginTask(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1961134659, sessionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -45,7 +54,7 @@ export function ClearHistory(): $CancellablePromise<void> {
 
 export function FinishTask(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1012446047, sessionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -59,7 +68,7 @@ export function Heartbeat(id: string): $CancellablePromise<void> {
 
 export function PublishMessage(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(3135180127, sessionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -68,31 +77,35 @@ export function PublishMessage(sessionID: string, encoded: string): $Cancellable
  */
 export function ReadRun(id: string): $CancellablePromise<$models.RunDetail> {
     return $Call.ByID(1248744618, id).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function ReportTask(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1126709754, sessionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
+/**
+ * RequestCancellation stops a run for the window that started it, and a task that its producer reports itself for any window. It is the one way that the runtime
+ * of a plugin reaches.
+ */
 export function RequestCancellation(id: string): $CancellablePromise<$models.Record> {
     return $Call.ByID(4073304529, id).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
 export function ResolveAlert(sessionID: string, request: activity$0.ResolveAlertRequest): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1605577447, sessionID, request).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
 export function SetPresentation(request: activity$0.SetPresentationRequest): $CancellablePromise<$models.Record> {
     return $Call.ByID(1234328115, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -102,19 +115,29 @@ export function SetPresentation(request: activity$0.SetPresentationRequest): $Ca
  */
 export function ShowQuestion(id: string): $CancellablePromise<$models.QuestionShown> {
     return $Call.ByID(3905410464, id).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(2308285389).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
+    });
+}
+
+/**
+ * StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
+ * question that the host holds it stops nothing.
+ */
+export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
+    return $Call.ByID(459196426, id, question).then(($result: any) => {
+        return $$createType6($result);
     });
 }
 
 export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
@@ -123,7 +146,7 @@ export function Subscribe(): $CancellablePromise<$models.Subscription> {
  */
 export function TakeNotices(ids: string[], question: boolean, visible: boolean, focused: boolean): $CancellablePromise<$models.NoticeTurns> {
     return $Call.ByID(2380225135, ids, question, visible, focused).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -136,15 +159,17 @@ export function Unsubscribe(id: string): $CancellablePromise<void> {
 
 export function UpsertAlert(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(4250716464, sessionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
 // Private type creation functions
-const $$createType0 = $models.Snapshot.createFrom;
-const $$createType1 = activity$0.Record.createFrom;
-const $$createType2 = $models.RunDetail.createFrom;
-const $$createType3 = $models.Record.createFrom;
-const $$createType4 = $models.QuestionShown.createFrom;
-const $$createType5 = $models.Subscription.createFrom;
-const $$createType6 = $models.NoticeTurns.createFrom;
+const $$createType0 = $models.StopQuestion.createFrom;
+const $$createType1 = $models.Snapshot.createFrom;
+const $$createType2 = activity$0.Record.createFrom;
+const $$createType3 = $models.RunDetail.createFrom;
+const $$createType4 = $models.Record.createFrom;
+const $$createType5 = $models.QuestionShown.createFrom;
+const $$createType6 = $models.StopAnswer.createFrom;
+const $$createType7 = $models.Subscription.createFrom;
+const $$createType8 = $models.NoticeTurns.createFrom;

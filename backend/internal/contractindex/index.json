@@ -2478,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 38,
+      "revision": 39,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:d30b1b16e88d62a2173e0d27a1e9d4f823d96df362455fca7c3a0670333979b5",
+      "digest": "sha256:51071d2948911cc5a8347f277d352807690c3f2641bd603cddb130f8fa7d2972",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3224,15 +3224,15 @@
         },
         {
           "key": "export:ExternalLink",
-          "since": 38
+          "since": 39
         },
         {
           "key": "export:ExternalLinkProps",
-          "since": 38
+          "since": 39
         },
         {
           "key": "export:ExternalOpening",
-          "since": 38
+          "since": 39
         },
         {
           "key": "export:FIELD_TYPES",

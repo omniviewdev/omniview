@@ -29,8 +29,9 @@ const native = vi.hoisted(() => ({
   clearHistory: vi.fn(),
   startResourceAction: vi.fn(),
   requestCancellation: vi.fn(),
+  stopRun: vi.fn(),
 }));
-vi.mock('./client', () => ({ activityClient: native }));
+vi.mock('./client', () => ({ activityClient: native, stopRun: native.stopRun }));
 // The page's events socket: a listener is told each time one opens, as the runtime's signal tells it.
 const reconnects = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
 vi.mock('../eventsReconnect', () => ({
@@ -180,7 +181,7 @@ beforeEach(() => {
     publish(item);
     return item;
   });
-  native.requestCancellation.mockImplementation(async (id) => {
+  native.stopRun.mockImplementation(async (id) => {
     const current = records.find((item) => item.id === id)!;
     const item = {
       ...current,
@@ -643,9 +644,21 @@ describe('shared activity presentation', () => {
     const card = await screen.findByRole('article');
     expect(within(card).queryByText('Open resource')).toBeNull();
     fireEvent.click(within(card).getByText('Cancel'));
-    await waitFor(() => expect(native.requestCancellation).toHaveBeenCalledWith(item.id));
+    await waitFor(() => expect(native.stopRun).toHaveBeenCalledWith(item.id));
+    expect(native.requestCancellation).not.toHaveBeenCalled();
     expect(within(card).getByRole('img', { name: 'running' })).toBeTruthy();
     expect(within(card).queryByRole('img', { name: 'cancelled' })).toBeNull();
+  });
+
+  it('gives what a plugin wrote about another run no more than the plugin has', async () => {
+    const item = record('Running', true);
+    item.presentation.actions = [{ id: 'stop', kind: 'cancel-task', label: 'Stop the other', taskId: 'other-run' }];
+    records = [item];
+    native.requestCancellation.mockRejectedValue(new Error('cancellation unavailable'));
+    mount();
+    fireEvent.click(within(await screen.findByRole('article')).getByText('Stop the other'));
+    await waitFor(() => expect(native.requestCancellation).toHaveBeenCalledWith('other-run'));
+    expect(native.stopRun).not.toHaveBeenCalled();
   });
 
   it('continues adopted work after its resource view unmounts', async () => {

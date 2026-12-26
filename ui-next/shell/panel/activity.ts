@@ -93,6 +93,9 @@ export type QuestionShown = { readonly shown: boolean; readonly another: boolean
 /** `mine`: this window tells of them. `later`: another one may first, and this one asks again. */
 export type NoticeTurns = { readonly mine: readonly string[]; readonly later: readonly string[] };
 
+/** What the host asks before a task is stopped. */
+export type StopAsked = { readonly id: string; readonly apart?: boolean };
+
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {
   readonly getSnapshot: () => readonly ActivityRecordLike[];
@@ -103,8 +106,10 @@ export type ActivityFeed = {
   readonly getError: () => string | undefined;
   /** Told when the records or the error change, once for each push. */
   readonly subscribe: (listener: () => void) => () => void;
-  /** Asks the host to stop a task (`RequestCancellation`): resolves with the host's answer, rejects with its error. */
-  readonly cancel: (id: string) => Promise<unknown>;
+  /** The host's question before a task is stopped. `apart`: a window of the host's asks it. `undefined`: it asks nothing. */
+  readonly askStop: (id: string) => Promise<StopAsked | undefined>;
+  /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the host's answer, rejects with its error. */
+  readonly cancel: (id: string, question?: string) => Promise<unknown>;
   /** Marks a record read (`SetPresentation { read: true }`): the host keeps it, so every window and the next run agree. */
   readonly markRead: (id: string) => Promise<unknown>;
   /** Keeps that a person has dealt with a record (`SetPresentation { toastDismissed: true }`): no window asks for a look at it again. */
@@ -180,7 +185,7 @@ export type ActivityFeedControl = {
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
-export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'showQuestion' | 'takeNotices'>>): ActivityFeedControl {
+export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'askStop' | 'showQuestion' | 'takeNotices'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
   const listeners = new Set<() => void>();
@@ -194,7 +199,8 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
           listeners.delete(listener);
         };
       },
-      cancel: async (id) => calls.cancel(id),
+      askStop: async (id) => calls.askStop?.(id),
+      cancel: async (id, question) => (question === undefined ? calls.cancel(id) : calls.cancel(id, question)),
       markRead: async (id) => calls.markRead(id),
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
