@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, Button, Checkbox, ConfirmDialog, Field, isIconName, KeyValue, Notice, PageHeader, SectionCard, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, isLocal, nameOf, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
+import { useEffect, useRef, useState } from 'react';
+import { addressOf, addressProblem, fieldsOf, atTheAddress, givesOf, hostOf, nameOf, plainSwitch, problemOf, productName, settingOf, slotOf, startsAnAddress, typeOf, whenOf, type Source, wholeOf } from '../model';
 import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { GivesStrip } from '../parts/GivesStrip';
@@ -84,9 +84,9 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
   const refusal = refusedFields(form, edit?.tried?.result ?? precheck);
   const unmet = refusedFields(form, precheck);
   const wrong = unfit ?? unmet.values().next().value;
-  // As in the form of a new source: the switch for a plain address of this computer is offered at it, and nothing is red while the address is typed.
-  const offer = edited !== undefined && isLocal(addressOf(form, edited)) ? fieldsOf(form, type).find((field) => field.type === 'boolean' && unmet.has(field.name)) : undefined;
-  const said = offer === undefined && (edit?.left === true || edit?.tried !== undefined);
+  // As in the form of a new source: the switch for a plain address of this computer stands at it, and nothing is red while the address is typed.
+  const offered = edit === undefined || edited === undefined ? undefined : plainSwitch(addressOf(form, edited), fieldsOf(form, type), unmet, edit.values);
+  const said = (edit?.left === true || edit?.tried !== undefined) && (offered === undefined || edit.values.get(offered.name) === 'true');
 
   const test = () => {
     const now = edit === undefined ? datasource : changed(source, edit);
@@ -210,26 +210,17 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
                     store.edit(source.key, { ...edit, name: value, tried: undefined });
                   }} />
                 </Field>
-                {fieldsOf(form, type).map((field) => {
+                {atTheAddress(fieldsOf(form, type), offered).map((field) => {
                   const value = edit.values.get(field.name) ?? '';
-                  const set = (name: string, next: string) => {
-                    store.edit(source.key, { ...edit, values: new Map(edit.values).set(name, next), tried: undefined });
-                  };
-
                   return (
-                    <Fragment key={field.name}>
-                      <TypeField field={field} value={value} error={said ? (field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name) : undefined} onBlur={field.type !== 'url' ? undefined : () => {
-                        const now = store.getSnapshot().edits.get(source.key);
-                        if (now !== undefined) {
-                          store.edit(source.key, { ...now, left: true });
-                        }
-                      }} onChange={(next) => {
-                        set(field.name, next);
-                      }} />
-                      {field.type !== 'url' || offer === undefined ? null : <div><Button size="compact" onClick={() => {
-                        set(offer.name, 'true');
-                      }}>{nameOf(offer.display)}</Button></div>}
-                    </Fragment>
+                    <TypeField key={field.name} field={field} value={value} error={said ? (field.type !== 'url' || startsAnAddress(value) ? undefined : addressProblem(value)) ?? refusal.get(field.name) : undefined} onBlur={field.type !== 'url' ? undefined : () => {
+                      const now = store.getSnapshot().edits.get(source.key);
+                      if (now !== undefined) {
+                        store.edit(source.key, { ...now, left: true });
+                      }
+                    }} onChange={(next) => {
+                      store.edit(source.key, { ...edit, values: new Map(edit.values).set(field.name, next), tried: undefined });
+                    }} />
                   );
                 })}
                 {slot === '' || type?.signInRequired === true ? null : (

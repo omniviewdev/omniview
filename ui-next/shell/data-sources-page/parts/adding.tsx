@@ -1,5 +1,5 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, isLocal, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, wholeOf } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
 import type { Page } from '../page';
 import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
@@ -100,10 +100,15 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
   const refusal = product === undefined ? undefined : refusedFields(product.form, draft.tried?.result ?? precheck);
   const unmet = product === undefined ? undefined : refusedFields(product.form, precheck);
   const plain = unmet?.values().next().value;
-  // A plain address of this computer or a private network is let through by its switch, offered at the address: nothing is wrong to be said of it in red.
-  const offer = isLocal(address) ? fields.find((field) => field.type === 'boolean' && unmet?.has(field.name) === true) : undefined;
+  // A plain address of this computer or a private network is let through by its switch, which then stands at the address: off, it is the offer, and nothing is red.
+  const offered = plainSwitch(address, fields, unmet, draft.values);
   // Nothing is said red of an address that is still being typed.
-  const said = offer === undefined && (draft.left === true || draft.tried !== undefined);
+  const said = (draft.left === true || draft.tried !== undefined) && (offered === undefined || draft.values.get(offered.name) === 'true');
+  const setting = (field: ProductField) => (
+    <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={said ? refusal?.get(field.name) : undefined} onChange={(value) => {
+      store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
+    }} />
+  );
   const signInNeeded = product?.type?.signInRequired === true && product.type.triesSignIn && (draft.signIn === '' || draft.signIn === 'none')
     ? 'Choose a sign-in.'
     : typed?.fields.some((field) => field.required && (draft.material.get(field.name) ?? '') === '') === true ? 'Fill the sign-in.' : undefined;
@@ -245,19 +250,13 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
                 }} />
               );
             })}
-            {offer === undefined ? null : <div><Button size="compact" onClick={() => {
-              store.write((now) => ({ values: new Map(now.values).set(offer.name, 'true'), tried: undefined }));
-            }}>{nameOf(offer.display)}</Button></div>}
+            {offered === undefined ? null : setting(offered)}
             <Field label="Name" required>
               <TextInput label="Name" value={draft.name} onValueChange={(value) => {
                 store.write(() => ({ name: value, tried: undefined }));
               }} />
             </Field>
-            {fields.filter((field) => field.type !== 'url').map((field) => (
-              <TypeField key={field.name} field={field} value={draft.values.get(field.name) ?? ''} error={said ? refusal?.get(field.name) : undefined} onChange={(value) => {
-                store.write((now) => ({ values: new Map(now.values).set(field.name, value), tried: undefined }));
-              }} />
-            ))}
+            {fields.filter((field) => field.type !== 'url' && field !== offered).map(setting)}
           </Stack>
           {slotOf(product.form, product.type) === '' || product.type?.triesSignIn !== true ? null : (
             <Stack gap={12}>

@@ -92,6 +92,16 @@ export function isLocal(address: string): boolean {
   return URL.canParse(address) && LOCAL_HOST.test(new URL(address).hostname);
 }
 
+/** The fields with `offered` right after the address. */
+export const atTheAddress = (fields: readonly ProductField[], offered: ProductField | undefined): readonly ProductField[] => (offered === undefined
+  ? fields
+  : fields.flatMap((field) => (field === offered ? [] : field.type === 'url' ? [field, offered] : [field])));
+
+/** The switch that lets the plain HTTP `address` of this computer or a private network through: the one that the plugin `refused` it for, or that is on. */
+export function plainSwitch(address: string, fields: readonly ProductField[], refused: ReadonlyMap<string, string> | undefined, values: ReadonlyMap<string, string>): ProductField | undefined {
+  return address.startsWith('http:') && isLocal(address) ? fields.find((field) => field.type === 'boolean' && (refused?.has(field.name) === true || values.get(field.name) === 'true')) : undefined;
+}
+
 export const holdsUser = (value: string): boolean => USER_IN_ADDRESS.test(value);
 
 /** What keeps a value from being an address, in words for its field: the SDK takes an `http` or `https` URL with no user, no query and no fragment. `undefined` for one that is taken, and for none. */

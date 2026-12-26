@@ -676,9 +676,10 @@ describe('the form of a new source', () => {
   // What a button that is off says of itself is no red: it stands hidden beside the button.
   const red = () => screen.queryByText(/does not accept|Turn this on|Start with|not an address/, { ignore: '[hidden]' });
   const address = () => screen.getByRole('textbox', { name: /^Address/ });
-  const offer = () => screen.queryByRole('button', { name: 'Allow plain HTTP' });
+  const plain = () => screen.getByRole('radiogroup', { name: 'Allow plain HTTP' });
+  const atTheAddress = () => (plain().compareDocumentPosition(screen.getByRole('textbox', { name: /^Name/ })) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-  it('offers the plain HTTP switch at an address of this computer, with nothing red', async () => {
+  it('offers the plain HTTP switch at an address of this computer, with nothing red, and leaves it there once on', async () => {
     const { client } = world({ refusal: plainRefused });
     await open(client);
     await addAt('Metrics server', 'http://127.0.0.1:9090');
@@ -686,11 +687,12 @@ describe('the form of a new source', () => {
     fireEvent.blur(address());
     await flush();
     expect(red()).toBeNull();
+    expect(atTheAddress()).toBe(true);
 
-    await click('Allow plain HTTP');
+    fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
+    await flush();
 
-    expect(screen.getByRole('radio', { name: 'On' }).getAttribute('aria-checked')).toBe('true');
-    expect(offer()).toBeNull();
+    expect(atTheAddress()).toBe(true);
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
@@ -700,13 +702,13 @@ describe('the form of a new source', () => {
     await addAt('Metrics server', 'http://metrics.example');
     await flush();
     expect(red()).toBeNull();
-    expect(offer()).toBeNull();
+    // Elsewhere the switch keeps its place among the settings.
+    expect(atTheAddress()).toBe(false);
 
     fireEvent.blur(address());
     await flush();
 
     expect(red()?.textContent).toContain('Turn this on for this address, or change the address.');
-    expect(offer()).toBeNull();
   });
 
   it('ticks none of two connections', async () => {
