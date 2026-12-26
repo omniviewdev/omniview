@@ -354,7 +354,7 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	require.True(t, refused(apperror.ForResource(MarkRefused(resourcev2.NewError("FORBIDDEN", "no")), "r")))
 	require.False(t, refused(resourcev2.NewError("FORBIDDEN", "the host's own")))
 	for code, status := range map[string]string{
-		"FORBIDDEN": deleteFailed, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
+		"FORBIDDEN": deleteFailed, "RESOURCE_LIMIT": deleteFailed, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
 		// The host's own reading of a reply says these too, of a delete that may have been made.
 		"UNSUPPORTED": deleteUncertain, "INVALID_REQUEST": deleteUncertain,
 	} {

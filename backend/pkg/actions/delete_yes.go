@@ -2,81 +2,109 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// deleteYesLife is how long after a yes a delete may still be sent: as long as its question lives.
-const deleteYesLife = questionLife
+const (
+	// deleteYesLife is how long after a yes a delete may still be sent: as long as its question lives.
+	deleteYesLife = questionLife
+	// deleteSilence is how long a server may answer nothing of one delete before it is taken as not answering.
+	deleteSilence = 10 * time.Second
+)
 
-// afterYesKey marks a read made after the person's yes, and holds a [sinceYes].
+// afterYesKey marks a call that acts on the person's yes to a delete, and holds when it was given.
 type afterYesKey struct{}
 
-type sinceYes struct {
-	given   time.Time
-	answers *deleteAnswers
+func afterYes(ctx context.Context, yes time.Time) context.Context {
+	return context.WithValue(ctx, afterYesKey{}, yes)
 }
 
-// deleteAnswers is when the provider last answered something of one delete, so that a read that waits behind the others is not taken for one that hangs.
-type deleteAnswers struct{ last atomic.Int64 }
+func actsOnYes(ctx context.Context) bool {
+	_, after := ctx.Value(afterYesKey{}).(time.Time)
+	return after
+}
 
-func (a *deleteAnswers) note() { a.last.Store(time.Now().UnixNano()) }
+// deleteRun is what the sends of one confirmed delete share: whether its server still answers. Once it does not, no further object is started and nothing more passes its gate, so that nothing is deleted by
+// itself when the server is back.
+type deleteRun struct {
+	// halted ends when the server does not answer.
+	halted context.Context //nolint:containedctx // it is the signal the sends of one delete wait on.
+	halt   context.CancelFunc
+	heard  atomic.Int64
+	// lost says that the host tells the connection as lost.
+	lost func() bool
+}
 
-// none reports whether nothing of the delete has been answered.
-func (a *deleteAnswers) none() bool { return a.last.Load() == 0 }
+// newDeleteRun watches the answers of one delete until ended is called. lost may be nil.
+func newDeleteRun(lost func() bool) (_ *deleteRun, ended func()) {
+	halted, halt := context.WithCancel(context.Background())
+	run := &deleteRun{halted: halted, halt: halt, heard: atomic.Int64{}, lost: lost}
+	began, over := time.Now(), make(chan struct{})
+	go func() {
+		for {
+			quiet := run.quiet(began)
+			if quiet >= deleteSilence {
+				halt()
+				return
+			}
+			select {
+			case <-time.After(deleteSilence - quiet):
+			case <-over:
+				return
+			case <-halted.Done():
+				return
+			}
+		}
+	}()
+	return run, func() {
+		close(over)
+		halt()
+	}
+}
 
-// since is how long nothing has been answered, counted from no earlier than began.
-func (a *deleteAnswers) since(began time.Time) time.Duration {
-	if last := a.last.Load(); last > began.UnixNano() {
+// quiet is how long nothing has been answered, counted from no earlier than began.
+func (r *deleteRun) quiet(began time.Time) time.Duration {
+	if last := r.heard.Load(); last > began.UnixNano() {
 		return time.Since(time.Unix(0, last))
 	}
 	return time.Since(began)
 }
 
-func afterYes(ctx context.Context, given time.Time, answers *deleteAnswers) context.Context {
-	return context.WithValue(ctx, afterYesKey{}, sinceYes{given: given, answers: answers})
-}
+// unheard reports whether nothing of the delete has been answered.
+func (r *deleteRun) unheard() bool { return r.heard.Load() == 0 }
 
-// AfterYes reports whether a read is made after the person's yes to a delete. Such a read is between the yes and the delete, so a caller gives it a short limit of its own and sends nothing without its answer.
-func AfterYes(ctx context.Context) bool {
-	_, after := ctx.Value(afterYesKey{}).(sinceYes)
-	return after
-}
+// answered notes that the server said something of the delete: an answer of any kind, a refusal included.
+func (r *deleteRun) answered() { r.heard.Store(time.Now().UnixNano()) }
 
-// WhileAnswering is ctx for one read after the yes. It ends, with [context.DeadlineExceeded] as its cause, when nothing of its delete has been answered for limit, counted from now: a provider that answers one
-// request at a time keeps the others waiting, and that wait is not theirs. The returned function ends it, and says whether the read was answered.
-func WhileAnswering(ctx context.Context, limit time.Duration) (context.Context, func(answered bool)) {
-	after, _ := ctx.Value(afterYesKey{}).(sinceYes)
-	if after.answers == nil {
-		after.answers = new(deleteAnswers)
+// silent reports whether the server does not answer, so that nothing more is to be sent to it.
+func (r *deleteRun) silent() bool {
+	if r.lost != nil && r.lost() {
+		r.halt()
 	}
-	limited, cancel := context.WithCancelCause(ctx)
-	began := time.Now()
-	go func() {
-		for {
-			quiet := after.answers.since(began)
-			if quiet >= limit {
-				cancel(context.DeadlineExceeded)
-				return
-			}
-			select {
-			case <-time.After(limit - quiet):
-			case <-limited.Done():
-				return
-			}
-		}
-	}()
-	return limited, func(answered bool) {
-		if answered {
-			after.answers.note()
-		}
-		cancel(nil)
-	}
+	return r.halted.Err() != nil
 }
 
-// ErrNoAnswer is a delete whose target was not read in time after the yes.
+// unanswered reports whether a call ended for want of an answer from the server. A refusal, a missing object and the like are answers.
+func unanswered(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	switch apperror.ForResource(err, "").Code {
+	case "UNAVAILABLE", "TIMEOUT", "CONNECTION_ERROR":
+		return true
+	}
+	return false
+}
+
+// ErrNoAnswer is a delete that was not sent for want of an answer.
 func ErrNoAnswer() error {
 	return resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent.")
 }

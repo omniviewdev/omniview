@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -116,13 +116,13 @@ func TestLinksThatDidNotChangeHoldNoObject(t *testing.T) {
 	})
 }
 
-// No DELETE leaves later than two minutes after its yes, however late what stands before its gate answers.
+// What stands before the gate may not answer either: nothing passes it later.
 func TestADeleteWhoseCatalogAnswersLateIsNotSent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newDeleteRig(t)
-		var reread atomic.Bool
-		rig.provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-			if actions.AfterYes(ctx) {
+		var yet, reread atomic.Bool
+		rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			if yet.Load() {
 				reread.Store(true)
 			}
 			return batchDeleteRecord(req), nil
@@ -135,10 +135,11 @@ func TestADeleteWhoseCatalogAnswersLateIsNotSent(t *testing.T) {
 		})
 		ask, yes := deleteDialog(t, rig.ctrl, "one")
 		asked := ask()
+		yet.Store(true)
 		began := time.Now()
 		_, err := yes(asked)
 		require.Equal(t, "No answer. Nothing was sent.", requireAppError(t, err).Detail)
-		require.Equal(t, 2*time.Minute, time.Since(began), "the wait ends with the yes")
+		require.Equal(t, 10*time.Second, time.Since(began))
 		time.Sleep(time.Hour)
 		require.Zero(t, rig.sentCount())
 		rig.ctrl.StopConsent()
@@ -149,18 +150,160 @@ func TestADeleteWhoseCatalogAnswersLateIsNotSent(t *testing.T) {
 func TestWhatTheTimeDidNotReachIsSaidSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newDeleteRig(t)
+		// It answers one request at a time and often enough to be there: thirty objects do not fit two minutes.
+		turn := make(chan struct{}, 1)
+		var yet atomic.Bool
+		serve := func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			if yet.Load() {
+				time.Sleep(3 * time.Second)
+			}
+		}
+		rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			serve()
+			return batchDeleteRecord(req), nil
+		}
+		var began time.Time
+		var after atomic.Int32
 		send := rig.provider.MutateFunc
 		rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
-			time.Sleep(3 * time.Minute)
+			if time.Since(began) > 2*time.Minute {
+				after.Add(1)
+			}
+			serve()
 			return send(ctx, req)
 		}
-		ask, yes := deleteDialog(t, rig.ctrl, objects(10)...)
+		ask, yes := deleteDialog(t, rig.ctrl, objects(30)...)
+		asked := ask()
+		yet.Store(true)
+		began = time.Now()
+		result, err := yes(asked)
+		require.NoError(t, err)
+		require.Zero(t, after.Load(), "no DELETE later than two minutes after the yes")
+		for i, o := range result.Delete.Outcomes {
+			d := ""
+			if o.Error != nil {
+				d = o.Error.Detail
+			}
+			t.Log(i, o.Status, d)
+		}
+		t.Log("DBG", time.Since(began), rig.sentCount())
+		require.Equal(t, "Not reached in time. Nothing was sent.", result.Delete.Outcomes[29].Error.Detail)
+		rig.ctrl.StopConsent()
+		time.Sleep(time.Hour)
+	})
+}
+
+// A server that stops answering gets no more of a delete, however soon it is back: nothing is deleted by itself later. What was out is unknown, and the rest was not sent.
+func TestNothingMoreIsStartedOnceTheServerDoesNotAnswer(t *testing.T) {
+	for name, cut := range map[string]func(context.Context, time.Time) error{
+		"it hangs": func(_ context.Context, back time.Time) error {
+			time.Sleep(time.Until(back))
+			return nil
+		},
+		"it refuses the connection": func(_ context.Context, back time.Time) error {
+			if time.Now().Before(back) {
+				return resourcev2.NewError("UNAVAILABLE", "connection refused")
+			}
+			return nil
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			rig := newDeleteRig(t)
+			var mu sync.Mutex
+			var back, cutAt time.Time
+			var yet atomic.Bool
+			var late atomic.Int32
+			serve := func(ctx context.Context) error {
+				time.Sleep(100 * time.Millisecond)
+				mu.Lock()
+				until := back
+				mu.Unlock()
+				if until.IsZero() {
+					return nil
+				}
+				return cut(ctx, until)
+			}
+			rig.provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+				if yet.Load() {
+					if err := serve(ctx); err != nil {
+						return resourcev2.Record{}, err
+					}
+				}
+				return batchDeleteRecord(req), nil
+			}
+			send := rig.provider.MutateFunc
+			rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+				mu.Lock()
+				if !cutAt.IsZero() && time.Now().After(cutAt) {
+					late.Add(1)
+				}
+				if rig.sentCount() == 12 && back.IsZero() {
+					cutAt, back = time.Now(), time.Now().Add(20*time.Second)
+				}
+				mu.Unlock()
+				record, err := send(ctx, req)
+				if failed := serve(ctx); failed != nil {
+					return resourcev2.Record{}, failed
+				}
+				return record, err
+			}
+			ask, yes := deleteDialog(t, rig.ctrl, objects(40)...)
+			asked := ask()
+			yet.Store(true)
+			result, err := yes(asked)
+			require.NoError(t, err, name)
+			time.Sleep(time.Hour)
+			require.Zero(t, late.Load(), "%s: a DELETE after the cut", name)
+			require.Less(t, rig.sentCount(), 30, name)
+			require.Equal(t, "No answer. Nothing was sent.", result.Delete.Outcomes[39].Error.Detail, name)
+			rig.ctrl.StopConsent()
+		})
+	}
+}
+
+// A connection that the host tells as lost gets nothing more.
+func TestNothingMoreIsStartedOnALostConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newDeleteRig(t)
+		input := nativeDeleteBatchRequest(t, rig.ctrl, "probe")
+		send := rig.provider.MutateFunc
+		rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if rig.sentCount() == 0 {
+				rig.ctrl.health.mu.Lock()
+				rig.ctrl.health.entries = map[healthKey]*healthEntry{{plugin: "p1", connection: input.Route.Connection}: {lost: &apperror.AppError{}}}
+				rig.ctrl.health.mu.Unlock()
+			}
+			time.Sleep(time.Second)
+			return send(ctx, req)
+		}
+		ask, yes := deleteDialog(t, rig.ctrl, objects(20)...)
 		result, err := yes(ask())
 		require.NoError(t, err)
-		require.Equal(t, 8, rig.sentCount())
-		for _, outcome := range result.Delete.Outcomes[8:] {
-			require.Equal(t, "Not reached in time. Nothing was sent.", outcome.Error.Detail)
+		require.LessOrEqual(t, rig.sentCount(), 8)
+		require.Equal(t, "No answer. Nothing was sent.", result.Delete.Outcomes[19].Error.Detail)
+		rig.ctrl.StopConsent()
+	})
+}
+
+// One object that is refused stops only itself.
+func TestOneRefusedObjectStopsOnlyItself(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newDeleteRig(t)
+		send := rig.provider.MutateFunc
+		rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if req.Reference.Address.ID == "o1" {
+				return resourcev2.Record{}, resourcev2.NewError("RESOURCE_LIMIT", "The request exceeded a cluster resource or rate limit.")
+			}
+			return send(ctx, req)
 		}
+		ask, yes := deleteDialog(t, rig.ctrl, objects(20)...)
+		result, err := yes(ask())
+		require.NoError(t, err)
+		require.Equal(t, 19, rig.sentCount())
+		require.Equal(t, "failed", result.Delete.Outcomes[1].Status, "a rate limit is the server's clear no")
+		require.Equal(t, "The request exceeded a cluster resource or rate limit.", result.Delete.Outcomes[1].Error.Detail)
 		rig.ctrl.StopConsent()
 	})
 }

@@ -214,6 +214,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		}
 	}
 	var batchID string
+	// A DELETE with no answer stops what has not been sent: it answers once the others are through.
+	var others sync.WaitGroup
+	others.Add(len(ids) - 1)
 	// The targets are sent at once: what the dispatches note, they note under one lock.
 	var noting sync.Mutex
 	var dispatched []string
@@ -248,8 +251,12 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 					dispatched = append(dispatched, id)
 					noting.Unlock()
 					if id != ids[2] {
+						others.Done()
 						return request.Reference, nil
 					}
+					others.Wait()
+				} else {
+					others.Done()
 				}
 				timeoutErr := timeout
 				host.Finish(child, &timeoutErr)

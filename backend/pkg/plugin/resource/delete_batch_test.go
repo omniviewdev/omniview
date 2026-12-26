@@ -77,16 +77,21 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		return record, nil
 	}
 	var sending sync.Mutex
+	allSent := make(chan struct{})
 	var dispatches []resourcev2.MutationRequest
 	var atFirstSend []hostactivity.Record
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sending.Lock()
-		defer sending.Unlock()
 		if len(dispatches) == 0 {
 			atFirstSend = activity.Snapshot().Records
 		}
-		dispatches = append(dispatches, req)
+		if dispatches = append(dispatches, req); len(dispatches) == 3 {
+			close(allSent)
+		}
+		sending.Unlock()
 		if req.Reference.Address.ID == "two" {
+			// A reply that is lost stops what has not been sent: it is lost once all three went out.
+			<-allSent
 			return resourcev2.Record{}, resourcev2.NewError("UNAVAILABLE", "The delete reply was lost.")
 		}
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
@@ -571,8 +576,9 @@ func TestNativeDeleteSendsNothingWhenTheReadAfterTheYesDoesNotAnswer(t *testing.
 		ctrl, _ := newTestControllerWithEmitter(t)
 		newTestActionRecorder(t, ctrl)
 		provider := finiteTestProvider("native")
+		var approved atomic.Bool
 		provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-			if actions.AfterYes(ctx) {
+			if approved.Load() {
 				<-ctx.Done()
 				return resourcev2.Record{}, ctx.Err()
 			}
@@ -585,7 +591,10 @@ func TestNativeDeleteSendsNothingWhenTheReadAfterTheYesDoesNotAnswer(t *testing.
 		}
 		registerMockPlugin(ctrl, "p1", provider)
 		input := nativeDeleteBatchRequest(t, ctrl, "one")
-		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			approved.Store(true)
+			return true, nil
+		})))
 		began := time.Now()
 		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 		require.Equal(t, "No answer. Nothing was sent.", requireAppError(t, err).Detail)

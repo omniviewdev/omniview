@@ -27,8 +27,8 @@ const (
 	// One budget for all targets. Stop opening and waiting for listings early enough to verify the completed snapshots and recheck their roots.
 	deleteReadTimeout = 30 * time.Second
 	deleteProofTime   = 3 * time.Second
-	// deleteYesReadLimit is how long the read of a target may go unanswered once the person said yes: what is read then stands between the yes and the DELETE.
-	deleteYesReadLimit = 10 * time.Second
+	// deleteYesLinkLimit is how long the read of a target's links may take once the person said yes: it stands between the yes and the DELETE.
+	deleteYesLinkLimit = 10 * time.Second
 	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
 	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
 )
@@ -61,23 +61,8 @@ var (
 	}
 )
 
-// observeDeleteRecord reads one target. After the yes a read with no answer in time ends the delete: nothing is sent.
-func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
-	if !actions.AfterYes(ctx) {
-		return c.readDeleteTarget(ctx, source, catalog, descriptor, mutation)
-	}
-	limited, done := actions.WhileAnswering(ctx, deleteYesReadLimit)
-	record, err := c.readDeleteTarget(limited, source, catalog, descriptor, mutation)
-	late := errors.Is(context.Cause(limited), context.DeadlineExceeded)
-	done(!late)
-	if late {
-		return resourcev2.Record{}, actions.ErrNoAnswer()
-	}
-	return record, err
-}
-
 // The native record says whether the selected object is still there. Delete-only grants still use the provider's exact mutation preconditions.
-func (c *controller) readDeleteTarget(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
+func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var record resourcev2.Record
 	getter, ok := source.provider.(resourcev2.Getter)
 	representation := deleteRepresentation(descriptor)
@@ -286,7 +271,7 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 		// The links are part of what the yes was to, so they have the time a read after the yes has.
 		read = r.source.ctrl.LinksEach
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, deleteYesReadLimit)
+		ctx, cancel = context.WithTimeout(ctx, deleteYesLinkLimit)
 		defer cancel()
 	} else {
 		var cancel context.CancelFunc

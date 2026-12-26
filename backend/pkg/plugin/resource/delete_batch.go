@@ -85,6 +85,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 			}
 			return typ
 		},
+		Lost: func() bool { return c.connectionLost(pluginID, first.Route.Connection) },
 		Recheck: func(ctx context.Context, place int) (actions.DeleteRecheck, error) {
 			return c.recheckDeleteTarget(ctx, source, stamp, digest, requests[place])
 		},
