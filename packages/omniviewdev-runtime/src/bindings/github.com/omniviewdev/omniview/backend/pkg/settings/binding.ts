@@ -18,6 +18,13 @@ import * as settings$0 from "../../../../plugin-sdk/settings/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * BrowsePath asks the same for any list of files or folders, for the row of the setting in Settings.
+ */
+export function BrowsePath(scope: $models.Scope, id: string): $CancellablePromise<$models.PickOutcome> {
+    return $Call.ByID(460392630, scope, id);
+}
+
 export function Commit(scope: $models.Scope, values: { [_ in string]?: any }): $CancellablePromise<$models.CommitResult> {
     return $Call.ByID(1766083910, scope, values).then(($result: any) => {
         return $$createType0($result);
@@ -50,6 +57,14 @@ export function GetSnapshot(scope: $models.Scope): $CancellablePromise<$models.S
     return $Call.ByID(3969198041, scope).then(($result: any) => {
         return $$createType3($result);
     });
+}
+
+/**
+ * PickFolder asks the person, in the native dialog of the calling window, for a folder to add to a setting of the plugin: a list whose declaration
+ * allows folders. It is what a page of the plugin asks for. The choice is the grant, so the page is told what came of it and never the path.
+ */
+export function PickFolder(pluginID: string, id: string): $CancellablePromise<$models.PickOutcome> {
+    return $Call.ByID(1987827082, pluginID, id);
 }
 
 export function ResetConnectionSettings(pluginID: string): $CancellablePromise<$models.ConnectionResult> {

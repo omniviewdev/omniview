@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"sync/atomic"
 
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -12,6 +13,10 @@ type Binding struct {
 	// Before, when set, is run ahead of a commit of the host's own settings, with the caller's context. An error commits
 	// nothing: what a page may not change without the person is asked here.
 	Before func(ctx context.Context, values map[string]any) error
+	// ChoosePath opens the native dialog of the calling window and answers the path that was chosen, or "" for none. Nil: there is no dialog.
+	ChoosePath func(ctx context.Context, request PathRequest) (string, error)
+	// picking: a dialog is open. There is one at a time, whichever window asked for it.
+	picking atomic.Bool
 }
 
 func (b *Binding) GetSnapshot(scope Scope) (Snapshot, error) { return b.Service.GetSnapshot(scope) }

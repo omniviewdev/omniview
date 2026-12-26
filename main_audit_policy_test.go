@@ -288,7 +288,9 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/devtools.ServiceWrapper.Rebuild",
 		plugin + "/devtools.ServiceWrapper.Reload",
 		// Settings, ports and remote mutations.
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.BrowsePath",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.PickFolder",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.ResetConnectionSettings",
 		// A view-only remote window cannot fetch registry packages, edit themes, change native material, or write plugin logs.

@@ -178,6 +178,7 @@ import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './termi
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
+import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './folderPicker';
 import { openExternal } from './openExternal';
 import { connectedOf, portNamesOf } from './portNames';
 import { countPresses, lastPress } from './presses';
@@ -413,6 +414,7 @@ type Host = {
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
   /** Opens an address outside the app for a page (`externalOpener.ts`). */
   readonly external: ExternalOpen;
+  readonly folders: FolderPicker;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
@@ -779,6 +781,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       };
   countPresses();
   const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
+  const folders = createFolderPicker({ pick: pickFolder, userActivation: userActivation ?? windowActivation, lastPress, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
     const owner = ownerOf(route.plugin);
     return owner?.phase === 'ready' && sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined
@@ -963,6 +966,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     deletes,
     actions,
     external,
+    folders,
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
@@ -1966,6 +1970,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
   const external = useContext(ExternalOpenContext);
+  const folders = useContext(FolderPickerContext);
   const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
     () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
     [external, standing],
@@ -1978,9 +1983,10 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
           settingsControl.open(pluginTarget(entry.id));
         }
       },
+      ...(folders === null ? {} : { pickFolder: async (setting: string) => (standing() === undefined ? 'failed' : folders(entry.id, setting)) }),
       connection: connectionSettings,
     }),
-    [settingsControl, entry.id, standing, connectionSettings],
+    [settingsControl, entry.id, standing, connectionSettings, folders],
   );
   // The quick view: a call that finds the page gone does nothing, and a record that is not admitted draws nothing and takes the one on screen away, so that the region never says more than the page's last call.
   const inspector = useMemo<NonNullable<CustomPageContextV1['inspector']>>(
@@ -3386,7 +3392,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><ObjectEditorHold>
+                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3418,7 +3424,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       intent={host.warmup.intent}
                       findings={host.findings}
                     />
-                  </ObjectEditorHold></ExternalOpenContext.Provider>
+                  </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}
