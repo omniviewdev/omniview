@@ -316,7 +316,7 @@ describe('the forward a page is answered', () => {
     const error = await refused(ports.forward(request()));
     expect(error).toMatchObject({ name: 'PortForwardError', code: 'UNKNOWN', message: REFUSED.noPort });
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith('forward-9');
+    expect(stop).toHaveBeenCalledWith('forward-9', 0);
     expect(reveal).not.toHaveBeenCalled();
   });
 
@@ -351,7 +351,13 @@ describe('stopping the forward a page holds', () => {
     expect(stop).not.toHaveBeenCalled();
     await expect(answer.stop()).resolves.toBeUndefined();
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith('forward-3');
+    expect(stop).toHaveBeenCalledWith('forward-3', 0);
+  });
+
+  it('names to the host when the forward was made, so that a later forward that was given its id is not closed', async () => {
+    const { ports, stop } = setup({ start: async () => ({ id: 'forward-3', local_port: 41_001, created_at: '2026-11-24T10:00:00.123456789Z' }) });
+    await (await ports.forward(request())).stop();
+    expect(stop).toHaveBeenCalledWith('forward-3', Date.parse('2026-11-24T10:00:00.123Z'));
   });
 
   it('closes the forward it came with and no other: each answer stops its own', async () => {
@@ -359,9 +365,9 @@ describe('stopping the forward a page holds', () => {
     const first = await ports.forward(request());
     const second = await ports.forward(request());
     await second.stop();
-    expect(stop.mock.calls).toEqual([['second']]);
+    expect(stop.mock.calls).toEqual([['second', 0]]);
     await first.stop();
-    expect(stop.mock.calls).toEqual([['second'], ['first']]);
+    expect(stop.mock.calls).toEqual([['second', 0], ['first', 0]]);
   });
 
   it('asks the host once, however often it is called: a second call is the first\'s outcome, and a call that comes while the host is still closing it waits for the same answer', async () => {

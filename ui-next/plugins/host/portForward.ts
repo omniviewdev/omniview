@@ -3,7 +3,7 @@ import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/u
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { safeReason } from './connections/words';
 import type { PageLife } from './pageLife';
-import type { EndFeed } from './portEnds';
+import { madeAt, type EndFeed } from './portEnds';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
 
@@ -50,14 +50,14 @@ export const MAX_RESOURCE_DATA_BYTES = 64 * 1024;
 /** The most the JSON of a whole request may take, in bytes of UTF-8 (128 KiB), as the typed start would send it. */
 export const MAX_REQUEST_BYTES = 128 * 1024;
 
-/** What the host answers a start: the forward it started, as far as the window reads it (its id and the port it listens on), or none. */
-export type PortForwardStarted = { readonly id: string; readonly local_port: number; readonly local_host?: string | undefined } | null;
+/** What the host answers a start: the forward it started, as far as the window reads it (its id, the port it listens on and when it was made), or none. */
+export type PortForwardStarted = { readonly id: string; readonly local_port: number; readonly local_host?: string | undefined; readonly created_at?: unknown } | null;
 
 /** What of the runtime's typed start the host asks. Answers the forward the host started (or `null`), and rejects with the host's error; it may also throw before it asks, for a request it cannot encode. */
 export type PortForwardStart = (plugin: string, connection: string, request: NetworkerClient.PortForwardSessionRequest) => Promise<PortForwardStarted>;
 
-/** What of the runtime's close the host asks: ends a forward by its id. Resolves when the host has closed it (the session it answers is not read) and rejects with the host's error. */
-export type PortForwardStop = (sessionId: string) => Promise<unknown>;
+/** What of the runtime's close the host asks: ends the forward of the id that was made at `created` (`madeAt`), and no later one that was given the id. Resolves when the host has closed it (the session it answers is not read) and rejects with the host's error. */
+export type PortForwardStop = (sessionId: string, created: number) => Promise<unknown>;
 
 /** The host's networker, as far as a page's forward asks it: the typed start, and the close by id. */
 export type PortForwardNetwork = {
@@ -290,9 +290,9 @@ function optionsOf(plugin: string, connection: string, request: unknown): Networ
 }
 
 /** Closes a forward through the host. A forward the host does not have is closed already (the person stopped it in the Ports tool, or another window did), and what a caller wants is that it does not run: that is success. */
-async function close(stop: PortForwardStop, sessionId: string): Promise<void> {
+async function close(stop: PortForwardStop, sessionId: string, created: number): Promise<void> {
   try {
-    await stop(sessionId);
+    await stop(sessionId, created);
   } catch (error) {
     if (parseAppError(error).type === ErrorTypes.SESSION_NOT_FOUND) {
       return;
@@ -309,10 +309,10 @@ function fullOf(full: Extract<Taken, { readonly kind: 'full' }>): PortForwardErr
 }
 
 /** The `stop` of one forward: it asks the host once, and every call, a later one and one made while the host is still closing it, has that one outcome (the same answer, or the same refusal). The forward's place in the count is given back when the host has closed it. */
-function stopOf(stop: PortForwardStop, sessionId: string, place: Place): () => Promise<void> {
+function stopOf(stop: PortForwardStop, sessionId: string, created: number, place: Place): () => Promise<void> {
   let outcome: Promise<void> | undefined;
   return async () => {
-    outcome ??= close(stop, sessionId).then(() => {
+    outcome ??= close(stop, sessionId, created).then(() => {
       place.release();
     });
     return outcome;
@@ -368,7 +368,7 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
           kept = life?.onGone(place.forget);
         }
       });
-      const stop = stopOf(forwarding.stop, sessionId, place);
+      const stop = stopOf(forwarding.stop, sessionId, madeAt(started.created_at), place);
       if (!isPort(localPort)) {
         // The host started a forward and did not say which port it listens on: it cannot be told to the page, and a forward nobody can address is one nobody can end, so it is ended here and the call is refused. The place is given back
         // when it is ended; when it cannot be, it may be running, and the place is held until the host says it is closed.

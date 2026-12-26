@@ -163,6 +163,35 @@ describe('a forward that ended by itself', () => {
     expect(store.getSnapshot().announcement).toEqual({ id: 1, text: 'Removed 19 ended forwards. Couldn\'t remove 1' });
   });
 
+  it('is named to the host by when it was made, too: an id alone may be of a later forward', async () => {
+    const at = Date.parse('2026-11-24T10:00:00Z');
+    const { fake, store } = await ready([session('a', { state: 'FAILED' }), session('b')]);
+    store.again('a');
+    store.stop('b');
+    store.stop('a');
+    fake.restarts[0]?.done.resolve(session('a', { created_at: '2026-11-24T11:00:00Z' }));
+    await settle();
+    expect(fake.restarts[0]?.created).toBe(at);
+    expect(fake.closed()).toEqual(['b', 'a', 'a']);
+    expect(fake.closedAt()).toEqual([at, at, Date.parse('2026-11-24T11:00:00Z')]);
+  });
+
+  it('is not removed with the others where another forward took its id while it waited its turn', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => session(`e${String(index)}`, { state: 'FAILED' }));
+    const { fake, store } = await ready(many);
+    store.removeEnded();
+    fake.emit(CREATED_EVENT, session('e10', { created_at: '2026-11-24T11:00:00Z' }));
+    for (let index = 0; index < 11; index += 1) {
+      await fake.closeAnswer(index);
+    }
+
+    fake.frames.tick();
+    expect(fake.closed()).not.toContain('e10');
+    expect(new Set(fake.closedAt())).toEqual(new Set([Date.parse('2026-11-24T10:00:00Z')]));
+    expect(words(store)).toEqual(['e10 Running']);
+    expect(store.getSnapshot().announcement?.text).toBe('Removed 11 ended forwards');
+  });
+
   it('does not let the session that took its id wait for the start of the first, nor say why that one failed', async () => {
     const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
     store.again('a');

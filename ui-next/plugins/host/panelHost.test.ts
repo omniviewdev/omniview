@@ -239,7 +239,7 @@ describe('the ports member of the handle (PF1)', () => {
     expect(forward.stop).not.toHaveBeenCalled();
     await answer.stop();
     expect(forward.stop).toHaveBeenCalledTimes(1);
-    expect(forward.stop).toHaveBeenCalledWith('forward-1');
+    expect(forward.stop).toHaveBeenCalledWith('forward-1', 0);
   });
 });
 

@@ -5,6 +5,12 @@ import type { PortForwardEndReasonV1 } from '@omniviewdev/runtime/ui/pages/v1';
 /** The host's event of a forward that ended and was not closed: its payload is the session. */
 export const ENDED_EVENT = 'core/networker/portforward/ended';
 
+/** When the host made a forward, in milliseconds: with its id it tells it from a later one that was given the id. The Go zero time, and a time that is not one, are 0. */
+export const madeAt = (created: unknown): number => {
+  const time = typeof created === 'string' ? Date.parse(created.trim()) : Number.NaN;
+  return time > 0 ? time : 0;
+};
+
 /** The states of a session that has ended, as the host words them. */
 export const hasEnded = (state: string): boolean => state === 'FAILED' || state === 'STOPPED';
 

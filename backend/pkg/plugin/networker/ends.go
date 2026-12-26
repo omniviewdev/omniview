@@ -41,6 +41,12 @@ type held struct {
 	restart *restart
 }
 
+// is says whether it is the forward that was created at created. A plugin may give an id again, so an id alone may be of a later forward than the one a caller means.
+// 0, or a plugin that does not say when, leaves the id to tell.
+func (h *held) is(created int64) bool {
+	return created == 0 || h == nil || h.session.CreatedAt.IsZero() || h.session.CreatedAt.UnixMilli() == created
+}
+
 // restart is one start again. The controller's mu guards it.
 type restart struct {
 	// withdrawn: the forward was closed meanwhile, so what is being started is not wanted.
@@ -157,10 +163,10 @@ func (c *controller) letGoLocked(pluginID string) {
 }
 
 // withdraw ends the start again of a forward that is under way: the plugin's answer is closed when it comes. One that is filed already is the answer.
-func (c *controller) withdraw(sessionID string) string {
+func (c *controller) withdraw(sessionID string, created int64) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if kept := c.held[sessionID]; kept != nil && kept.restart != nil {
+	if kept := c.held[sessionID]; kept != nil && kept.restart != nil && kept.is(created) {
 		kept.restart.withdrawn = true
 		return kept.restart.started
 	}
@@ -173,12 +179,12 @@ func conflict(title, detail string) error {
 
 // RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice,
 // and closing the ended one meanwhile ends the start.
-func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID string) (*networker.PortForwardSession, error) {
+func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID string, created int64) (*networker.PortForwardSession, error) {
 	attempt := &restart{withdrawn: false, started: ""}
 	c.mu.Lock()
 	index, ok := c.sessionIndex[sessionID]
 	kept := c.held[sessionID]
-	if !ok || kept == nil {
+	if !ok || kept == nil || !kept.is(created) {
 		c.mu.Unlock()
 		return nil, apperror.SessionNotFound(sessionID)
 	}
@@ -204,7 +210,11 @@ func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID st
 	if err != nil {
 		return nil, err
 	}
-	if _, closeErr := c.closeForward(sessionID); closeErr != nil && c.holds(sessionID) {
+	if started.ID == sessionID {
+		// The plugin gave the id again: the ended one is gone, and a close would be of the new one.
+		return started, nil
+	}
+	if _, closeErr := c.closeForward(sessionID, created); closeErr != nil && c.holds(sessionID) {
 		c.logger.Warnw(ctx, "an ended port forward stays listed beside the one that replaced it", "pluginID", index.pluginID,
 			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(closeErr))
 	}

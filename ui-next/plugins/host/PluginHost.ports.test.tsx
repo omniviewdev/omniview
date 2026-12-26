@@ -255,7 +255,7 @@ describe('a page that is read in a connection', () => {
       await answer.stop();
       await answer.stop();
     });
-    expect(networker.stop.mock.calls).toEqual([['forward-1']]);
+    expect(networker.stop.mock.calls).toEqual([['forward-1', 0]]);
   });
 
   it('shows the Ports tool for the forward that started, and shows nothing for one the host refused', async () => {

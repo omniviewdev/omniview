@@ -523,7 +523,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       return;
     }
 
-    const incarnation = mine.held.get(id)?.incarnation;
+    const held = mine.held.get(id);
+    const incarnation = held?.incarnation;
     mine.stopping.set(id, isOver(row) ? 'remove' : 'stop');
     const start = mine.starting.get(id);
     if (start !== undefined) {
@@ -532,7 +533,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     mine.failures.delete(id);
     publish(mine);
-    void attempt(() => deps.client.ClosePortForwardSession(id)).then(
+    void attempt(() => deps.client.ClosePortForwardSession(id, held?.forward.created ?? 0)).then(
       () => {
         // The host's answer is its word that it closed the forward; its event may be on its way or may never come. An answer about a session that another took the id of says nothing of the row that has it now.
         if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
@@ -556,17 +557,18 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       return;
     }
 
-    const incarnation = mine.held.get(id)?.incarnation;
+    const held = mine.held.get(id);
+    const incarnation = held?.incarnation;
     const start: Start = { stopped: false };
     mine.starting.set(id, start);
     mine.failures.delete(id);
     publish(mine);
-    void attempt(() => deps.client.RestartPortForwardSession(id)).then(
+    void attempt(() => deps.client.RestartPortForwardSession(id, held?.forward.created ?? 0)).then(
       (answer) => {
         // The host ends a start that a Stop overtakes; this is for a Stop that reached it after the start was done.
         const started = start.stopped ? readForward(answer) : undefined;
-        if (started !== undefined && started.id !== id) {
-          void attempt(() => deps.client.ClosePortForwardSession(started.id)).catch((error: unknown) => {
+        if (started !== undefined) {
+          void attempt(() => deps.client.ClosePortForwardSession(started.id, started.created)).catch((error: unknown) => {
             console.warn('[ports] a forward that was stopped while it started could not be closed', error);
           });
         }
@@ -660,20 +662,32 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     publish(mine);
     const same = (id: string, incarnation: number): boolean => live === mine && mine.held.get(id)?.incarnation === incarnation;
+    let removed = 0;
     let kept = 0;
     const waiting = over.values();
     const next = async (): Promise<void> => {
-      for (const [id, { incarnation }] of waiting) {
+      for (const [id, { incarnation, forward }] of waiting) {
+        // It may have gone, or another forward may have its id, since the press.
+        if (live === mine && !same(id, incarnation)) {
+          continue;
+        }
+
         try {
-          await deps.client.ClosePortForwardSession(id);
+          await deps.client.ClosePortForwardSession(id, forward.created);
+          removed += 1;
           if (same(id, incarnation)) {
             mine.generation += 1;
             remove(mine, id, false);
             touch(mine);
           }
         } catch (error) {
-          kept += deps.explain(error).gone ? 0 : 1;
           if (same(id, incarnation)) {
+            if (deps.explain(error).gone) {
+              removed += 1;
+            } else {
+              kept += 1;
+            }
+
             refused(mine, id, error);
           }
         }
@@ -682,7 +696,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     void Promise.all(Array.from({ length: SWEEPERS }, next)).then(() => {
       if (live === mine) {
-        const said = [over.length > kept ? SAYS.swept(over.length - kept) : '', kept > 0 ? SAYS.sweepFailed(kept) : ''];
+        const said = [removed > 0 ? SAYS.swept(removed) : '', kept > 0 ? SAYS.sweepFailed(kept) : ''];
         mine.said.push(...said.filter((text) => text !== ''));
         publish(mine);
       }

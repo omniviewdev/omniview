@@ -311,7 +311,7 @@ describe('a place', () => {
     await forwardTimes(ports, MAX_FORWARDS_PER_CONNECTION - 1);
     start.mockImplementationOnce(async () => Promise.resolve({ id: 'portless', local_port: 0 }));
     await refused(ports.forward(request));
-    expect(stop).toHaveBeenCalledWith('portless');
+    expect(stop).toHaveBeenCalledWith('portless', 0);
     await starts(ports);
   });
 

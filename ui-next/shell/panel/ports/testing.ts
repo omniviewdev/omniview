@@ -47,8 +47,10 @@ export type FakePorts = {
   readonly fail: (error: unknown) => Promise<void>;
   /** The ids Stop was pressed for, in order, and the call of each: answered by the test. */
   readonly closed: () => readonly string[];
+  /** The creation time each close named, in order. */
+  readonly closedAt: () => readonly number[];
   /** The forwards Start again was pressed for, each to be answered by the test; and the connections that are not connected. */
-  readonly restarts: ReadonlyArray<{ readonly id: string; readonly done: Deferred<unknown> }>;
+  readonly restarts: ReadonlyArray<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }>;
   readonly away: Set<string>;
   readonly closeAnswer: (index?: number) => Promise<void>;
   readonly closeFail: (error: unknown, index?: number) => Promise<void>;
@@ -94,8 +96,8 @@ export async function settle(): Promise<void> {
 export function fakePorts(): FakePorts {
   const reads: Array<Deferred<readonly unknown[] | null>> = [];
   let listed = 0;
-  const closes: Array<{ readonly id: string; readonly done: Deferred<unknown> }> = [];
-  const restarts: Array<{ readonly id: string; readonly done: Deferred<unknown> }> = [];
+  const closes: Array<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }> = [];
+  const restarts: Array<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }> = [];
   const away = new Set<string>();
   const handlers = new Map<string, Set<Handler>>();
   let on = 0;
@@ -137,14 +139,14 @@ export function fakePorts(): FakePorts {
         reads.push(read);
         return read.promise;
       },
-      ClosePortForwardSession: async (id) => {
+      ClosePortForwardSession: async (id, created) => {
         const done = deferred<unknown>();
-        closes.push({ id, done });
+        closes.push({ id, created, done });
         return done.promise;
       },
-      RestartPortForwardSession: async (id) => {
+      RestartPortForwardSession: async (id, created) => {
         const done = deferred<unknown>();
-        restarts.push({ id, done });
+        restarts.push({ id, created, done });
         return done.promise;
       },
     },
@@ -251,6 +253,7 @@ export function fakePorts(): FakePorts {
       await settle();
     },
     closed: () => closes.map((close) => close.id),
+    closedAt: () => closes.map((close) => close.created),
     closeAnswer: async (index = 0) => {
       closes[index]?.done.resolve(null);
       await settle();

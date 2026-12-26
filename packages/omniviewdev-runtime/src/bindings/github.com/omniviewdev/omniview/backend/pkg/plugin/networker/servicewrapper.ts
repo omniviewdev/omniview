@@ -17,8 +17,12 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // @ts-ignore: Unused imports
 import * as networker$0 from "../../../../../plugin-sdk/pkg/v1/networker/models.js";
 
-export function ClosePortForwardSession(sessionID: string): $CancellablePromise<networker$0.PortForwardSession | null> {
-    return $Call.ByID(182596922, sessionID).then(($result: any) => {
+/**
+ * ClosePortForwardSession closes a forward: the one of the id that was created at created (Unix milliseconds), so that a caller that is late never closes a later forward
+ * that was given the id again. That is refused as a forward the host does not have. 0 is any of the id.
+ */
+export function ClosePortForwardSession(sessionID: string, created: number): $CancellablePromise<networker$0.PortForwardSession | null> {
+    return $Call.ByID(182596922, sessionID, created).then(($result: any) => {
         return $$createType1($result);
     });
 }
@@ -64,10 +68,10 @@ export function ListPortForwardSessions(pluginID: string, connectionID: string):
 }
 
 /**
- * RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list.
+ * RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. created is as for ClosePortForwardSession.
  */
-export function RestartPortForwardSession(sessionID: string): $CancellablePromise<networker$0.PortForwardSession | null> {
-    return $Call.ByID(2925213429, sessionID).then(($result: any) => {
+export function RestartPortForwardSession(sessionID: string, created: number): $CancellablePromise<networker$0.PortForwardSession | null> {
+    return $Call.ByID(2925213429, sessionID, created).then(($result: any) => {
         return $$createType1($result);
     });
 }

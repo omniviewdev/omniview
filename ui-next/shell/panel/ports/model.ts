@@ -2,7 +2,7 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
 
-import { endReasonOf } from '../../../plugins/host/portEnds';
+import { endReasonOf, madeAt } from '../../../plugins/host/portEnds';
 
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
@@ -209,12 +209,6 @@ const stateOf = (word: unknown): ForwardState => {
   return known ?? 'stopped';
 };
 
-/** When the host created the forward. The Go zero time, and a time that is not one, are 0. */
-const createdOf = (value: unknown): number => {
-  const time = Date.parse(textOf(value));
-  return Number.isFinite(time) && time > 0 ? time : 0;
-};
-
 /**
  * The forward a session states, or nothing for a value that is not a session (no id). A member the producer leaves out is empty or 0, never invented: the resource's own id is what a forward is called, and the connection is
  * kept by the plugin's id for it, which the window turns into a name and never draws. The session's encryption and labels are not read.
@@ -239,7 +233,7 @@ export function readForward(raw: unknown): Forward | undefined {
     remote: portOf(member(raw, 'remote_port')),
     protocol: member(raw, 'protocol') === 'UDP' ? 'UDP' : 'TCP',
     state: stateOf(member(raw, 'state')),
-    created: createdOf(member(raw, 'created_at')),
+    created: madeAt(member(raw, 'created_at')),
     host: hostOf(member(raw, 'local_host')),
   };
 }
