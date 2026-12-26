@@ -6,8 +6,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/stretchr/testify/require"
+
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // A quit waits one closeWait for the terminals in all, not one for each thing that does not end.
