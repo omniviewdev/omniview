@@ -175,7 +175,8 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 }
 
 // admitRead binds read for the session that ctx names, unless refuses says why not under the policy of now, and audits
-// either. connection is what the audit says of a read that is of one connection. refuses is called under the authority's lock.
+// either. connection is what the audit says of a read that is of one connection, once it is admitted: the record of a refusal
+// holds no connection that the client chose. refuses is called under the authority's lock.
 func (a *Authority) admitRead(
 	ctx context.Context, read *readBinding, connection string, reach *access.Policy, refuses func(*Config) error,
 ) (context.Context, BoundRead, error) {
@@ -190,7 +191,7 @@ func (a *Authority) admitRead(
 	//nolint:exhaustruct // A call sets the fields its kind uses; a read has no tool, target, consent or delegation.
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), bound: true,
-		operation: string(read.operation), connection: connection, sessionLifetime: session.ctx, read: read}
+		operation: string(read.operation), sessionLifetime: session.ctx, read: read}
 	a.mu.Lock()
 	c.epoch, c.policy, c.config = a.epoch, a.policy, a.cfg
 	revision := a.revisionLocked()
@@ -206,6 +207,7 @@ func (a *Authority) admitRead(
 		a.record(c, auditRefused)
 		return ctx, refused, refusal
 	}
+	c.connection = connection
 	a.calls[c.principal.Owner()] = c
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	a.mu.Unlock()

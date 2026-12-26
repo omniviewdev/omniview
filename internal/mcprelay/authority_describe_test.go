@@ -27,6 +27,20 @@ func catalogAdmissions() []admission {
 	}
 }
 
+// describedTools are the tools behind the entries of a description of "plugin": its grouped reads.
+func describedTools(plugin string) []ToolInfo {
+	return []ToolInfo{groupTool(plugin, resourceReadGroup)}
+}
+
+func groupTool(plugin, group string) ToolInfo {
+	for _, tool := range resourceGroupTools(plugin, plugin) {
+		if tool.Group == group {
+			return tool
+		}
+	}
+	panic("no group " + group)
+}
+
 func startOfC1() admission {
 	return admission{"resource.StartConnection", invocation.Target{Provider: "plugin", Connection: "c1"}}
 }
@@ -37,7 +51,7 @@ func TestADescriptionIsAdmittedForTheReadsOfOneLiveCatalog(t *testing.T) {
 	events := auditedBy(a)
 	held := len(a.calls)
 
-	bound, call, err := a.BindDescribe(ctx, "plugin", "c1", false)
+	bound, call, err := a.BindDescribe(ctx, "plugin", "c1", describedTools("plugin"), false)
 	require.NoError(t, err)
 	require.NotZero(t, call.Budget().ResponseBytes)
 	for _, admitted := range catalogAdmissions() {
@@ -78,7 +92,7 @@ func TestADescriptionIsAdmittedForTheReadsOfOneLiveCatalog(t *testing.T) {
 		require.Equal(t, "tools.describe", event.Operation)
 	}
 
-	started, _, err := a.BindDescribe(ctx, "plugin", "c1", true)
+	started, _, err := a.BindDescribe(ctx, "plugin", "c1", describedTools("plugin"), true)
 	require.NoError(t, err)
 	_, err = boundary.Admit(started, startOfC1().operation, startOfC1().target)
 	require.NoError(t, err, "a connection that the agent named is started")
@@ -101,12 +115,50 @@ func TestADescriptionIsRefusedForWhatAnAgentMayNotBeToldOf(t *testing.T) {
 	events := auditedBy(a)
 
 	for _, refused := range [][2]string{{"plugin", "c2"}, {"other", "c1"}, {"plugin", ""}, {"", "c1"}} {
-		_, _, err := a.BindDescribe(ctx, refused[0], refused[1], true)
+		_, _, err := a.BindDescribe(ctx, refused[0], refused[1], describedTools(refused[0]), true)
 		require.ErrorIs(t, err, errAuthority, "%v", refused)
-		require.Equal(t, []string{auditRefused}, outcomesOf(events()), "%v", refused)
+		recorded := events()
+		require.Equal(t, []string{auditRefused}, outcomesOf(recorded), "%v", refused)
+		require.Empty(t, recorded[0].ConnectionID, "the record names no connection that was asked for")
 	}
-	_, _, err := a.BindDescribe(context.Background(), "plugin", "c1", false)
+	_, _, err := a.BindDescribe(context.Background(), "plugin", "c1", describedTools("plugin"), false)
 	require.ErrorIs(t, err, errAuthority, "no session")
+}
+
+// The admission is no wider than the person's switch on the connection, as it stands when the description is admitted.
+func TestADescriptionNeedsEveryToolOfItsEntriesOnTheConnection(t *testing.T) {
+	a, cfg, _, ctx := authorityFixture(t)
+	cfg.ids = listedAs(map[string][]string{"plugin": {"c1", "c2"}})
+	change := []ToolInfo{groupTool("plugin", resourceReadGroup), groupTool("plugin", resourceWriteGroup)}
+	borrowed := groupTool("plugin", resourceReadGroup)
+	borrowed.ConnectionOwner = "other"
+	admitted := func(tools []ToolInfo) error {
+		bound, _, err := a.BindDescribe(ctx, "plugin", "c1", tools, true)
+		if err != nil {
+			return err
+		}
+		return a.EndRead(bound, nil)
+	}
+	require.NoError(t, admitted(change))
+	require.ErrorIs(t, admitted(nil), errAuthority, "entries without a tool")
+	require.ErrorIs(t, admitted(describedTools("other")), errAuthority, "a tool of another plugin")
+	require.ErrorIs(t, admitted([]ToolInfo{borrowed}), errAuthority, "a lent connection is never read under the borrower")
+
+	// The person picks Read between the search of an entry and its description.
+	require.NoError(t, cfg.setReach(Scope{PluginID: "plugin", ConnectionID: "c1"}, ReachRead))
+	a.UpdatePolicy(cfg)
+	require.NoError(t, admitted(describedTools("plugin")))
+	require.ErrorIs(t, admitted(change), errAuthority, "one of the tools is off")
+
+	// Never, as a preset of none shows: the connection is not blocked, and no tool is on.
+	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "plugin", ConnectionID: "c1"}, actions.PresetNone))
+	require.True(t, cfg.ConnectionAccess("plugin", "c1"))
+	a.UpdatePolicy(cfg)
+	require.ErrorIs(t, admitted(describedTools("plugin")), errAuthority)
+	// Never, as the person blocks it.
+	require.NoError(t, cfg.setReach(Scope{PluginID: "plugin", ConnectionID: "c1"}, ReachNever))
+	a.UpdatePolicy(cfg)
+	require.ErrorIs(t, admitted(describedTools("plugin")), errAuthority)
 }
 
 func TestADescriptionEndsWithWhatItWasAdmittedUnder(t *testing.T) {
@@ -135,7 +187,7 @@ func TestADescriptionEndsWithWhatItWasAdmittedUnder(t *testing.T) {
 			request, cancel := context.WithCancel(ctx)
 			defer cancel()
 			defer context.AfterFunc(session.ctx, cancel)()
-			bound, _, err := a.BindDescribe(request, "plugin", "c1", true)
+			bound, _, err := a.BindDescribe(request, "plugin", "c1", describedTools("plugin"), true)
 			require.NoError(t, err)
 
 			end(a, cfg, session)
@@ -162,7 +214,7 @@ func TestDescriptionsBesidePolicyChanges(t *testing.T) {
 		go func() {
 			defer group.Done()
 			for range 50 {
-				bound, _, err := a.BindDescribe(ctx, "plugin", "c1", false)
+				bound, _, err := a.BindDescribe(ctx, "plugin", "c1", describedTools("plugin"), false)
 				if err != nil {
 					continue
 				}

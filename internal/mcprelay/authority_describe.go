@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -55,19 +56,25 @@ func liveCatalogRead(plugin, connection, operation string, target invocation.Tar
 	return reflect.DeepEqual(target, expected)
 }
 
-// BindDescribe admits one description of entries that are read from the live catalog of a connection, for the session that
-// ctx names (see [Authority.Session]), and audits it. It holds the policy as it is now: a change of the policy or of the
-// credential and the end of the session cancel it, and [Authority.EndRead] drops its reply when it is no longer valid. It
-// needs no consent. start lets it start the connection, and is for a connection that the agent named.
+// BindDescribe admits one description of entries that are read from the live catalog of a connection of a plugin's own, for
+// the session that ctx names (see [Authority.Session]), and audits it. tools are the tools that run the entries: the policy
+// must have each of them on for the connection, as a call of it would need. The description holds that policy: a change of it
+// or of the credential and the end of the session cancel it, and [Authority.EndRead] drops its reply when it is no longer
+// valid. It needs no consent. start lets it start the connection, and is for a connection that the agent named.
 //
-// It answers errAuthority for a plugin that is off and for a connection that the agent may not be told of.
-func (a *Authority) BindDescribe(ctx context.Context, plugin, connection string, start bool) (context.Context, BoundRead, error) {
+// It answers errAuthority where a tool is off on the connection, or none is given.
+func (a *Authority) BindDescribe(
+	ctx context.Context, plugin, connection string, tools []ToolInfo, start bool,
+) (context.Context, BoundRead, error) {
 	read := &readBinding{
 		operation: describeOperation, subject: describeToolName, plugin: plugin,
 		describes: &describeRoute{plugin: plugin, connection: connection, start: start},
 	}
 	return a.admitRead(ctx, read, connection, nil, func(cfg *Config) error {
-		if plugin == "" || connection == "" || !cfg.PluginOn(plugin) || !cfg.ConnectionAccess(plugin, connection) {
+		off := func(tool ToolInfo) bool {
+			return tool.PluginID != plugin || tool.ConnectionOwner != "" || !cfg.ConnectionEnabled(plugin, connection, tool)
+		}
+		if plugin == "" || connection == "" || len(tools) == 0 || slices.ContainsFunc(tools, off) {
 			return errAuthority
 		}
 		return nil
