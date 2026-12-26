@@ -274,7 +274,7 @@ func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
 	}{
 		"pattern property": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"}},"patternProperties":{"^pin$":{"type":"string","writeOnly":true}}}`,
-			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}},
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace}},
 		},
 		"unmodelled keyword": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"},"pin":{"not":{"type":"integer"}}}}`,

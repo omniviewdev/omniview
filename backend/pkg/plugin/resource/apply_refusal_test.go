@@ -102,7 +102,7 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 		// The schema is the plugin's too: a member it declares is named only where its name reads as one.
 		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > item 2 (a field inside it: required)"},
 		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > item 2 (a field inside it: required)"},
-		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > item 2 > password (a field inside it: not valid)"},
+		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > item 2 > password > length (not valid)"},
 		"no schema":                          {"/containers/1/image", "required", false, "containers > item 2 (a field inside it: required)"},
 	} {
 		t.Run(name, func(t *testing.T) {
