@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -518,4 +519,54 @@ func TestARelayThatStopsDoesNotSayThatTheAgentLeft(t *testing.T) {
 	h.relay.stopListener()
 	receiveRelay(t, question.ctx.Done())
 	require.Empty(t, h.endedRecords(t, 1)[0].Presentation.Details)
+}
+
+type yesToStop struct{}
+
+func (yesToStop) AskStop(context.Context, *activity.Record, activity.StopCaller) (activity.StopQuestion, error) {
+	return activity.StopQuestion{ID: "yes", Apart: true}, nil
+}
+
+func (yesToStop) AnswerStop(context.Context, *activity.Record, activity.StopCaller, string) (activity.StopVerdict, error) {
+	return activity.StopVerdict{Yes: true, Question: nil}, nil
+}
+
+func TestAPersonStopsTheWriteOfAnAgentAndBothAreTold(t *testing.T) {
+	realm, window := newStopWindow(t)
+	records, err := activity.NewService(appstate.NewTestService(t).RootDir(), nil, activity.WithHostWindows(realm))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, records.Shutdown()) })
+	began := make(chan context.Context, 1)
+	h := newGroupHarness(t, func(ctx context.Context, _ resourcev2.ActionRequest) error {
+		began <- ctx
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	h.relay.recorder = actions.NewAgentRecorder(records, nil)
+	h.activity = records
+	_, replied := h.rawConnect(t).clean(t, 7, "one")
+	h.presenter.next(t).decide <- true
+	h.presenter.next(t).decide <- true
+	receiveRelay(t, began)
+
+	front := activity.FrontendService{Service: records, Realm: realm, Stops: yesToStop{}}
+	answer, err := front.StopRun(window, records.Snapshot().Records[0].ID, "yes")
+	require.NoError(t, err)
+	require.NotNil(t, answer.Record)
+	require.Contains(t, receiveRelay(t, replied), writeStopped)
+	ended := h.endedRecords(t, 1)[0]
+	require.Equal(t, string(sdkaction.OutcomeUnknown), ended.Task.State)
+	require.Equal(t, activity.StoppedByPerson, ended.Presentation.Details)
+}
+
+func TestTheEndOfItsSessionIsSeenAtTheStartOfACall(t *testing.T) {
+	a, _, tool, ctx := authorityFixture(t)
+	bound, err := a.Bind(context.WithValue(ctx, callerKey{}, context.Background()), tool, "north", []byte(`{}`))
+	require.NoError(t, err)
+	ended, end := context.WithCancel(context.Background())
+	end()
+	call, ok := bound.Value(authorityContextKey{}).(*authorityCall)
+	require.True(t, ok)
+	call.sessionLifetime = ended // before the call itself hears of it
+	require.ErrorIs(t, a.Approve(bound), errAuthority)
 }

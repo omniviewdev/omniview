@@ -31,6 +31,10 @@ type agentAttemptKey struct{}
 // agentAttempt stays with the bound call across group and exact admission.
 // Starting a connection or reading its catalog does not dispatch the change.
 type agentAttempt struct {
+	// stop ends the call for a person who stops its write.
+	stop func()
+	// begun says that its write began.
+	begun bool
 	// limit ends the work of the call; nil before it begins.
 	limit       *time.Timer
 	call        *agentCall
@@ -63,7 +67,9 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer call.cancel()
 	asks := r.requests.enter(request{session: call.session, tool: tool.MCPName, connection: call.connection, arguments: sha256.Sum256(args)})
 	defer r.requests.leave(asks)
-	attempt := &agentAttempt{limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	attempt := &agentAttempt{stop: func() { stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -94,6 +100,9 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	if err == nil {
 		result, err = r.dispatchTool(ctx, tool, attempt, args)
 		err = r.explained(ctx, attempt, err)
+		if err != nil && errors.Is(context.Cause(ctx), errStoppedByPerson) {
+			result, err = nil, stoppedWriteError{cause: err}
+		}
 	}
 
 	if attempt.unresolved {
@@ -132,7 +141,7 @@ func (r *Relay) refusedHidden(args []byte) *mcp.CallToolResult {
 func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, err error) {
 	outcome := attempt.hostOutcome
 	if outcome == "" {
-		outcome = agentOperationOutcome(err, attempt.dispatched)
+		outcome = agentOperationOutcome(err, attempt.dispatched || attempt.begun && errors.As(err, new(stoppedWriteError)) && !attestedNotDispatched(err))
 	}
 	if attempt.run != nil {
 		finishErr := attempt.run.Finish(outcome)
@@ -196,6 +205,12 @@ func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool Tool
 	}
 	if err := r.requests.begin(attempt.call); err != nil {
 		return err
+	}
+	attempt.begun = true
+	if attempt.run != nil {
+		if err := attempt.run.OfferStop(attempt.stop); err != nil {
+			r.log.Warnw(ctx, "MCP operation cannot be stopped from Activity", errorLogFields(err)...)
+		}
 	}
 	if attempt.limit != nil {
 		// What was spent on finding the change and asking about it is not the write's.

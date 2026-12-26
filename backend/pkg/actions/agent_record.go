@@ -301,6 +301,11 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	return err
 }
 
+// OfferStop lets a person stop the write of the run, which began: stop is called once at their yes.
+func (r *AgentRun) OfferStop(stop func()) error {
+	return r.service.OfferAgentStop(r.owner, r.id, func() error { stop(); return nil })
+}
+
 // Explain keeps why the run ends without having been done, which its activity then says.
 func (r *AgentRun) Explain(why string) {
 	r.mu.Lock()

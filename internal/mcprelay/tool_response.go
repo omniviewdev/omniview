@@ -24,6 +24,7 @@ const (
 	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
 	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
+	writeStopped    = "The person stopped this after it began, so its outcome is not known. Check the result before you ask again."
 	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
@@ -74,6 +75,8 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 	var failure toolResultError
 	var refusal consentError
 	switch {
+	case errors.As(err, new(stoppedWriteError)):
+		return errorResult(writeStopped), nil
 	case errors.As(err, &failure):
 		return result, nil
 	case errors.As(err, &refusal):

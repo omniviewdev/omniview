@@ -41,6 +41,14 @@ func newSettingsTestWindow(t testing.TB) (invocation.AuthenticatedWindows, conte
 	return invocation.NewAuthenticatedWindows(realm), invocation.WithNativeWindowID(ctx, window.ID()), closeWindow
 }
 
+// newStopWindow is a window of the host, and the realm that knows it.
+func newStopWindow(t testing.TB) (*invocation.WindowRealm, context.Context) {
+	t.Helper()
+	window := &settingsTestWindow{Window: nil, onClose: nil}
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { register(window) }))
+	return realm, invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
+}
+
 func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.Context) {
 	t.Helper()
 	windows, ctx, _ := newSettingsTestWindow(t)

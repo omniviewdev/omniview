@@ -21,6 +21,15 @@ const (
 	replacedPlaceLook = 10 * time.Millisecond
 )
 
+// errStoppedByPerson ends a write that a person stopped in Activity.
+var errStoppedByPerson = errors.New("stopped by the person")
+
+// stoppedWriteError is how such a write ended for its agent, whatever came back of it.
+type stoppedWriteError struct{ cause error }
+
+func (stoppedWriteError) Error() string   { return writeStopped }
+func (e stoppedWriteError) Unwrap() error { return e.cause }
+
 var errToolCallTimedOut = errors.New("MCP tool call timed out")
 
 type consentError string
