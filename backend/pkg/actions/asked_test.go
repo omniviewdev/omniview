@@ -671,7 +671,7 @@ func TestABatchesYesDoesNotFollowAConnectionThatMoved(t *testing.T) {
 	asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, encoded)
 	require.NoError(t, err)
 	require.NotNil(t, asked.Question)
-	rig.fixture.catalog.Stamp.AuthorityChanges++
+	rig.fixture.catalog.Stamp.Binding = "another"
 	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, again.Question, "asked again of the connection as it is now")

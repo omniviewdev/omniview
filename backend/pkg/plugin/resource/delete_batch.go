@@ -148,7 +148,8 @@ func (c *controller) recheckDeleteTarget(ctx context.Context, source actionCatal
 	var none actions.DeleteRecheck
 	requests := []resourcev2.MutationRequest{request}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
-	now, err := c.offeredAgain(ctx, source, stamp, digest, request)
+	unread := ctx
+	now, err := c.offeredAgain(unread, source, stamp, digest, request)
 	if err != nil {
 		return none, err
 	}
@@ -165,7 +166,10 @@ func (c *controller) recheckDeleteTarget(ctx context.Context, source actionCatal
 	if err != nil {
 		return none, err
 	}
-	return review, source.checkStamp(ctx, now.stamp)
+	if source.checkStamp(ctx, now.stamp) != nil {
+		_, err = c.offeredAgain(unread, source, stamp, digest, request)
+	}
+	return review, err
 }
 
 func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (context.Context, error) {
@@ -190,7 +194,8 @@ func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatal
 		}
 	}()
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
-	now, err := c.offeredAgain(ctx, source, stamp, digest, request)
+	unread := ctx
+	now, err := c.offeredAgain(unread, source, stamp, digest, request)
 	if err != nil {
 		return reference, err
 	}
@@ -199,9 +204,18 @@ func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatal
 	if err != nil {
 		return reference, err
 	}
-	if err = commit(ctx, func() error { return source.checkStamp(ctx, now.stamp) }); err != nil {
+	// Another target may have had the host take over a new catalog just now.
+	if err = commit(ctx, func() error {
+		if source.checkStamp(ctx, now.stamp) == nil {
+			return nil
+		}
+		var moved error
+		now, moved = c.offeredAgain(unread, source, stamp, digest, request)
+		return moved
+	}); err != nil {
 		return reference, err
 	}
+	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
 	record, err := c.dispatchMutation(ctx, source, mutator, request, now.descriptor)
 	return record.Reference, err
 }

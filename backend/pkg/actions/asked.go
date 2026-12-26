@@ -157,9 +157,15 @@ type resentKey struct{}
 // apartKey marks a call that answers a question said to be asked apart.
 type apartKey struct{}
 
-// stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
+// stampKey is what of a source's stamp says which connection, and which system behind it, a question was about. What came to its catalog or left it says
+// nothing of that: the action and its type are compared themselves.
 func stampKey(stamp Stamp) string {
-	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
+	return strconv.FormatUint(stamp.Epoch, 10) + "/" + stamp.Binding
+}
+
+// sameSource says that a yes given under one stamp is about the same start of the plugin and the connection, and the same system, as another.
+func sameSource(asked, now Stamp) bool {
+	return asked.Generation == now.Generation && stampKey(asked) == stampKey(now)
 }
 
 // approvedCall says that the window sent the call as the person's yes.

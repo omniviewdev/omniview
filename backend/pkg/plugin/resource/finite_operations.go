@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -793,39 +794,63 @@ type offered struct {
 // the same start of the plugin and the connection. What else came to the catalog or left it says nothing of the change. ctx observes no earlier
 // revision of the catalog: the caller goes on under the one that is answered.
 func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, error) {
+	for try := 1; ; try++ {
+		now, moving, err := c.readOffer(ctx, source, asked, digest, request)
+		if err == nil {
+			moving = source.checkStamp(ctx, now.stamp) != nil
+		}
+		if !moving || try == offerTries {
+			return now, err
+		}
+		select {
+		case <-ctx.Done():
+			return now, ctx.Err()
+		case <-time.After(time.Duration(try) * offerWait):
+		}
+	}
+}
+
+// A new catalog is admitted once for all who read it: the others, such as the next targets of a batch, look again when that is done.
+const (
+	offerTries = 5
+	offerWait  = 20 * time.Millisecond
+)
+
+// readOffer is one look of offeredAgain. True says that the host was taking over another catalog meanwhile, so that another look can answer.
+func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, bool, error) {
 	var none offered
 	if err := invocation.Recheck(ctx); err != nil {
-		return none, err
+		return none, false, err
 	}
 	expected, err := mutationCatalogExpectation(ctx, source)
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	defer c.beginCatalogRead()()
 	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
-		return none, err
+		return none, false, err
 	}
 	descriptor, err := verifyDeleteDescriptor(catalog, digest, request)
 	if err != nil {
 		c.observeReadCatalog(ctx, source.plugin, source.route, source.admission, catalog, read)
-		return none, err
+		return none, false, err
 	}
 	now := offered{catalog: catalog, descriptor: descriptor, stamp: asked}
 	if catalog.Revision == asked.Revision && source.checkStamp(ctx, asked) == nil {
-		return now, nil
+		return now, false, nil
 	}
 	address := request.Reference.Address
 	if _, _, err = c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, source.route, catalog, read, address.Authority, address.Provider, request, expected, &now.stamp); err != nil {
-		return none, err
+		return none, resourcev2.ErrorCode(err) == scopeCodeResetRequired, err
 	}
 	if now.stamp.Generation != asked.Generation || now.stamp.Epoch != asked.Epoch || now.stamp.Binding != asked.Binding {
-		return none, errCatalogRevisionChanged
+		return none, false, errCatalogRevisionChanged
 	}
-	return now, nil
+	return now, false, nil
 }
 
 func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp actions.Stamp) (resourcev2.Catalog, error) {

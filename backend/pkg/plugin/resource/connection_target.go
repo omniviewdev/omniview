@@ -86,7 +86,8 @@ func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) e
 	c.targets.mu.Unlock()
 }
 
-// OnConnectionStopped tells of each connection that is held or was disconnected, but not of one that the host ended because it moved.
+// OnConnectionStopped tells of each connection that is held or was disconnected, but not of one that the host ended because it moved. A hold is told before
+// its stop, which can still fail.
 func (c *controller) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
 	c.targets.mu.Lock()
 	c.targets.stopped = stopped

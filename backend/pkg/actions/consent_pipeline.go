@@ -705,6 +705,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		}
 	}
 	if ask {
+		shown := action.observation.key.stamp.Revision
 		asking := askingAbout(ctx, recording)
 		if kept {
 			asking = h.withEarlierReadYes(asking, plugin, yes, action)
@@ -713,6 +714,9 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
+		if now := action.observation.key.stamp.Revision; now != shown {
+			action.Context = catalogContext(original, action.Request.Route, now)
+		}
 	}
 	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
 	if err == nil && fix != nil && fix.fence != nil {

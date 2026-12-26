@@ -240,7 +240,7 @@ func testHumanConsentRecheck(t *testing.T, change string) {
 		fixture.list[0].Confirmation.Message = "A different warning."
 		advanced.Store(true)
 	case "catalog":
-		fixture.catalog.Stamp.Changes++
+		moveCatalog(fixture, movedCatalogs()["its type is another of the same name"].change)
 	case "authority":
 		code = "FORBIDDEN"
 		revoked.Store(true)

@@ -280,6 +280,11 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action *preparedAction, stamp Stamp) (retErr error) {
 	ctx, span := startActionStage(ctx, actionResolveSpan)
 	defer func() { endActionStage(span, retErr) }()
+	if now, err := sourceStamp(ctx, action.source); err != nil {
+		return err
+	} else if now != stamp && sameSource(stamp, now) && originOf(ctx) == nil {
+		return h.resolveAgain(ctx, pluginID, action)
+	}
 	approved := action.observation
 	if err := approved.checkAgainst(approved, action.Request.Action); err != nil {
 		return err
@@ -298,9 +303,7 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(plan.Type, action.Type) || plan.PreparedActions != action.PreparedActions ||
-		plan.ActionCancellation != action.ActionCancellation || plan.ActionPreview != action.ActionPreview ||
-		plan.ActionAccess != action.ActionAccess {
+	if !samePlan(plan, action.Plan) {
 		return errRegistryChanged
 	}
 	if err = checkApprovalStamp(ctx, action.source, stamp); err != nil {
@@ -310,6 +313,37 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	plan.observation.requestHash = approved.requestHash
 	action.Plan = plan
 	return h.checkStart(ctx, pluginID, *action)
+}
+
+// samePlan says that two plans run one action, declared alike on a type declared alike.
+func samePlan(a, b Plan) bool {
+	return reflect.DeepEqual(a.Type, b.Type) && a.PreparedActions == b.PreparedActions && a.ActionCancellation == b.ActionCancellation &&
+		a.ActionPreview == b.ActionPreview && a.ActionAccess == b.ActionAccess
+}
+
+// unpinnedContext ends with the call, and observes what the call was admitted under before a catalog was read for it.
+type unpinnedContext struct {
+	context.Context
+
+	values context.Context
+}
+
+func (c unpinnedContext) Value(key any) any { return c.values.Value(key) }
+
+// resolveAgain has the action go on as the catalog of now offers it, where that moved after the question. The registry holds the descriptor to the one
+// that the request expects.
+func (h *Hub) resolveAgain(ctx context.Context, pluginID string, action *preparedAction) error {
+	streaming := action.Request.ExpectedDescriptor.Streaming
+	plan, err := h.registry.Resolve(unpinnedContext{Context: ctx, values: action.source.Context}, action.source, pluginID, action.Request, &streaming)
+	if err != nil {
+		return err
+	}
+	if !samePlan(plan, action.Plan) || !sameSource(action.observation.key.stamp, plan.observation.key.stamp) {
+		return errRegistryChanged
+	}
+	plan.observation.requestHash = action.observation.requestHash
+	action.Plan = plan
+	return h.checkStart(action.Context, pluginID, *action)
 }
 
 func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) error {
