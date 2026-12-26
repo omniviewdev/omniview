@@ -2,9 +2,11 @@ package leftopen_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +24,8 @@ import (
 type database struct {
 	mu     sync.Mutex
 	values map[string]map[string]any
+	// refuse counts the writes that fail.
+	refuse int
 }
 
 func (d *database) LoadCategory(id string) (map[string]any, error) {
@@ -33,6 +37,10 @@ func (d *database) LoadCategory(id string) (map[string]any, error) {
 func (d *database) SaveCategory(id string, values map[string]any) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.refuse > 0 {
+		d.refuse--
+		return errors.New("disk full")
+	}
 	d.values[id] = values
 	return nil
 }
@@ -70,11 +78,17 @@ func suspended() *sdkaction.Availability {
 	return &sdkaction.Availability{Representation: "native", Reason: "no", When: []sdkaction.Condition{{Field: []string{"suspend"}, Op: sdkaction.ConditionEquals, Value: &value}}}
 }
 
+// running is what suspend declares: it is offered while the flag says false, and neither action is while the flag says anything else.
+func running() *sdkaction.Availability {
+	value := sdkaction.Scalar{Kind: "bool", Bool: false}
+	return &sdkaction.Availability{Representation: "native", Reason: "no", When: []sdkaction.Condition{{Field: []string{"suspend"}, Op: sdkaction.ConditionEquals, Value: &value}}}
+}
+
 func newHost(t *testing.T) *host {
 	t.Helper()
 	h := &host{
 		declared: map[string]sdkaction.Descriptor{
-			"suspend": {ID: "suspend", Label: "Suspend", ReversedBy: "resume"},
+			"suspend": {ID: "suspend", Label: "Suspend", ReversedBy: "resume", Availability: running()},
 			"resume": {
 				ID: "resume", Label: "Resume", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Availability: suspended(),
 			},
@@ -140,7 +154,9 @@ func (h *host) states() []string {
 func TestARunOpensAnEntryOnlyWhenItSucceededOrItsEndIsUnknown(t *testing.T) {
 	for outcome, want := range map[sdkaction.Outcome][]string{
 		sdkaction.OutcomeSucceeded: {"suspend not_read"}, sdkaction.OutcomeUnknown: {"suspend not_known"},
-		sdkaction.OutcomeFailed: {}, sdkaction.OutcomeDenied: {}, sdkaction.OutcomeCancelled: {},
+		// The provider was reached: a part of it may be done.
+		sdkaction.OutcomeFailed: {"suspend not_known"}, sdkaction.OutcomeCancelled: {"suspend not_known"},
+		sdkaction.OutcomeDenied: {},
 	} {
 		h := newHost(t)
 		h.run("suspend", "nightly", outcome)
@@ -350,6 +366,138 @@ func TestAButtonNeedsAnOppositeThatAPersonCanRun(t *testing.T) {
 	shown, label = button()
 	assert.True(t, shown, "no list")
 	assert.Equal(t, "Resume", label)
+}
+
+// flagged is a record of the object with the flag as given, at a revision of the source.
+func (h *host) flagged(flag resourcev2.Value, newer bool, source, revision string) leftopen.Sighting {
+	seen := h.record(false, newer, source)
+	seen.Revision = revision
+	seen.Body = func() (resourcev2.Value, error) {
+		return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"suspend": flag}}, nil
+	}
+	return seen
+}
+
+var (
+	on      = resourcev2.Value{Kind: "bool", Bool: true}
+	off     = resourcev2.Value{Kind: "bool", Bool: false}
+	between = resourcev2.Value{Kind: "string", String: "stopping"}
+)
+
+// shows gives the store what a session holds, of every watched object.
+func (h *host) shows(sightings ...leftopen.Sighting) {
+	for _, watch := range h.store.Watches("k8s", "prod") {
+		for _, seen := range sightings {
+			seen.ID = watch.ID
+			h.store.Saw("k8s", "prod", []leftopen.Sighting{seen})
+		}
+	}
+}
+
+// A drain that times out is failed and one that is stopped is cancelled, and the node is cordoned all the same.
+func TestARunThatFailedAfterShowingTheStateIsKept(t *testing.T) {
+	for _, outcome := range []sdkaction.Outcome{sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled} {
+		h := newHost(t)
+		observer, _ := h.bind("suspend", "nightly")
+		observer.(interface{ Dispatched() }).Dispatched()
+		h.shows(h.flagged(on, false, "live", ""))
+		observer.Finish(outcome)
+		assert.Equal(t, []string{"suspend not_read"}, h.states(), outcome)
+		h.shows(h.flagged(off, false, "live", ""))
+		assert.Empty(t, h.states(), outcome)
+	}
+}
+
+func TestAFailedRunThatChangedNothingIsJudgedByTheNextRead(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeFailed)
+	h.sightings = []leftopen.Sighting{h.flagged(off, true, "new", "")}
+	assert.Empty(t, h.states())
+}
+
+// Start is offered only at stopped: a read at stopping offers neither Start nor Stop.
+func TestAStateOnItsWayClosesNothing(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(between, true, "new", "")}
+	assert.Equal(t, []string{"suspend not_read"}, h.states())
+	h.sightings = []leftopen.Sighting{h.flagged(on, true, "new", "")}
+	assert.Equal(t, []string{"suspend open"}, h.states())
+	h.sightings = []leftopen.Sighting{h.flagged(between, true, "new", "")}
+	assert.Empty(t, h.states(), "once the state was shown, leaving it closes")
+}
+
+func TestAReadBegunAfterTheRunWithTheRevisionFromBeforeItIsNotNewer(t *testing.T) {
+	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off, false, "old", "1")}
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(off, true, "cache", "1")}
+	assert.Equal(t, []string{"suspend not_read"}, h.states())
+	h.sightings = []leftopen.Sighting{h.flagged(off, true, "cache", "3")}
+	assert.Empty(t, h.states())
+}
+
+// Suspend, resume and suspend again faster than the watch: what it delivers late is of the first two.
+func TestALateResumedDoesNotCloseTheNextSuspend(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(on, false, "live", "2")}
+	h.run("resume", "nightly", sdkaction.OutcomeSucceeded)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = nil
+	h.shows(h.flagged(off, false, "live", "3"))
+	assert.Equal(t, []string{"suspend not_read"}, h.states())
+}
+
+func TestTheSameNameInAnotherClusterIsAnotherRow(t *testing.T) {
+	h := newHost(t)
+	h.reach.Target = "one"
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.reach.Target = "two"
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	require.Len(t, h.states(), 2)
+	h.run("resume", "nightly", sdkaction.OutcomeSucceeded)
+	h.reach.Target = "one"
+	assert.Len(t, h.states(), 1, "the opposite ran in one cluster")
+}
+
+func TestADismissedRowDoesNotHideAnotherObject(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	require.True(t, h.store.Dismiss(h.store.List().Entries[0].ID))
+	h.incarnation = "second"
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	assert.Len(t, h.states(), 1)
+}
+
+func TestNullEntriesInTheStoreAreSkipped(t *testing.T) {
+	h := newHost(t)
+	h.store.Close()
+	h.db.values[leftopen.Category] = map[string]any{"state": `{"entries":[null],"pending":[null]}`}
+	h.open(t)
+	assert.Empty(t, h.states())
+}
+
+func TestAWriteThatFailedIsTriedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHost(t)
+		h.db.refuse = 1
+		h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		require.False(t, h.store.List().Saved)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.True(t, h.store.List().Saved)
+		h.store.Close()
+	})
+}
+
+func TestTheOppositeClosesWhenTheClockWasSetBack(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.time = h.time.Add(-time.Hour)
+	h.run("resume", "nightly", sdkaction.OutcomeSucceeded)
+	assert.Empty(t, h.states())
 }
 
 // An agent has one row for each call, also a call that the relay says in a group.

@@ -91,6 +91,9 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 	if held && member.header != nil {
 		seen.Reference, seen.Coverage = member.header.reference, member.header.coverage
 		seen.Body = func() (resourcev2.Value, error) { return decodeSourceBody(member) }
+		if member.header.sourceRevision != nil {
+			seen.Revision = *member.header.sourceRevision
+		}
 		return seen, true
 	}
 	// Only a whole listing that began after the run says that there is no such object.
@@ -131,18 +134,26 @@ func (s *sourceSession) tellLeftOpenLocked(only map[string]*sourceMember, remove
 	}
 	connection := s.target.Route.Connection
 	watches := watcher.Watches(s.pluginID, connection)
+	if len(watches) == 0 {
+		return
+	}
+	// Once, and not for each watched object: many are removed in one commit.
+	gone := make(map[string]resourcev2.ResourceReference, len(removed))
+	for _, reference := range removed {
+		if key, err := resourcev2.AddressKey(reference.Address); err == nil {
+			gone[key] = reference
+		}
+	}
 	var sightings []leftopen.Sighting
 	for _, watch := range watches {
 		key, ok := s.leftOpenKey(watch.Address)
 		if !ok {
 			continue
 		}
-		for _, reference := range removed {
-			if gone, err := resourcev2.AddressKey(reference.Address); err == nil && gone == key {
-				seen := s.sighting(watch)
-				seen.Gone, seen.Reference = true, reference
-				sightings = append(sightings, seen)
-			}
+		if reference, is := gone[key]; is {
+			seen := s.sighting(watch)
+			seen.Gone, seen.Reference = true, reference
+			sightings = append(sightings, seen)
 		}
 		if seen, ok := s.sightLocked(watch, only); ok {
 			sightings = append(sightings, seen)

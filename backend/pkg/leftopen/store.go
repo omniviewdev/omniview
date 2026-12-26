@@ -4,6 +4,10 @@
 // succeeds, or ends unknown. The entry closes when the opposite ran and succeeded here, when a held record proves that the
 // opposite is not offered any more, or when the object is another incarnation or gone. Nothing here asks a provider or opens
 // a connection: the store judges what the host already holds.
+//
+// Until a held record has shown the state, only a record newer than the run (read after it, with another revision than the
+// one held before it) that offers the opening action again closes the entry: a state still on its way looks like one that is
+// over, and a read begun after a run can still hold what was there before it.
 package leftopen
 
 import (
@@ -30,6 +34,8 @@ const (
 	maxEntries = 500
 	// verdictGrain is how old the time of the last proof may get before it is written again.
 	verdictGrain = time.Minute
+	// writeRetry is how long after a write that failed the next one is made.
+	writeRetry = 30 * time.Second
 )
 
 // Database is what the store uses of the settings database.
@@ -84,7 +90,9 @@ type Sighting struct {
 	ID string
 	// Source names the read of the session, and Newer says that it began after the run ended.
 	Source string
-	Newer  bool
+	// Revision is the source's own of the record, empty where it gives none.
+	Revision string
+	Newer    bool
 	// Gone says that the object of Reference was removed or replaced. Absent says that a whole listing does not have the address.
 	Gone, Absent bool
 	Reference    resourcev2.ResourceReference
@@ -117,13 +125,19 @@ type entry struct {
 	Reverse      string                       `json:"reverse"`
 	ReverseLabel string                       `json:"reverseLabel,omitempty"`
 	Rule         *Rule                        `json:"rule,omitempty"`
-	Who          Who                          `json:"who"`
-	At           time.Time                    `json:"at"`
-	Since        time.Time                    `json:"since,omitzero"`
-	RunID        string                       `json:"runId"`
-	Unknown      bool                         `json:"unknown,omitempty"`
-	Dismissed    bool                         `json:"dismissed,omitempty"`
-	Verdict      time.Time                    `json:"verdict,omitzero"`
+	// Opening is what the action itself declares of when it is offered, and Before are the revisions that were held before
+	// the run.
+	Opening *Rule    `json:"opening,omitempty"`
+	Before  []string `json:"before,omitempty"`
+	// Order is the place of the run among the runs, which no clock changes.
+	Order     uint64    `json:"order"`
+	Who       Who       `json:"who"`
+	At        time.Time `json:"at"`
+	Since     time.Time `json:"since,omitzero"`
+	RunID     string    `json:"runId"`
+	Unknown   bool      `json:"unknown,omitempty"`
+	Dismissed bool      `json:"dismissed,omitempty"`
+	Verdict   time.Time `json:"verdict,omitzero"`
 	// openIn are the reads that showed the object with the opposite offered: what they say later is after that.
 	openIn map[string]bool
 }
@@ -154,6 +168,7 @@ type Store struct {
 	pending  map[string]*entry // by run
 	dropped  uint64
 	revision uint64
+	order    uint64
 	damaged  bool
 	unsaved  bool
 	closed   bool
@@ -208,10 +223,17 @@ func (s *Store) load() {
 	}
 	s.dropped = kept.Dropped
 	for _, e := range kept.Entries {
-		s.entries[keyOf(e)] = e
+		if e != nil {
+			s.entries[keyOf(e)] = e
+			s.order = max(s.order, e.Order)
+		}
 	}
 	// A run that the host did not see end.
 	for _, e := range kept.Pending {
+		if e == nil {
+			continue
+		}
+		s.order = max(s.order, e.Order)
 		e.Unknown, e.Since = true, e.At
 		s.commitLocked(e)
 	}
@@ -231,10 +253,13 @@ func (s *Store) Close() {
 }
 
 func (s *Store) write() {
+	var retry <-chan time.Time
 	for {
 		select {
 		case <-s.wake:
-			s.Flush()
+			retry = s.flushAndRetry()
+		case <-retry:
+			retry = s.flushAndRetry()
 		case <-s.tell:
 			s.mu.Lock()
 			revision := s.revision
@@ -246,6 +271,17 @@ func (s *Store) write() {
 			return
 		}
 	}
+}
+
+// flushAndRetry writes, and answers when to write again where that failed.
+func (s *Store) flushAndRetry() <-chan time.Time {
+	s.Flush()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unsaved && !s.readOnly {
+		return time.After(writeRetry)
+	}
+	return nil
 }
 
 // Flush writes the entries as they are now.
@@ -304,7 +340,8 @@ func keyOf(e *entry) string {
 	if err != nil {
 		key = e.ID
 	}
-	return e.Plugin + "\x00" + e.Connection + "\x00" + key + "\x00" + e.Action
+	// The same name in another system is another object.
+	return e.Plugin + "\x00" + e.Connection + "\x00" + e.Target + "\x00" + key + "\x00" + e.Action
 }
 
 func sameObject(a, b resourcev2.ResourceReference) bool {
@@ -323,10 +360,10 @@ func sameIncarnation(a, b *string) bool {
 }
 
 // commitLocked puts an entry into the list. The same action on the same object is one entry with the newest run, and one that
-// was dismissed stays so until it closes.
+// was dismissed stays so until it closes or the name is another object's.
 func (s *Store) commitLocked(e *entry) {
 	key := keyOf(e)
-	if before := s.entries[key]; before != nil {
+	if before := s.entries[key]; before != nil && sameIncarnation(before.Reference.Incarnation, e.Reference.Incarnation) {
 		e.Dismissed = before.Dismissed
 	}
 	s.entries[key] = e
@@ -355,7 +392,10 @@ type run struct {
 	store   *Store
 	start   actions.RunStart
 	opening *entry
-	began   atomic.Bool
+	// order and target are of this run: see entry.Order and entry.Target.
+	order  uint64
+	target string
+	began  atomic.Bool
 }
 
 // BindActionRun observes a run of an instance action that names its opposite, or that is the opposite of an entry.
@@ -369,6 +409,21 @@ func (s *Store) BindActionRun(_ context.Context, start actions.RunStart) actions
 		return w.Address.ID == request.Reference.Address.ID
 	}) {
 		return nil
+	}
+	o.target = s.config.Connections.Reach(cmp.Or(start.ConnectionOwner, start.PluginID), request.Route.Connection).Target
+	s.mu.Lock()
+	s.order++
+	o.order = s.order
+	s.mu.Unlock()
+	if e := o.opening; e != nil {
+		e.Order, e.Target = o.order, o.target
+		// What a session holds now is from before the run, whenever it is read again.
+		watch := Watch{ID: e.ID, Address: e.Reference.Address}
+		for _, seen := range s.config.Connections.Look(e.Plugin, e.Connection, []Watch{watch}) {
+			if seen.Revision != "" && !slices.Contains(e.Before, seen.Revision) {
+				e.Before = append(e.Before, seen.Revision)
+			}
+		}
 	}
 	o.start.Request = resourcev2.ActionRequest{Route: request.Route, Reference: request.Reference, Action: request.Action}
 	return o
@@ -404,7 +459,9 @@ func (s *Store) opening(start *actions.RunStart) *entry {
 		}
 		e.Rule, e.ReverseLabel = rule, opposite.Label
 	}
-	e.Target = s.config.Connections.Reach(e.connectionPlugin(), e.Connection).Target
+	if availability := action.Availability; availability != nil && len(availability.When) != 0 {
+		e.Opening = &Rule{Representation: availability.Representation, When: availability.When}
+	}
 	return e
 }
 
@@ -429,7 +486,8 @@ func (r *run) Dispatched() {
 	s.dirtyLocked()
 }
 
-// Finish opens the entry of a run that succeeded or ended unknown, and closes those whose opposite succeeded.
+// Finish opens the entry of a run that reached the provider and may have done something, and closes those whose opposite
+// succeeded.
 func (r *run) Finish(outcome sdkaction.Outcome) {
 	dispatched := r.start.Dispatched != nil && r.start.Dispatched()
 	if dispatched {
@@ -441,8 +499,8 @@ func (r *run) Finish(outcome sdkaction.Outcome) {
 	if dispatched && outcome == sdkaction.OutcomeSucceeded {
 		request := &r.start.Request
 		closes := func(_ string, e *entry) bool {
-			return e.RunID != r.start.RunID && e.Plugin == r.start.PluginID && e.Connection == request.Route.Connection &&
-				e.Reverse == request.Action && !e.At.After(r.start.Started) && sameObject(e.Reference, request.Reference)
+			return e.Order < r.order && e.Plugin == r.start.PluginID && e.Connection == request.Route.Connection &&
+				e.Target == r.target && e.Reverse == request.Action && sameObject(e.Reference, request.Reference)
 		}
 		before := len(s.entries) + len(s.pending)
 		maps.DeleteFunc(s.entries, closes)
@@ -452,8 +510,24 @@ func (r *run) Finish(outcome sdkaction.Outcome) {
 	var opened *entry
 	if pending := s.pending[r.start.RunID]; pending != nil {
 		delete(s.pending, r.start.RunID)
-		if outcome == sdkaction.OutcomeSucceeded || outcome == sdkaction.OutcomeUnknown {
-			pending.Unknown, pending.Since = outcome == sdkaction.OutcomeUnknown, s.config.Now()
+		keep := false
+		switch outcome {
+		case sdkaction.OutcomeSucceeded, sdkaction.OutcomeUnknown:
+			pending.Unknown, keep = outcome == sdkaction.OutcomeUnknown, true
+		case sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled:
+			// A part of it may be done, as of a drain that cordoned and then timed out. Where no session showed the state, a row
+			// that is there stays as it is, and a new one is not known until a read says.
+			before := s.entries[keyOf(pending)]
+			if pending.Verdict.IsZero() {
+				pending.Unknown = true
+				keep = before == nil || !sameIncarnation(before.Reference.Incarnation, pending.Reference.Incarnation)
+			} else {
+				keep = true
+			}
+		case sdkaction.OutcomeDenied:
+		}
+		if keep {
+			pending.Since = s.config.Now()
 			s.commitLocked(pending)
 			opened = pending
 		}
@@ -530,8 +604,15 @@ func (s *Store) saw(plugin, connection string, sightings []Sighting) map[string]
 		if reach := reaches[e.connectionPlugin()]; reach.Moved || e.Target != "" && reach.Target != e.Target {
 			continue
 		}
-		switch judge(e, seen) {
-		case Offered:
+		// A record held before the run says nothing of what the run did.
+		old := seen.Revision != "" && slices.Contains(e.Before, seen.Revision)
+		shown, closed := judge(e, seen)
+		if shown {
+			open[e.ID] = seen.Reference
+		}
+		switch {
+		case old:
+		case shown:
 			if !e.openIn[seen.Source] {
 				if e.openIn == nil {
 					e.openIn = map[string]bool{}
@@ -542,18 +623,14 @@ func (s *Store) saw(plugin, connection string, sightings []Sighting) map[string]
 				changed = changed || e.Verdict.IsZero()
 				e.Verdict, dirty = now, true
 			}
-			open[e.ID] = seen.Reference
-		case NotOffered:
-			if seen.Newer || e.openIn[seen.Source] {
-				if s.pending[keys[e]] == e {
-					delete(s.pending, keys[e])
-				} else {
-					delete(s.entries, keys[e])
-				}
-				delete(open, e.ID)
-				changed = true
+		case closed:
+			if s.pending[keys[e]] == e {
+				delete(s.pending, keys[e])
+			} else {
+				delete(s.entries, keys[e])
 			}
-		case Unknown:
+			delete(open, e.ID)
+			changed = true
 		}
 	}
 	if changed || dirty {
@@ -566,31 +643,36 @@ func (s *Store) saw(plugin, connection string, sightings []Sighting) map[string]
 	return open
 }
 
-// judge says what one sighting says of an entry. NotOffered counts only from a read that began after the run, or that showed
-// the object open before: see saw. A removal of the very object is proof by itself.
-func judge(e *entry, seen *Sighting) Verdict {
+// judge says what one sighting says of an entry: that it shows the state, or that the state is over. A read that did not
+// show the state before says it only if it began after the run. A removal of the very object is proof by itself.
+func judge(e *entry, seen *Sighting) (shown, closed bool) {
 	same := sameIncarnation(e.Reference.Incarnation, seen.Reference.Incarnation)
+	later := seen.Newer || e.openIn[seen.Source]
 	switch {
 	case seen.Gone:
-		if !same {
-			return Unknown
-		}
-		if e.Reference.Incarnation != nil {
-			seen.Newer = true
-		}
-		return NotOffered
-	case seen.Absent:
-		return NotOffered
-	case !same:
-		return NotOffered
+		return false, same && (later || e.Reference.Incarnation != nil)
+	case seen.Absent || !same:
+		return false, later
 	case e.Rule == nil || seen.Body == nil:
-		return Unknown
+		return false, false
 	}
 	body, err := seen.Body()
 	if err != nil {
-		return Unknown
+		return false, false
 	}
-	return Judge(e.Rule.When, body, seen.Coverage, "")
+	switch Judge(e.Rule.When, body, seen.Coverage, "") {
+	case Offered:
+		return true, false
+	case NotOffered:
+		if !e.Verdict.IsZero() {
+			return false, later
+		}
+		// Not shown yet: it may be on its way. It is over when the action that opened it is offered again.
+		return false, seen.Newer && e.Opening != nil && e.Opening.Representation == e.Rule.Representation &&
+			Judge(e.Opening.When, body, seen.Coverage, "") == Offered
+	case Unknown:
+	}
+	return false, false
 }
 
 // Forget drops the entries of a removed connection, and with no connection those of an uninstalled plugin.

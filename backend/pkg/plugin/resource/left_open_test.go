@@ -36,7 +36,11 @@ func newLeftOpenRig(t *testing.T) *leftOpenRig {
 		Connections: connections,
 		Descriptors: func(_ string, _ resourcev2.AccessRoute, _, id string) (sdkaction.Descriptor, bool) {
 			if id == "suspend" {
-				return sdkaction.Descriptor{ID: id, ReversedBy: "resume"}, true
+				off := sdkaction.Scalar{Kind: "bool", Bool: true}
+				return sdkaction.Descriptor{ID: id, ReversedBy: "resume", Availability: &sdkaction.Availability{
+					Representation: record.Representation.ID, Reason: "no",
+					When: []sdkaction.Condition{{Field: []string{"suspend"}, Op: sdkaction.ConditionNotEquals, Value: &off}},
+				}}, true
 			}
 			return sdkaction.Descriptor{ID: id, Availability: &sdkaction.Availability{
 				Representation: record.Representation.ID, Reason: "no",
@@ -90,6 +94,21 @@ func TestAReadThatBeganAfterTheRunClosesAtOnce(t *testing.T) {
 	rig.suspend()
 	rig.session.opened = time.Now()
 	rig.session.confirmed.Store(time.Now().UnixNano())
+	require.Empty(t, rig.states())
+}
+
+// A cache of the plugin can answer a read that began after the run with what it held before.
+func TestAReadWithTheRevisionFromBeforeTheRunIsNotNewer(t *testing.T) {
+	rig := newLeftOpenRig(t)
+	revision := "7"
+	rig.record.SourceRevision = &revision
+	rig.upsert(false, "uid-pod")
+	rig.suspend()
+	rig.session.opened = time.Now()
+	rig.session.confirmed.Store(time.Now().UnixNano())
+	require.Equal(t, []string{"not_read"}, rig.states())
+	revision = "9"
+	rig.upsert(false, "uid-pod")
 	require.Empty(t, rig.states())
 }
 
