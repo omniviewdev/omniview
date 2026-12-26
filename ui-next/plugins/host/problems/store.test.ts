@@ -12,7 +12,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
 });
 
 const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => ({
-  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0, revision: 1, reads: [], checking: false, ...over,
+  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, worst: rows[0]?.severity ?? '', leftOut: 0, revision: 1, reads: [], checking: false, ...over,
 });
 
 function host() {
@@ -136,14 +136,12 @@ describe('the list the host keeps', () => {
     store.attach();
     expect(of.asked.map((read) => read.query)).toEqual(['-is:snoozed -is:suppressed']);
 
-    await of.asked[0].reply(answer([row('a'), row('u', { unknown: true })], { badge: 1 }));
-
-    await of.badges[0](answer([], { badge: 1 }));
+    await of.asked[0].reply(answer([row('a'), row('u', { unknown: true })], { open: 1 }));
 
     const { rows, unsure, loaded } = store.getSnapshot();
     expect(rows.map((one) => [one.key, one.source.name, one.target])).toEqual([['a', 'The alpha', 'north']]);
     expect(unsure.map((one) => one.key)).toEqual(['u']);
-    expect(store.badge()).toEqual({ kind: 'count', count: 1, label: '1 error' });
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
     expect(loaded).toBe(true);
   });
 
@@ -233,18 +231,84 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
-  it('counts what was not evaluated apart, shows the warnings on the tab, and says what was left out', async () => {
+  it('counts what was not evaluated apart, says the same number on the tab, and says what was left out', async () => {
     const of = host();
     const store = problems(of);
     store.attach();
 
-    await of.asked[0].reply(answer([row('a', { severity: 'warning' }), row('s', { stale: true })], { total: 7, unsure: 4, warnings: 3, leftOut: 2 }));
-
-    await of.badges[0](answer([], { warnings: 3 }));
+    await of.asked[0].reply(answer([row('a', { severity: 'warning' }), row('s', { stale: true })], { total: 7, unsure: 4, open: 3, leftOut: 2 }));
 
     const { rows, unsure, total, unsureTotal, leftOut, answered } = store.getSnapshot();
     expect([rows.map((one) => one.key), unsure.map((one) => one.key), total, unsureTotal, leftOut, answered]).toEqual([['a'], ['s'], 7, 4, 2, '']);
-    expect(store.badge()).toEqual({ kind: 'dot', tone: 'warning', label: '3 warnings' });
+    expect(store.badge()).toEqual({ kind: 'count', count: 3, tone: 'warning', label: '3 problems, worst: warning' });
+  });
+
+  it('gives the tab and the list one number from one answer, whatever is searched for', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a'), row('b')]));
+    expect([store.badge()?.kind === 'count' && store.badge(), store.getSnapshot().open]).toEqual([{ kind: 'count', count: 2, tone: 'error', label: '2 problems, worst: error' }, 2]);
+    // What the tab asked for itself, before the list had answered, comes too late to say another number.
+    await of.badges[0](answer([row('a')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+
+    of.change();
+    expect(of.badges).toHaveLength(1);
+    await of.asked[1].reply(answer([row('a'), row('b'), row('c')]));
+    expect([store.badge(), store.getSnapshot().open]).toEqual([expect.objectContaining({ count: 3 }), 3]);
+
+    store.search('north');
+    await of.asked[2].reply(answer([row('a')], { open: 3, worst: 'error', putAway: 1 }));
+    expect(store.getSnapshot().putAway).toBe(1);
+    expect([store.badge(), store.getSnapshot().open, store.getSnapshot().total]).toEqual([expect.objectContaining({ count: 3 }), 3, 1]);
+  });
+
+  it('counts for the tab without the list while the host refuses what is searched for', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.badges[0](answer([row('a')]));
+    await of.asked[0].reply(answer([row('a')]));
+    store.search('is:what');
+    await of.asked[1].fail(Object.assign(new Error('refused'), { cause: { type: 'omniview:validation', title: 'Invalid', status: 400, detail: 'Unknown word "what".' } }));
+    // The refused read was the list's word on what is open now: the tab asks for itself, and at each change after it.
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+    of.change();
+    await of.badges[2](answer([row('a'), row('b'), row('c')]));
+    expect(store.badge()).toMatchObject({ count: 3 });
+  });
+
+  it('counts for the tab without the list when the list could not be read', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.badges[0](answer([row('a')]));
+    await of.asked[0].reply(answer([row('a')]));
+    of.change();
+    expect(of.badges).toHaveLength(1);
+    await of.asked[1].fail(new Error('no host'));
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+  });
+
+  it('counts for the tab again when the list goes off the screen, whose last read may not have ended', async () => {
+    const of = host();
+    const window = createHostProblems(of.api, (id) => id, () => undefined);
+    const list = createProblemsList(window);
+    window.attach();
+    await of.badges[0](answer([row('a')]));
+    const close = list.subscribe(() => undefined);
+    await of.asked[0].reply(answer([row('a')]));
+    of.change();
+    close();
+    await settled();
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(window.getSnapshot().badge).toMatchObject({ count: 2 });
+    // The list's own answer comes last, and is the older.
+    await of.asked[1].reply(answer([row('a')]));
+    expect(window.getSnapshot().badge).toMatchObject({ count: 2 });
   });
 
   it('makes a row again when its state changes, and says the state', async () => {

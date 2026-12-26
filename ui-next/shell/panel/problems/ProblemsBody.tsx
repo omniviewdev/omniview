@@ -294,7 +294,7 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open, details, resolved }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
   // One that is open again, while what resolved was read before that, stands once: as open.
@@ -407,6 +407,9 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     }
   }, [asked, query, problems]);
 
+  // The foot counts out of all that is open, as the tab does. A search can also find what somebody put away, which is none of those: then it counts what it found.
+  const among = putAway > 0 ? total - unsureTotal : openTotal;
+
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
     return frame(null);
@@ -476,7 +479,7 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
                     />
                   )}
                   <Unsure rows={unsure} total={unsureTotal} />

@@ -167,7 +167,8 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 		require.ElementsMatch(t, []string{"it failed", "not read"}, r.titles(t))
 		answer, err := r.service.Search(t.Context(), `{"query":"severity:error"}`)
 		require.NoError(t, err)
-		require.Equal(t, 1, answer.Badge)
+		require.Equal(t, 1, answer.Open)
+		require.Equal(t, "error", answer.Worst)
 		id := answer.Rows[0].ID
 		subject := `{"plugin":"demo","connection":"c1","addressKey":"one"}`
 
@@ -190,7 +191,7 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 		require.Empty(t, r.titles(t))
 		gone, err := r.service.Search(t.Context(), `{}`)
 		require.NoError(t, err)
-		require.Zero(t, gone.Badge)
+		require.Zero(t, gone.Open)
 	})
 }
 
