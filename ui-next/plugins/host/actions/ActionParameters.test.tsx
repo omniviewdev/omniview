@@ -5,7 +5,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
-import { ActionParameters } from './ActionParameters';
+import { ActionParameters, FACTS_AGAIN_MS } from './ActionParameters';
 import { declaredFacts } from './formState';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionItemV1 } from './types';
@@ -726,4 +726,52 @@ it('says Not known on every declared line when the read fails, and draws no line
   render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
   await act(async () => undefined);
   expect(document.querySelector('[data-ov-part="key-value"]')).toBeNull();
+});
+
+it('reads the lines again while the form stands, not while a press is held, and says Not known when a later read fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const said = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+    const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(said('60 items')).mockResolvedValueOnce(said('200 items')).mockRejectedValue(new Error('gone'));
+    const facts = [{ key: 'evicted', label: 'Moved' }];
+    const view = render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    const line = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+    const pass = async () => act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS);
+    });
+    await act(async () => undefined);
+    expect(line()).toBe('60 items');
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Cancel' }));
+    await pass();
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([1, '60 items']);
+    fireEvent.pointerUp(window);
+
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([2, '200 items']);
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([3, 'Not known']);
+
+    // A form that is gone reads nothing more.
+    view.unmount();
+    await pass();
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads once for a form whose read declares no line', async () => {
+  vi.useFakeTimers();
+  try {
+    const read = vi.fn(async (): Promise<Value> => ({ kind: 'map', value: { fields: { kind: 'map', value: {} } } }));
+    render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS * 4);
+    });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

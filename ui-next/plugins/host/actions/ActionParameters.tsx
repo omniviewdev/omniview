@@ -108,6 +108,9 @@ function problemText(problem: SubmissionProblem): string {
 
 const UNDRAWN = 'The parameters cannot be shown.';
 
+/** How long after an answer the lines about what an action would hit are read again: what they count moves while the form stands. */
+export const FACTS_AGAIN_MS = 5_000;
+
 /** One line about what the action would hit. Until the read answers the line stands, and one the answer did not say is not known. */
 function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
   if (fact === undefined) {
@@ -172,6 +175,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
   const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly old: boolean }>();
   const declared = state?.facts;
+  const [round, setRound] = useState(0);
   const [fresh, setFresh] = useState<FormState>();
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
   // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
@@ -210,7 +214,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
     const nothingNew = () => {
       if (!abort.signal.aborted) {
-        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: last?.facts ?? {}, of: asked, old: true }));
+        // A count that could not be read again is not the count that stands: its line says so.
+        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: {}, of: asked, old: true }));
       }
     };
 
@@ -228,7 +233,52 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     return () => {
       abort.abort();
     };
-  }, [read, asked, schema, declared]);
+  }, [read, asked, schema, declared, round]);
+  // A read that declares lines counts what moves: it is made again a while after each answer, while the form can be sent. Not while a key or the pointer is held, so that no number changes under a press
+  // (the lines keep their height either way), and not for a window nobody sees.
+  const counts = blocked === undefined && declared !== undefined && declared.length > 0;
+  useEffect(() => {
+    if (!counts || answer === undefined) {
+      return undefined;
+    }
+
+    let held = false;
+    const press = () => {
+      held = true;
+    };
+
+    const release = () => {
+      held = false;
+    };
+
+    const presses = ['pointerdown', 'keydown'] as const;
+    const releases = ['pointerup', 'pointercancel', 'keyup', 'blur'] as const;
+    presses.forEach((type) => {
+      window.addEventListener(type, press, true);
+    });
+    releases.forEach((type) => {
+      window.addEventListener(type, release);
+    });
+    const again = () => {
+      if (held || document.visibilityState === 'hidden') {
+        timer = setTimeout(again, FACTS_AGAIN_MS);
+        return;
+      }
+
+      setRound((last) => last + 1);
+    };
+
+    let timer = setTimeout(again, FACTS_AGAIN_MS);
+    return () => {
+      clearTimeout(timer);
+      presses.forEach((type) => {
+        window.removeEventListener(type, press, true);
+      });
+      releases.forEach((type) => {
+        window.removeEventListener(type, release);
+      });
+    };
+  }, [counts, answer]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
