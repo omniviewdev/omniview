@@ -598,20 +598,7 @@ func (h *Hub) runNativeDeleteChildren(
 		if one.held != nil {
 			held++
 		}
-		switch one.outcome.Status {
-		case deleteAccepted:
-			tally.succeeded++
-		case deleteUncertain:
-			tally.unknown++
-		case deleteSkipped:
-			tally.skipped++
-		case deleteFailed:
-			if one.outcome.Error.Code == actionForbiddenCode {
-				tally.denied++
-			} else {
-				tally.failed++
-			}
-		}
+		tally.addDelete(one.outcome)
 		if one.outcome.Error != nil && (one.outcome.Status != deleteSkipped || !byPerson) {
 			left.add(requests[i].Reference.Address.ID, one.outcome.Error.Detail)
 		}
@@ -670,6 +657,10 @@ func (r *batchReasons) String() string {
 		return cutText(strings.Join(r.order, " "), maxOnly)
 	}
 	var said []string
+	// Where only the start is read, one reason is not taken to hold for all: how many there are comes first.
+	if len(r.order) > 1 {
+		said = append(said, fmt.Sprintf("%d reasons:", len(r.order)))
+	}
 	rest := 0
 	for i, reason := range r.order {
 		names := r.names[reason]
@@ -719,13 +710,36 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 		skipBatchRecording(child, presentation)
 		return
 	}
-	if problem.NotDispatched && deniedBeforeDispatch(problem.Code) {
+	if deniedUnsent(problem) {
 		denyRecording(child, &presentation)
 		return
 	}
 	snapshot.Event.Activity = &presentation
 	snapshot.Event.Error = nil
 	recordActionSnapshot(child, snapshot)
+}
+
+// deniedUnsent says that a delete was refused before it was sent: its record says denied. One the provider forbade was sent, and its record says failed.
+func deniedUnsent(problem *apperror.AppError) bool {
+	return problem.NotDispatched && deniedBeforeDispatch(problem.Code)
+}
+
+// addDelete counts the outcome of one delete of a batch.
+func (t *batchTally) addDelete(outcome DeleteBatchOutcome) {
+	switch outcome.Status {
+	case deleteAccepted:
+		t.succeeded++
+	case deleteUncertain:
+		t.unknown++
+	case deleteSkipped:
+		t.skipped++
+	case deleteFailed:
+		if deniedUnsent(outcome.Error) {
+			t.denied++
+		} else {
+			t.failed++
+		}
+	}
 }
 
 // everyEvidence is the evidence of each target, empty where a target has none.

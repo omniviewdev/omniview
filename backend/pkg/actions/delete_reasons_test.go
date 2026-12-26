@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/stretchr/testify/require"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -22,7 +23,7 @@ func TestTheRunOfADeleteNamesWhatWasLeft(t *testing.T) {
 	require.Empty(t, said(3))
 	require.Equal(t, "It is protected.", said(1, [2]string{"alpha", "It is protected."}), "the title names the only one")
 	// The reason comes first: a place that has room for a part of the message shows why before which.
-	require.Equal(t, "It is protected (alpha, gamma). gone (beta).",
+	require.Equal(t, "2 reasons: It is protected (alpha, gamma). gone (beta).",
 		said(3, [2]string{"alpha", "It is protected"}, [2]string{"beta", "gone."}, [2]string{"gamma", "It is protected"}))
 	require.NotContains(t, said(1, [2]string{"a", strings.Repeat("x", 2980) + " Bearer abcdefghijklmnopqrstuvwxyz0123456789"}), "abcdefgh", "redacted before it is cut")
 	require.Equal(t, "gone (a, b, c and 2 more).",
@@ -69,4 +70,12 @@ func TestABatchSaysARefusalThatDiffersByTheObjectsNameOnce(t *testing.T) {
 	require.Equal(t, "3 succeeded, 1 unknown.", batchTally{succeeded: 3, unknown: 1}.presentation("Restart").Message, "where none failed the headline counts nothing")
 	require.Empty(t, batchTally{failed: 2}.presentation("Restart").Message, "nothing left to say beside the headline")
 	require.Equal(t, "2 denied.", batchTally{denied: 2}.presentation("Restart").Message)
+}
+
+// A delete counts as its own record says it, or the run lists "11 failed" and its message adds "3 denied." for three of those.
+func TestADeleteBatchCountsAsDeniedOnlyWhatWasRefusedBeforeItWasSent(t *testing.T) {
+	var tally batchTally
+	tally.addDelete(DeleteBatchOutcome{Status: deleteFailed, Error: &apperror.AppError{Code: actionForbiddenCode}})
+	tally.addDelete(DeleteBatchOutcome{Status: deleteFailed, Error: &apperror.AppError{Code: actionForbiddenCode, NotDispatched: true}})
+	require.Equal(t, [2]int{1, 1}, [2]int{tally.failed, tally.denied})
 }
