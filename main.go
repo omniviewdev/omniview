@@ -1076,7 +1076,7 @@ func main() {
 	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName)
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, formPress(resourceController.FormStands))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)

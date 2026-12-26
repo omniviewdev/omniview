@@ -112,6 +112,8 @@ type saveRequest struct {
 	PluginID   string            `json:"pluginId"`
 	Connection string            `json:"connection"`
 	Datasource datasourceRequest `json:"datasource"`
+	// Front says that the call is the press of a button of the host's own form. Refusal does not read it.
+	Front bool `json:"front"`
 }
 
 type deleteRequest struct {
@@ -220,6 +222,7 @@ func (s *Service) SaveDatasource(ctx context.Context, request string) (*SaveAnsw
 	}
 	var ask signals.ConfigureRequest
 	ask.Save = in.Datasource.sdk()
+	call.front = s.front(ctx, call.caller, in.Front)
 	response, err := call.do(ctx, in.PluginID, in.Connection, ask)
 	if err != nil {
 		return nil, err
@@ -249,6 +252,7 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	}
 	var ask signals.ConfigureRequest
 	ask.Test = in.Datasource.sdk()
+	call.front = s.front(ctx, call.caller, in.Front)
 	response, err := call.do(ctx, in.PluginID, in.Connection, ask)
 	if err != nil {
 		return nil, err
@@ -347,6 +351,8 @@ type datasourceCall struct {
 	caller  invocation.Principal
 	// current says whether the window is still the one that called, which the hub asks after the person has answered.
 	current func() error
+	// front is set where the call is taken as the press of the host's own form.
+	front bool
 }
 
 // datasources admits the window that calls, and then reads its request.
@@ -372,7 +378,7 @@ func (c *datasourceCall) do(ctx context.Context, plugin, connection string, requ
 	if told := c.service.config.Names; told != nil {
 		names = func(key access.Key) (string, string, error) { return told(ctx, key.Plugin, key.Connection) }
 	}
-	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names})
+	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names, Front: c.front})
 	if err != nil {
 		return response, datasourceError(err)
 	}

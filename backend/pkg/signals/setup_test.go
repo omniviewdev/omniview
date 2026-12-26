@@ -226,6 +226,12 @@ func (s *signIns) Bind(_ context.Context, _, datasource, _, id string) error {
 	return s.step("bind")
 }
 
+func (s *signIns) Bound(_ context.Context, _, datasource, _ string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bound[datasource], nil
+}
+
 func (s *signIns) Unbind(_ context.Context, _, datasource string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

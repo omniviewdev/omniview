@@ -27,6 +27,9 @@ type ConfigCall struct {
 	Current func() error
 	// Names are the names of a connection and its plugin, which a preview of another plugin's subject needs.
 	Names ConnectionNames
+	// Front says that the call is the press of a button of the host's own form, which the person is at: what sends no sign-in anywhere new is then not asked
+	// about again. Whoever sets it has held the call to the window's focus and to the rails of an unasked change.
+	Front bool
 }
 
 // configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
@@ -60,6 +63,8 @@ type configTarget struct {
 	settings signals.Configurer
 	// cross is set for a preview of a subject of another plugin, whose connection the operation holds too.
 	cross *crossPreview
+	// front has the meaning of [ConfigCall.Front].
+	front bool
 }
 
 // Configure does one operation on the datasource settings of a connection, for a window that the rules let read it. Every other caller is refused before a provider is
@@ -137,7 +142,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	target.cross = cross
+	target.cross, target.front = cross, call.Front
 	h.settle(target)
 	// What a set-up left and its plugin could not remove is no datasource.
 	if h.unfinished(key.Plugin, namedDatasource(request)) {
@@ -244,7 +249,7 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 			return d.Kind == DetailSubject && d.Name == "provider" && d.Value.Text == about.Plugin
 		})
 	}
-	return h.confirm(target, question)
+	return h.confirm(target, question, target.front && h.formSays(target, request, &question))
 }
 
 // readersOf are the connections that read a datasource of a provider's connection: those bound to it, and those bound to every datasource of that connection. One that the
@@ -322,7 +327,7 @@ func (h *Hub) configGone(op *configOp) error {
 }
 
 func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current func() error) (configTarget, error) {
-	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil}
+	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil, front: false}
 	provider, found := h.providers.Provider(op.key.Plugin)
 	if !found || provider == nil {
 		return target, NewError(ClassUnavailable)
@@ -362,11 +367,15 @@ func GaveUp(ctx context.Context) bool {
 	return ctx.Err() != nil
 }
 
-// confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
-// the question stood.
-func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
+// confirm puts the question to a person, unless their press on the host's own form said it, and then asks again everything that let it be put: a yes does nothing for a caller,
+// a connection or a plugin that changed while the question stood. A host that could ask nobody does nothing that is asked about, whatever said it.
+func (h *Hub) confirm(target configTarget, question ConfigQuestion, said bool) error {
 	verdict := ErrNotConfirmed
-	if h.approver != nil {
+	switch {
+	case h.approver == nil:
+	case said:
+		verdict = nil
+	default:
 		// A question is taken down with the window that asked.
 		ctx, cancel := context.WithCancel(context.WithValue(target.op.ctx, gaveUpKey{}, target.op.gaveUp))
 		defer cancel()

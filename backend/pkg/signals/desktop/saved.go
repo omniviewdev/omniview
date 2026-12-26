@@ -42,8 +42,9 @@ type bindingRequest struct {
 	About      connectionRequest `json:"about"`
 	Provider   connectionRequest `json:"provider"`
 	Datasource string            `json:"datasource"`
-	// Values are of AddBinding alone.
+	// Values are of AddBinding alone, as Front is: the press of a tick of the host's own form.
 	Values []hub.BindingValue `json:"values"`
+	Front  bool               `json:"front"`
 }
 
 type preferenceRequest struct {
@@ -103,7 +104,7 @@ func (s *Service) AddBinding(ctx context.Context, request string) error {
 		return classError(hub.ClassUnsupported)
 	}
 	err = s.config.Hub.AddBinding(ctx, caller, hub.BindCall{
-		Binding: in.binding(),
+		Binding: in.binding(), Front: s.front(ctx, caller, in.Front),
 		Names: func(key access.Key) (string, string, error) {
 			return s.config.Names(ctx, key.Plugin, key.Connection)
 		},

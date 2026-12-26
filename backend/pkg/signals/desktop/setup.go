@@ -54,6 +54,7 @@ type trySourceRequest struct {
 	Datasource datasourceRequest `json:"datasource"`
 	// SignIn is null for a source with none.
 	SignIn *signInRequest `json:"signIn"`
+	Front  bool           `json:"front"`
 }
 
 type shareRequest struct {
@@ -68,6 +69,7 @@ type setUpRequest struct {
 	SignIn     *signInRequest    `json:"signIn"`
 	// Share are the connections that are told of their resources to the new source.
 	Share []shareRequest `json:"share"`
+	Front bool           `json:"front"`
 }
 
 // source is what a window drafts, as the hub takes it. The caller wipes the material of its sign-in.
@@ -78,7 +80,7 @@ func (s *Service) source(
 		return hub.SourceCall{}, classError(hub.ClassUnsupported)
 	}
 	out := hub.SourceCall{
-		Plugin: plugin, Connection: connection, Source: *datasource.sdk(), SignIn: nil, Current: call.current,
+		Plugin: plugin, Connection: connection, Source: *datasource.sdk(), SignIn: nil, Current: call.current, Front: false,
 		Names: func(key access.Key) (string, string, error) { return s.config.Names(ctx, key.Plugin, key.Connection) },
 	}
 	if signIn != nil {
@@ -107,6 +109,7 @@ func (s *Service) TrySource(ctx context.Context, request string) (*TestAnswer, e
 		return nil, err
 	}
 	defer wipe(source)
+	source.Front = s.front(ctx, call.caller, in.Front)
 	result, err := s.config.Hub.TrySource(ctx, call.caller, source)
 	if err != nil {
 		return nil, datasourceError(err)
@@ -126,6 +129,7 @@ func (s *Service) SetUpSource(ctx context.Context, request string) (*SaveAnswer,
 		return nil, err
 	}
 	defer wipe(source)
+	source.Front = s.front(ctx, call.caller, in.Front)
 	setUp := hub.SetUpCall{SourceCall: source, Share: make([]hub.Share, 0, len(in.Share))}
 	for _, share := range in.Share {
 		setUp.Share = append(setUp.Share, hub.Share{Subject: share.About.key(), Values: share.Values})

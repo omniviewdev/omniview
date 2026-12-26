@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
@@ -179,11 +181,20 @@ func signalProviders(list func() ([]string, error), pluginName func(id string) (
 }
 
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
+// formPress says whether a call that a window sends as the press of a form of the host's own may be taken as the person's yes: the window that calls is the focused one,
+// and the rails of an unasked change hold. A window that is not looked at, a remote one among them, is asked as any caller is.
+func formPress(stands func(invocation.Principal) bool) func(context.Context, invocation.Principal) bool {
+	return func(ctx context.Context, caller invocation.Principal) bool {
+		window, ok := ctx.Value(application.WindowKey).(application.Window)
+		return ok && window.IsFocused() && stands(caller)
+	}
+}
+
 func newHostSignals(
 	log logging.Logger, policy hubsignals.Policy, connected func(access.Key) bool, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
-	pluginName func(id string) (string, error),
+	pluginName func(id string) (string, error), front func(context.Context, invocation.Principal) bool,
 ) (hostSignals, error) {
 	providers := signalsprovider.NewController(log)
 	saved, err := hubsignals.NewSaved(signalsdesktop.SavedStore(documents))
@@ -199,7 +210,7 @@ func newHostSignals(
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
-		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
+		Front: front, Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
 		Emit: emit, Retired: retired, Names: names, Providers: signalProviders(providers.ListPlugins, pluginName),
 	})
 	if err != nil {

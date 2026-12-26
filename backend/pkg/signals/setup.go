@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -31,6 +32,8 @@ var ErrNotSetUp = errors.New("signals: the source was not set up")
 type SignIns interface {
 	// Lends reports whether the plugin's provider is given a lease for each datasource, which only a built-in of the host is.
 	Lends(plugin string) bool
+	// Bound is the id of the sign-in that is bound to the slot of the plugin's datasource, and "" for none.
+	Bound(ctx context.Context, plugin, datasource, slot string) (string, error)
 	// Saved says what a saved sign-in is, when the slot of the plugin takes it.
 	Saved(ctx context.Context, plugin, slot, id string) (SavedSignIn, error)
 	// Typed says whether the slot of the plugin takes what was typed, and keeps nothing.
@@ -92,6 +95,8 @@ type SourceCall struct {
 	// Current has the meaning of [ConfigCall.Current].
 	Current func() error
 	Names   ConnectionNames
+	// Front has the meaning of [ConfigCall.Front].
+	Front bool
 }
 
 // Share is a connection that is told the names of its resources to the new source, and the values of the recipes' inputs for it.
@@ -406,6 +411,7 @@ func (h *Hub) trySource(ctx context.Context, caller invocation.Principal, call S
 	if err != nil {
 		return none, err
 	}
+	target.front = call.Front
 	h.settle(target)
 	form, origin, err := h.draftedTest(target, &source, signIn)
 	if err != nil {
@@ -418,7 +424,7 @@ func (h *Hub) trySource(ctx context.Context, caller invocation.Principal, call S
 	if err != nil {
 		return none, err
 	}
-	if err = h.askToTry(target, call, form, &source, signIn, named, revision); err != nil {
+	if err = h.askToTry(target, call, form, &source, signIn, named, revision, origin); err != nil {
 		return none, err
 	}
 	if err = h.formStands(target, form); err != nil {
@@ -467,14 +473,24 @@ func (h *Hub) draftedTest(target configTarget, source *signals.Datasource, signI
 	return form, origin, err
 }
 
-// askToTry puts the test to a person, unless it is one of a saved sign-in that was allowed to go there lately.
+// askToTry puts the test to a person, unless it is one of a saved sign-in that was allowed to go there lately, or one that the host's own form sends with no sign-in, or
+// with one that was allowed to go to that address lately.
 func (h *Hub) askToTry(
-	target configTarget, call SourceCall, form *signals.Form, source *signals.Datasource, signIn *SignIn, named *QuestionSignIn, revision uint64,
+	target configTarget, call SourceCall, form *signals.Form, source *signals.Datasource, signIn *SignIn, named *QuestionSignIn, revision uint64, origin string,
 ) error {
 	operation := ConfigTest
-	var yes allowanceKey
-	if named != nil && !named.Typed {
-		var err error
+	saved := named != nil && !named.Typed
+	var yes, sent allowanceKey
+	var err error
+	if target.front && named != nil {
+		if sent, err = sentFor(target, source, signIn, revision, origin); err != nil {
+			return err
+		}
+		if h.isAllowed(sent) {
+			return h.mayAnswer(target)
+		}
+	}
+	if saved {
 		if yes, err = allowedFor(target.caller, target.op.key, source, signIn.Credential, revision); err != nil {
 			return err
 		}
@@ -487,13 +503,83 @@ func (h *Hub) askToTry(
 	if err != nil {
 		return err
 	}
-	if err = h.confirm(target, question); err != nil {
+	if err = h.confirm(target, question, target.front && named == nil); err != nil {
 		return err
 	}
-	if operation == ConfigSendSignIn {
+	if saved {
 		h.allow(yes, target.op)
 	}
+	if target.front && named != nil {
+		h.allow(sent, target.op)
+	}
 	return nil
+}
+
+// sentFor is what a yes to sending a sign-in from the host's own form was said of: the window, the connection, the product, the slot, the sign-in and the address it went to.
+// Whatever else of the source is changed, the sign-in goes to nobody new.
+func sentFor(target configTarget, source *signals.Datasource, signIn *SignIn, revision uint64, origin string) (allowanceKey, error) {
+	sum := sha256.New()
+	// A typed sign-in is told apart by all that was typed, each part with its length before it.
+	for _, name := range slices.Sorted(maps.Keys(signIn.Material)) {
+		fmt.Fprintf(sum, "%d:%s%d:", len(name), name, len(signIn.Material[name]))
+		sum.Write(signIn.Material[name])
+	}
+	what, err := json.Marshal([]any{"sent", target.op.key.Plugin, target.op.key.Connection, source.Type, source.CredentialSlot, signIn.Credential, signIn.Type, revision, sum.Sum(nil), origin})
+	if err != nil {
+		return allowanceKey{}, NewError(ClassFailed)
+	}
+	return allowanceKey{caller: target.caller, what: sha256.Sum256(what)}, nil
+}
+
+// formSays reports whether the press on the host's own form is the yes of a datasource operation: it removes nothing, and no sign-in goes anywhere that it has not been
+// allowed to. Whatever it cannot say of that is asked.
+func (h *Hub) formSays(target configTarget, request signals.ConfigureRequest, question *ConfigQuestion) bool {
+	switch {
+	case request.Test != nil:
+		// Values that are not saved name no slot, and a saved source is tried with what it holds, where it was saved to send it.
+		return question.CredentialSlot == "" || request.Test.ByID()
+	case request.Save == nil:
+		return false
+	case question.CredentialSlot == "":
+		return true
+	}
+	replaced := question.Replaces
+	if replaced == nil || replaced.SlotChanged || replaced.TypeChanged || replaced.Incomplete {
+		return false
+	}
+	now, before := addressesOf(question.Settings), addressesOf(replaced.Settings)
+	if len(now) != 1 {
+		return false
+	}
+	return slices.Equal(now, before) || h.sentLately(target, request.Save, now[0])
+}
+
+// addressesOf are the origins that the settings which take a URL send to.
+func addressesOf(settings []QuestionSetting) []string {
+	var out []string
+	for _, setting := range settings {
+		out = append(out, setting.URLOrigins...)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// sentLately reports whether the sign-in that the datasource holds was allowed to go to the origin lately, as a test of the new address was.
+func (h *Hub) sentLately(target configTarget, datasource *signals.Datasource, origin string) bool {
+	plugin := target.op.key.Plugin
+	if h.signIns == nil || !h.lends(plugin) {
+		return false
+	}
+	id, err := h.signIns.Bound(target.op.ctx, plugin, datasource.ID, datasource.CredentialSlot)
+	if err != nil || id == "" {
+		return false
+	}
+	saved, err := h.signIns.Saved(target.op.ctx, plugin, datasource.CredentialSlot, id)
+	if err != nil {
+		return false
+	}
+	key, err := sentFor(target, datasource, &SignIn{Credential: id, Type: "", Name: "", Material: nil}, saved.Revision, origin)
+	return err == nil && h.isAllowed(key)
 }
 
 // tryOnce sends the test, with the lease of its sign-in open for this call alone: it ends on return, when the time of the call is up, and when the
@@ -689,6 +775,7 @@ func (h *Hub) setUpSource(ctx context.Context, caller invocation.Principal, call
 	if err != nil {
 		return none, err
 	}
+	target.front = call.Front
 	h.settle(target)
 	work := &making{
 		target: target, owed: setup{provider: key, datasource: source.ID, credential: ""}, source: source, signIn: signIn,
@@ -756,8 +843,24 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if question.Shares, err = h.shareQuestions(target, work.bindings, call.Names); err != nil {
 		return err
 	}
-	if err = h.confirm(target, question); err != nil {
+	// The form's press says the whole of a set-up that sends no sign-in, and of one whose sign-in was allowed to go there, as its test was.
+	said := target.front && work.signIn == nil && source.CredentialSlot == ""
+	var sent allowanceKey
+	if target.front && work.signIn != nil {
+		origin, err := sendsTo(form, source)
+		if err != nil {
+			return err
+		}
+		if sent, err = sentFor(target, source, work.signIn, revision, origin); err != nil {
+			return err
+		}
+		said = h.isAllowed(sent)
+	}
+	if err = h.confirm(target, question, said); err != nil {
 		return err
+	}
+	if target.front && work.signIn != nil {
+		h.allow(sent, target.op)
 	}
 	for _, binding := range work.bindings {
 		if !h.policy.Permits(target.caller, binding.Subject) {
