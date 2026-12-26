@@ -58,11 +58,30 @@ it('draws the latest 12, a long one still under way with them, and the chosen on
   expect(screen.getByText('Earlier events not shown')).toBeTruthy();
 });
 
-it('draws none while the one chosen is outside its window, and says so on the labels', () => {
+it('draws none while the one chosen is outside its window, and lets it go from there', () => {
   const outside = { ...point, id: 'outside', startMs: 900 };
-  render(chart({ annotations: { items: [point, outside], selectedId: 'outside', onSelect: vi.fn() } }));
+  const onSelect = vi.fn();
+  const draw = (selectedId: string | null) => chart({ annotations: { items: [point, outside], selectedId, onSelect } });
+  const view = render(draw('outside'));
   expect(document.querySelectorAll('[data-ov-part="annotations"] > *')).toHaveLength(0);
   expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(null);
+  view.rerender(draw(null));
+  expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+});
+
+it('keeps the label that has the focus when it is no longer of the latest 12', () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` }));
+  const draw = (count: number) => chart({ annotations: { items: many.slice(0, count), selectedId: null, onSelect: vi.fn() } });
+  const view = render(draw(12));
+  fireEvent.click(screen.getByRole('button', { name: '9 more' }));
+  const oldest = screen.getByRole('button', { name: '00:00 Event 0' });
+  act(() => {
+    oldest.focus();
+  });
+  view.rerender(draw(13));
+  expect(document.activeElement).toBe(oldest);
 });
 
 it('refuses a malformed set without losing the chart', () => {
@@ -116,6 +135,16 @@ it('keeps the labels of many events to the latest three and the chosen one, with
   expect(names()).toEqual(['Event 0', 'Event 2', 'Event 3', 'Event 4', '1 more']);
   view.rerender(draw(5, '1'));
   expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3', 'Event 4']);
+
+  // The button keeps the focus when it folds: the label that had it before is let go.
+  view.rerender(draw(5));
+  fireEvent.click(screen.getByRole('button', { name: '1 more' }));
+  act(() => {
+    screen.getByRole('button', { name: '00:00 Event 1' }).focus();
+  });
+  view.rerender(draw(5, '0'));
+  fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+  expect(names()).toEqual(['Event 0', 'Event 2', 'Event 3', 'Event 4', '1 more']);
 });
 
 const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];

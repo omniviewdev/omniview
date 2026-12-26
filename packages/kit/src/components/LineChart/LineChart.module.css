@@ -373,6 +373,12 @@
 
       background-color: var(--_system-ink);
     }
+
+    .annotations .halo {
+      --_system-paper: Canvas;
+
+      stroke: var(--_system-paper);
+    }
   }
 
   .reading {

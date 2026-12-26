@@ -30,7 +30,7 @@ export type ChartAnnotations = {
    * shows the others.
    */
   readonly items: readonly ChartAnnotation[];
-  /** The one drawn alone, also on a chart whose window does not hold it, which then draws none. `null`, or an ID that no item has, shows the whole set. */
+  /** The one drawn alone, also on a chart whose window does not hold it, which then draws none and offers to show all. `null`, or an ID that no item has, shows the whole set. */
   readonly selectedId: string | null;
   readonly onSelect: (id: string | null) => void;
 };
@@ -40,7 +40,7 @@ const DRAWN = 12;
 /** How many labels stand while the others are folded. One fold saves no room, so it takes two. */
 const STANDING = 3;
 /** A label of more characters may not fit its two lines in a narrow card: its tip has all of it. */
-const LONG = 48;
+const LONG = 24;
 /** The most a `Date` holds, on both sides of 1970. */
 const isTime = (value: number) => Math.abs(value) <= 8.64e15;
 
@@ -51,23 +51,24 @@ function latestOf(events: readonly ChartAnnotation[], count: number, ids: Readon
   return events.filter(event => kept.has(event) || ids.includes(event.id));
 }
 
-type EventLabelsProps = { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly isolates: boolean; readonly selectedId: string | null; readonly onSelect: ChartAnnotations['onSelect'] };
+/** The event whose label had the focus last: it stays, or the focus would go with it. */
+type Held = { readonly id: string | undefined; readonly hold: (id: string | undefined) => void };
+type EventLabelsProps = Omit<ChartAnnotations, 'items'> & { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly isolates: boolean; readonly held: Held };
 
-function EventLabels({ label, events, isolates, selectedId, onSelect }: EventLabelsProps) {
+function EventLabels({ label, events, isolates, selectedId, onSelect, held }: EventLabelsProps) {
   const [open, setOpen] = useState(false);
-  // The label that had the focus last: it stays, or the focus would go with it. WebKit does not focus a button that is pressed.
-  const [held, setHeld] = useState<string>();
   const folds = events.length > STANDING + 1;
-  const standing = folds && !open ? latestOf(events, STANDING, [selectedId, held]) : events;
+  const standing = folds && !open ? latestOf(events, STANDING, [selectedId, held.id]) : events;
 
   return (
     <RovingGroup label={`${label} annotations`} wrap gap={4}>
       {standing.map(event => (
         <button key={event.id} {...dataAttributes(event.label.length > LONG ? tip(event.label) : {})} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={event.tone} data-ov-band={event.endMs === undefined ? undefined : true}
           data-ov-hidden={isolates && event.id !== selectedId ? true : undefined} aria-pressed={event.id === selectedId} onFocus={() => {
-            setHeld(event.id);
+            held.hold(event.id);
           }} onClick={() => {
-            setHeld(event.id);
+            // WebKit does not focus a button that is pressed.
+            held.hold(event.id);
             onSelect(event.id === selectedId ? null : event.id);
           }}>
           <span className={styles.words}>{event.label}</span>
@@ -75,16 +76,25 @@ function EventLabels({ label, events, isolates, selectedId, onSelect }: EventLab
       ))}
       {folds && (open || events.length > standing.length) && (
         <button key="more" className={`${styles.annotation} ${styles.more}`} type="button" aria-expanded={open} onClick={() => {
+          // The focus is here now, and a label more may leave this button nothing to say.
+          held.hold(undefined);
           setOpen(!open);
         }}>
           {open ? 'Show fewer' : `${String(events.length - standing.length)} more`}
+        </button>
+      )}
+      {isolates && !events.some(({ id }) => id === selectedId) && (
+        <button key="all" className={`${styles.annotation} ${styles.more}`} type="button" onClick={() => {
+          onSelect(null);
+        }}>
+          Show all
         </button>
       )}
     </RovingGroup>
   );
 }
 
-export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot, timeZone: string) {
+export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot, timeZone: string, held: Held) {
   const ids = new Set<string>();
   const inside: ChartAnnotation[] = [];
   for (const item of items) {
@@ -104,7 +114,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   }
 
   inside.sort((a, b) => a.startMs - b.startMs);
-  const kept = latestOf(inside, DRAWN, [selectedId]);
+  const kept = latestOf(inside, DRAWN, [selectedId, held.id]);
   const words = eventWords(kept, start, end, timeZone);
   const visible = kept.map(event => ({ ...event, label: `${words(event)} ${event.label}` }));
   const isolates = selectedId !== null && ids.has(selectedId);
@@ -148,7 +158,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
     ),
     key: (
       <>
-        <EventLabels label={label} events={visible} isolates={isolates} selectedId={selectedId} onSelect={onSelect} />
+        <EventLabels label={label} events={visible} isolates={isolates} selectedId={selectedId} onSelect={onSelect} held={held} />
         {cut}
       </>
     ),
