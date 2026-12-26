@@ -1063,29 +1063,38 @@ func (c *controller) RetireSourceOwner(owner string) {
 	sc.closeSessions(closing)
 }
 
-// EndSourcePage closes every view and every watch of scope values that the page of a window held, when that page is over and the window stays: nothing would release them before the window closes, and a window
-// holds only so many. Each view is closed as the page's own close does it, so a source stays idle for a while for the next page. The owner stays: its next page opens its own. What a window holds once, whatever its
-// pages do, is left alone (its search, its inventory, the catalogs it read), for the next page may have taken it up already.
+// EndSourcePage ends every view and every watch of scope values that the page of a window held, when that page is over and the window stays: nothing would release them before the window closes, and a window holds
+// only so many. It notes what is there and takes it out of the books, and returns: the next page waits for it. What a close may wait for, as a plugin that does not end its read, is waited for afterwards, for all of
+// them together, and touches only what was noted. Each view ends as with the page's own close, so a source stays idle for a while for the next page. The owner stays: its next page opens its own. What a window holds
+// once, whatever its pages do, is left alone (its search, its inventory, the catalogs it read), for the next page may have taken it up already.
 func (c *controller) EndSourcePage(owner string) {
 	if owner == "" {
 		return
 	}
 	sc := c.sources
-	sc.mu.Lock()
 	var views []*sourceView
+	var interests []*sourceInterest
+	sc.mu.Lock()
 	for _, v := range sc.views {
 		if v.owner == owner {
 			views = append(views, v)
+			interests = append(interests, sc.viewInterests[v.id])
+			sc.detachViewLocked(v)
 		}
 	}
 	sc.mu.Unlock()
-	for _, v := range views {
-		sc.release(v.session, v)
-	}
+	closes := append(c.schemaArm.ViewsOf(owner), c.viewsOfOwner(owner)...)
 	c.releaseShown(owner, nil)
 	c.scopeWatches.closeOwner(owner)
-	c.schemaArm.CloseOwner(owner)
-	c.closeViewOwners(owner)
+	for _, end := range closes {
+		go end()
+	}
+	go func() {
+		for _, v := range views {
+			sc.unlinkView(v.session, v)
+		}
+		sc.releaseInterests(interests)
+	}()
 }
 
 // openView opens one view of a resolved target for the caller of ctx: the host admits the caller for the target, the caller joins the session of its audience that reads the target

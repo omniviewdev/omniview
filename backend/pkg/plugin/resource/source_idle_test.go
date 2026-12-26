@@ -418,9 +418,9 @@ func TestTenReloadsOfAWindowLeaveItsViewsAsAtTheStartAndThoseOfAnotherWindowAlon
 		last = page(window)
 	}
 
-	viewsNow, interestsNow := held()
+	viewsNow, _ := held()
 	require.Equal(t, views, viewsNow)
-	require.Equal(t, interests, interestsNow)
+	require.Eventually(t, func() bool { _, now := held(); return now == interests }, 10*time.Second, time.Millisecond, "what held them goes after the answer")
 	for _, id := range append(kept, last...) {
 		require.Contains(t, ctrl.sources.views, id, "a view of a living page")
 	}

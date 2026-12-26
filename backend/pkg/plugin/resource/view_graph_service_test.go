@@ -354,7 +354,9 @@ func TestThePageOfAWindowThatIsOverLeavesNoGraphViewAndTheNextOpensItsOwn(t *tes
 		}
 		old, kept := open(reader, "first"), open(other, "first")
 
-		rig.arm.CloseOwner(reader.owner)
+		for _, end := range rig.arm.ViewsOf(reader.owner) {
+			end()
+		}
 
 		assert.Zero(t, rig.slotsHeld(reader.owner))
 		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(rig.arm.Sync(reader.ctx, old.ViewID)))

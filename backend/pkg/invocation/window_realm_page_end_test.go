@@ -1,6 +1,7 @@
 package invocation
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,4 +31,56 @@ func TestAPageOfABrowserEndsWithItsSocketAndNotAsAPageOfAWindow(t *testing.T) {
 	realm.OnPageEnd(func(WindowIdentity, *Scope) { t.Error("a page of a browser is a window of its own") })
 	realm.EndPage(&pageWindow{id: 1, client: "page"})
 	realm.EndPage(nil)
+}
+
+func TestThePageThatBeganLastIsNeverEndedByTheWordOfAnother(t *testing.T) {
+	realm := NewWindowRealm(nil)
+	window := &realmWindow{id: 1}
+	ends := 0
+	realm.OnPageEnd(func(WindowIdentity, *Scope) { ends++ })
+
+	realm.StartPage(window, 100)
+	realm.StartPage(window, 200)
+	require.Equal(t, 2, ends)
+	realm.StartPage(window, 100)
+	realm.StartPage(window, 200)
+	require.Equal(t, 2, ends, "a late word of the page before, and a second word of the page that is there")
+
+	realm.EndPage(window)
+	require.Equal(t, 3, ends, "its process ended")
+	realm.StartPage(window, 300)
+	require.Equal(t, 4, ends)
+}
+
+func TestTheEndsOfTheSameWindowComeOneAfterTheOther(t *testing.T) {
+	realm := NewWindowRealm(nil)
+	window, other := &realmWindow{id: 1}, &realmWindow{id: 2}
+	realm.ScopeForWindow(other)
+	var mu sync.Mutex
+	running, most := 0, 0
+	entered, hold := make(chan struct{}, 3), make(chan struct{})
+	realm.OnPageEnd(func(key WindowIdentity, _ *Scope) {
+		if key != IdentityOf(window) {
+			return
+		}
+		mu.Lock()
+		running++
+		most = max(most, running)
+		mu.Unlock()
+		entered <- struct{}{}
+		<-hold
+		mu.Lock()
+		running--
+		mu.Unlock()
+	})
+	var words sync.WaitGroup
+	words.Go(func() { realm.StartPage(window, 1) })
+	<-entered
+	words.Go(func() { realm.StartPage(window, 2) })
+	words.Go(func() { realm.EndPage(window) })
+	realm.EndPage(other)
+	close(hold)
+	words.Wait()
+	require.Equal(t, 1, most, "and another window waits for none of them")
+	require.Len(t, entered, 2, "each of the others came after")
 }

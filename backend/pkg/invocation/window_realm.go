@@ -60,6 +60,9 @@ type windowEntry struct {
 	browser application.Window
 	// window is the window the scope was issued for. WindowOf tells it of a native window only: a page is told through the socket that is registered for it when it is asked.
 	window application.Window
+	// ending is held while what a page of the window held is ended: one end at a time. began is the mark of the page that last said it had begun (StartPage), under the lock of the realm.
+	ending sync.Mutex
+	began  float64
 	// absent counts the sweeps in a row that found no events socket registered for client.
 	absent int
 }
@@ -183,8 +186,9 @@ func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 	r.mu.Unlock()
 }
 
-// OnPageEnd registers fn to run each time a page of a native window is over and the window stays (EndPage): it ends what the page held that no later page can take over.
-// What outlives a page on purpose, as a terminal does, does not subscribe. fn lets go of it before it returns, since the next page begins then; what takes long, as asking a plugin, it leaves to a goroutine.
+// OnPageEnd registers fn to run each time a page of a native window is over and the window stays (EndPage, StartPage): it ends what the page held that no later page can take over.
+// What outlives a page on purpose, as a terminal does, does not subscribe. The next page waits for fn, so fn waits for nobody: it notes what is there and takes it out of its books, and leaves what takes long,
+// as asking a plugin, to a goroutine that knows only what was noted. What is opened after fn returned is the next page's.
 // The scope of the window, which fn is given, stays as it is. A page of a browser is a window of its own to the realm, so its end is a retirement (OnRetire).
 func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity, *Scope)) {
 	if fn == nil {
@@ -195,20 +199,49 @@ func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity, *Scope)) {
 	r.mu.Unlock()
 }
 
-// EndPage says that the page a native window had is over, and returns when every subscriber has let go of what it held. The caller knows it for certain: the process of the page ended, or the document
-// that takes its place has begun and has asked for nothing yet. It does nothing for a page of a browser.
+// EndPage says that the page a native window had is gone: its process ended. It returns when every subscriber has let go of what the page held. It does nothing for a page of a browser.
 func (r *WindowRealm) EndPage(window application.Window) {
 	if r == nil || window == nil || IsBrowserPage(window) {
 		return
 	}
-	key := IdentityOf(window)
 	r.mu.Lock()
-	entry := r.scopes[key]
+	entry := r.scopes[IdentityOf(window)]
+	r.mu.Unlock()
+	if entry != nil { // Else no page of the window has asked for anything yet.
+		r.endPage(IdentityOf(window), entry, nil)
+	}
+}
+
+// StartPage says that the top document of a native window has begun and has asked for nothing yet, so that the page before it is over. began is the mark of the document, the time it began: the word of a page that
+// a later one has followed, and a second word of the same page, end nothing, for the page that is there lives.
+func (r *WindowRealm) StartPage(window application.Window, began float64) {
+	if r == nil || window == nil || IsBrowserPage(window) {
+		return
+	}
+	if _, err := r.AdmitWindow(window); err != nil {
+		return
+	}
+	r.mu.Lock()
+	entry := r.scopes[IdentityOf(window)]
+	r.mu.Unlock()
+	if entry != nil {
+		r.endPage(IdentityOf(window), entry, &began)
+	}
+}
+
+func (r *WindowRealm) endPage(key WindowIdentity, entry *windowEntry, began *float64) {
+	entry.ending.Lock()
+	defer entry.ending.Unlock()
+	r.mu.Lock()
+	if began != nil {
+		if *began <= entry.began {
+			r.mu.Unlock()
+			return
+		}
+		entry.began = *began
+	}
 	subscribers := slices.Clone(r.pageEnds)
 	r.mu.Unlock()
-	if entry == nil {
-		return // No page of the window has asked for anything yet.
-	}
 	r.concurrently(len(subscribers), func(i int) { subscribers[i](key, entry.scope) })
 }
 
@@ -335,7 +368,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 	} else {
 		scope = ForWindow(r.browserWindow, client, window)
 	}
-	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, absent: 0}
+	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, ending: sync.Mutex{}, began: 0, absent: 0}
 	if client != "" {
 		entry.browser = window
 		if r.sweeper == nil {

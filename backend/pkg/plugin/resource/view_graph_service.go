@@ -106,7 +106,7 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 		taps = feed.windows
 	}
 	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now, viewdata.AfterFunc)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, closeViews: arm.CloseOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, viewsOf: arm.ViewsOf, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
 	return arm
 }
 
@@ -601,11 +601,15 @@ func (a *GraphViewArm) RetireOwner(owner string) {
 	}
 }
 
-// CloseOwner closes every view of an owner whose page is over while its window stays, as the page's own close of each does. Which document the window had last is kept, so that a late open of it evicts nothing.
-func (a *GraphViewArm) CloseOwner(owner string) {
-	for _, v := range a.viewsOf(owner) {
-		a.detach(v, true)
+// ViewsOf notes the views that an owner has now, and answers what closes each of them, as the page's own close does. A view that is opened later is not among them. Which document the window had last is kept, so
+// that a late open of it evicts nothing.
+func (a *GraphViewArm) ViewsOf(owner string) []func() {
+	views := a.viewsOf(owner)
+	closes := make([]func(), len(views))
+	for i, v := range views {
+		closes[i] = func() { a.detach(v, true) }
 	}
+	return closes
 }
 
 // viewsOf are the views that the owner holds now.

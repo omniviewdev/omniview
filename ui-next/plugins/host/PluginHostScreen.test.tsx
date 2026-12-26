@@ -49,7 +49,7 @@ const world = vi.hoisted(() => {
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
     /** The host's `PageStarted`, which the screen tells of a new page before it draws the host. */
-    pageStarted: vi.fn<() => Promise<void>>(async () => undefined),
+    pageStarted: vi.fn<(began: number) => Promise<void>>(async () => undefined),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
     openSettings: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     /** The host's `GetRailLayout`, `MoveRailEntry` and `SetRailEntryHidden`, which the screen's order of the rail calls through to. */
@@ -77,7 +77,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
     },
     List: async () => Promise.resolve([{ name: 'main' }]),
     OpenSettings: async (...args: unknown[]) => world.openSettings(...args),
-    PageStarted: async () => world.pageStarted(),
+    PageStarted: async (began: number) => world.pageStarted(began),
   },
   // the host's opener: the screen gives the Terminal tool this one, never the runtime's own browser call
   openExternalURL: async (...args: unknown[]) => world.openExternal(...args),
@@ -889,7 +889,7 @@ describe('a new page of the window', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(world.pageStarted).toHaveBeenCalledOnce();
+    expect(world.pageStarted).toHaveBeenCalledExactlyOnceWith(performance.timeOrigin);
     expect(world.given, 'the host is not drawn before the answer').toEqual([]);
     await act(async () => {
       answer();

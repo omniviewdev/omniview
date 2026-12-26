@@ -219,7 +219,7 @@ const pageStarted = async (): Promise<void> => {
     return;
   }
 
-  told[TOLD] ??= WindowClient.PageStarted().catch((error: unknown) => {
+  told[TOLD] ??= WindowClient.PageStarted(performance.timeOrigin).catch((error: unknown) => {
     console.warn('[window] the host was not told of the new page', error);
   });
   return told[TOLD];
@@ -356,7 +356,7 @@ export function PluginHostScreen() {
     // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
     const storage = restoreStorage();
     void Promise.all([
-      // What the page before this one held ends first: nothing of a plugin runs, and no log is opened, until the host has answered.
+      // What the page before this one held ends first: no page of a plugin is drawn, and no log is opened, until the host has answered.
       pageStarted(),
       loadWindowSession(storage),
       loadNotices(noticesStorage(storage)),

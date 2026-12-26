@@ -40,8 +40,9 @@ type ServiceOptions struct {
 	ReportClosed func()
 	// PageStarted is called with a native window whose new page has begun, before
 	// that page asks for anything that the one before it could hold too: what the
-	// earlier page held ends in it. Nil is not called.
-	PageStarted func(window application.Window)
+	// earlier page held ends in it. began is the time the page began, its mark.
+	// Nil is not called.
+	PageStarted func(window application.Window, began float64)
 }
 
 // NewService creates the window service around the existing main window:

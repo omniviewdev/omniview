@@ -127,7 +127,7 @@ type serviceDependencies struct {
 	// not say so: the window is then shown at once.
 	settingsGrace time.Duration
 	// pageStarted is told of a window whose new page has begun (PageStarted).
-	pageStarted func(application.Window)
+	pageStarted func(window application.Window, began float64)
 	// reportClosed is called, without the service's lock, when the Report a
 	// problem window has closed. Nil is not called.
 	reportClosed func()
@@ -175,7 +175,7 @@ type Service struct {
 	// reportClosed what runs when it closes. Guarded by mu.
 	reportState  ReportLaunch
 	reportClosed func()
-	pageStarted  func(application.Window)
+	pageStarted  func(window application.Window, began float64)
 
 	// changed and loaded are what [Observe] is told. Guarded by mu.
 	changed func()
@@ -652,14 +652,14 @@ func (s *Service) applicationPutAway(away bool) {
 }
 
 // PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
-// once, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+// once, with the time that it began, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
 // sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
-func (s *Service) PageStarted(ctx context.Context) {
+func (s *Service) PageStarted(ctx context.Context, began float64) {
 	window, ok := ctx.Value(application.WindowKey).(application.Window)
 	if browser, valid := callerWindow(ctx, browserWindow); !ok || !valid || browser != "" || s.pageStarted == nil {
 		return
 	}
-	s.pageStarted(window)
+	s.pageStarted(window, began)
 }
 
 func (s *Service) windowLoaded(name string) {

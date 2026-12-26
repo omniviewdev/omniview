@@ -435,10 +435,10 @@ func NewController(
 	c.countViews = newCountsViewOwner(c)
 	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
 	c.joinViewOwners(viewOwnerHooks{
-		retire:     func(owner string) { c.countsArm.RetireOwner(owner) },
-		closeViews: func(owner string) { c.countsArm.CloseOwner(owner) },
-		resync:     func(owner string) { c.countsArm.Resync(owner) },
-		announce:   func(owner string) { c.countsArm.Announce(owner) },
+		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
+		viewsOf:  func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
+		resync:   func(owner string) { c.countsArm.Resync(owner) },
+		announce: func(owner string) { c.countsArm.Announce(owner) },
 	})
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
