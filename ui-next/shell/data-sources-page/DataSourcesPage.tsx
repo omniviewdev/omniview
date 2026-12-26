@@ -60,6 +60,7 @@ type TabsStore = HostPageProps['tabs'];
 function startFor(store: PageStore, about: Target): void {
   store.set(({ draft }) => ({ tab: 'sources', view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]) } }));
 }
+
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
 const NO_CONNECTIONS_STATE = { loaded: true, failed: false, connections: [] } as const;
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NO_CONNECTIONS_STATE, refresh: async () => undefined };
@@ -409,6 +410,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   const showTab = (tab: string): void => {
     store.set(() => ({ tab: tab as Tab }));
   };
+
   return (
     <ViewFrame label="Data sources" fill header={(
       <div className={styles.headerArea} data-page-top="">

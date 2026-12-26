@@ -29,10 +29,10 @@ function snapshot(of: Routes | undefined, over: Partial<Snapshot> = {}): Snapsho
   };
 }
 
-const cell = (of: Routes | undefined, kind = METRICS!, state?: HostConnection['state'], over?: Partial<Snapshot>) => {
+const cell = (of: Routes | undefined, kind = METRICS, state?: HostConnection['state'], over?: Partial<Snapshot>) => {
   const at = snapshot(of, over);
-  const [row] = groupsOf(at, [listed(state)])[0]!.rows;
-  const { level, why, offers, from } = cellOf(at, PRODUCTS, row!, kind);
+  const [row] = groupsOf(at, [listed(state)])[0].rows;
+  const { level, why, offers, from } = cellOf(at, PRODUCTS, row, kind);
   return { level, why, offers, from: from.map(({ name }) => name) };
 };
 

@@ -30,7 +30,7 @@ const failing = (page: Page, source: Source): 'error' | 'attention' | undefined 
 /** What a cell says, with its mark: the source that works, where several are read. */
 function said(page: Page, cell: Cell) {
   if (cell.level === 'from') {
-    const first = cell.from.find(({ source }) => source === undefined || failing(page, source) === undefined) ?? cell.from[0]!;
+    const first = cell.from.find(({ source }) => source === undefined || failing(page, source) === undefined) ?? cell.from[0];
     const status = first.source === undefined ? undefined : failing(page, first.source);
     return { words: first.name, more: cell.from.length - 1, status, mark: first.source === undefined ? <Icon name="check" /> : <SourceMark icon={page.iconOf(first.source)} size={24} status={status} /> };
   }
