@@ -341,7 +341,9 @@ describe('ListPage: the states of the body', () => {
     expect(rowNames()).toEqual(names);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(footer(container)).toContain('Load failed');
-    act(() => { vi.advanceTimersByTime(STALE_GRACE_MS); });
+    act(() => {
+      vi.advanceTimersByTime(STALE_GRACE_MS);
+    });
     expect(screen.getByRole('img', { name: 'Items may be out of date. Showing the last results received. Refresh to update.' })).toBeVisible();
 
     rerender(page());
