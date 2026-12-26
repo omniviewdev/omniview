@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 19,
+  "revision": 20,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
+  "digest": "sha256:97c8d9cb58e4a59e7a05de7919f23e394428a7ea9624c40d4b15a5ed6f81ceed",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -99,6 +99,10 @@
     {
       "key": "export:DetailDonutSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailEvent",
+      "since": 20
     },
     {
       "key": "export:DetailIdentity",
@@ -1525,6 +1529,26 @@
       "since": 0
     },
     {
+      "key": "member:DetailEvent.endMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.id",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.label",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.startMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.tone",
+      "since": 20
+    },
+    {
       "key": "member:DetailIdentity.facets",
       "since": 0
     },
@@ -2849,6 +2873,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailTabContent.fill",
       "since": 0
     },
@@ -2875,6 +2903,10 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailTabContent[kind=overview].kind",
@@ -3073,6 +3105,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailView.tabs.fill",
       "since": 0
     },
@@ -3099,6 +3135,10 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailView.tabs[kind=overview].kind",

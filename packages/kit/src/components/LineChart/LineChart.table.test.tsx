@@ -103,10 +103,10 @@ it('prints dates alone for daily readings', () => {
 });
 
 it('keeps thresholds and the events of the window in words, with no control that has nothing to act on', () => {
-  const event = { id: 'a', startMs: at(2), label: '11:02 Rollout', tone: 'warning' } as const;
+  const event = { id: 'a', startMs: at(2), label: 'Rollout', tone: 'warning' } as const;
   render(chart({
     thresholds: [{ value: 80, label: 'Objective 80 ms' }],
-    annotations: { items: [event, { ...event, id: 'b', startMs: at(8), label: '11:08 Later' }], selectedId: null, onSelect: vi.fn() },
+    annotations: { items: [event, { ...event, id: 'b', startMs: at(8), label: 'Later' }], selectedId: null, onSelect: vi.fn() },
     inspection: { summary: 'Latency', stops: [{ timeMs: at(0), text: '11:00' }], timeMs: at(0), onChange: vi.fn() },
   }));
   expect(screen.getByText('Objective 80 ms')).toBeTruthy();
