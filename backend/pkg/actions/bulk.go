@@ -737,16 +737,15 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	// Where every one of them failed the headline says it, with their number: the counts would say it again.
+	// Where some failed, the headline says how many of how many, and the run lists each: neither that number nor the rest that succeeded is said again. The others are said, and where none failed, all.
 	var counts []string
-	if all := t.failed > 0 && t.succeeded+t.denied+t.cancelled+t.unknown+t.skipped == 0; !all {
-		for _, count := range []struct {
-			n    int
-			word string
-		}{{t.succeeded, "succeeded"}, {t.failed, "failed"}, {t.denied, "denied"}, {t.cancelled, "cancelled"}, {t.unknown, "unknown"}, {t.skipped, "skipped"}} {
-			if count.n > 0 {
-				counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
-			}
+	for _, count := range []struct {
+		n        int
+		word     string
+		headline bool
+	}{{t.succeeded, "succeeded", true}, {t.failed, "failed", true}, {t.denied, "denied", false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, "skipped", false}} {
+		if count.n > 0 && (!count.headline || t.failed == 0) {
+			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
 		}
 	}
 	var said []string

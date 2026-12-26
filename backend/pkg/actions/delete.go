@@ -681,7 +681,8 @@ func (r *batchReasons) String() string {
 		if len(names) > deleteChangesNamed {
 			names, more = names[:deleteChangesNamed], fmt.Sprintf(" and %d more", len(names)-deleteChangesNamed)
 		}
-		said = append(said, cutText(strings.Join(names, ", "), maxNames)+more+": "+cutText(reason, maxReason))
+		// Why comes before which: where a line has room for a part of it, the part is the reason.
+		said = append(said, cutText(strings.TrimSuffix(reason, "."), maxReason)+" ("+cutText(strings.Join(names, ", "), maxNames)+more+").")
 	}
 	if rest > 0 {
 		said = append(said, fmt.Sprintf("and %d more.", rest))

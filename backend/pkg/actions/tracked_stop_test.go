@@ -276,7 +276,7 @@ func TestADeleteStoppedWhileItsObjectsAreReadAgain(t *testing.T) {
 			parent := f.terminal(t, batch.Record)
 			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
 			if tc.first != nil {
-				require.Contains(t, parent.Presentation.Message, "deployment-1: ")
+				require.Contains(t, parent.Presentation.Message, "(deployment-1).")
 			}
 		})
 	}

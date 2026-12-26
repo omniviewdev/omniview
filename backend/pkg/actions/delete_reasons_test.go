@@ -21,10 +21,11 @@ func TestTheRunOfADeleteNamesWhatWasLeft(t *testing.T) {
 	}
 	require.Empty(t, said(3))
 	require.Equal(t, "It is protected.", said(1, [2]string{"alpha", "It is protected."}), "the title names the only one")
-	require.Equal(t, "alpha, gamma: It is protected. beta: gone.",
+	// The reason comes first: a place that has room for a part of the message shows why before which.
+	require.Equal(t, "It is protected (alpha, gamma). gone (beta).",
 		said(3, [2]string{"alpha", "It is protected"}, [2]string{"beta", "gone."}, [2]string{"gamma", "It is protected"}))
 	require.NotContains(t, said(1, [2]string{"a", strings.Repeat("x", 2980) + " Bearer abcdefghijklmnopqrstuvwxyz0123456789"}), "abcdefgh", "redacted before it is cut")
-	require.Equal(t, "a, b, c and 2 more: gone.",
+	require.Equal(t, "gone (a, b, c and 2 more).",
 		said(9, [2]string{"a", "gone."}, [2]string{"b", "gone."}, [2]string{"c", "gone."}, [2]string{"d", "gone."}, [2]string{"e", "gone."}))
 }
 
@@ -54,14 +55,18 @@ func TestABatchSaysARefusalThatDiffersByTheObjectsNameOnce(t *testing.T) {
 		reasons.add(name, `jobs.batch "`+name+`-manual-x2v9k" is forbidden: exceeded quota: "shop-quota", used: 5, limited: 5`)
 	}
 	tally := batchTally{failed: 4, reason: reasons.String()}
-	require.Equal(t, `report, sync, purge and 1 more: jobs.batch "…" is forbidden: exceeded quota: "shop-quota", used: 5, limited: 5.`, tally.presentation("Run Now").Message)
+	require.Equal(t, `jobs.batch "…" is forbidden: exceeded quota: "shop-quota", used: 5, limited: 5 (report, sync, purge and 1 more).`, tally.presentation("Run Now").Message)
 
 	only := batchReasons{total: 1, names: nil, order: nil}
 	only.add("report", `jobs.batch "report-manual-x2v9k" is forbidden`)
 	require.Equal(t, `jobs.batch "report-manual-x2v9k" is forbidden.`, only.String(), "one object keeps every word")
 
-	mixed := batchTally{succeeded: 3, failed: 7, reason: "a: gone."}
-	require.Equal(t, "a: gone. 3 succeeded, 7 failed.", mixed.presentation("Restart").Message)
+	// The headline says how many failed of how many, and the run lists each: the message says neither again.
+	mixed := batchTally{succeeded: 3, failed: 7, reason: "gone (a)."}
+	require.Equal(t, "gone (a).", mixed.presentation("Restart").Message)
+	rest := batchTally{succeeded: 3, failed: 7, unknown: 1, skipped: 2, reason: "gone (a)."}
+	require.Equal(t, "gone (a). 1 unknown, 2 skipped.", rest.presentation("Restart").Message)
+	require.Equal(t, "3 succeeded, 1 unknown.", batchTally{succeeded: 3, unknown: 1}.presentation("Restart").Message, "where none failed the headline counts nothing")
 	require.Empty(t, batchTally{failed: 2}.presentation("Restart").Message, "nothing left to say beside the headline")
 	require.Equal(t, "2 denied.", batchTally{denied: 2}.presentation("Restart").Message)
 }
