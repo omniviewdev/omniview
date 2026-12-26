@@ -72,6 +72,30 @@ export function providePageFront(next: PageFront): () => void {
 
 export const pageFront: PageFront = (pluginID, request, signal) => front?.(pluginID, request, signal);
 
+/** The window's watch of its pages' runs (`host/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
+export type PageRuns = (pluginID: string, connection: string) => (() => void) | undefined;
+
+let runs: PageRuns | undefined;
+
+export function providePageRuns(next: PageRuns): () => void {
+  runs = next;
+  return () => {
+    if (runs === next) {
+      runs = undefined;
+    }
+  };
+}
+
+/** `call`, the run of a page as it goes to the host, watched until it is answered. */
+export async function watchedRun<T>(pluginID: string, connection: string, call: () => Promise<T>): Promise<T> {
+  const done = runs?.(pluginID, connection);
+  try {
+    return await call();
+  } finally {
+    done?.();
+  }
+}
+
 let gate: PageApplyGate | undefined;
 
 /** The window gives the gate its pages' applies are held to, while it shows pages. The function it returns takes it back. A page of a loader with no window applies nothing. */

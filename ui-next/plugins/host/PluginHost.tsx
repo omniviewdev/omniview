@@ -101,7 +101,7 @@ import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../package
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
-import { providePageApplyGate, providePageFront } from '../loader/pageApplyGate';
+import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
 import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
@@ -2628,6 +2628,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     };
     return providePageFront((pluginID, request, signal) => pageFrontOf(shown, pluginID, request, signal));
   }, [host, tabs, plugins]);
+  // A run that a page sent is counted on the tab on screen (as a question of it is put there): leaving that tab says that a save is on its way.
+  useLayoutEffect(() => providePageRuns((pluginID, connection) => {
+    const made = host.pageContext.facts();
+    return made?.route.plugin === pluginID && (made.connection.verified ?? '') === connection ? host.navigation.writing(made.active.tabId) : undefined;
+  }), [host]);
   // A page calls its plugin with no connection only while it is one that declares it is read in none.
   useLayoutEffect(() => provideNoConnectionGate((pluginID) => {
     const facts = host.pageContext.facts();

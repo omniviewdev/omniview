@@ -29,6 +29,29 @@ describe('closing a tab with unsaved changes where the app has a question window
   });
 });
 
+describe('while a save of the tab is on its way', () => {
+  it('says so over the page, for a close too, and takes the question back when the last save lands', () => {
+    const app = vi.fn(async () => true);
+    const navigation = createTabNavigation(tabs, app);
+    const first = navigation.writing('t1');
+    const second = navigation.writing('t1');
+    const run = vi.fn();
+    const declined = vi.fn();
+    navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, run, declined);
+    expect(app).not.toHaveBeenCalled();
+    expect(navigation.getSnapshot()).toMatchObject({ saving: true });
+    first();
+    first();
+    expect(navigation.getSnapshot()).not.toBeNull();
+    second();
+    expect(navigation.getSnapshot()).toBeNull();
+    expect(declined).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+    navigation.ask({ status: 'confirm', action: 'navigate', tabs: ['t1'] }, run);
+    expect(navigation.getSnapshot()).toMatchObject({ saving: false });
+  });
+});
+
 const two = {
   t1: tab,
   t2: { id: 't2', location: {}, flags: { unsaved: true }, face: { title: 'db' } },

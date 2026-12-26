@@ -484,7 +484,8 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 		return record, pageDenied(pageWithdrawnText)
 	}
 	var app *apperror.AppError
-	if editNamed && flight != nil && flight.dryRunRefused() && errors.As(err, &app) {
+	// A right is no part of the edit: one given back a moment later must reach the plugin.
+	if editNamed && flight != nil && flight.dryRunRefused() && errors.As(err, &app) && app.Code != actionForbiddenCode {
 		h.pageRefusals.remember(edit, h.registry.now(), app)
 		return record, err
 	}

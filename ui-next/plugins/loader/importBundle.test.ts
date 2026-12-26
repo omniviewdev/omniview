@@ -5,7 +5,7 @@ import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } fro
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
 import { provideNoConnectionGate } from './noConnectionGate';
-import { APPLY_ACTION, providePageApplyGate, providePageFront, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
+import { APPLY_ACTION, providePageApplyGate, providePageFront, providePageRuns, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
 
 // The runtime's lane of a page's apply (`runPageApply`, `withdrawPageApply`), as the loader reaches it: what is sent, and nothing else, is observed.
 const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn(), front: vi.fn() }));
@@ -188,6 +188,32 @@ describe('importBundle', () => {
       await page.run({ ...actionOptions, reviewed: true });
       expect(pageApply.front).toHaveBeenCalledTimes(2);
       expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
+    } finally {
+      stop();
+      clearBundle(pluginID);
+    }
+  });
+
+  it('tells the window that a run of a page is out, until the host has answered it', async () => {
+    const { pluginID } = actionOptions;
+    const answer = Promise.withResolvers<Runtime.ActionOutcome>();
+    const run = vi.fn<typeof Runtime.runAction>().mockReturnValue(answer.promise);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    const done = vi.fn();
+    const out = vi.fn(() => done);
+    const stop = providePageRuns(out);
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      const running = page.run(actionOptions);
+      await vi.waitFor(() => {
+        expect(run).toHaveBeenCalledOnce();
+      });
+      expect(out).toHaveBeenCalledWith(pluginID, actionOptions.request.route.connection);
+      expect(done).not.toHaveBeenCalled();
+      answer.resolve(ran);
+      await running;
+      expect(done).toHaveBeenCalledOnce();
     } finally {
       stop();
       clearBundle(pluginID);
