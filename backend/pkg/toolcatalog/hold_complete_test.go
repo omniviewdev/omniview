@@ -171,6 +171,7 @@ func TestTheProofIsKeptByConnection(t *testing.T) {
 func only(connections ...string) Access {
 	access := open()
 	access.Connection = func(_, _, connection string) bool { return slices.Contains(connections, connection) }
+	access.Runs = func(_ *Entry, connection string) bool { return slices.Contains(connections, connection) }
 	return access
 }
 

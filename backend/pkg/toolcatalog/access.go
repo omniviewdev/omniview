@@ -2,44 +2,59 @@ package toolcatalog
 
 import "slices"
 
-// Access is the caller's rule of what it may see: which entries, and which connections. It is the one rule of both, so that
-// what a search lists and what it says is missing cannot disagree. Both are required.
+// Access is the caller's rule of what it may see and use: which entries, on which connections of each, and which
+// connections it may be told of. It is the one rule of Search and Find, so that what is listed, what is found by id and
+// what is said to be missing cannot disagree. All three are required.
 //
 // At the most connections that an entry lists, connection_count_at_least and actions_unlisted may say "more" than is so for
 // the one entry: what has no room is kept by type, not by entry.
 type Access struct {
 	Entry func(*Entry) bool
-	// Connection says whether the caller may see a connection of plugin, or, where owner is set, one that owner lends it.
-	// What is of a plugin and of no connection is seen where an entry of the plugin is. It must answer false for every
-	// connection of a plugin that is switched off.
+	// Runs says whether the caller may use entry on connection, which is one that the entry is of.
+	Runs func(entry *Entry, connection string) bool
+	// Connection says whether the caller may be told of a connection of plugin, or, where owner is set, of one that owner
+	// lends it. It decides what is said to be missing, and nothing of an entry. What is of a plugin and of no connection
+	// is seen where an entry of the plugin is. It must answer false for every connection of a plugin that is switched off.
 	Connection func(plugin, owner, connection string) bool
 }
 
-// view is what rank sees of the entries, and notes in plugins those that have an entry the caller sees. An entry is seen
-// where one of its connections is, connected or not; a host tool and a plugin's own action have none by their nature. The
-// connections it returns are the connected ones, and are reused by the next call.
+// whole says whether every rule is there.
+func (a Access) whole() bool { return a.Entry != nil && a.Runs != nil && a.Connection != nil }
+
+// seen says whether the caller sees entry, and appends to into the connected connections it may use it on. An entry is seen
+// where it runs on one of its connections, connected or not; a host tool and a plugin's own action have none by their
+// nature.
+func (a Access) seen(entry *Entry, into []string) ([]string, bool) {
+	if !a.Entry(entry) {
+		return into, false
+	}
+	for _, connection := range entry.Connections {
+		if a.Runs(entry, connection) {
+			into = append(into, connection)
+		}
+	}
+	switch entry.Lane {
+	case LaneHost, LanePluginAction:
+	case LaneOp, LaneAction, LaneConnectionAction:
+		if len(into) == 0 && !slices.ContainsFunc(entry.offline, func(connection string) bool { return a.Runs(entry, connection) }) {
+			return into, false
+		}
+	}
+	return into, true
+}
+
+// view is what rank sees of the entries, and notes in plugins those that have an entry the caller sees. The connections it
+// returns are reused by the next call.
 func (a Access) view(plugins map[string]bool) viewFunc {
-	var seen []string
+	var buffer []string
 	return func(entry *Entry) ([]string, bool) {
-		if !a.Entry(entry) {
+		connections, visible := a.seen(entry, buffer[:0])
+		buffer = connections
+		if !visible {
 			return nil, false
 		}
-		seen = seen[:0]
-		allowed := func(connection string) bool { return a.Connection(entry.Plugin, entry.Owner, connection) }
-		for _, connection := range entry.Connections {
-			if allowed(connection) {
-				seen = append(seen, connection)
-			}
-		}
-		switch entry.Lane {
-		case LaneHost, LanePluginAction:
-		case LaneOp, LaneAction, LaneConnectionAction:
-			if len(seen) == 0 && !slices.ContainsFunc(entry.offline, allowed) {
-				return nil, false
-			}
-		}
 		plugins[entry.Plugin] = true
-		return seen, true
+		return connections, true
 	}
 }
 
@@ -69,8 +84,8 @@ func (s *Snapshot) proof(a Access, plugins map[string]bool) Proof {
 	return out
 }
 
-// lacks says, of an entry, whether actions of its type are missing on a connection the caller sees, and whether the entry
-// runs on connections it sees that it does not list.
+// lacks says, of an entry, whether actions of its type are missing on a connection the caller may use it on, and whether
+// the entry is of connections it may be told of that it does not list.
 func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 	var actions, connections bool
 	gap := Gap{Plugin: entry.Plugin, Owner: entry.Owner, Connection: "", Type: ""}
@@ -79,7 +94,7 @@ func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 	}
 	for _, connection := range entry.Connections {
 		gap.Connection = connection
-		if s.Gaps[gap]&MissingActions != 0 && a.Connection(entry.Plugin, entry.Owner, connection) {
+		if s.Gaps[gap]&MissingActions != 0 && a.Runs(entry, connection) {
 			actions = true
 			break
 		}
