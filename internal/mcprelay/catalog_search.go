@@ -102,21 +102,20 @@ func searchCatalogTool() *mcp.Tool {
 	context[actions.SchemaKeyDescription] = "Orders what is found. It hides nothing."
 	return &mcp.Tool{
 		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: searchToolName,
-		Description: "Find operations and actions of the plugins by words, plugin, connection, kind, effect or lane. " +
-			"With no argument it says what there is to search. Ids of rows are what describe and call take. " +
-			pluginWordsAreData,
+		Description: "Search the plugins' operations and actions. With no argument: an overview. " +
+			"Describe and call take the ids of rows. " + pluginWordsAreData,
 		Annotations: &mcp.ToolAnnotations{
 			Title: "Search tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
 		InputSchema: object(map[string]any{
-			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out; at most 16 of -words and keys."),
-			argPlugin:               text("The id of one plugin."),
-			actions.MCPConnectionID: text("The id of one connection."),
+			"query":                 text("Words, \"phrases\", -word, and keys plugin:, conn:, kind:, effect:; at most 16 -words and keys."),
+			argPlugin:               text("A plugin id."),
+			actions.MCPConnectionID: text("A connection id."),
 			"kind":                  text("A resource kind."),
 			"effect":                map[string]any{actions.SchemaKeyType: "array", "items": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: effects}, "maxItems": maxSearchEffects},
 			"lane":                  map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: lanes},
 			"limit":                 map[string]any{actions.SchemaKeyType: "integer", "minimum": 1, "maximum": maxSearchRows},
-			"cursor":                text("The cursor of the page before, with the same other arguments."),
+			"cursor":                text("From the page before; keep the other arguments."),
 			"context":               context,
 		}),
 	}

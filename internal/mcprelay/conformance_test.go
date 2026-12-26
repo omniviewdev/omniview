@@ -396,6 +396,15 @@ func groupCall(operation, resourceType string, arguments map[string]any) map[str
 }
 
 // conformanceCalls is the table: one call of each kind of reply that the relay makes. A tool of the session that no row calls fails the suite, so a new tool brings its row.
+func (w *conformanceWorld) digest(id string) string {
+	for _, entry := range w.h.relay.Catalog().Snapshot().Entries {
+		if entry.ID == id {
+			return entry.Digest
+		}
+	}
+	return ""
+}
+
 func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 	const items = "opaque/items"
 	var events, metric, get ToolInfo
@@ -457,6 +466,16 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 	for _, call := range graphCalls() {
 		calls = append(calls, conformanceCall{name: "graph " + call.verb, tool: "omniview_graph_" + call.verb, args: call.args})
 	}
+	// The tools of the catalog. Both calls run the read of the host's own fixture family.
+	const ping = "omniview/fixture.ping.v1"
+	pingCall := map[string]any{argEntryID: ping, argDigest: w.digest(ping), argArguments: map[string]any{}}
+	calls = append(calls,
+		conformanceCall{name: "a search", tool: searchToolName, args: map[string]any{"query": "ping"}},
+		conformanceCall{name: "a description", tool: describeToolName, args: map[string]any{argIDs: []string{ping}}},
+		conformanceCall{name: "a call of an entry that reads", tool: callReadToolName, args: pingCall},
+		conformanceCall{name: "a call of an entry", tool: callToolName, args: pingCall},
+		conformanceCall{name: "the connections of the catalog", tool: connectionsToolName, args: map[string]any{}},
+	)
 	if w.writes {
 		input := map[string]any{"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}}}
 		dev := map[string]any{"plugin_id": "devplugin"}

@@ -40,15 +40,13 @@ const (
 // callCatalogTool is the listing of the call of any entry.
 func callCatalogTool() *mcp.Tool {
 	return entryCallTool(callToolName, "Call tool", false,
-		"Run one entry that a search found. Describe it first: give its id, its digest and arguments that fit its "+
-			"input schema. It may change or delete things.")
+		"Run one entry that a search found; describe it first. It may change or delete things.")
 }
 
 // callReadCatalogTool is the listing of the call of an entry that only reads.
 func callReadCatalogTool() *mcp.Tool {
 	return entryCallTool(callReadToolName, "Call read tool", true,
-		"Run one read that a search found. Describe it first: give its id, its digest and arguments that fit its "+
-			"input schema.")
+		"Run one read that a search found; describe it first. It changes nothing.")
 }
 
 func entryCallTool(name, title string, reads bool, description string) *mcp.Tool {
@@ -63,12 +61,12 @@ func entryCallTool(name, title string, reads bool, description string) *mcp.Tool
 		InputSchema: map[string]any{
 			actions.SchemaKeyType: actions.SchemaTypeObject,
 			actions.SchemaKeyProperties: map[string]any{
-				argEntryID:              text("The id of the entry, as a search gave it."),
-				argDigest:               text("The digest of the entry, as its description gave it."),
-				actions.MCPConnectionID: text("The connection to run on. Leave it out where the entry has only one, or none."),
+				argEntryID:              text("From the search."),
+				argDigest:               text("From its description."),
+				actions.MCPConnectionID: text("Leave out if the entry has one connection, or none."),
 				argArguments: map[string]any{
 					actions.SchemaKeyType:        actions.SchemaTypeObject,
-					actions.SchemaKeyDescription: "What the input schema of the entry takes.",
+					actions.SchemaKeyDescription: "Fits its input schema.",
 				},
 			},
 			actions.SchemaKeyRequired:             []string{argEntryID, argDigest, argArguments},

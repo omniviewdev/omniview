@@ -154,7 +154,6 @@ func (p incarnated) Mutate(ctx context.Context, request resourcev2.MutationReque
 // Ten deletes through the catalog are ten records that name ten objects: the Stop question of each is made from its own.
 func TestTheRecordOfACatalogCallNamesItsObject(t *testing.T) {
 	h, _ := entriesRig(t, &generatedNativeSource{gets: true, writes: true}, func(p *lazyCatalogProvider) any { return incarnated{p} })
-	serveCall(h)
 	session := h.connect(t, nil)
 	var want []string
 	for i := range 10 {

@@ -851,7 +851,6 @@ func TestACatalogWriteSaysWhatIsKnownOfItsEnd(t *testing.T) {
 			object.refuses = c.refuses
 			h.relay.resync()
 			h.relay.Catalog().Wait()
-			serveCall(h)
 			session := h.connect(t, nil)
 			catalog, err := BuildResourceCatalog(invocation.HostContext(t.Context()), h.relay.connections,
 				[]ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: resourcev2.AccessRoute{Connection: "route-a"}}})

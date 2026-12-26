@@ -67,7 +67,7 @@ func describeCatalogTool() *mcp.Tool {
 	return &mcp.Tool{
 		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: describeToolName,
 		Description: "Get the input schema of up to 5 entries that a search found, and which tool calls each. " +
-			"Nothing is run. Where the person asks to be asked before a plugin is looked at, they are. " + pluginWordsAreData,
+			"Nothing is run; the person may be asked first. " + pluginWordsAreData,
 		Annotations: &mcp.ToolAnnotations{
 			Title: "Describe tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
@@ -77,9 +77,9 @@ func describeCatalogTool() *mcp.Tool {
 				argIDs: map[string]any{
 					actions.SchemaKeyType: "array", schemaMinItems: 1, schemaMaxItems: maxDescribedEntries,
 					"items":                      map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
-					actions.SchemaKeyDescription: "Ids of entries, as a search gave them.",
+					actions.SchemaKeyDescription: "From the search.",
 				},
-				actions.MCPConnectionID: text("The connection to read the schemas of. It is started where it is not up."),
+				actions.MCPConnectionID: text("Read its schemas; it is started if down."),
 			},
 			actions.SchemaKeyRequired:             []string{argIDs},
 			actions.SchemaKeyAdditionalProperties: false,

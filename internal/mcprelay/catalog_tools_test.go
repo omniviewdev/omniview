@@ -101,8 +101,12 @@ func TestAHostToolTakesNoNameOfTheCatalog(t *testing.T) {
 func scaleArguments(t *testing.T, h *harness) map[string]any {
 	t.Helper()
 	arguments := removalOf(t, h)
+	reference, ok := arguments["reference"].(resourcev2.ResourceReference)
+	require.True(t, ok)
+	reference.Incarnation = new("uid-1")
+	arguments["reference"] = reference
 	arguments["input"] = map[string]any{"kind": "map", "value": map[string]any{
-		"replicas": map[string]any{"kind": "int", "value": "3"},
+		"replicas": map[string]any{"kind": "int64", "value": "3"},
 	}}
 	return arguments
 }
@@ -112,7 +116,7 @@ func TestAClientFindsDescribesAndCallsAnEntry(t *testing.T) {
 	scale := mcpProjectionTemplates()[1]
 	ran := make(chan resourcev2.ActionRequest, 1)
 	h, _ := entriesRig(t, &generatedNativeSource{
-		actions: true, actionDescriptors: []sdkaction.Descriptor{scale},
+		gets: true, actions: true, actionDescriptors: []sdkaction.Descriptor{scale},
 		validateAction: func(request resourcev2.ActionRequest) error {
 			ran <- request
 			return nil
