@@ -43,6 +43,8 @@ type agentAttempt struct {
 	hostOutcome sdkaction.Outcome
 	unresolved  bool
 	dispatched  bool
+	// up says that the call was let go on because its connection was up: it does not start it.
+	up bool
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
 }
@@ -69,7 +71,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, up: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -91,10 +93,11 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	}
 	confirm, authErr := r.authority.Confirm(ctx)
 	if confirm {
-		if refusal := r.cannotRun(ctx, tool, attempt.connection, args); refusal != nil {
+		if refusal := r.cannotRun(tool, args); refusal != nil {
 			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
 			return refusal, toolResultError{code: codeInvalidRequest}
 		}
+		confirm = !r.goesOn(ctx, tool, attempt, args)
 	}
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {

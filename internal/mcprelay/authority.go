@@ -66,6 +66,8 @@ type authorityCall struct {
 	pinned []context.Context
 	// insisted says that a person is asked about the change, whatever the rules let run (Insist).
 	insisted bool
+	// owed says that the question about its group was left out, so that the change is asked about whatever the policy says of it.
+	owed bool
 	// caller ends when the agent no longer waits for the answer; nil for a call that no handler of a tool made.
 	caller context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
@@ -408,7 +410,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.target = target
 	c.incarnation = args.incarnation()
 	c.arguments = append([]byte(nil), raw...)
-	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
+	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || c.owed || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
 	return resourceInvocation{args: args, target: readTarget, observed: nil, held: false}, c.confirm, nil

@@ -221,11 +221,9 @@ func TestNobodyIsAskedAboutAnObjectThatIsNotTheOneNamed(t *testing.T) {
 				tc.meanwhile(object)
 			}
 			done := write(tc.operation, tc.change)
-			group := h.presenter.nextForCall(t.Context(), t, done)
-			require.Equal(t, "group", group.request.Stage)
-			group.decide <- true
 			require.Equal(t, errConsentNotThere.message(), refused(t, object, receiveRelay(t, done)))
 			require.Empty(t, h.presenter.shown)
+			requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
 		})
 	}
 }
