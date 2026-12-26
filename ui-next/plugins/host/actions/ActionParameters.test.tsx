@@ -775,3 +775,96 @@ it('reads once for a form whose read declares no line', async () => {
     vi.useRealTimers();
   }
 });
+
+const counted = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+const countedLine = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+const passes = async (ms = FACTS_AGAIN_MS) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
+
+/** A form of counted lines whose reads are answered by hand. */
+function counting() {
+  const asked: Array<{ readonly signal: AbortSignal; readonly answer: (value: string) => Promise<void> }> = [];
+  const read = vi.fn(async (signal: AbortSignal) => {
+    const reply = Promise.withResolvers<Value>();
+    asked.push({ signal, answer: async (value) => act(async () => {
+      reply.resolve(counted(value));
+    }) });
+    return reply.promise;
+  });
+  const facts = [{ key: 'evicted', label: 'Moved' }];
+  // One object, as a dialog keeps its action: only the version moves.
+  const action = item({ type: 'object' });
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />;
+  return { asked, read, form, view: render(form('1')) };
+}
+
+it('knows a press that began before the first answer, shows that answer after the release and reads nothing meanwhile', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[0]!.answer('60 items');
+    expect(countedLine()).toBe('…');
+    await passes(FACTS_AGAIN_MS * 3);
+    expect(asked).toHaveLength(1);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('60 items');
+    await passes();
+    expect(asked).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps an answer that comes during a press for after it, and takes a released key for no released pointer', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    await asked[0]!.answer('60 items');
+    await passes();
+    fireEvent.keyDown(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[1]!.answer('200 items');
+    fireEvent.keyUp(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    expect(countedLine()).toBe('60 items');
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('200 items');
+
+    // A window that loses the focus hears no release: it holds nothing from then on.
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    fireEvent.pointerDown(document.body, { pointerId: 2 });
+    fireEvent.blur(window);
+    await passes();
+    expect(asked).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('arms the next read after the one under way has settled, and ends none by its clock', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked, form, view } = counting();
+    await asked[0]!.answer('60 items');
+    await passes(FACTS_AGAIN_MS - 1000);
+    view.rerender(form('2'));
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.signal.aborted).toBe(false);
+    await asked[1]!.answer('90 items');
+    expect(countedLine()).toBe('90 items');
+
+    // A version that moves on while a read by the clock is under way waits for it too.
+    await passes();
+    view.rerender(form('3'));
+    expect(asked).toHaveLength(3);
+    expect(asked[2]!.signal.aborted).toBe(false);
+    await asked[2]!.answer('91 items');
+    expect(asked).toHaveLength(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
