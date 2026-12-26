@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { uniqueKeys } from '../../shared/uniqueKeys';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { MissingValue } from '../MissingValue';
 import styles from './KeyValue.module.css';
@@ -26,22 +27,6 @@ export type KeyValueProps = {
   /** The label track: 96, 130 (default) or 160 px. */
   readonly labelWidth?: 96 | 130 | 160 | undefined;
 } & DataAttributes;
-
-type KeyedRow = { readonly key: string; readonly row: KeyValueRow };
-
-/**
- * The key of each row: its id, else its label, and a second row with the same name is keyed by its place among the rows of that name. A key never depends on the row's place in the list, so
- * taking a row away before another never renames it: React keeps the other's subtree, and the focus in it.
- */
-function keyed(rows: readonly KeyValueRow[]): readonly KeyedRow[] {
-  const seen = new Map<string, number>();
-  return rows.map((row) => {
-    const name = row.id ?? row.label;
-    const nth = seen.get(name) ?? 0;
-    seen.set(name, nth + 1);
-    return { key: nth === 0 ? name : `${name}\u0000${String(nth)}`, row };
-  });
-}
 
 /** A text of this many characters is drawn in two halves when it is cut (`MiddleEllipsis`); a shorter one is cut at its end, if at all. */
 const LONG = 13;
@@ -122,13 +107,14 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
     return null;
   }
 
+  const keyOf = uniqueKeys();
   return (
     <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="key-value" data-ov-columns={columns} data-ov-label-width={labelWidth}>
       <dl className={styles.list}>
-        {keyed(rows).map(({ key, row }) => {
+        {rows.map((row) => {
           const line = many && row.wide !== true;
           return (
-            <div key={key} className={styles.row} data-ov-part="row" data-ov-wide={row.wide === true ? 'true' : undefined}>
+            <div key={keyOf(row.id ?? row.label)} className={styles.row} data-ov-part="row" data-ov-wide={row.wide === true ? 'true' : undefined}>
               <dt className={styles.label} data-ov-part="label">
                 {row.label}
               </dt>
