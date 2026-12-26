@@ -34,11 +34,14 @@ export const datasourcesClient: DatasourcesClient = {
   setPreference: async (target, signal, source, datasource) => {
     await SignalService.SetPreference(about(target, { signal, source: source === null ? null : named(source), datasource }));
   },
-  signals: async (target) => (await SignalService.ConnectionCatalog(request(target)))?.signals ?? [],
+  catalogue: async (target) => {
+    const answer = await SignalService.ConnectionCatalog(request(target));
+    return { signals: answer?.signals ?? [], fills: answer?.fills ?? [], failures: answer?.failures ?? [] };
+  },
   providers: async () => (await SignalService.Providers())?.providers ?? [],
   notRunning: async () => ((await PluginManager.ListPlugins()) ?? [])
     .filter(({ phase, metadata }) => phase !== 'Running' && (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Signals) === true)
-    .map(({ metadata }) => metadata.name),
+    .map(({ id, metadata }) => ({ plugin: id, name: metadata.name })),
   settings: async (target) => await SignalService.Settings(request(target)) ?? { fields: [], credentialSlots: [] },
   list: async (target) => await SignalService.ListDatasources(request(target)) ?? { datasources: [], droppedValues: 0 },
   save: async (target, datasource: Datasource) => {

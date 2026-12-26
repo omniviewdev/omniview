@@ -12,6 +12,8 @@ import (
 type CatalogAnswer struct {
 	Signals  []Signal  `json:"signals"`
 	Failures []Failure `json:"failures"`
+	// Fills are the kinds that a further source could answer for the connection ([hub.Catalog.Fills]); none for one subject.
+	Fills []string `json:"fills"`
 }
 
 // Signal is one signal of a subject: the claim that reads of it use, and the other claims on its id.
@@ -125,6 +127,10 @@ func catalogAnswer(catalog hub.Catalog) *CatalogAnswer {
 	out := &CatalogAnswer{
 		Signals:  make([]Signal, 0, len(catalog.Descriptors)),
 		Failures: make([]Failure, 0, len(catalog.Failures)),
+		Fills:    make([]string, 0, len(catalog.Fills)),
+	}
+	for _, kind := range catalog.Fills {
+		out.Fills = append(out.Fills, string(kind))
 	}
 	for _, choice := range catalog.Descriptors {
 		signal := Signal{

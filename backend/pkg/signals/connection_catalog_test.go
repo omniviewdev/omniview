@@ -4,6 +4,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -93,5 +94,21 @@ func TestConnectionCatalogNeitherNamesNorCountsARefusedSource(t *testing.T) {
 		config.Policy = only(hubtest.Beta)
 		_, err = connectionCatalog(t, configured(t, config), host())
 		require.ErrorIs(t, err, access.ErrNotPermitted)
+	})
+}
+
+// What a further source could answer is said though none is bound: the kinds of the recipes of the connection's own plugin, and nothing where it has none.
+func TestConnectionCatalogSaysWhatAFurtherSourceCouldAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		recipe := recipeDescriptor("cpu", "a")
+		recipe.Applies.Targets[0].Type = "pods"
+		wanting, err := connectionCatalog(t, configured(t, withSources(plain(owned(recipe)), hubtest.NewFake())), host())
+		require.NoError(t, err)
+		assert.Empty(t, wanting.Descriptors, "nothing evaluates it yet")
+		assert.Equal(t, []signals.Kind{recipe.Kind}, wanting.Fills)
+
+		without, err := connectionCatalog(t, configured(t, withSources(plain(owned()), hubtest.NewFake())), host())
+		require.NoError(t, err)
+		assert.Empty(t, without.Fills)
 	})
 }

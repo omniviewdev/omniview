@@ -1,4 +1,4 @@
-import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, Text, ViewFrame } from '@omniviewdev/kit';
+import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, TabPanel, Tabs, Text, ViewFrame } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
@@ -12,6 +12,7 @@ import { useMaybeNotices } from '../notices/context';
 import { Wizard } from './cards/Wizard';
 import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
+import { Coverage } from './coverage/Coverage';
 import { SourceView } from './cards/SourceView';
 import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source } from './model';
 import { oneAtATime } from './oneAtATime';
@@ -23,7 +24,7 @@ import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, NEW_DRAFT, type PageStore } from './state';
+import { createPageStore, forgetSecrets, NEW_DRAFT, type PageStore, type Tab } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -54,7 +55,16 @@ const limited = (late: () => void): (() => void) => {
 };
 
 type TabsStore = HostPageProps['tabs'];
+
+/** The steps that add a source, started for a connection that will read it: whatever is drafted is kept. */
+function startFor(store: PageStore, about: Target): void {
+  store.set(({ draft }) => ({ tab: 'sources', view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]) } }));
+}
+
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
+const NO_PLUGINS: readonly never[] = [];
+const noPlugins = () => NO_PLUGINS;
+const unheard = () => () => undefined;
 const NO_CONNECTIONS_STATE = { loaded: true, failed: false, connections: [] } as const;
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NO_CONNECTIONS_STATE, refresh: async () => undefined };
 
@@ -115,15 +125,37 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
+  // Another window deletes and shares and says so to nobody here, so the page looks again when the person does; and a plugin that is switched off or back on is heard of the window's plugins.
+  const phases = useSyncExternalStore(plugins?.subscribe ?? unheard, plugins?.getSnapshot ?? noPlugins).map(({ id, phase }) => `${id}\n${phase}`).join('\n');
+  const heard = useRef(phases);
+  useEffect(() => {
+    if (heard.current !== phases) {
+      heard.current = phases;
+      void reader.load(source.getSnapshot().connections, true);
+    }
+  }, [phases, reader, source]);
+  useEffect(() => {
+    const look = (): void => {
+      // A question of the host takes the focus and gives it back: what is under way reads for itself.
+      if (running.current === undefined) {
+        void reader.load(source.getSnapshot().connections, true);
+      }
+    };
+
+    window.addEventListener('focus', look);
+    return () => {
+      window.removeEventListener('focus', look);
+    };
+  }, [reader, source]);
   // What a page elsewhere in the window asked of this one (`askDataSources`): a chart with no history, for its connection.
   useEffect(() => {
     const heed = (): void => {
       const ask = takeAsk();
       if (ask?.kind === 'open') {
-        store.set(() => ({ view: { kind: 'source', key: sourceKey(ask.target, ask.id) } }));
+        store.set(() => ({ tab: 'sources', view: { kind: 'source', key: sourceKey(ask.target, ask.id) } }));
       } else if (ask !== undefined) {
         way.keep(ask.back);
-        store.set(({ draft }) => ({ view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(ask.about)]) } }));
+        startFor(store, ask.about);
       }
     };
 
@@ -309,6 +341,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   const add = (product?: string): void => {
     const chosen = products.find((each) => each.key === product);
     store.set(({ draft }) => ({
+      tab: 'sources',
       view: { kind: 'wizard' },
       draft: chosen !== undefined ? draftOf(page, chosen) : draft ?? { ...draftOf(page, products[0]), step: 'type' },
     }));
@@ -325,7 +358,16 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     }
   };
 
-  const adding = view.kind === 'wizard' && state.draft !== undefined;
+  /** From Coverage: the source is for one connection, and saving or leaving the steps comes back. */
+  const addFor = (about: Target): void => {
+    way.keep(() => {
+      store.set(() => ({ tab: 'coverage' }));
+    });
+    startFor(store, about);
+  };
+
+  const covering = state.tab === 'coverage';
+  const adding = !covering && view.kind === 'wizard' && state.draft !== undefined;
   // With nothing to list, both layouts show the same start.
   const beside = layout === 'workbench' && (sources.length > 0 || adding);
   /** A view that is a document: it scrolls, and is found where it was left. */
@@ -338,6 +380,8 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     // Neither layout is drawn until the choice is known, so that the other one never flashes.
   } else if (layout === undefined || loading && !waited && !adding) {
     body = document_('loading', <LoadingBody label="Loading data sources" columns={1} />);
+  } else if (covering) {
+    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} />;
   } else if (beside) {
     body = <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />;
   } else if (adding) {
@@ -387,23 +431,35 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   const addable = products.length > 0 || snapshot.phase === 'ready';
   // One primary a view: the steps that add a source and an edit have their own, and the page's commands stand aside.
   const editing = (beside ? selected : opened?.key) ?? '';
-  const busyWith = adding || view.kind !== 'native' && state.edits.has(editing);
+  const busyWith = !covering && (adding || view.kind !== 'native' && state.edits.has(editing));
+  const showTab = (tab: string): void => {
+    store.set(() => ({ tab: tab as Tab }));
+  };
+
   return (
     <ViewFrame label="Data sources" fill header={(
       <div className={styles.headerArea} data-page-top="">
-        <PageHeader title="Data sources" tile={{ icon: 'cable' }} layout={<LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />} commands={busyWith ? undefined : {
-          primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
+        <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={busyWith ? undefined : {
+          primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, tipReason: true, onSelect: () => {
             add();
           } } : undefined,
           utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
         }} />
+        {/* The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. */}
+        {/* The count's box is there before the count, so that the next tab does not move when it arrives. */}
+        <div className={styles.tabRow} data-uncounted={snapshot.phase === 'ready' || waited ? undefined : ''}>
+          <Tabs id="data-sources" label="Data sources" selected={state.tab} onSelect={showTab} tabs={[{ id: 'sources', label: 'Sources', count: sources.length }, { id: 'coverage', label: 'Coverage' }]} />
+          {covering || sources.length === 0 ? null : <LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />}
+        </div>
         {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}
         <div role="status" className={styles.waiting}>
           {waiting ? <><StatusMark role="progress" /><Text variant="caption">Waiting for approval…</Text></> : null}
         </div>
       </div>
     )}>
-      {body}
+      <div className={styles.tabBody}>
+        <TabPanel id="data-sources" selected={state.tab}>{body}</TabPanel>
+      </div>
       {sheet}
     </ViewFrame>
   );
