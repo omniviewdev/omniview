@@ -49,10 +49,17 @@ it('keeps the failed refresh trace with retained details until the next answer',
 
 it('offers the sign-in beside an object that is kept, where the login of its connection is refused', () => {
   const signIn = vi.fn();
-  render(<SignInContext value={signIn}>{page(source({ kind: 'failed', message: 'The login was refused.', retry: () => undefined }))}</SignInContext>);
+  render(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page(source({ kind: 'failed', message: 'The login was refused.', retry: () => undefined }))}</SignInContext>);
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(signIn).toHaveBeenCalledOnce();
+});
+
+it('keeps the object while the login of its connection is not done, and says so once', () => {
+  render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page(source({ kind: 'failed', message: 'The read timed out.' }))}</SignInContext>);
+  expect(screen.getByRole('heading', { name: 'lathe-4' })).toBeInTheDocument();
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.queryByText(REPORT)).toBeNull();
 });
 
 const popoverRule = document.createElement('style');

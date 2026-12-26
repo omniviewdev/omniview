@@ -41,7 +41,7 @@ import { CoveredChecks } from './coveredChecks';
 import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
 import { FailureTrace } from './FailureTrace';
-import { failureAction, SignInContext } from './signIn';
+import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
 import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
@@ -407,6 +407,10 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       observer.disconnect();
     };
   }, []);
+  if (signIn?.title !== undefined && (body.kind === 'loading' || body.kind === 'failed')) {
+    return <EmptyBody title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
+  }
+
   switch (body.kind) {
     case 'loading':
       return <>
@@ -514,6 +518,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  useReadAfterLogin(signIn, source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? source.refresh);
   useReadOnReturn(source.readAt, async () => {
     setRefreshes((asked) => asked + 1);
     return source.refresh();
@@ -531,17 +536,18 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   }
 
   const reported: PageOperation | null =
-    failure === undefined || said === undefined || dismissed === said
-      ? null
-      : {
-        title: failure.title,
-        state: 'failed',
-        text: said,
-        actions: signIn !== undefined ? [{ id: 'sign-in', label: 'Sign in', kind: 'retry', onSelect: signIn }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
-        onDismiss: () => {
-          setDismissed(said);
-        },
-      };
+    signIn?.title !== undefined && model.shown
+      ? { title: signIn.title, state: 'running', text: signIn.title }
+      : failure === undefined || said === undefined || dismissed === said ? null
+        : {
+          title: failure.title,
+          state: 'failed',
+          text: said,
+          actions: signIn !== undefined ? [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
+          onDismiss: () => {
+            setDismissed(said);
+          },
+        };
 
   const commands: PageHeaderCommands = {
     ...(model.shown ? guardedCommands ?? model.commands : undefined),

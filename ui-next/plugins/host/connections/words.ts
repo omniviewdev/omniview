@@ -29,6 +29,19 @@ const FACES: Readonly<Record<ConnectionState, StateFace>> = {
   failed: { role: 'error', word: 'Connection failed' },
 };
 
+/** The word and the role of a connected connection whose login is not done yet. */
+export const LOGGING_IN: StateFace = { role: 'progress', word: 'Logging in' };
+/** Of one whose last check waited for something else. */
+export const CONNECTING: StateFace = { role: 'progress', word: 'Connecting' };
+
+/** The code of a start that gave up while its login program still runs. */
+const LOGIN_RUNS = 'CONFLICT';
+
+/** What the button about the login of a connection says: sign in where it was refused, start over where it is not done, also after a start that gave up waiting for it. Undefined: it needs nothing. */
+export function loginActOf({ state, loggingIn, code }: Pick<HostConnection, 'state' | 'loggingIn' | 'code'>): 'Sign in' | 'Start over' | undefined {
+  return loggingIn === true || (state === 'failed' && code === LOGIN_RUNS) ? 'Start over' : state === 'unauthorized' ? 'Sign in' : undefined;
+}
+
 /** What a person is told when the host gave no line that is safe to show, by the class of the failure. */
 const REASONS: Readonly<Record<FailedState, string>> = {
   unauthorized: 'The connection needs you to sign in.',
@@ -261,6 +274,9 @@ export function sameLabels(a: Readonly<Record<string, string>> | undefined, b: R
 
   return a !== undefined && b !== undefined && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && b[key] === value);
 }
+
+/** What a start says that goes on although a person cancelled it. */
+export const NOT_CANCELLED = 'Not cancelled';
 
 /** What a verb is told when the connection it names is not in the window's list (it was removed, or never was one of the plugin's). */
 export const NOT_LISTED = 'This connection is not in the list.';

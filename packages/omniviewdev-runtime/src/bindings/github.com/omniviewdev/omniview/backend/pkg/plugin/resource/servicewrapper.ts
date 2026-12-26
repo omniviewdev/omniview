@@ -32,6 +32,14 @@ export function AcceptConnectionTarget(pluginID: string, connectionID: string, m
     return $Call.ByID(736503448, pluginID, connectionID, moveID);
 }
 
+/**
+ * CancelConnection is a person's Cancel of a start. One that did not begin, such as while the question about it stands, is taken back and nothing else
+ * ends. One that runs is ended as Disconnect ends it, and the person is asked where more than the start ends.
+ */
+export function CancelConnection(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(1008838843, pluginID, connectionID);
+}
+
 export function Catalog(pluginID: string, request: resourcev2$0.CatalogRequest): $CancellablePromise<$models.WindowCatalog> {
     return $Call.ByID(1024282280, pluginID, request).then(($result: any) => {
         return $$createType0($result);
@@ -334,6 +342,15 @@ export function ShownResource(pluginID: string, connectionID: string, key: strin
 
 export function StartConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
     return $Call.ByID(3276991559, pluginID, connectionID).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
+ */
+export function StartOverConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
+    return $Call.ByID(2118213641, pluginID, connectionID).then(($result: any) => {
         return $$createType1($result);
     });
 }

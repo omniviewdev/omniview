@@ -300,7 +300,6 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 }
 
 func missingDeleteRead(ctx context.Context, err error) bool {
-	const timeoutCode = "TIMEOUT"
 	return errors.Is(err, errDeleteReadRefused) || (err != nil && ctx.Err() == context.DeadlineExceeded && apperror.ForResource(err, "").Code == timeoutCode)
 }
 

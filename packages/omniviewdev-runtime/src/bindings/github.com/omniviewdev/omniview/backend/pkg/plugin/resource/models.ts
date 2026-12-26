@@ -377,6 +377,11 @@ export class ConnectionState {
     "readinessSince"?: string | null;
 
     /**
+     * Pending: the connection is started, and its last check was not done: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+     */
+    "pending"?: string;
+
+    /**
      * Per-resource source states (resource key → source state).
      */
     "resources": { [_ in string]?: string };
@@ -432,8 +437,8 @@ export class ConnectionState {
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType2;
         const $$createField7_0 = $$createType6;
-        const $$createField9_0 = $$createType7;
-        const $$createField10_0 = $$createType9;
+        const $$createField10_0 = $$createType7;
+        const $$createField11_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -442,10 +447,10 @@ export class ConnectionState {
             $$parsedSource["readinessError"] = $$createField7_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField9_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField10_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField10_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField11_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }
