@@ -14,14 +14,18 @@ export type AxisHeadProps = {
 
 /** A tick within this share of an end is aligned to it, so that it stays inside the column. */
 const END_SHARE = 0.1;
+/** The least room between two times of the axis, in px. */
+const TICK_ROOM = 8;
 /** A key moves the cursor by this share of the axis, ten times as far with Shift. */
 const STEP = 0.01;
 
 /** The words of an instant of the axis: the time of day, with seconds on a short axis, and the date when the axis holds more than one. */
 function wordsOf({ domain: [start, end], timeZone }: AxisCursor): (time: number) => string {
   const fine = end - start < 10_000 ? 1 : end - start < 600_000 ? 1_000 : 60_000;
-  // An instant off the day's start, so that an axis from midnight to midnight still speaks of times.
-  const { text } = timeWords([start, end, Math.floor(start / fine) * fine + fine], timeZone);
+  // The ends on whole units, so that an axis that starts between two says no finer time than its length asks; and an instant off the day's start, so
+  // that an axis from midnight to midnight still speaks of times.
+  const whole = (time: number) => Math.floor(time / fine) * fine;
+  const { text } = timeWords([whole(start), whole(end), whole(start) + fine], timeZone);
   return text;
 }
 
@@ -79,6 +83,39 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
     element?.setAttribute('data-ov-axis-row', '');
   };
 
+  const ticks = Array.from(root.querySelectorAll<HTMLElement>('[data-ov-part="tick"]'));
+  // Where each drawn time stands, from the start of the column.
+  let spans: ReadonlyArray<{ readonly tick: HTMLElement; readonly left: number; readonly right: number }> = [];
+
+  // Every time where there is room, else every second one, or third: the fewest left out with which no two touch.
+  const fit = () => {
+    for (const tick of ticks) {
+      tick.hidden = false;
+    }
+
+    const from = root.getBoundingClientRect().left;
+    const boxes = ticks.map((tick) => {
+      const { left, right } = tick.getBoundingClientRect();
+      return { tick, left: left - from, right: right - from };
+    });
+    let every = 1;
+    while (every < boxes.length && boxes.some((each, index) => index >= every && index % every === 0 && each.left < boxes[index - every]!.right + TICK_ROOM)) {
+      every += 1;
+    }
+
+    boxes.forEach(({ tick }, index) => {
+      tick.hidden = index % every !== 0;
+    });
+    spans = boxes.filter((_, index) => index % every === 0);
+  };
+
+  // The time at the cursor stands in the place of the times it would cover: half a time beside it is not readable.
+  const cover = (from: number, to: number) => {
+    for (const { tick, left, right } of spans) {
+      tick.style.visibility = left < to && right > from ? 'hidden' : '';
+    }
+  };
+
   const draw = (value: number | undefined, seen = view()) => {
     const { box, left, right, bottom } = seen;
     const x = value === undefined || !(end > start) ? undefined : ((value - start) / (end - start)) * box.width;
@@ -91,6 +128,10 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
     mark(read?.element);
     const here = read === undefined ? '' : `, ${read.reader.label}${value === undefined ? '' : `: ${read.reader.at(value)}`}`;
     slider.setAttribute('aria-valuetext', `${said}${here}`);
+    if (value === undefined || !shown) {
+      cover(Infinity, -Infinity);
+    }
+
     if (value === undefined) {
       return;
     }
@@ -101,7 +142,10 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
       line.style.height = `${String(Math.max(0, bottom - box.top))}px`;
       line.style.transform = `translateX(${String(Math.min(x, box.width - 1))}px)`;
       // The readout stays inside the column: it starts at the line in the first half and ends at it in the second.
-      readout.style.transform = `translateX(${String(x)}px) translateX(${x > box.width / 2 ? '-100%' : '0'})`;
+      const ends = x > box.width / 2;
+      readout.style.transform = `translateX(${String(x)}px) translateX(${ends ? '-100%' : '0'})`;
+      const wide = readout.getBoundingClientRect().width;
+      cover(ends ? x - wide : x, ends ? x : x + wide);
     }
   };
 
@@ -258,6 +302,7 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   const stop = cursor.subscribe((value) => {
     draw(value);
   });
+  fit();
   draw(cursor.value());
   const area = region ?? root;
   area.addEventListener('pointermove', move);
@@ -270,6 +315,12 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   // Rows that open or close, and a region that changes its size, move the end of the line with no move of the pointer.
   const table = region?.querySelector(':scope > table');
   const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scroll);
+  // A column made narrower or wider has room for other times. A drag of its edge does this with no render.
+  const column = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+    fit();
+    draw(cursor.value());
+  });
+  column?.observe(root);
   sizes?.observe(area);
   if (table != null) {
     sizes?.observe(table);
@@ -278,6 +329,7 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   return () => {
     stop();
     sizes?.disconnect();
+    column?.disconnect();
     cancelAnimationFrame(frame);
     area.removeEventListener('pointermove', move);
     area.removeEventListener('pointerleave', leave);
@@ -304,7 +356,7 @@ export function AxisHead({ cursor, label, ...rest }: AxisHeadProps) {
   const [start, end] = cursor.domain;
   const words = useMemo(() => wordsOf(cursor), [cursor]);
   const ticks = useMemo(() => timeTicks(start, end, cursor.timeZone), [start, end, cursor]);
-  useEffect(() => track(root.current!, cursor, words), [cursor, words]);
+  useEffect(() => track(root.current!, cursor, words), [cursor, words, ticks]);
 
   return (
     <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="axis-head">
