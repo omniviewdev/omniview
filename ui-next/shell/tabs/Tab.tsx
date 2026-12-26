@@ -1,6 +1,6 @@
 import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { splitName, splitTitle } from '../core/title';
+import { splitName, splitLead, splitTitle } from '../core/title';
 import type { TabId, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -31,12 +31,18 @@ export function TabGlyph({ item }: { readonly item: { readonly icon: string; rea
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 
-/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. */
+/** A title in parts: the head gives way with an ellipsis, and the tail keeps its end. A generated name with such an end keeps its first word too, so what gives way first is its middle. */
 function TitleParts({ head, tail }: { readonly head: string; readonly tail: string }) {
+  const [lead, rest] = tail === '' ? ['', head] : splitLead(head);
   return (
     <>
-      <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
-        <Text>{head}</Text>
+      {lead === '' ? null : (
+        <span className={styles.first}>
+          <Text>{lead}</Text>
+        </span>
+      )}
+      <span className={styles.head} data-short={rest.length < 8 ? '' : undefined}>
+        <Text>{rest}</Text>
       </span>
       {tail === '' ? null : (
         <span className={styles.tail}>

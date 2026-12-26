@@ -60,6 +60,27 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
   };
 }
 
+describe('a press on a connection on the plugin\'s own page', () => {
+  it('follows the link: the tab it was pressed on is the one to navigate, but not when the person has gone elsewhere while the connection started, and not for a press from anywhere else', async () => {
+    const w = world(route('landing'));
+    await w.actions.go('acme', 'south', { how: 'smart', source: 'landing' });
+    expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'landing', follow: 't1' });
+
+    await w.actions.go('acme', 'south', { how: 'smart', source: 'home' });
+    expect(w.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'home' });
+
+    let connected: (outcome: ConnectOutcome) => void = () => undefined;
+    const slow = world(route('landing'), new Promise<ConnectOutcome>((resolve) => {
+      connected = resolve;
+    }));
+    const pressed = slow.actions.go('acme', 'south', { how: 'smart', source: 'landing' });
+    slow.move(route('settings', 'north'));
+    connected({ status: 'connected' });
+    await pressed;
+    expect(slow.open).toHaveBeenLastCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'landing' });
+  });
+});
+
 describe('switching the tab on screen to another connection', () => {
   it('starts the connection first and then replaces the tab\'s history entry with the same list page in the new connection, unless another tab already shows it (reuse)', async () => {
     const w = world(route('jobs', 'north'));

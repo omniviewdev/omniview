@@ -202,7 +202,8 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
       return activateExisting(state, plan, hit);
     }
 
-    if (current?.location.route.plugin === resolved.route.plugin && sameScope(current.face.scope, resolved.face.scope)) {
+    const followed = current !== undefined && current.id === options.follow && current.face.scope === undefined;
+    if (current?.location.route.plugin === resolved.route.plugin && (followed || sameScope(current.face.scope, resolved.face.scope))) {
       return navigateTab(state, plan, current, 'push');
     }
   }

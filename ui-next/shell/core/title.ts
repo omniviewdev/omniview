@@ -56,3 +56,12 @@ export function splitName(name: string): readonly [head: string, tail: string] {
   const at = name.search(NAME_END);
   return at < 3 ? [name, ''] : [name.slice(0, at), name.slice(at)];
 }
+
+// The first word of a generated name, which says which app it is: a word of two to ten characters with more of the name after it. A path's first part says where a thing is, not what it is, and is none.
+const NAME_LEAD = /^[^-_/:]{2,10}(?=[-_][^/:]*$)/u;
+
+/** The head of a resource's name as the first word, which stays whole, and what follows it, which gives way first; all of it gives way where it has no such word. */
+export function splitLead(head: string): readonly [lead: string, rest: string] {
+  const lead = NAME_LEAD.exec(head)?.[0] ?? '';
+  return [lead, head.slice(lead.length)];
+}

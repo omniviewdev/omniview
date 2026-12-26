@@ -23,6 +23,9 @@ type OpenOptions = NonNullable<Parameters<TabsStore['open']>[1]>;
 /** What an action came to: done, or why not, in a sentence a person reads (the palette says it, the picker's row already says what the store knows). */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly cancelled?: true };
 
+/** Where an open that a plugin's page asked for says it came from, in the tab model's record of where an open came from (`Home` says `home`, the palette `palette`). */
+export const PAGE_SOURCE = 'landing';
+
 export type ConnectionActions = {
   /** The tab goes to another connection of its plugin. Resolves when it has, or when it could not. A later choice for the same tab supersedes this one: the earlier answers `ok` and changes nothing. */
   readonly switchTab: (tab: TabId, key: string) => Promise<ActionResult>;
@@ -101,6 +104,12 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
   };
 
   const latest = new Map<TabId, symbol>();
+
+  const onScreen = (): { readonly id: TabId; readonly route: TabRoute } | undefined => {
+    const { active, tabs: all } = tabs.getSnapshot();
+    const route = active === null ? undefined : all[active]?.location.route;
+    return active === null || route === undefined ? undefined : { id: active, route };
+  };
 
   const switchTab: ConnectionActions['switchTab'] = async (tab, key) => {
     const from = tabs.getSnapshot().tabs[tab]?.location.route;
@@ -187,6 +196,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
       return { ok: false, reason: NO_WINDOWS };
     }
 
+    // Where the press was made, read before the connection starts: a person may be elsewhere by the time it has.
+    const pressed = options.source === PAGE_SOURCE ? onScreen() : undefined;
     const outcome = await connections.connect(plugin, key);
     if (outcome.status === 'failed' && outcome.moved !== true) {
       return { ok: false, reason: outcome.reason };
@@ -198,14 +209,16 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const route = homeIn(entry, key);
-    const result = tabs.open({ route }, options);
+    // The plugin's own page of its connections becomes the connection's: the model says whether it is such a page.
+    const link = pressed !== undefined && onScreen()?.route === pressed.route ? { ...options, follow: pressed.id } : options;
+    const result = tabs.open({ route }, link);
     const origin = result.status === 'confirm' ? options.origin ?? navigationOrigin(tabs.getSnapshot()) : undefined;
     return afterDiscard(result, () => {
       if (!sameLoad(readyEntry(plugin), entry) || !connected(plugin, key)) {
         return { ok: false, reason: NOT_AVAILABLE };
       }
 
-      return answerOf(tabs.open({ route }, { ...options, origin, confirmed: true }));
+      return answerOf(tabs.open({ route }, { ...link, origin, confirmed: true }));
     });
   };
 

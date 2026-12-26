@@ -79,6 +79,26 @@ describe('smart open (ch16 S64: Enter)', () => {
     sound(h);
   });
 
+  it('follows a link from a page that is read in no scope into a scope: that tab becomes the destination, unless the person is no longer on it or a tab already shows it', () => {
+    const h = boot({ home: false });
+    // A list of regions is read in none of them.
+    const list = h.open(cloudPage('buckets'));
+    expect(tab(h, list).face.scope).toBeUndefined();
+
+    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: list })).toMatchObject({ status: 'done', id: list, change: 'navigated' });
+    expect(h.ids()).toEqual([list]);
+
+    // A page that IS read in a scope keeps its tab, as before.
+    const other = h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: list });
+    expect(other).toMatchObject({ status: 'done', change: 'created' });
+    expect(h.ids()).toHaveLength(2);
+
+    // The tab that shows the place is shown.
+    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: doneId(other) })).toMatchObject({ status: 'done', id: list, change: 'activated' });
+    expect(h.ids()).toHaveLength(2);
+    sound(h);
+  });
+
   it('opens a fresh view (identity none) as a new tab every time, and still lets Here replace the page', () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances'));
