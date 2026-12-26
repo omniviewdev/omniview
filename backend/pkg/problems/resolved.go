@@ -12,6 +12,9 @@ const (
 	resolvedKept = 7 * 24 * time.Hour
 )
 
+// activitySource is a window's word that it cannot see the activity service: nothing broke that could heal.
+const activitySource = "window:activity"
+
 // Resolved is one problem that cooled out of the list, however often it did. It is kept in memory alone, and is never
 // changed once listed.
 type Resolved struct {
@@ -88,7 +91,7 @@ func (r *Registry) resolve(id identity, now time.Time) {
 	awaited := it.proof == unproven && id.source.Name == connectionsName
 	switch {
 	// Not one that nobody saw well, or that the list never showed.
-	case it.shown == nil || it.proof == unproven && !awaited:
+	case it.shown == nil || it.proof == unproven && !awaited || id.source.Name == activitySource:
 	case !it.blind && !awaited:
 		r.keepResolved(id, it, now)
 	// One whose clear proves nothing yet waits for what does.
@@ -103,8 +106,15 @@ func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
 	if it.removals != r.removed(it.shown) {
 		return
 	}
+	// A sentence that came shortly before the problem went may be of what mended it: the one that stood longer is kept.
+	record := it.shown
+	if it.stoodFor > it.clearedAt.Sub(it.titledAt) {
+		said := *record
+		said.Title = it.stood
+		record = &said
+	}
 	entry := &Resolved{
-		Record: it.shown, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
+		Record: record, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
 		Times: max(it.opens, it.shown.Count), Open: it.open, OpenUnknown: it.openUnknown,
 	}
 	if before := r.resolved[id]; before != nil {

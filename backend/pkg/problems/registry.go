@@ -206,6 +206,19 @@ func (r *Registry) settle(now time.Time) bool {
 	return ended
 }
 
+// retitle keeps how long the sentence that is shown stood, where next says another.
+func (it *item) retitle(next *Record, now time.Time) {
+	if it.shown != nil && it.shown.Title == next.Title {
+		return
+	}
+	if it.shown != nil && it.coolUntil.IsZero() {
+		if lasted := now.Sub(it.titledAt); lasted > it.stoodFor {
+			it.stood, it.stoodFor = it.shown.Title, lasted
+		}
+	}
+	it.titledAt = now
+}
+
 // show presents what moved, and ends a revision where something that is shown differs. mu is held.
 func (r *Registry) show(now time.Time, changed bool) {
 	for id := range r.moved {
@@ -227,6 +240,7 @@ func (r *Registry) show(now time.Time, changed bool) {
 		}
 		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
 			copied := next
+			it.retitle(&copied, now)
 			it.shown = &copied
 			r.changed = true
 		}
@@ -421,6 +435,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
 		it.coolUntil, it.proof, it.blind = time.Time{}, presumed, false
+		it.stood, it.stoodFor, it.titledAt = "", 0, now
 		delete(r.cooling, id)
 		opens = 1
 		it.openedAt = now

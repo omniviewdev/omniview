@@ -240,3 +240,45 @@ func TestWhatCoolsWithoutProofIsNotResolved(t *testing.T) {
 		assert.Equal(t, []string{"proved"}, resolvedKeys(r))
 	})
 }
+
+// A Pod whose image is changed says the old failure of the new image for a moment: the sentence that stood is kept.
+func TestWhatResolvedSaysWhatStoodLongest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		said := func(title string) {
+			one := record("pod")
+			one.Title = title
+			r.Publish(checks, []Record{one}, nil)
+		}
+		said("nginx:nope cannot be pulled")
+		time.Sleep(time.Minute)
+		said("nginx:alpine cannot be pulled")
+		time.Sleep(time.Second)
+		r.Publish(checks, nil, nil)
+		cool()
+		entries, _ := r.Resolved(time.Time{})
+		require.Len(t, entries, 1)
+		assert.Equal(t, "nginx:nope cannot be pulled", entries[0].Record.Title)
+
+		// What it said before is of the earlier time it was open, and not of this one.
+		said("another")
+		time.Sleep(time.Second)
+		r.Publish(checks, nil, nil)
+		cool()
+		entries, _ = r.Resolved(time.Time{})
+		require.Len(t, entries, 1)
+		assert.Equal(t, "another", entries[0].Record.Title)
+	})
+}
+
+// That a window could not see the activity service is nothing that broke and healed.
+func TestThatActivityWasNotAvailableIsNotResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		source := Source{Name: "window:activity"}
+		r.Publish(source, []Record{record("activity:unavailable")}, nil)
+		r.Publish(source, nil, nil)
+		cool()
+		assert.Empty(t, resolvedKeys(r))
+	})
+}
