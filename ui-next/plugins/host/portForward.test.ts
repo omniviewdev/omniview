@@ -87,7 +87,7 @@ function setup(over: Setup = {}) {
   const reveal = vi.fn<() => void>(over.reveal ?? (() => undefined));
   const activation = vi.fn<() => boolean | undefined>(over.activation ?? (() => true));
   const world = ledgerWorld();
-  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, tunnels: world.deps.tunnels, revealPortsTool: reveal, userActivation: activation };
+  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, ends: world.deps.ends, revealPortsTool: reveal, userActivation: activation };
   const ledger = createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW });
   const ports = portsOf(forwarding, ledger, over.plugin ?? 'acme', over.connection ?? 'north');
   return { ports, start, stop, reveal, activation, world };

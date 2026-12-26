@@ -33,7 +33,7 @@ const forwarding = () => {
     userActivation: () => true,
     onClosed: world.deps.onClosed,
     plugins: world.deps.plugins,
-    tunnels: world.deps.tunnels,
+    ends: world.deps.ends,
     world,
   } satisfies PortForwarding & { readonly world: unknown };
 };

@@ -63,6 +63,15 @@ export function ListPortForwardSessions(pluginID: string, connectionID: string):
     });
 }
 
+/**
+ * RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list.
+ */
+export function RestartPortForwardSession(sessionID: string): $CancellablePromise<networker$0.PortForwardSession | null> {
+    return $Call.ByID(2925213429, sessionID).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 export function StartResourcePortForwardingSession(pluginID: string, connectionID: string, encoded: string): $CancellablePromise<networker$0.PortForwardSession | null> {
     return $Call.ByID(780445954, pluginID, connectionID, encoded).then(($result: any) => {
         return $$createType1($result);

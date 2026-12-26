@@ -204,7 +204,7 @@ describe('the table of forwards', () => {
     act(() => {
       fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     });
-    expect(cells('a')).toEqual(['res-aIts plugin stopped.', 'port 8081 → :8080/TCP', '—', 'Stopped']);
+    expect(cells('a')).toEqual(['res-aIts plugin stopped.', 'port 8081 → :8080/TCP', '—', 'Ended']);
     expect(rowOf('a').querySelector('[data-ports-part="reason"]')?.textContent).toBe('Its plugin stopped.');
     expect(rowOf('a').dataset.portsState).toBe('stopped');
   });
@@ -266,8 +266,17 @@ describe('the actions of a row', () => {
     expect(group.children[1]?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('says why Open in browser and Copy address cannot be used for a forward that does not run: they stay focusable, say so as their description, and do nothing', async () => {
+  it('offers Start again in the place of Open in browser for a forward that ended', async () => {
     const { fake, user } = await mount([session('a', { state: 'FAILED', local_host: '127.0.0.1' })]);
+    expect(within(rowOf('a')).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Stop', 'Start again', 'Copy address']);
+    expect(cells('a').at(-1)).toBe('Ended');
+    await user.click(buttonOf('a', 'Start again'));
+    expect(fake.restarts.map(({ id }) => id)).toEqual(['a']);
+    expect(buttonOf('a', 'Start again')).toHaveAccessibleDescription('Waiting for the start.');
+  });
+
+  it('says why Open in browser and Copy address cannot be used for a forward that does not run: they stay focusable, say so as their description, and do nothing', async () => {
+    const { fake, user } = await mount([session('a', { state: 'PAUSED', local_host: '127.0.0.1' })]);
     for (const name of ['Open in browser', 'Copy address']) {
       const button = buttonOf('a', name);
       expect(button).toHaveAttribute('aria-disabled', 'true');
@@ -280,7 +289,7 @@ describe('the actions of a row', () => {
   });
 
   it('says the reason in the tip of a button that cannot be used, under its name, and only its name for one that can', async () => {
-    await mount([session('a', { local_host: '127.0.0.1' }), session('b', { state: 'FAILED', local_host: '127.0.0.1' })]);
+    await mount([session('a', { local_host: '127.0.0.1' }), session('b', { state: 'PAUSED', local_host: '127.0.0.1' })]);
     expect(buttonOf('a', 'Open in browser').getAttribute('data-ov-tip')).toBe('Open in browser');
     expect(buttonOf('b', 'Open in browser').getAttribute('data-ov-tip')).toBe('Open in browser\nThe forward must be running.');
     expect(buttonOf('b', 'Stop').getAttribute('data-ov-tip')).toBe('Stop');
@@ -640,13 +649,13 @@ describe('the menu of a row', () => {
 });
 
 describe('what it costs', () => {
-  it('listens to the host while it is on screen and to nothing when it is not: five events, taken off with the body', async () => {
+  it('listens to the host while it is on screen and to nothing when it is not: six events, taken off with the body', async () => {
     const { fake, view } = await mount([session('a')]);
-    expect(fake.on()).toBe(5);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.on()).toBe(6);
+    expect(fake.handlers()).toBe(6);
     view.unmount();
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(5);
+    expect(fake.off()).toBe(6);
     expect(fake.names.listeners()).toBe(0);
   });
 
@@ -655,7 +664,7 @@ describe('what it costs', () => {
     await act(async () => {
       await fake.answer([session('a')]);
     });
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(6);
     expect(rows()).toHaveLength(1);
     view.unmount();
     expect(fake.handlers()).toBe(0);
@@ -775,7 +784,7 @@ describe('the markup for a person who cannot see it', () => {
   it('draws the state with its word beside the glyph, never the glyph alone', async () => {
     await mount([session('a'), session('b', { state: 'FAILED' }), session('c', { state: 'PAUSED' })]);
     expect(cells('a')[3]).toBe('Running');
-    expect(cells('b')[3]).toBe('Failed');
+    expect(cells('b')[3]).toBe('Ended');
     expect(cells('c')[3]).toBe('Paused');
   });
 });

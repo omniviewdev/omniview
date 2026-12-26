@@ -63,6 +63,7 @@ declare module "@wailsio/runtime" {
             "connection/status": resource$0.ConnectionStatusPayload;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "core/networker/portforward/ended": networker$0.PortForwardSession | null;
             "crash/notice": crashsend$0.Notice;
             "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
             "credential/changed": plugin$0.CredentialChangedPayload;

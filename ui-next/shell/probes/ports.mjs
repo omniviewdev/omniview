@@ -947,16 +947,16 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         api: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         dns: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         jobs: { word: 'Paused', state: 'paused', role: 'stopped', glyph: 'circle-minus' },
-        gateway: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
-        proxy: { word: 'Failed', state: 'failed', role: 'error', glyph: 'status-error' },
+        gateway: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        proxy: { word: 'Ended', state: 'failed', role: 'error', glyph: 'status-error' },
         worker: { word: 'Stopping', state: 'stopping', role: 'progress', glyph: 'loader-circle' },
-        queue: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        queue: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
         payments: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         db: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         cache: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
       };
 
-      // ports.words: the host's words for what a forward is (Running, Paused, Stopped, Failed), the window's own Stopping, and Stopped for a forward whose plugin stopped; nothing else is said.
+      // ports.words: the host's words for what a forward is (Running, Paused, Ended), the window's own Stopping, and Ended for a forward whose plugin stopped; nothing else is said.
       {
         const problems = [];
         for (const [id, want] of Object.entries(expectState)) {
@@ -965,7 +965,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           if (row?.state !== want.state) problems.push(`${id} is in the state ${JSON.stringify(row?.state)}, not ${want.state}`);
         }
 
-        const allowed = new Set(['Running', 'Paused', 'Stopped', 'Failed', 'Stopping']);
+        const allowed = new Set(['Running', 'Paused', 'Ended', 'Stopping']);
         const others = read.rows.filter((row) => !allowed.has(row.status?.word ?? '')).map((row) => `${row.id}: ${JSON.stringify(row.status?.word)}`);
         if (others.length > 0) problems.push(`words that are not the host's: ${others.join(', ')}`);
         check('ports.words', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
@@ -1978,11 +1978,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       expectState('with the panel open on another tool', await state(), { listed: 0, on: 0, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool on screen', await state(), { listed: 1, on: 5, off: 0, handlers: 5, names: 1 });
+      expectState('with the tool on screen', await state(), { listed: 1, on: 6, off: 0, handlers: 6, names: 1 });
       await page.click('[data-shell-part="panelToggle"]');
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with the panel hidden', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('with the panel hidden', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       // What the host says while nobody looks is not read: no handler is there for it, and the list is not asked for. The list the host answers with changes meanwhile (the forward `api` is gone and another, `late`, is there: as many forwards as before),
       // and the tool, shown again, draws that one.
       const meanwhile = SET.map((entry) => (entry.id === 'api' ? { ...entry, id: 'late' } : entry));
@@ -1997,20 +1997,20 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         { session: SET[0], list: meanwhile },
       );
       await frames(page, 3);
-      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       await perturb(ctx, page, 'reopen');
       await page.click('[data-shell-part="panelToggle"]');
       const wantedIds = meanwhile.map((entry) => entry.id).sort();
       const refreshed = await waitFor(page, (want) => JSON.stringify([...window.__t.ids()].sort()) === JSON.stringify(want), wantedIds, 6000);
       if (!refreshed) problems.push(`shown again, the tool draws ${JSON.stringify(await page.evaluate(() => window.__t.ids()))}, not the forwards the host lists now (${JSON.stringify(wantedIds)}): the list it read was not drawn`);
-      expectState('with the panel shown again', await state(), { listed: 2, on: 10, off: 5, handlers: 5, names: 1 });
+      expectState('with the panel shown again', await state(), { listed: 2, on: 12, off: 6, handlers: 6, names: 1 });
       await page.getByRole('tab', { name: 'Terminal' }).click();
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with another tool on screen', await state(), { listed: 2, on: 10, off: 10, handlers: 0, names: 0 });
+      expectState('with another tool on screen', await state(), { listed: 2, on: 12, off: 12, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool chosen again', await state(), { listed: 3, on: 15, off: 10, handlers: 5, names: 1 });
+      expectState('with the tool chosen again', await state(), { listed: 3, on: 15, off: 12, handlers: 6, names: 1 });
       check('ports.hidden', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
     } finally {
       await page.context().close();
@@ -2214,7 +2214,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         if (now.opened.length !== calls.opened.length) problems.push(`Open in browser opened ${JSON.stringify(now.opened.slice(calls.opened.length))} for a forward the host says failed`);
       });
       const word = await page.evaluate(() => window.__t.readRow(window.__t.row('api')).status?.word ?? null);
-      if (word !== 'Failed') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
+      if (word !== 'Ended') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
       // b. Copy address of another forward that the host says failed. The address the table draws is on the clipboard at the press, before the host answers (the probe holds the read to see it); then the row says what the host said, its Open in browser and
       // Copy address are unavailable for the reason and its Stop is not, the copy glyph does not become the check, and the live region says "Copied, but the forward is not running." once.
       await resync('api');

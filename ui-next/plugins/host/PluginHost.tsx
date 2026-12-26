@@ -173,7 +173,7 @@ import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
 import { openExternal } from './openExternal';
-import { portNamesOf } from './portNames';
+import { connectedOf, portNamesOf } from './portNames';
 import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
@@ -767,15 +767,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
           running: (id) => plugins.getSnapshot().some((entry) => entry.id === id && entry.phase === 'ready'),
           subscribe: plugins.subscribe,
         },
-        tunnels: {
-          list: networker.list,
-          connected: (plugin, connection) => {
-            const state = known.current?.store.getSnapshot().connections.find((entry) => entry.plugin === plugin && entry.key === connection)?.state;
-            return state === undefined ? undefined : state === 'connected';
-          },
-          onConnections: (listener) => known.current?.store.subscribe(listener) ?? (() => undefined),
-          visible: () => document.visibilityState !== 'hidden',
-        },
+        ends: { ...networker.ends, connected: (plugin, connection) => connectedOf(known.current?.store, plugin, connection) },
       };
   countPresses();
   const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });

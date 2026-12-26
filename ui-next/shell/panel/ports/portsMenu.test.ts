@@ -24,9 +24,9 @@ const forward = (patch: Partial<Forward> = {}): Forward => ({
 const facts = (patch: Partial<Facts> = {}): Facts => ({ stopping: false, pluginStopped: false, failure: undefined, connectionName: undefined, ...patch });
 
 type Act = (id: string, session: number) => void;
-type Run = { readonly stop: Mock<Act>; readonly open: Mock<Act>; readonly copy: Mock<Act> };
+type Run = { readonly stop: Mock<Act>; readonly again: Mock<Act>; readonly open: Mock<Act>; readonly copy: Mock<Act> };
 
-const actions = (): Run => ({ stop: vi.fn<Act>(), open: vi.fn<Act>(), copy: vi.fn<Act>() });
+const actions = (): Run => ({ stop: vi.fn<Act>(), again: vi.fn<Act>(), open: vi.fn<Act>(), copy: vi.fn<Act>() });
 
 describe('the menu of a row', () => {
   it('is Stop, Open in browser and Copy address, as the row\'s buttons are, with the glyphs the buttons draw, for a forward that runs over TCP', () => {
@@ -55,13 +55,25 @@ describe('the menu of a row', () => {
     expect(run.copy).toHaveBeenCalledWith('forward-9', 7);
   });
 
+  it('is Start again and Stop for a forward that ended', () => {
+    const run = actions();
+    const items = portsMenu(rowOf(forward({ state: 'failed' }), facts({ session: 7 })), run);
+    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([['again', 'Start again', undefined], ['stop', 'Stop', undefined]]);
+    const [first] = items;
+    if (first?.kind === 'action') {
+      first.onSelect();
+    }
+
+    expect(run.again).toHaveBeenCalledExactlyOnceWith('forward-1', 7);
+  });
+
   it('has no Open in browser for UDP: it is not offered, and not an item with a reason', () => {
     const items = portsMenu(rowOf(forward({ protocol: 'UDP' }), facts()), actions());
     expect(items.map((item) => item.id)).toEqual(['stop', 'copy']);
   });
 
   it('says why Open in browser and Copy address cannot be used when the forward does not run, and keeps Stop, which removes it', () => {
-    const items = portsMenu(rowOf(forward({ state: 'failed' }), facts()), actions());
+    const items = portsMenu(rowOf(forward({ state: 'paused' }), facts()), actions());
     expect(items.map((item) => (item.kind === 'action' ? item.disabled : 'x'))).toEqual([undefined, NOT_RUNNING, NOT_RUNNING]);
   });
 
@@ -72,7 +84,7 @@ describe('the menu of a row', () => {
 
   it('says that the plugin stopped, for a forward that cannot be stopped from here', () => {
     const items = portsMenu(rowOf(forward(), facts({ pluginStopped: true })), actions());
-    expect(items[0]).toMatchObject({ id: 'stop', disabled: PLUGIN_STOPPED });
+    expect(items).toMatchObject([{ id: 'again', disabled: PLUGIN_STOPPED }, { id: 'stop', disabled: PLUGIN_STOPPED }]);
   });
 
   it('names no shortcut: the row\'s actions have no chord, and a menu that drew one would not be named by all that it draws', () => {

@@ -80,7 +80,7 @@ function windowOf() {
   });
   const stop = vi.fn<PortForwardStop>(async () => undefined);
   const reveal = vi.fn<() => void>();
-  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, tunnels: world.deps.tunnels, revealPortsTool: reveal, userActivation: () => inside };
+  const forwarding: PortForwarding = { start, stop, onClosed: world.deps.onClosed, plugins: world.deps.plugins, ends: world.deps.ends, revealPortsTool: reveal, userActivation: () => inside };
   const ledger = createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW });
   return {
     world,

@@ -2,6 +2,8 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
 
+import { endReasonOf } from '../../../plugins/host/portEnds';
+
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
 
@@ -123,6 +125,10 @@ export type Facts = {
   readonly failure: string | undefined;
   /** The name the window knows for the forward's connection. */
   readonly connectionName: string | undefined;
+  /** Whether that connection is connected; `undefined` for one the window does not list. */
+  readonly connected?: boolean | undefined;
+  /** Start again was pressed and the host has not answered. */
+  readonly starting?: boolean | undefined;
   /** Which session of its id the window holds (the store's own count): a button is drawn for one, and a press carries it. Absent: 0. */
   readonly session?: number | undefined;
 };
@@ -143,6 +149,8 @@ export type PortRow = {
   readonly stateWord: string;
   /** Whether the host said that the plugin which holds the forward stopped: the forward cannot be stopped from here until the plugin runs again. */
   readonly pluginStopped: boolean;
+  /** Whether Start again was pressed and the host has not answered. */
+  readonly starting?: true | undefined;
   /** The second line of the Resource cell: a fact the window states about this forward (its plugin stopped, a Stop could not end it, it is reachable from other computers). Absent when there is none. */
   readonly reason?: string | undefined;
   /** Where the producer says the forward listens, as it wrote it; empty when it states none. Never a default. */
@@ -155,10 +163,13 @@ export type PortRow = {
   readonly mapping: string;
 };
 
-export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', paused: 'Paused', stopped: 'Stopped', failed: 'Failed', stopping: 'Stopping' });
+export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
 
 /** The second line of a forward whose plugin stopped: two facts the window has (the plugin's stop was announced, and the forward is the plugin's), and no guess about what became of the tunnel. */
 export const PLUGIN_STOPPED = 'Its plugin stopped.';
+/** Why a forward ended, for each reason the window can know (`endReasonOf`). */
+const ENDED: Readonly<Record<ReturnType<typeof endReasonOf>, string | undefined>> = { failed: 'The tunnel broke.', connection: 'Its connection is not connected.', unknown: undefined };
+export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
 export const STOP_WAITING = 'Waiting for the stop to finish.';
@@ -168,7 +179,7 @@ export const OPEN_HOST_UNSTATED = 'Where this forward listens is not stated, so 
 export const OPEN_BEYOND = 'This forward listens beyond this computer, so it is not opened from here.';
 
 /** What a row's actions are called: the buttons, their tips and the menu's items say the same words. Copy is Copy address for a forward on this computer (host and port, as the producer states them) and Copy port for every other: a host such as every interface is not an address to reach it at. */
-export const ACTION_WORDS = Object.freeze({ stop: 'Stop', open: 'Open in browser', copyPort: 'Copy port', copyAddress: 'Copy address' });
+export const ACTION_WORDS = Object.freeze({ stop: 'Stop', again: 'Start again', open: 'Open in browser', copyPort: 'Copy port', copyAddress: 'Copy address' });
 
 /** What Copy is called for a row. */
 export const copyWordOf = (row: PortRow): string => (row.listens === 'loopback' ? ACTION_WORDS.copyAddress : ACTION_WORDS.copyPort);
@@ -248,7 +259,9 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     state,
     stateWord: STATE_WORDS[state],
     pluginStopped: facts.pluginStopped,
-    reason: facts.pluginStopped ? (failed ? undefined : PLUGIN_STOPPED) : facts.stopping ? undefined : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : undefined)),
+    starting: facts.starting === true ? true : undefined,
+    reason: facts.pluginStopped ? (failed ? ENDED.failed : PLUGIN_STOPPED) : facts.stopping ? undefined
+      : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'failed' ? ENDED.failed : state === 'stopped' ? ENDED[endReasonOf('STOPPED', facts.connected)] : undefined)),
     host: stated === undefined ? '' : forward.host,
     listens,
     endpoint,
@@ -270,6 +283,7 @@ export const sameRow = (a: PortRow, b: PortRow): boolean =>
   a.state === b.state &&
   a.stateWord === b.stateWord &&
   a.pluginStopped === b.pluginStopped &&
+  a.starting === b.starting &&
   a.reason === b.reason &&
   a.host === b.host &&
   a.endpoint === b.endpoint &&
@@ -285,6 +299,8 @@ export type Availability = {
   readonly stop: string | undefined;
   readonly open: string | undefined | null;
   readonly copy: string | undefined;
+  /** Start again, and why it cannot be used. Absent for a forward that has not ended. */
+  readonly again?: { readonly blocked: string | undefined } | undefined;
 };
 
 export function availabilityOf(row: PortRow): Availability {
@@ -293,6 +309,7 @@ export function availabilityOf(row: PortRow): Availability {
     stop: row.pluginStopped ? PLUGIN_STOPPED : row.state === 'stopping' ? STOP_WAITING : undefined,
     open: row.protocol === 'UDP' ? null : row.listens === 'unstated' ? OPEN_HOST_UNSTATED : row.listens === 'loopback' ? reach : OPEN_BEYOND,
     copy: reach,
+    again: row.state === 'stopped' || row.state === 'failed' ? { blocked: row.pluginStopped ? PLUGIN_STOPPED : row.starting ? STARTING : undefined } : undefined,
   };
 }
 

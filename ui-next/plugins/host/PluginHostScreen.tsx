@@ -3,7 +3,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
-import { Events, Window } from '@omniviewdev/runtime/runtime';
+import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
@@ -24,6 +24,7 @@ import { createHostExtensionSettings } from './extensionSettings';
 import { ExtensionSettingsContext } from './extensionSettingsContext';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
+import { ENDED_EVENT } from './portEnds';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
 import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
@@ -123,7 +124,15 @@ const networker: PortForwardNetwork = {
   stop: async (sessionId) => {
     await NetworkerClient.ClosePortForwardSession(sessionId);
   },
-  list: async (plugin, connection) => NetworkerClient.ListPortForwardSessions(plugin, connection),
+  ends: {
+    onEnded: (listener) => Events.On(ENDED_EVENT, ({ data }) => {
+      if (data !== null) {
+        listener(data);
+      }
+    }),
+    onReconnect: onEventsReconnect,
+    list: async () => NetworkerClient.ListAllPortForwardSessions(),
+  },
   onClosed: (listener) =>
     Events.On(CLOSED_EVENT, ({ data }) => {
       const id = closedId(data);

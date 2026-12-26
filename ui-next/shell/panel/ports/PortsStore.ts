@@ -1,5 +1,5 @@
 import { readRunning, readUnloaded } from '../../../plugins/host/lifecycle';
-import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
+import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
 import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
 
 // The store of the Ports tool: the forwards the host holds, as rows, kept true by the host's events for as long as somebody looks. Framework-free, like the connections' store (`plugins/host/connections/store.ts`): React reads it through
@@ -10,7 +10,7 @@ import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession,
 // tool's idle cost: a window with the tool out of sight has no call, no listener and no timer of it.
 //
 // THE LIST is the host's own (`ListAllPortForwardSessions`: every forward of every window and every plugin: the host gives a forward no owner, docs/ui-next/status/PF1.md W-PF1). The host says two things as they happen,
-// that a forward was created and that one was closed; it does not say that a forward failed, that a connection ended it or that its plugin died (W-PF2). So the tool reads the list again when it hears that a connection changed or that
+// that a forward was created and that one was closed; it says too that a forward ended by itself, but not that its plugin died. So the tool reads the list again when it hears that a connection changed or that
 // a plugin stopped or runs again, and says of a plugin's forwards what the host says of the plugin: that it stopped (the host drops a plugin's forwards from its list when the plugin goes, so the rows are kept and said as Stopped
 // until the plugin runs again, when they are gone: its new process has none). One read is on its way at a time, and a question asked while it is gets one more read, not one for each: no timer is needed to gather a burst. An answer that
 // an event overtook is not taken (it may be older than the event) and the host is asked again.
@@ -55,6 +55,8 @@ export type PortsStore = {
    * that has since lost the id to another is not made, so a button that is on the screen never acts on a forward the person did not choose.
    */
   readonly stop: (id: string, session?: number) => void;
+  /** Starts a forward that ended again. Until the host answers the row waits; a host that refuses leaves the row, which says why. Bound to the session the button was drawn for, as Stop is. */
+  readonly again: (id: string, session?: number) => void;
   /** Opens a forward that runs over TCP in the system's browser. Bound to the session the button was drawn for, as Stop is. */
   readonly open: (id: string, session?: number) => void;
   /** Puts what names a forward's local end on the clipboard (its port, or its host and port when the producer states a host), and marks the row for a moment. Bound to the session the button was drawn for, as Stop is. */
@@ -81,7 +83,9 @@ type Live = {
   recheck: Set<string>;
   /** The forwards Stop was pressed for and the host has not closed. */
   stopping: Set<string>;
-  /** Why the last Stop of a forward could not end it. */
+  /** The forwards Start again was pressed for and the host has not answered. */
+  starting: Set<string>;
+  /** Why the last Stop of a forward could not end it, or the last Start again could not start it. */
   failures: Map<string, string>;
   /** The row whose port or address was copied a moment ago, which session of it and what was copied: the mark is for that, and goes when either changes. */
   copied: Press | undefined;
@@ -110,6 +114,8 @@ const SAYS = {
   copyFailed: { port: 'Couldn\'t copy the port', address: 'Couldn\'t copy the address' },
   stopped: (mapping: string) => `Stopped ${mapping}`,
   stopFailed: (mapping: string) => `Couldn't stop ${mapping}`,
+  againFailed: (mapping: string) => `Couldn't start ${mapping} again`,
+  started: (mapping: string) => `Started ${mapping} again`,
   openFailed: (endpoint: string) => `Couldn't open ${endpoint} in the browser`,
   notOpened: 'Not opened: the forward is not running.',
   copiedNotRunning: 'Copied, but the forward is not running.',
@@ -135,6 +141,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     pluginStopped: forward.plugin !== '' && mine.gone.has(forward.plugin),
     failure: mine.failures.get(forward.id),
     connectionName: forward.kind === 'resource' ? deps.names?.of(forward.plugin, forward.connection) : undefined,
+    connected: forward.kind === 'resource' ? deps.names?.connected(forward.plugin, forward.connection) : undefined,
+    starting: mine.starting.has(forward.id),
     session: mine.held.get(forward.id)?.incarnation,
   });
 
@@ -209,6 +217,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
   const remove = (mine: Live, id: string, aloud: boolean): void => {
     const row = rowFor(mine, id);
     const waited = mine.stopping.delete(id);
+    mine.starting.delete(id);
     mine.failures.delete(id);
     if (row !== undefined && aloud && waited) {
       say(mine, SAYS.stopped(row.mapping));
@@ -393,6 +402,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       gone: new Set(),
       recheck: new Set(),
       stopping: new Set(),
+      starting: new Set(),
       failures: new Map(),
       copied: undefined,
       announcement: undefined,
@@ -420,6 +430,15 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       () =>
         deps.events.On(CREATED_EVENT, ({ data }) => {
           created(mine, data);
+        }),
+      () =>
+        // The session as it is now that it ended: the row takes it as it takes any word of the host on a session.
+        deps.events.On(ENDED_EVENT, ({ data }) => {
+          const forward = readForward(data);
+          const held = forward === undefined ? undefined : mine.held.get(forward.id);
+          if (forward !== undefined && held !== undefined && sameSession(held.forward, forward)) {
+            created(mine, data);
+          }
         }),
       () =>
         deps.events.On(CLOSED_EVENT, ({ data }) => {
@@ -503,6 +522,40 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       (error: unknown) => {
         if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
           refused(mine, id, error);
+        }
+      },
+    );
+  };
+
+  const again = (id: string, session?: number): void => {
+    const mine = live;
+    const row = mine === undefined ? undefined : rowFor(mine, id, session);
+    if (mine === undefined || row === undefined || availabilityOf(row).again?.blocked !== undefined || availabilityOf(row).again === undefined) {
+      return;
+    }
+
+    const incarnation = mine.held.get(id)?.incarnation;
+    mine.starting.add(id);
+    mine.failures.delete(id);
+    publish(mine);
+    void attempt(() => deps.client.RestartPortForwardSession(id)).then(
+      () => {
+        // The new forward and the end of the old one are told as events; the list is read for a window that missed one.
+        if (live === mine) {
+          mine.starting.delete(id);
+          say(mine, SAYS.started(row.mapping));
+          mine.generation += 1;
+          publish(mine);
+          read(mine);
+        }
+      },
+      (error: unknown) => {
+        if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
+          const detail = deps.explain(error).text.trim();
+          mine.starting.delete(id);
+          mine.failures.set(id, detail === '' ? 'Couldn\'t start it again.' : `Couldn't start it again. ${detail}`);
+          say(mine, SAYS.againFailed(row.mapping));
+          publish(mine);
         }
       },
     );
@@ -675,6 +728,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       }
     },
     stop,
+    again,
     open,
     copy,
   };

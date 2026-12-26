@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { ACTION_WORDS, availabilityOf, copyWordOf, type PortRow, type PortState } from './model';
 import type { PortsActions } from './portsMenu';
 import styles from './PortsBody.module.css';
-import { OPEN_ICON, STOP_ICON } from './tool';
+import { AGAIN_ICON, OPEN_ICON, STOP_ICON } from './tool';
 
 // One forward's row of the table: its resource, its mapping, its connection, its state, and the three commands. A row draws only its own forward and renders when that forward changes: it is given the row object, which the store keeps
 // the same object while the forward says the same, and whether its port or address was just copied. The commands are always drawn (not on hover), as the mock's are, and are one Tab stop in the kit's roving group.
@@ -76,7 +76,20 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
               actions.stop(row.id, row.session);
             }}
           />
-          {reach.open === null ? (
+          {reach.again !== undefined ? (
+            <IconButton
+              icon={AGAIN_ICON}
+              label={ACTION_WORDS.again}
+              variant="ghost"
+              size="row"
+              disabledReason={reach.again.blocked}
+              data-ports-action="again"
+              {...tip(tipOf(ACTION_WORDS.again, reach.again.blocked))}
+              onClick={() => {
+                actions.again(row.id, row.session);
+              }}
+            />
+          ) : reach.open === null ? (
             <span className={styles.slot} aria-hidden="true" />
           ) : (
             <IconButton
