@@ -68,6 +68,10 @@ func TestNothingIsDownloadedWhileTheChoiceCannotBeRead(t *testing.T) {
 			t.Helper()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.db"), make([]byte, 64<<10), 0o600))
 		},
+		"a file that was cut": func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Truncate(filepath.Join(dir, "settings.db"), 0))
+		},
 		"the value": func(t *testing.T, dir string) {
 			t.Helper()
 			saved, err := store.Open(filepath.Join(dir, "settings.db"))
