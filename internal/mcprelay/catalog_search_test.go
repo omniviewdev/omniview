@@ -491,3 +491,31 @@ func TestAPageOverTheReplySizeIsNotSearchedAgain(t *testing.T) {
 	require.NotNil(t, result)
 	assert.Equal(t, len(snapshot.Entries), judged)
 }
+
+// A search is of its read: where the read ends, the search stops.
+func TestASearchStopsWithItsRead(t *testing.T) {
+	h := catalogHarness(t, 0)
+	var stopped, record error
+	h.relay.mu.Lock()
+	h.relay.listing.AddTool(&mcp.Tool{Name: "ended", InputSchema: map[string]any{"type": "object"}},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			agent, err := h.relay.authority.Session(ctx, req.Session)
+			if err != nil {
+				return errorResult("no session"), nil //nolint:nilerr // The reply says it.
+			}
+			read, call, err := h.relay.authority.BindRead(agent, ToolsSearch, "ended", "", h.relay.access)
+			if err != nil {
+				return errorResult("no read"), nil //nolint:nilerr // The reply says it.
+			}
+			publishPolicy(h.relay, func(c *Config) { c.Global.Preset = actions.PresetReadOnly })
+			_, stopped = h.relay.searchAnswer(agent, read, call, json.RawMessage(`{"query":"namespaces"}`))
+			record = h.relay.authority.EndRead(read, stopped)
+			return new(mcp.CallToolResult), nil
+		})
+	h.relay.mu.Unlock()
+	session := h.connect(t, nil)
+	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "ended", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.ErrorIs(t, stopped, toolcatalog.ErrStopped)
+	require.ErrorIs(t, record, errResultRetired)
+}
