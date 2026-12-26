@@ -778,7 +778,7 @@ export type ConnectionSettingsResultV1 =
 
 export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
 
-/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have; Settings says so on the setting), it was there already, the person chose none, it could not be added, or the window has no dialog for it. */
+/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have: the page says so), it was there already, the person chose none, it could not be added, or the window has no dialog for it. */
 export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'unavailable';
 
 /** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`, or with `clearAll` clears everything the connection holds and does nothing else. `resetAll` empties EVERY connection's values of the plugin and never refuses as `invalid`. `subscribe` takes no key: its listener is called after any change of the plugin's connection settings. */

@@ -76,7 +76,7 @@ func promptForPath(window application.Window, request settingsservice.PathReques
 func pathDialogMessage(request settingsservice.PathRequest) string {
 	const longest = 80
 	label := []rune(strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) || unicode.In(r, unicode.Quotation_Mark) {
+		if !unicode.IsPrint(r) || unicode.In(r, unicode.Quotation_Mark) && r != '\'' && r != '’' {
 			return -1
 		}
 		return r
