@@ -1,4 +1,4 @@
-import { Button } from '@omniviewdev/base-ui';
+import { Button, Input } from '@omniviewdev/base-ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
@@ -65,9 +65,9 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
       {phrase !== undefined && (
         <label className={styles.typed}>
           {`Type ${phrase} to confirm`}
-          <input autoComplete="off" spellCheck={false} value={typed} onChange={event => {
+          <Input.Root><Input.Control autoComplete="off" spellCheck={false} value={typed} onChange={event => {
             setTyped(event.target.value);
-          }} />
+          }} /></Input.Root>
         </label>
       )}
       <footer className={styles.actions}>

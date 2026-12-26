@@ -121,7 +121,7 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	}
 	now := time.Now()
 	// Expiry begins before transport submission, not when Run reaches Go.
-	if err := key.token.checkAdmission(now); err != nil && !(answered && errors.Is(err, context.DeadlineExceeded)) {
+	if err := key.token.checkAdmission(now); err != nil && (!answered || !errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
 	d.pruneLocked(now)
@@ -182,13 +182,9 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 }
 
 func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.Time) error {
-	if err := key.token.checkAdmission(now); err != nil {
-		if !errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		if now.UnixMilli()-key.token.issuedAtMillis >= deleteMarkerLife.Milliseconds() {
-			return nil // This token can no longer enter admission.
-		}
+	// A token of any age is remembered: a question answered late sends its call with the token it was asked with.
+	if err := key.token.checkAdmission(now); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
 	}
 	if err := d.reserveLocked(key); err != nil {
 		return err

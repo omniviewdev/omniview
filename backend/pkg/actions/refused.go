@@ -33,16 +33,20 @@ func refusalReason(err error) string {
 	return said
 }
 
-const refusalReasonRunes = 300
+const (
+	refusalReasonRunes     = 300
+	actionUnauthorizedCode = "UNAUTHORIZED"
+)
 
-// refused reports whether the provider answered that it did not make the write. Its refusals are outcomes; a timeout, a lost transport or an internal failure says nothing of the write.
+// refused reports whether the provider answered that it did not make the write. Its refusals are outcomes; a timeout, a lost transport or an internal failure says nothing of the write. Neither does
+// INVALID_REQUEST or UNSUPPORTED: the host's own reading of a reply says those too, of a write that was made.
 func refused(err error) bool {
 	var answer refusalError
 	if !errors.As(err, &answer) {
 		return false
 	}
 	switch resourcev2.ErrorCode(answer.error) {
-	case actionForbiddenCode, "UNAUTHORIZED", "INVALID_REQUEST", "CONFLICT", "NOT_FOUND", "UNSUPPORTED":
+	case actionForbiddenCode, "PERMISSION_DENIED", actionUnauthorizedCode, "INVALID_INPUT", applyConflictCode, "NOT_FOUND":
 		return true
 	}
 	return false

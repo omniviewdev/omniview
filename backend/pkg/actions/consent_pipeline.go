@@ -790,7 +790,7 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
 		slot.stamp = stampKey(stamp)
 	}
-	return putToWindow(ctx, &confirmation, 1, func(id string) string {
+	return putToWindow(ctx, &confirmation, func(id string) string {
 		if id == action.Type.Type {
 			return action.Type.DisplayName
 		}

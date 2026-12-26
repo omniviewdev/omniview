@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 func TestPageRunsUnasked(t *testing.T) {

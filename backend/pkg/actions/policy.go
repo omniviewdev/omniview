@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"context"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -22,13 +21,6 @@ const (
 // DescriptorRequiresConfirmation applies to an admitted descriptor regardless of caller policy.
 func DescriptorRequiresConfirmation(descriptor sdkaction.Descriptor) bool {
 	return descriptor.Confirmation != nil || descriptor.Effect == sdkaction.EffectDestructive
-}
-
-// personActs reports that a call is the person's own act in a window of the host, in a page of the host's or of a plugin's that it draws. It is the one reading of who is asked: the person is not asked again in a
-// window apart for what they did themselves, while an agent's call is asked by the relay and an automation's of the approver of its grant.
-func personActs(ctx context.Context) bool {
-	request, ok := invocation.FromContext(ctx)
-	return ok && request.Principal().Kind() == invocation.KindWindow
 }
 
 // MutationRequiresConfirmation identifies raw mutations that cannot waive consent.
