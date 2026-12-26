@@ -68,6 +68,8 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   let isAttached = false;
   /** When this window began to follow the runs. */
   let since = Infinity;
+  /** When each message of the host's own that had a toast here was told last. */
+  const toldMessages = new Map<string, number>();
   /** Clear and its Undo reach the activity service one after the other. */
   let writes = Promise.resolve();
   let rows: readonly Operation[] = [];
@@ -378,6 +380,19 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
 
     active = next;
     changed();
+    toastOwnMessages();
+  }
+
+  // A message of the host's own says that what the person asked for did not happen, as a quit that was refused: it has a toast each time it is told, in a window
+  // that follows then. A plugin's message has none.
+  function toastOwnMessages(): void {
+    for (const message of operations.getSnapshot().messages) {
+      const at = message.endedAt ?? message.startedAt;
+      if (message.source.isHost && message.unread !== undefined && at >= since && at > (toldMessages.get(message.id) ?? 0)) {
+        toldMessages.set(message.id, at);
+        notices.toastRun(message.id);
+      }
+    }
   }
 
   const onVisible = (): void => {

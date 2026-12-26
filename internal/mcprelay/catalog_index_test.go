@@ -333,6 +333,8 @@ func TestResyncPublishesItsGenerationOnce(t *testing.T) {
 	h := newHarnessWith(t, func(o *Options) {
 		o.RefusedPluginIDs = func() ([]string, error) { publications.Add(1); return nil, nil }
 	})
+	// The resource fill runs beside a build and publishes a generation of its own: without the hold none runs.
+	h.relay.releaseHold()
 	settle(h.relay)
 	publications.Store(0)
 

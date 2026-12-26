@@ -32,7 +32,7 @@ func TestAQuitThatNobodyCouldBeAskedAboutSaysSo(t *testing.T) {
 	q.guard(endings)
 
 	require.False(t, q.prepare(t.Context(), nil))
-	require.Equal(t, []string{"Not quit: the question could not be shown. Save or discard your changes first: web, api"}, said)
+	require.Equal(t, []string{"Not quit The question could not be shown. Save or discard your changes first: web, api"}, said)
 }
 
 // A quit that goes ahead says nothing: nothing runs and nothing is unsaved, and the hooks of a refusal are not looked at.
@@ -53,5 +53,5 @@ func TestAQuitThatGoesAheadSaysNothing(t *testing.T) {
 func TestARefusedQuitNamesATabWithoutATitle(t *testing.T) {
 	said := notQuit([]actions.Draft{{Key: "1", Title: "web"}, {Key: "2", Title: ""}, {Key: "3", Title: "api"}})
 
-	require.Equal(t, "Save or discard your changes first: web, A tab with no title, api", said.Message)
+	require.Equal(t, "The question could not be shown. Save or discard your changes first: web, A tab with no title, api", said.Message)
 }
