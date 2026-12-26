@@ -35,7 +35,7 @@ describe('MiddleEllipsis', () => {
     });
 
     it('cuts as a name is cut where the word to keep is longer than about sixteen letters, which a narrow cell would cut in turn', () => {
-      for (const said of ['kube-system coredns-76f75df574-abcde', 'Back-off restarting failed container in pod cart-7d9f8b6c5-abcd0']) {
+      for (const said of ['shop-system resolver-76f75df574-abcd', 'Back-off restarting failed container in unit cart-7d9f8b6c5-abcd0']) {
         const { container, unmount } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
         expect(halves(container.firstElementChild!)[1]).toBe(said.slice(-12));
         unmount();
