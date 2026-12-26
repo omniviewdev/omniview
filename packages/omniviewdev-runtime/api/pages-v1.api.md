@@ -1049,7 +1049,7 @@ export type PortForwardEndReasonV1 =
 | 'connection'
 /** Its plugin stopped, crashed or was unloaded. */
 | 'plugin'
-/** It no longer runs and nothing says why, or the host could not be asked several times in a row. */
+/** It no longer runs, and nothing says why. */
 | 'unknown';
 
 // @public

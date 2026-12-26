@@ -90,17 +90,17 @@ describe('the Ports tool in the window', () => {
     expect(fake.on()).toBe(0);
     await user.click(tab('Ports'));
     expect(fake.listed()).toBe(1);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(6);
     await user.click(tab('Logs'));
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(5);
+    expect(fake.off()).toBe(6);
   });
 
   it('lets go of the host with the window: nothing is left listening, the names of connections included', async () => {
     const fake = fakePorts();
     const { user, unmount } = mount({ fake, ports: { ...given(fake), names: fake.deps.names } });
     await showPorts(user);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(6);
     expect(fake.names.listeners()).toBe(1);
     unmount();
     expect(fake.handlers()).toBe(0);

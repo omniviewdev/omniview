@@ -97,7 +97,7 @@ const endpointOf = (entry) => (entry.local_port === 0 ? '' : (entry.local_host ?
 const mappingOf = (entry) => `${entry.local_port === 0 ? 'Auto' : (entry.local_host ?? '') === '' ? `port ${String(entry.local_port)}` : endpointOf(entry)} → :${String(entry.remote_port)}/${entry.protocol}`;
 /** What the tool calls Copy for a forward of SET: Copy address for one that listens on this computer (SET's `HOST`), Copy port for every other (none stated, or every interface). */
 const copyLabelOf = (id) => (byId(id).local_host === HOST ? 'Copy address' : 'Copy port');
-/** The items of a row's menu, and the names of its buttons: Stop, Open in browser (not for UDP) and Copy. */
+/** The names of a row's buttons, and the items of the menu of a forward that has not ended: Stop, Open in browser (not for UDP) and Copy. */
 const labelsOf = (id) => (byId(id).protocol === 'UDP' ? ['Stop', copyLabelOf(id)] : ['Stop', 'Open in browser', copyLabelOf(id)]);
 export const NAMED_FIVE = [byId('api'), byId('gateway'), byId('proxy'), byId('worker'), { ...byId('payments'), connection: { ...byId('payments').connection, resource_id: 'payments-service-deployment-7d8c6f49b-f8q4m' } }];
 /**
@@ -118,13 +118,16 @@ const NAMES = [
 const CONNECTION_IDS = ['conn-1', 'conn-2', 'conn-x'];
 /** The forwards the mock's own measurement has, by the row of its table: the same names, ports and states (MOCK_ROWS: api-server running, old-gateway stopped, broken-proxy failed, batch-worker stopping, the long name). */
 const MOCK_ROWS = { api: 0, gateway: 1, proxy: 2, worker: 3, payments: 4 };
-/** The rows that are one line of the mock's size: no second line, and not a row the window made taller (`cache` says that other computers may reach it, on a second line, as `queue` says why it stopped). */
-const LINES = ['api', 'dns', 'jobs', 'gateway', 'proxy', 'worker', 'payments', 'db'];
+/** The rows that are one line of the mock's size: no second line, and not a row the window made taller (`cache` says that other computers may reach it, on a second line, as `queue` and `proxy` say why they ended). */
+const LINES = ['api', 'dns', 'jobs', 'gateway', 'worker', 'payments', 'db'];
 const COLUMNS = ['Resource', 'Mapping', 'Connection', 'Status', 'Actions'];
 const KEYS = ['resource', 'mapping', 'connection', 'status', 'actions'];
 /** What the mock's glyphs are called in the kit's registry: the mock's own roles name the glyph of a state (`H.statusRoles`), and the registry names its own. */
 const GLYPH_OF = { LuPlay: 'play', LuCircleMinus: 'circle-minus', IntUiError: 'status-error', LuLoaderCircle: 'loader-circle' };
 const REASON_PLUGIN = 'Its plugin stopped.';
+const REASON_BROKE = 'The tunnel broke.';
+/** The menu of a forward that ended: there is nothing to open or to copy. */
+const ENDED_ITEMS = ['Start again', 'Remove'];
 const NOT_RUNNING = 'The forward must be running.';
 const NO_PORT = 'The local port is not assigned yet.';
 /** Why Open in browser is unavailable for a forward whose producer states no host (every forward the SDK reports today), and for one that listens beyond this computer: the tool shows what the producer states and makes no address up. */
@@ -489,7 +492,7 @@ export const PORTS_CONTROLS = {
     stage: 'ready',
     after: (page) =>
       page.evaluate(() => {
-        window.__t.row('proxy')?.querySelector('[data-ports-action="open"]')?.setAttribute('disabled', '');
+        window.__t.row('proxy')?.querySelector('[data-ports-action="copy"]')?.setAttribute('disabled', '');
       }),
   },
   // A forward over UDP is offered Open in browser: a clone of the button of a TCP row stands in its commands.
@@ -947,16 +950,16 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         api: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         dns: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         jobs: { word: 'Paused', state: 'paused', role: 'stopped', glyph: 'circle-minus' },
-        gateway: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
-        proxy: { word: 'Failed', state: 'failed', role: 'error', glyph: 'status-error' },
+        gateway: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        proxy: { word: 'Ended', state: 'failed', role: 'error', glyph: 'status-error' },
         worker: { word: 'Stopping', state: 'stopping', role: 'progress', glyph: 'loader-circle' },
-        queue: { word: 'Stopped', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        queue: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
         payments: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         db: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         cache: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
       };
 
-      // ports.words: the host's words for what a forward is (Running, Paused, Stopped, Failed), the window's own Stopping, and Stopped for a forward whose plugin stopped; nothing else is said.
+      // ports.words: the host's words for what a forward is (Running, Paused, Ended), the window's own Stopping, and Ended for a forward whose plugin stopped; nothing else is said.
       {
         const problems = [];
         for (const [id, want] of Object.entries(expectState)) {
@@ -965,7 +968,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           if (row?.state !== want.state) problems.push(`${id} is in the state ${JSON.stringify(row?.state)}, not ${want.state}`);
         }
 
-        const allowed = new Set(['Running', 'Paused', 'Stopped', 'Failed', 'Stopping']);
+        const allowed = new Set(['Running', 'Paused', 'Ended', 'Stopping']);
         const others = read.rows.filter((row) => !allowed.has(row.status?.word ?? '')).map((row) => `${row.id}: ${JSON.stringify(row.status?.word)}`);
         if (others.length > 0) problems.push(`words that are not the host's: ${others.join(', ')}`);
         check('ports.words', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
@@ -984,19 +987,21 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       }
 
       // ports.reason: a forward whose plugin stopped says it on a second line of its Resource cell, in the mock's second-line size and colour and with the mock's two-line row; a Stop the host would not do says why, with the host's words, and the row goes back to what it was;
-      // a forward with nothing to say has no second line.
+      // a forward whose tunnel broke says so; a forward with nothing to say has no second line.
       {
         const problems = [];
         const row = rowOf(read, 'queue');
         const line = row?.resource.reason;
         if (line?.text !== REASON_PLUGIN) problems.push(`the forward whose plugin stopped says ${JSON.stringify(line?.text)}, not ${JSON.stringify(REASON_PLUGIN)}`);
+        const broke = rowOf(read, 'proxy')?.resource.reason;
+        if (broke?.text !== REASON_BROKE) problems.push(`the forward whose tunnel broke says ${JSON.stringify(broke?.text)}, not ${JSON.stringify(REASON_BROKE)}`);
         const second = mock?.rows[MOCK_ROWS.proxy];
         if (second !== undefined && second.resource.sub !== null && line !== null && line !== undefined) problems.push(...secondLineProblems(row, line, second));
         else if (mock === undefined) problems.push('the mock is not measured (run mock-ports-measure.mjs)');
         // `cache` listens on every network interface and runs: its second line says that other computers may reach it (ports.exposed holds the words for every way of stating a host).
         const everywhere = rowOf(read, 'cache')?.resource.reason;
         if (everywhere?.text !== EVERYWHERE) problems.push(`the forward that listens on every interface says ${JSON.stringify(everywhere?.text)}, not ${JSON.stringify(EVERYWHERE)}`);
-        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
+        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'proxy' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
         if (others.length > 0) problems.push(`rows with nothing to say have a second line: ${others.join(', ')}`);
         // The host would not close it.
         await page.evaluate(() => {
@@ -1093,7 +1098,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
   // ------------------------------------------------------------------------------------------------ helpers of the sections that act
   const tabKey = (engine) => (engine === 'webkit' ? 'Alt+Tab' : 'Tab');
   /** A command of a row, by what it does (`data-ports-action`) and not by its name: the name is held by `ports.buttons` alone, and the platform's own lookup by it is `byName`. */
-  const ACTIONS = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy', 'Copy port': 'copy' };
+  const ACTIONS = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy', 'Copy port': 'copy' };
   const buttonOf = (page, id, name) => page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTIONS[name]}"]`);
   const byName = (page, id, name) => page.locator(`[data-ports-id="${id}"]`).getByRole('button', { name, exact: true });
   /** A press that is made, or a problem that says it was not: a check that no call was made, which discarded a press that never reached the control, would pass on a log that nothing could have changed. */
@@ -1188,10 +1193,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const tips = [
           ['api', 'Stop', 'Stop'],
           ['api', 'Copy address', 'Copy address'],
-          ['proxy', 'Open in browser', `Open in browser ${NOT_RUNNING}`],
-          ['queue', 'Stop', `Stop ${REASON_PLUGIN}`],
+          ['proxy', 'Start again', 'Start again'],
+          ['proxy', 'Copy address', `Copy address ${NOT_RUNNING}`],
+          ['queue', 'Remove', `Remove ${REASON_PLUGIN}`],
         ];
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, want] of tips) {
           await page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTION[name]}"]`).hover();
           const shown = await waitFor(page, () => window.__t.tip() !== null, null, 6000);
@@ -1234,18 +1240,17 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       {
         const problems = [];
         const unavailable = [
-          ['proxy', 'Open in browser', NOT_RUNNING],
           ['proxy', 'Copy address', NOT_RUNNING],
           ['jobs', 'Open in browser', OPEN_UNSTATED],
           ['gateway', 'Copy address', NOT_RUNNING],
-          ['queue', 'Stop', REASON_PLUGIN],
-          ['queue', 'Open in browser', OPEN_UNSTATED],
+          ['queue', 'Remove', REASON_PLUGIN],
+          ['queue', 'Start again', REASON_PLUGIN],
           ['db', 'Open in browser', OPEN_UNSTATED],
           ['cache', 'Open in browser', OPEN_BEYOND],
           ['worker', 'Stop', 'Waiting for the stop to finish.'],
         ];
         // A command is found by what it does (its `data-ports-action`), and not by its name: the name is `ports.buttons`' to hold.
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, reason] of unavailable) {
           const button = rowOf(read, id)?.buttons.find((entry) => entry.action === ACTION[name]);
           if (button === undefined) problems.push(`${id} has no ${name}`);
@@ -1256,7 +1261,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           }
         }
 
-        for (const [id, name] of [['api', 'Stop'], ['api', 'Open in browser'], ['api', 'Copy address'], ['payments', 'Stop'], ['dns', 'Copy address']]) {
+        for (const [id, name] of [['api', 'Stop'], ['api', 'Open in browser'], ['api', 'Copy address'], ['proxy', 'Start again'], ['gateway', 'Start again'], ['payments', 'Stop'], ['dns', 'Copy address']]) {
           if (rowOf(read, id)?.buttons.find((entry) => entry.action === ACTION[name])?.disabled !== false) problems.push(`${name} of ${id} is unavailable, and it can be used`);
         }
 
@@ -1266,7 +1271,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const after = await callsOf(page);
         if (JSON.stringify(before) !== JSON.stringify(after)) problems.push(`pressing them made calls: ${JSON.stringify(before)}, then ${JSON.stringify(after)}`);
         const reached = await page.evaluate(() => {
-          const button = window.__t.row('proxy')?.querySelector('[data-ports-action="open"]');
+          const button = window.__t.row('proxy')?.querySelector('[data-ports-action="copy"]');
           button?.focus();
           return document.activeElement === button;
         });
@@ -1385,8 +1390,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         await buttonOf(page, 'db', 'Stop').click();
         const closed = await waitFor(page, () => !window.__t.ids().includes('db'), null, 6000);
         if (!closed) problems.push('a forward the host has no more is still there after Stop');
-        const refusals = await page.evaluate(() => window.__t.rows().filter((row) => row.querySelector('[data-ports-part="reason"]') !== null).map((row) => row.dataset.portsId));
-        if (refusals.some((id) => id !== 'queue')) problems.push(`a forward the host has no more is said to have refused: ${JSON.stringify(refusals)}`);
+        const refusals = await page.evaluate(() => window.__t.rows().filter((row) => (row.querySelector('[data-ports-part="reason"]')?.textContent ?? '').startsWith('Couldn\'t stop it')).map((row) => row.dataset.portsId));
+        if (refusals.length > 0) problems.push(`a forward the host has no more is said to have refused: ${JSON.stringify(refusals)}`);
         const vanished = (await page.evaluate(() => window.__t.told.slice())).filter((words) => words.startsWith('Stopped'));
         if (!vanished.includes(`Stopped ${mappingOf(SET.find((entry) => entry.id === 'db'))}`)) problems.push(`and the live region was told ${JSON.stringify(vanished)}`);
         check('ports.stop', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
@@ -1426,7 +1431,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await stage(page);
       const labels = ['Stop', 'Open in browser', 'Copy address'];
 
-      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
+      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP; Start again and Remove for one that ended), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
       {
         const problems = [];
         const expectMenu = (name, menu, items, disabled = []) => {
@@ -1454,11 +1459,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         menu = await openByPointer(page, 'proxy');
-        expectMenu('a forward that failed', menu, labels, ['Open in browser', 'Copy address']);
+        expectMenu('a forward that ended', menu, ENDED_ITEMS);
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         menu = await openByPointer(page, 'queue');
-        expectMenu('a forward whose plugin stopped', menu, labelsOf('queue'), labelsOf('queue'));
+        expectMenu('a forward whose plugin stopped', menu, ENDED_ITEMS, ENDED_ITEMS);
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         // What an item does.
@@ -1481,8 +1486,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         if (JSON.stringify(after.opened.slice(before.opened.length)) !== JSON.stringify(['http://127.0.0.1:8100'])) problems.push(`the item Open in browser opened ${JSON.stringify(after.opened.slice(before.opened.length))}`);
         if (JSON.stringify(after.closed.slice(before.closed.length)) !== JSON.stringify(['cache'])) problems.push(`the item Stop closed ${JSON.stringify(after.closed.slice(before.closed.length))}`);
         // An item that is unavailable does nothing.
-        await openByPointer(page, 'proxy');
-        await press(problems, page.getByRole('menuitem', { name: 'Open in browser', exact: true }), 'the item Open in browser of a forward that does not run');
+        await openByPointer(page, 'queue');
+        await press(problems, page.getByRole('menuitem', { name: 'Start again', exact: true }), 'the item Start again of a forward whose plugin stopped');
         await frames(page, 3);
         const unavailable = await callsOf(page);
         if (JSON.stringify(unavailable) !== JSON.stringify(after)) problems.push(`an item that is unavailable made calls: ${JSON.stringify(unavailable)}`);
@@ -1497,7 +1502,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         const problems = [];
         const cases = [
           ['jobs', copyLabelOf('jobs'), 'Shift+F10', labelsOf('jobs')],
-          ['gateway', 'Open in browser', 'ContextMenu', labels],
+          ['gateway', 'Start again', 'ContextMenu', ENDED_ITEMS],
           ['dns', 'Stop', 'Shift+F10', labelsOf('dns')],
         ];
         for (const [id, name, key, items] of cases) {
@@ -1508,7 +1513,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           else {
             if (menu.label !== `Actions for ${subjectOf(id)}`) problems.push(`${key} on ${name} of ${id} opened the menu ${JSON.stringify(menu.label)}`);
             if (JSON.stringify(menu.items.map((item) => item.label)) !== JSON.stringify(items)) problems.push(`${key} on ${name} of ${id} opened the items ${JSON.stringify(menu.items.map((item) => item.label))}`);
-            if (menu.focused !== 'Stop') problems.push(`${key} on ${name} of ${id} focused ${JSON.stringify(menu.focused)}, not the first item`);
+            if (menu.focused !== items[0]) problems.push(`${key} on ${name} of ${id} focused ${JSON.stringify(menu.focused)}, not the first item`);
           }
 
           await page.keyboard.press('Escape');
@@ -1522,7 +1527,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       // menu.escape: Escape puts the menu away and gives the keyboard back to where it came from: the button it was opened on (by Shift F10 and by the Menu key), and for a menu the pointer opened, the table (never the page).
       {
         const problems = [];
-        for (const [id, name, key] of [['jobs', copyLabelOf('jobs'), 'Shift+F10'], ['gateway', 'Open in browser', 'ContextMenu']]) {
+        for (const [id, name, key] of [['jobs', copyLabelOf('jobs'), 'Shift+F10'], ['gateway', 'Start again', 'ContextMenu']]) {
           await focusSteady(page, id, name);
           await page.keyboard.press(key);
           const opened = await menuShown(page, true, 4000);
@@ -1978,11 +1983,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       expectState('with the panel open on another tool', await state(), { listed: 0, on: 0, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool on screen', await state(), { listed: 1, on: 5, off: 0, handlers: 5, names: 1 });
+      expectState('with the tool on screen', await state(), { listed: 1, on: 6, off: 0, handlers: 6, names: 1 });
       await page.click('[data-shell-part="panelToggle"]');
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with the panel hidden', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('with the panel hidden', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       // What the host says while nobody looks is not read: no handler is there for it, and the list is not asked for. The list the host answers with changes meanwhile (the forward `api` is gone and another, `late`, is there: as many forwards as before),
       // and the tool, shown again, draws that one.
       const meanwhile = SET.map((entry) => (entry.id === 'api' ? { ...entry, id: 'late' } : entry));
@@ -1997,20 +2002,20 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         { session: SET[0], list: meanwhile },
       );
       await frames(page, 3);
-      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 5, off: 5, handlers: 0, names: 0 });
+      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
       await perturb(ctx, page, 'reopen');
       await page.click('[data-shell-part="panelToggle"]');
       const wantedIds = meanwhile.map((entry) => entry.id).sort();
       const refreshed = await waitFor(page, (want) => JSON.stringify([...window.__t.ids()].sort()) === JSON.stringify(want), wantedIds, 6000);
       if (!refreshed) problems.push(`shown again, the tool draws ${JSON.stringify(await page.evaluate(() => window.__t.ids()))}, not the forwards the host lists now (${JSON.stringify(wantedIds)}): the list it read was not drawn`);
-      expectState('with the panel shown again', await state(), { listed: 2, on: 10, off: 5, handlers: 5, names: 1 });
+      expectState('with the panel shown again', await state(), { listed: 2, on: 12, off: 6, handlers: 6, names: 1 });
       await page.getByRole('tab', { name: 'Terminal' }).click();
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with another tool on screen', await state(), { listed: 2, on: 10, off: 10, handlers: 0, names: 0 });
+      expectState('with another tool on screen', await state(), { listed: 2, on: 12, off: 12, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool chosen again', await state(), { listed: 3, on: 15, off: 10, handlers: 5, names: 1 });
+      expectState('with the tool chosen again', await state(), { listed: 3, on: 18, off: 12, handlers: 6, names: 1 });
       check('ports.hidden', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
     } finally {
       await page.context().close();
@@ -2214,9 +2219,9 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         if (now.opened.length !== calls.opened.length) problems.push(`Open in browser opened ${JSON.stringify(now.opened.slice(calls.opened.length))} for a forward the host says failed`);
       });
       const word = await page.evaluate(() => window.__t.readRow(window.__t.row('api')).status?.word ?? null);
-      if (word !== 'Failed') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
-      // b. Copy address of another forward that the host says failed. The address the table draws is on the clipboard at the press, before the host answers (the probe holds the read to see it); then the row says what the host said, its Open in browser and
-      // Copy address are unavailable for the reason and its Stop is not, the copy glyph does not become the check, and the live region says "Copied, but the forward is not running." once.
+      if (word !== 'Ended') problems.push(`the row of the forward the host says failed says ${JSON.stringify(word)}`);
+      // b. Copy address of another forward that the host says failed. The address the table draws is on the clipboard at the press, before the host answers (the probe holds the read to see it); then the row says what the host said, Start again
+      // stands for Open in browser, Copy address is unavailable for the reason and Stop is not, the copy glyph does not become the check, and the live region says "Copied, but the forward is not running." once.
       await resync('api');
       await host(changed('payments', { state: 'FAILED' }));
       await page.evaluate(() => {
@@ -2244,8 +2249,9 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           writes: window.__clip.writes.slice(),
         };
       });
-      if (failed.word !== 'Failed') problems.push(`the row of the forward the host says failed says ${JSON.stringify(failed.word)} after Copy address`);
-      for (const action of ['open', 'copy']) {
+      if (failed.word !== 'Ended') problems.push(`the row of the forward the host says failed says ${JSON.stringify(failed.word)} after Copy address`);
+      if (failed.buttons.some((entry) => entry.action === 'open') || failed.buttons.find((entry) => entry.action === 'again')?.disabled !== false) problems.push(`the forward the host says failed has ${JSON.stringify(failed.buttons.map((entry) => entry.action))}, not Start again in the place of Open in browser`);
+      for (const action of ['copy']) {
         const button = failed.buttons.find((entry) => entry.action === action);
         if (button?.disabled !== true || button.native !== false || button.description !== NOT_RUNNING) problems.push(`${action} of the forward the host says failed is ${JSON.stringify(button)}, not unavailable for ${JSON.stringify(NOT_RUNNING)}`);
       }
@@ -2285,7 +2291,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
    * One forward for each way a producer may state where a forward listens, or not state it. The SDK's reader keeps `localhost` in any case or a strict IP address as written (an IPv6 one may carry a zone) and reads anything else as none, and the tool says
    * what it is told and makes none up. The classes: LOOPBACK (`localhost`, 127.0.0.0/8, `::1`, `::ffff:127.x.y.z` in any form: Mapping with the host as stated, Open in browser at the host a browser here reaches it by, Copy address), EVERYWHERE (0.0.0.0, `::`,
    * `::ffff:0.0.0.0`) and ELSEWHERE (any other address): Mapping with the host as stated, Open in browser unavailable, Copy port, and for a RUNNING forward a second line that says that other computers may reach it; UNSTATED (none, or text that is not an address):
-   * `port <port> → …`, Open in browser unavailable, Copy port. `open` is the address Open in browser is made to open, `openOff` why it is unavailable, `udp` that it is not offered, `copyOff` why Copy is unavailable, `endpoint` what Copy writes (and `copy` what it is
+   * `port <port> → …`, Open in browser unavailable, Copy port. `open` is the address Open in browser is made to open, `openOff` why it is unavailable, `ended` that Start again takes its place, `udp` that it is not offered, `copyOff` why Copy is unavailable, `endpoint` what Copy writes (and `copy` what it is
    * called, `says` what it says), `line` the second line of the row and `menu` that the row's menu is looked at. The words are the tool's own: the mock's forwards all say `127.0.0.1`. The forwards are drawn in four pages (a row with a second line is taller, and
    * a table that scrolls puts a menu away).
    */
@@ -2327,10 +2333,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     [
       { id: 'h-auto', patch: { local_port: 0 }, mapping: 'Auto → :8080/TCP', ...PORT, openOff: OPEN_UNSTATED, copyOff: NO_PORT },
       { id: 'h-auto4', patch: { local_host: '127.0.0.1', local_port: 0 }, mapping: 'Auto → :8080/TCP', ...LOOP, openOff: NO_PORT, copyOff: NO_PORT },
-      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, openOff: NOT_RUNNING, copyOff: NOT_RUNNING },
-      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, openOff: OPEN_UNSTATED, copyOff: NOT_RUNNING, menu: true },
-      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
-      { id: 'h-stopb', patch: { state: 'STOPPED', local_host: '0.0.0.0', local_port: 8114 }, mapping: '0.0.0.0:8114 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
+      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-pause4', patch: { state: 'PAUSED', local_host: '127.0.0.1', local_port: 8116 }, mapping: '127.0.0.1:8116 → :8080/TCP', ...LOOP, openOff: NOT_RUNNING, copyOff: NOT_RUNNING },
+      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING, menu: true },
+      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-stopb', patch: { state: 'STOPPED', local_host: '0.0.0.0', local_port: 8114 }, mapping: '0.0.0.0:8114 → :8080/TCP', ...PORT, ended: true, copyOff: NOT_RUNNING },
       { id: 'h-pausel', patch: { state: 'PAUSED', local_host: '192.168.1.5', local_port: 8115 }, mapping: '192.168.1.5:8115 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
     ],
   ];
@@ -2443,6 +2450,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           const open = toolOf(rowOf(read, entry.id), 'open');
           if (entry.udp === true) {
             if (open !== undefined) reaches.push(`${entry.id}, over UDP, is offered Open in browser`);
+          } else if (entry.ended === true) {
+            if (open !== undefined || toolOf(rowOf(read, entry.id), 'again')?.disabled !== false) reaches.push(`${entry.id}, which ended, does not have Start again in the place of Open in browser`);
           } else if (open === undefined) reaches.push(`${entry.id} has no Open in browser`);
           else if (entry.open !== undefined) {
             if (open.disabled) reaches.push(`Open in browser of ${entry.id} is unavailable (${JSON.stringify(open.description)}), and it can be used`);
@@ -2474,7 +2483,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
 
         // Its menu item says the same.
         for (const entry of cases.filter((candidate) => candidate.menu === true)) {
-          const items = entry.udp === true ? ['Stop', entry.copy] : ['Stop', 'Open in browser', entry.copy];
+          const items = entry.ended === true ? ENDED_ITEMS : entry.udp === true ? ['Stop', entry.copy] : ['Stop', 'Open in browser', entry.copy];
           const menu = await openByPointer(page, entry.id);
           if (menu === null) reaches.push(`no menu opened on ${entry.id}`);
           else {

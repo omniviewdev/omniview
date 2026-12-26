@@ -61,6 +61,7 @@ function configure() {
         "connection/status": $$createType1,
         "core/networker/portforward/closed": $$createType3,
         "core/networker/portforward/created": $$createType3,
+        "core/networker/portforward/ended": $$createType3,
         "crash/notice": $$createType4,
         "credential/binding_changed": $$createType5,
         "credential/changed": $$createType6,

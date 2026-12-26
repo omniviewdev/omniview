@@ -39,6 +39,11 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
 
 /**
+ * Name of the custom event "core/networker/portforward/ended".
+ */
+export const CoreNetworkerPortforwardEnded = "core/networker/portforward/ended";
+
+/**
  * Name of the custom event "crash/notice".
  */
 export const CrashNotice = "crash/notice";

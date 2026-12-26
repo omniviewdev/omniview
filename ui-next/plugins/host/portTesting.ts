@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { TunnelFeed } from './portEnds';
+import type { EndFeed } from './portEnds';
 import type { LedgerDeps } from './portLedger';
 
 // Test support for the forwards a window counts (`portLedger.ts`): the host's word that a forward is closed, and the window's word on which plugins run, as a test controls them, in the order the test chooses. Nothing in the
@@ -19,55 +19,53 @@ export type LedgerWorld = {
   readonly closed: (sessionId: string) => void;
   /** A plugin stops running, and the window's store says so. */
   readonly stopped: (plugin: string) => void;
-  /** What the host's list says of each forward: running, unless the test says a state, or `null` for one it does not list. */
-  readonly states: Map<string, string | null>;
-  /** The connections the window's store says are gone, and its word that something changed. */
-  readonly disconnect: (connection: string) => void;
-  readonly list: ReturnType<typeof vi.fn<TunnelFeed['list']>>;
-  /** How many listen to the connections, and whether the window can be seen. */
-  readonly window: { connections: number; visible: boolean };
-  /** The forwards the host's list names. */
-  readonly listed: Set<string>;
+  /** The host says a forward ended and was not closed. */
+  readonly ended: (id: string, state: 'FAILED' | 'STOPPED') => void;
+  /** The connections that are not connected. */
+  readonly away: Set<string>;
+  /** The window's events came back after a gap, and what the host lists then. */
+  readonly reconnected: () => void;
+  readonly list: ReturnType<typeof vi.fn<EndFeed['list']>>;
 };
 
 export function ledgerWorld(): LedgerWorld {
   const closedListeners = new Set<(sessionId: string) => void>();
   const pluginListeners = new Set<() => void>();
   const gone = new Set<string>();
-  const states = new Map<string, string | null>();
-  const listed = new Set<string>();
   const away = new Set<string>();
-  const connectionListeners = new Set<() => void>();
-  const window = { connections: 0, visible: true };
-  const list = vi.fn<TunnelFeed['list']>(async () => [...listed].flatMap((id) => {
-    const state = states.get(id) ?? 'ACTIVE';
-    return states.get(id) === null ? [] : [{ id, state }];
-  }));
+  const endListeners = new Set<(session: { readonly id: string; readonly state: string }) => void>();
+  const reconnectListeners = new Set<() => void>();
+  const list = vi.fn<EndFeed['list']>(async () => []);
   const made = { closed: 0, plugins: 0 };
   return {
-    states,
+    away,
     list,
-    window,
-    listed,
-    disconnect: (connection) => {
-      away.add(connection);
-      for (const listener of [...connectionListeners]) {
+    ended: (id, state) => {
+      for (const listener of [...endListeners]) {
+        listener({ id, state });
+      }
+    },
+    reconnected: () => {
+      for (const listener of [...reconnectListeners]) {
         listener();
       }
     },
     deps: {
-      tunnels: {
+      ends: {
         list,
         connected: (_, connection) => !away.has(connection),
-        onConnections: (listener) => {
-          connectionListeners.add(listener);
-          window.connections = connectionListeners.size;
+        onEnded: (listener) => {
+          endListeners.add(listener);
           return () => {
-            connectionListeners.delete(listener);
-            window.connections = connectionListeners.size;
+            endListeners.delete(listener);
           };
         },
-        visible: () => window.visible,
+        onReconnect: (listener) => {
+          reconnectListeners.add(listener);
+          return () => {
+            reconnectListeners.delete(listener);
+          };
+        },
       },
       onClosed: (listener) => {
         made.closed += 1;

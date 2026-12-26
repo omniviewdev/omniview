@@ -1,8 +1,8 @@
-import { CollectionFooter, LoadingBody } from '@omniviewdev/kit';
+import { Button, CollectionFooter, LoadingBody } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
 import { focusTab } from '../focus';
 import { PanelEmpty } from '../PanelEmpty';
-import type { PortRow } from './model';
+import { isRemovable, type PortRow } from './model';
 import styles from './PortsBody.module.css';
 import { PortsTable } from './PortsTable';
 import type { PortsStore } from './PortsStore';
@@ -131,6 +131,15 @@ export function PortsBody({ store }: PortsBodyProps) {
     }
   };
 
+  // The button goes with the rows it was for: a keyboard in the tool goes on to the first row that stays.
+  const removeEnded = (): void => {
+    const active = document.activeElement;
+    store.removeEnded();
+    if (active instanceof Element && root.current?.contains(active) === true) {
+      recover(root.current, view.rows.find((row) => !isRemovable(row))?.id);
+    }
+  };
+
   let content: ReactNode;
   if (view.status === 'loading') {
     content = (
@@ -163,13 +172,20 @@ export function PortsBody({ store }: PortsBodyProps) {
     <div ref={root} className={styles.ports} data-shell-part="portsBody" data-ports-status={view.status} data-ov-scroll-region="" tabIndex={-1} onFocus={remember} onBlur={forget}>
       {content}
       {view.status === 'ready' ? (
-        <CollectionFooter
-          shown={view.rows.length}
-          total={{ kind: 'exact', value: view.rows.length }}
-          noun={counted('forward', stopping)}
-          plural={counted('forwards', stopping)}
-          data-ports-part="footer"
-        />
+        <div className={styles.foot}>
+          <CollectionFooter
+            shown={view.rows.length}
+            total={{ kind: 'exact', value: view.rows.length }}
+            noun={counted('forward', stopping)}
+            plural={counted('forwards', stopping)}
+            data-ports-part="footer"
+          />
+          {view.rows.some(isRemovable) ? (
+            <span className={styles.sweep}>
+              <Button variant="ghost" size="row" data-ports-action="remove-ended" onClick={removeEnded}>Remove ended</Button>
+            </span>
+          ) : null}
+        </div>
       ) : null}
       {/* What the tool says aloud (a copy, a stop, a refusal): a region that is in the page before it speaks, and a node in it for each thing said, so that words said twice are read twice. It is read and never drawn. */}
       <div className={styles.live} role="status" aria-live="polite" data-ports-part="live">

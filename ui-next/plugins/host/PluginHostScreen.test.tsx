@@ -484,9 +484,9 @@ describe('the way the screen gives the host to reach the networker for a port fo
     const { stop } = await networkerGiven();
     expect(stop).toBeTypeOf('function');
     expect(world.close).not.toHaveBeenCalled();
-    await expect(stop('forward-1')).resolves.toBeUndefined();
+    await expect(stop('forward-1', 7)).resolves.toBeUndefined();
     expect(world.close).toHaveBeenCalledTimes(1);
-    expect(world.close).toHaveBeenCalledWith('forward-1');
+    expect(world.close).toHaveBeenCalledWith('forward-1', 7);
     expect(world.start).not.toHaveBeenCalled();
   });
 
@@ -494,7 +494,7 @@ describe('the way the screen gives the host to reach the networker for a port fo
     const refused = new Error('the host did not answer');
     world.close.mockRejectedValue(refused);
     const { stop } = await networkerGiven();
-    await expect(stop('forward-1')).rejects.toBe(refused);
+    await expect(stop('forward-1', 7)).rejects.toBe(refused);
     expect(console.warn).not.toHaveBeenCalled();
   });
 
