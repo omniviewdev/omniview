@@ -853,6 +853,10 @@ func TestACatalogWriteSaysWhatIsKnownOfItsEnd(t *testing.T) {
 			"The operation is not permitted. Refused. Nothing was written.",
 		},
 		"a lost answer": {actions.MarkOutcomeUnknown(resourcev2.NewError(codeUnavailable, "cut")), mayBeDone},
+		"a create that conflicts, with a proof": {
+			resourcev2.WriteRefused(resourcev2.NewError(codeConflict, "a word of the plugin")),
+			"The change conflicts with what is there. Refused. Nothing was written.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, object, _ := newPinnedHarness(t)

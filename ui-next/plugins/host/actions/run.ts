@@ -575,6 +575,19 @@ async function admitMutation(
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
   let handed = false;
+  // A question that could not be put was answered in place of a run: nothing ran.
+  let unasked = false;
+  const asking: Approval | undefined = approval === undefined ? undefined : {
+    ...approval,
+    ask: async question => {
+      try {
+        return await approval.ask(question);
+      } catch (error) {
+        unasked = true;
+        throw error;
+      }
+    },
+  };
   const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
@@ -602,11 +615,12 @@ async function admitMutation(
     }
 
     dispatch();
-    handed = true;
     // Hold the native promise itself: an async wrapper would erase its cancellation.
-    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
-      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
-        : retryAction(pluginID, envelope.request, observe, approval);
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, asking)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, asking)
+        : retryAction(pluginID, envelope.request, observe, asking);
+    // Only now is there a call: what the request's own encoding refused never left the window.
+    handed = true;
     const observed = call.then(record => {
       if (!settled) {
         observe(record);
@@ -638,7 +652,7 @@ async function admitMutation(
 
       // The host answers a start before anything is sent, and says so with every failure. A call that was handed over and ended without that word lost its
       // answer on the way: the host may have taken the write. What the window ended itself keeps its own reason.
-      if (handed && notDispatched !== true && !signal.aborted) {
+      if (handed && !unasked && notDispatched !== true && !signal.aborted) {
         throw new RunIssue(unknown);
       }
 
