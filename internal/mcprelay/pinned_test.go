@@ -5,14 +5,19 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -27,6 +32,8 @@ type oneObject struct {
 	failed error
 	// refuses is what a write answers.
 	refuses error
+	// unread has its plugin answer no catalog.
+	unread atomic.Bool
 	// unsaid has it give no revision any more.
 	unsaid bool
 	writes []resourcev2.MutationRequest
@@ -70,6 +77,13 @@ func (o *oneObject) Get(ctx context.Context, request resourcev2.GetRequest) (res
 		record.SourceRevision = nil
 	}
 	return record, err
+}
+
+func (o *oneObject) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	if o.unread.Load() {
+		return resourcev2.Catalog{}, resourcev2.NewError("UNAVAILABLE", "not now")
+	}
+	return o.lazyCatalogProvider.Catalog(ctx, request)
 }
 
 func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -430,4 +444,127 @@ func TestAQuestionWaitsLongForWhatIsHeldToItsObject(t *testing.T) {
 			receiveRelay(t, done)
 		})
 	}
+}
+func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
+	restart := func(t *testing.T, h *harness, object *oneObject) {
+		controller, ok := h.relay.connections.(resource.Controller)
+		require.True(t, ok)
+		require.NoError(t, controller.OnPluginStop("alpha", config.PluginMeta{}))
+		h.relay.resync()
+		object.started.Store(false)
+		require.NoError(t, controller.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]any{"resource": object}})))
+		h.relay.resync()
+	}
+	catalog := func(object *oneObject, change func(*generatedNativeSource)) {
+		object.catalogMu.Lock()
+		defer object.catalogMu.Unlock()
+		change(object.generatedNativeSource)
+	}
+	another := func(source *generatedNativeSource) { source.revision, source.typeCount = "two", 2 }
+	for _, tc := range []struct {
+		name      string
+		meanwhile func(*testing.T, *harness, *oneObject)
+		want      consentError
+	}{
+		{name: "another type was added", meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { catalog(o, another) }},
+		{name: "its plugin was restarted", meanwhile: restart},
+		{name: "its plugin was restarted, and has another type", meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			catalog(o, another)
+			restart(t, h, o)
+		}},
+		{name: "its type is defined anew", want: errConsentChanged, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) {
+			catalog(o, func(source *generatedNativeSource) { source.revision, source.displayName = "two", "Other items" })
+		}},
+		{name: "its plugin was restarted with another definition", want: errConsentChanged, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			catalog(o, func(source *generatedNativeSource) { source.revision, source.displayName = "two", "Other items" })
+			restart(t, h, o)
+		}},
+		{name: "nobody can read it", want: errConsentUnread, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { o.unread.Store(true) }},
+	} {
+		for _, operation := range []string{"delete", "update"} {
+			t.Run(operation+", "+tc.name, func(t *testing.T) {
+				h, object, write := newPinnedHarness(t)
+				object.set("one", "7", nil)
+				change := map[string]any{}
+				if operation == "update" {
+					change["input"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+				}
+				done := write(operation, change)
+				shown := exactQuestion(t, h, done)
+				tc.meanwhile(t, h, object)
+				require.NoError(t, shown.ctx.Err(), "the question stands")
+				shown.decide <- true
+				reply := receiveRelay(t, done)
+				if tc.want != "" {
+					require.Equal(t, tc.want.message(), refused(t, object, reply))
+					require.Equal(t, whyConsentEnded(tc.want), requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+					return
+				}
+				said, failed := toolText(t, reply.result, reply.err)
+				require.False(t, failed, said)
+				require.Len(t, object.written(), 1, "the plugin got it, once")
+			})
+		}
+	}
+}
+
+func TestAYesToAnActionOnATypeHoldsForItsOwnDefinition(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*generatedNativeSource)
+		want   consentError
+	}{
+		"another type was added": {change: func(source *generatedNativeSource) { source.typeCount = 2 }},
+		"it asks in other words": {want: errConsentChanged, change: func(source *generatedNativeSource) {
+			anew := groupChangeDescriptor()
+			anew.Confirmation = &sdkaction.Confirmation{Title: "Clean all", Message: "Everything goes.", Label: "Clean"}
+			source.actionDescriptors = []sdkaction.Descriptor{anew}
+		}},
+		"it does more": {want: errConsentChanged, change: func(source *generatedNativeSource) {
+			anew := groupChangeDescriptor()
+			anew.Description = "Cleans more."
+			source.actionDescriptors = []sdkaction.Descriptor{anew}
+		}},
+		"it is gone": {want: errConsentChanged, change: func(source *generatedNativeSource) { source.actionDescriptors = nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := 0
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, nil)
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error { ran++; return nil }
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true)}))
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+			shown := exactQuestion(t, h, done)
+			provider.catalogMu.Lock()
+			provider.revision = "two"
+			tc.change(provider.generatedNativeSource)
+			provider.catalogMu.Unlock()
+			shown.decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			if tc.want != "" {
+				require.Equal(t, tc.want.message(), said)
+				require.Zero(t, ran)
+				return
+			}
+			require.False(t, failed, said)
+			require.Equal(t, 1, ran)
+		})
+	}
+}
+
+func TestAQuestionEndsWhenItsPluginStaysAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var a Authority
+		a.calls = map[string]*authorityCall{}
+		ctx, cancel := context.WithCancel(t.Context())
+		lifetime, ends := context.WithCancel(t.Context())
+		c := &authorityCall{ctx: ctx, cancel: cancel, asking: true}
+		a.mu.Lock()
+		a.watchGenerationLocked(lifetime, c)
+		a.mu.Unlock()
+		ends()
+		time.Sleep(restartTime - time.Second)
+		require.NoError(t, ctx.Err(), "it may be started anew")
+		time.Sleep(2 * time.Second)
+		require.Error(t, ctx.Err())
+	})
 }

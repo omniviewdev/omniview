@@ -252,6 +252,11 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if at := r.requests.stoppedAt(attempt.call); !at.IsZero() && req.Stage == stageExact {
 		req.StoppedAt = &at
 	}
+	if exact != nil && exact.again != nil {
+		if err := r.authority.asks(ctx, exact.observed != nil); err != nil {
+			return ctx, r.explained(ctx, attempt, err)
+		}
+	}
 	limit := attempt.unlimited()
 	asked := ctx
 	if client, _ := ctx.Value(agentClientKey{}).(agentClient); client.stays && waitsLong(tool, exact) && r.requests.waitsLong(attempt.call) {
@@ -262,8 +267,11 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
-	if err := r.checkTarget(ctx, tool, exact); err != nil {
-		return ctx, r.explained(ctx, attempt, err)
+	if exact != nil && exact.again != nil {
+		var err error
+		if ctx, err = r.settle(ctx, exact); err != nil {
+			return ctx, r.explained(ctx, attempt, err)
+		}
 	}
 	return ctx, r.explained(ctx, attempt, r.beginWrite(ctx, attempt, tool, exact))
 }

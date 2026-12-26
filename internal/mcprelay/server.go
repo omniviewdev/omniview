@@ -1448,7 +1448,7 @@ func (r *Relay) preflightProviderAccess(ctx context.Context, tool ToolInfo, exac
 
 // dispatchResolvedResource passes the exact, separately approved binding to
 // native admission, where the retained observation and descriptor are checked.
-func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
+func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte, again func() (ToolInfo, error)) (*mcp.CallToolResult, error) {
 	exact, confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
 	if err != nil {
 		return nil, err
@@ -1480,6 +1480,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 			return nil, r.explained(ctx, attempt, err)
 		}
 	}
+	exact.tool, exact.again = tool, again
 	attempt.title = runTitle(tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
@@ -1489,6 +1490,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, err
 	}
 
+	tool = exact.tool // As it is offered after the yes.
 	value, err := r.dispatchHeld(ctx, tool, &exact)
 	// Keep native admission evidence even if retirement fences the reply.
 	attempt.dispatched = err == nil || !attestedNotDispatched(err)

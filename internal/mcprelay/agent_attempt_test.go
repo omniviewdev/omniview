@@ -495,7 +495,7 @@ func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
 	require.NoError(t, reply.err)
 	require.True(t, reply.result.IsError)
 	require.Zero(t, provider.completedActions(), "catalog changes must fail before dispatch")
-	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
 }
 
 func changeToolCall(connection, input string) *mcp.CallToolParams {

@@ -67,6 +67,7 @@ const (
 	errConsentNotThere    consentError = "not-there"
 	errConsentReplaced    consentError = "replaced"
 	errConsentRestless    consentError = "restless"
+	errConsentUnread      consentError = "unread"
 	errConsentPaused      consentError = "paused"
 	errConsentDenied      consentError = "denied"
 )
@@ -88,7 +89,7 @@ func (failure consentError) message() string {
 	case errConsentUnseen:
 		return "the confirmation was not shown in time; nobody was asked"
 	case errConsentChanged:
-		return "what the confirmation was about has changed; ask again"
+		return "what the person was asked about has changed, so nothing was done. Read the catalog again and ask anew"
 	case errConsentLeft:
 		return "the agent left before the answer"
 	case errConsentRepeated:
@@ -103,6 +104,8 @@ func (failure consentError) message() string {
 		return "the object changed since the person was asked, so nothing was done. Read it again and ask anew"
 	case errConsentRestless:
 		return "the object is written to all the time, so the update could not be done and nothing was changed. Try again later"
+	case errConsentUnread:
+		return "the person said yes, but the plugin or its connection could not be read just then, so nothing was done. Ask again when it can"
 	case errConsentPaused:
 		return "the person said no three times in a row, so nobody is asked for up to 10 minutes; do not repeat the request"
 	default:
@@ -112,7 +115,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentPaused}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentUnread, errConsentPaused}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -256,6 +259,10 @@ func whyConsentEnded(err error) string {
 		return "Changed since you were asked"
 	case errors.Is(err, errConsentRestless):
 		return "Object is too busy"
+	case errors.Is(err, errConsentChanged):
+		return "Its action or type changed since you were asked"
+	case errors.Is(err, errConsentUnread):
+		return "Its plugin could not be read"
 	case errors.Is(err, errConsentPaused):
 		return "Paused after 3 refusals"
 	default:

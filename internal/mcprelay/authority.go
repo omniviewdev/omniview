@@ -61,6 +61,9 @@ type authorityCall struct {
 	delegated          bool
 	sessionLifetime    context.Context
 	generationLifetime context.Context
+	// asking says that a person is asked about a change of one known object. The end of its plugin does not end the call then: the yes is held to
+	// the object and to the definition that it was given for (Relay.settle).
+	asking bool
 	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
 	// action and the owner's connection it borrows. The call ends when any of them does.
 	pinned []context.Context
@@ -191,7 +194,7 @@ func (a *Authority) UpdateCatalog(tools []ToolInfo) {
 	a.catalog++
 	a.tools = append(a.tools[:0], tools...)
 	for _, c := range a.calls {
-		if c.bound && !a.allowedLocked(c) {
+		if c.bound && !c.asking && !a.allowedLocked(c) {
 			c.cancel()
 		}
 	}
@@ -202,7 +205,7 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 		return false
 	}
 	// The end of its session ends a call as the agent's own does (caller): what was sent goes on.
-	if c.caller == nil && retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
+	if c.caller == nil && retiredLifetime(c.sessionLifetime) || !c.asking && retiredLifetime(c.generationLifetime) {
 		return false
 	}
 	for _, lifetime := range c.pinned {
@@ -268,13 +271,74 @@ func retiredLifetime(lifetime context.Context) bool {
 	return lifetime != nil && lifetime.Err() != nil
 }
 
-func (c *authorityCall) watchGeneration(lifetime context.Context) {
+// restartTime is how long a question waits for a plugin that ended.
+const restartTime = 30 * time.Second
+
+// watchGenerationLocked ends the call with the provider generation that it runs on, unless a person is asked just then.
+func (a *Authority) watchGenerationLocked(lifetime context.Context, c *authorityCall) {
 	if lifetime == nil {
 		return
 	}
 	c.generationLifetime = lifetime
-	stop := context.AfterFunc(lifetime, c.cancel)
+	stop := context.AfterFunc(lifetime, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		switch {
+		case c.generationLifetime != lifetime:
+		case c.asking:
+			// Its plugin may be started anew while the person reads. One that stays away has no yes to wait for.
+			time.AfterFunc(restartTime, func() {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				if c.asking && !a.allowedLocked(c) {
+					c.cancel()
+				}
+			})
+		default:
+			c.cancel()
+		}
+	})
 	context.AfterFunc(c.ctx, func() { stop() })
+}
+
+// asks says that a person is asked about what the call resolved to, until adopt. outlives says that the yes may be for a plugin that was started
+// anew meanwhile, which only the identity of the object can tell.
+func (a *Authority) asks(ctx context.Context, outlives bool) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || c.approved || !a.startsLocked(ctx, c) {
+		return errAuthority
+	}
+	c.asking = outlives
+	return nil
+}
+
+// adopt has the call go on with the same change as it is offered after the yes, by the provider generation that offers it then. The caller has
+// compared the two definitions (sameChange).
+func (a *Authority) adopt(ctx context.Context, tool ToolInfo, target invocation.Target) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok || tool.Resource == nil {
+		return errAuthority
+	}
+	_, lifetime := tool.Resource.Observation.Generation()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || !c.approved {
+		return errAuthority
+	}
+	tool.descriptorDigest = c.resolved.descriptorDigest
+	c.resolved, c.target = &tool, target
+	a.watchGenerationLocked(lifetime, c)
+	c.asking = false
+	if !a.startsLocked(ctx, c) {
+		c.cancel()
+		return errAuthority
+	}
+	return nil
 }
 
 // WatchLifetimes ends a bound call when one of the lifetimes ends: a call that waits for the person's answer is bound to the
@@ -360,7 +424,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	c.sessionLifetime = session.ctx
 	if tool.Resource != nil {
 		_, lifetime := tool.Resource.Observation.Generation()
-		c.watchGeneration(lifetime)
+		a.watchGenerationLocked(lifetime, c)
 	}
 	a.calls[c.principal.Owner()] = c
 	if !a.allowedLocked(c) {
@@ -412,8 +476,8 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.arguments = append([]byte(nil), raw...)
 	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || c.owed || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
-	c.watchGeneration(lifetime)
-	return resourceInvocation{args: args, target: readTarget, observed: nil, held: false}, c.confirm, nil
+	a.watchGenerationLocked(lifetime, c)
+	return resourceInvocation{args: args, target: readTarget, observed: nil, held: false, tool: tool, again: nil}, c.confirm, nil
 }
 
 // beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person

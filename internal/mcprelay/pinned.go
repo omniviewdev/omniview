@@ -107,6 +107,67 @@ func (r *Relay) dispatchHeld(ctx context.Context, tool ToolInfo, exact *resource
 	}
 }
 
+// settleTries is how often a yes is held to a catalog that changes under the look.
+const settleTries = 5
+
+// settle holds a yes to what it was given for. The change is looked up anew, since a question may stand for long and the catalog of a living
+// connection changes with every type that somebody adds: the same definition goes on, by the catalog and the plugin as they are now, and
+// another one runs nothing. Then the object is looked at. What moves in between is looked at again.
+func (r *Relay) settle(ctx context.Context, exact *resourceInvocation) (context.Context, error) {
+	for try := 1; ; try++ {
+		now, err := exact.again()
+		if err != nil {
+			return ctx, err
+		}
+		if !sameChange(exact.tool, now) {
+			return ctx, errConsentChanged
+		}
+		if authority := now.Resource.Target.Authority; authority != exact.target.Authority {
+			// The host takes no connection of a plugin that was started anew for the one before. The object says that it is: its incarnation is
+			// looked at below, and without one nothing does.
+			if exact.observed == nil {
+				return ctx, errConsentChanged
+			}
+			reference := *exact.args.Reference
+			reference.Address.Authority, exact.target.Authority = authority, authority
+			exact.args.Reference = &reference
+		}
+		exact.tool = now
+		ctx = resource.WithObservation(ctx, now.Resource.Observation)
+		err = r.checkTarget(ctx, now, exact)
+		if err == nil {
+			return ctx, r.authority.adopt(ctx, now, now.Resource.invocationTarget(exact.args, exact.target))
+		}
+		if agentReplyCode(err) != codeResetRequired || try == settleTries {
+			return ctx, err
+		}
+	}
+}
+
+// offeredAgain finds the change that a person was asked about in the catalog of its connection as it is now. The host looks, for no agent.
+func (r *Relay) offeredAgain(ctx context.Context, asked ToolInfo, route ResourceRoute, selection resourceActionSelection) (ToolInfo, error) {
+	host := invocation.HostContext(ctx)
+	if _, lifetime := asked.Resource.Observation.Generation(); retiredLifetime(lifetime) {
+		// A plugin that was started anew has none of its connections. This one ran when the person was asked.
+		if _, err := r.connections.StartConnection(host, route.PluginID, route.Route.Connection); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
+			return ToolInfo{}, errConsentUnread
+		}
+	}
+	catalog, err := buildResourceCatalog(host, r.connections, []ResourceRoute{route},
+		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
+	if err != nil {
+		return ToolInfo{}, errConsentUnread
+	}
+	finalizeCatalog(catalog)
+	for _, tool := range catalog {
+		was, is := asked.Resource, tool.Resource
+		if is != nil && is.Type == was.Type && is.Operation == was.Operation && is.Verb == was.Verb && is.Action == was.Action {
+			return tool, nil
+		}
+	}
+	return ToolInfo{}, errConsentChanged // It is offered no more.
+}
+
 // readTarget reads the object by its address, whichever one has that now.
 func (r *Relay) readTarget(ctx context.Context, tool ToolInfo, exact *resourceInvocation) (*resourcev2.Record, error) {
 	declared := tool.Resource.declared(exact.args)
