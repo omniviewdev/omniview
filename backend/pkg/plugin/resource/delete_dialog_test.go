@@ -10,16 +10,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // deleteDialog is a window that asks with its own dialog, over a delete of the named objects.
-func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (ask func() actions.RunResult, yes func(actions.RunResult) actions.RunResult) {
+func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (func() actions.RunResult, func(actions.RunResult) actions.RunResult) {
 	t.Helper()
 	var create func(application.Window)
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) { create = add }))
@@ -32,13 +33,13 @@ func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (ask func() act
 	})
 	require.NoError(t, err)
 	call := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
-	ask = func() actions.RunResult {
+	ask := func() actions.RunResult {
 		asked, askErr := service.RunAsking(call, "p1", "delete", string(encoded))
 		require.NoError(t, askErr)
 		require.NotNil(t, asked.Question)
 		return asked
 	}
-	yes = func(asked actions.RunResult) actions.RunResult {
+	yes := func(asked actions.RunResult) actions.RunResult {
 		result, runErr := service.RunApproved(call, "p1", "delete", string(encoded), asked.Question.ID)
 		require.NoError(t, runErr)
 		return result

@@ -27,6 +27,9 @@ const CountWait = 300 * time.Millisecond
 
 const linkReadMargin = 500 * time.Millisecond
 
+// shortWaitMarginShare keeps a short wait from being all margin: the link reads of one stop no earlier than a fifth of what is left of it.
+const shortWaitMarginShare = 5
+
 // A count that never returns keeps what it holds: a place of the pool that every read of the views shares (16 reads, 8 for a window). The caller stops waiting at its bound, so the places are
 // held by the reads and not by the questions, and a person who deletes again and again while the graph hangs would take the whole pool. The hub caps the counts that are still outstanding, for
 // each window and in all, well below the pool and the quota of a window, so that the reads of the views always have places left. Past a cap a count is the word that the graph gave none, at once,
@@ -156,29 +159,18 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 	counter := h.dependents
 	links, reads := counter.(LinkReader)
 	var running atomic.Int32
-	if count {
-		running.Add(1)
-	}
-	if reads {
-		running.Add(1) // The links are read apart, on a goroutine of their own.
-	}
+	running.Store(readerCount(count, reads)) // Counts and links are read apart, each on a goroutine of its own.
 	ended := func() {
 		if running.Add(-1) == 0 {
 			h.countSlots.give(owner)
 		}
 	}
-	var counted <-chan access.DependentCounts
-	if count {
-		counted = readEach(ctx, len(targets), ended, func(i int) access.DependentCounts {
-			return counter.CountDependents(ctx, plugin, targets[i].Route, targets[i].Reference)
-		})
-	}
+	counted := countEach(ctx, counter, plugin, targets, count, ended)
 	var linked <-chan *access.LinkedEvidence
 	var linkDone <-chan struct{}
 	if reads {
 		deadline, _ := ctx.Deadline()
-		// A short wait keeps only a fifth of itself back for the counts.
-		reading, stop := context.WithDeadline(ctx, deadline.Add(-min(linkReadMargin, time.Until(deadline)/5)))
+		reading, stop := context.WithDeadline(ctx, deadline.Add(-min(linkReadMargin, time.Until(deadline)/shortWaitMarginShare)))
 		defer stop()
 		linkDone = reading.Done()
 		linked = readEach(reading, len(targets), ended, func(i int) *access.LinkedEvidence {
@@ -215,6 +207,24 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 			return
 		}
 	}
+}
+
+// countEach starts the count of each target, or nothing where the targets are not counted.
+func countEach(ctx context.Context, counter DependentCounter, plugin string, targets []DependentTarget, count bool, ended func()) <-chan access.DependentCounts {
+	if !count {
+		return nil
+	}
+	return readEach(ctx, len(targets), ended, func(i int) access.DependentCounts {
+		return counter.CountDependents(ctx, plugin, targets[i].Route, targets[i].Reference)
+	})
+}
+
+// readerCount is how many of the two reads of a question run.
+func readerCount(count, links bool) int32 {
+	if count && links {
+		return 2
+	}
+	return 1
 }
 
 // readEach makes n reads one after another on a goroutine of its own, until ctx ends, and sends what each answered, in order. ended is called once when no further read will be made, before the last answer is sent, so that the caller that takes it
