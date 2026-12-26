@@ -564,6 +564,39 @@ describe('foreground actions in the Commands source', () => {
     }
   });
 
+  it('closes at another pick while the host\'s question is open, and says nothing: the question is what the press is for', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      // The runtime's call, which the window cancels when it ends.
+      // oxlint-disable-next-line typescript/promise-function-async -- The call retains its own cancel method.
+      startPaletteAction.mockImplementation((_request: unknown, _observe: unknown, approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> }) => Object.assign(
+        approval.ask({ id: 'q-1', title: 'Review alpha?', label: 'Review' }).then(() => ({ id: 'admitted' })),
+        { cancel: () => undefined },
+      ));
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      form.submit({ kind: 'map', value: { note: { kind: 'string', value: 'n' } } });
+      await vi.waitFor(() => {
+        expect(w.runner.getSnapshot()).toMatchObject({ kind: 'question' });
+      });
+      const open = w.runner.getSnapshot();
+      w.store.open({ kind: 'commands' });
+      w.store.setQuery('Preview focused item');
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot()).toMatchObject({ open: false });
+      expect(w.runner.getSnapshot()).toBe(open);
+    } finally {
+      startPaletteAction.mockReset();
+      w.dispose();
+    }
+  });
+
   it('rechecks focus before accepting an old pick and before submitting parameters', async () => {
     const w = fixture();
     try {
