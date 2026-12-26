@@ -23,9 +23,12 @@ type roughApprover struct {
 	exit    atomic.Bool
 	asked   chan string
 	settled atomic.Bool
+	// last is the question that was put to it last: the one on the screen.
+	last atomic.Value
 }
 
 func (a *roughApprover) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
+	a.last.Store(req.ID)
 	if a.settled.Load() {
 		a.asked <- req.Title
 		return true, nil
@@ -59,6 +62,27 @@ func TestTheLineAlwaysShowsTheNextQuestion(t *testing.T) {
 	}
 }
 
+// requireOneFront holds the runs to the screen: at most one says that its question is there, and it is the one there; and nobody waits who goes before it.
+func requireOneFront(t *testing.T, line *lane, approver *roughApprover, runs []*askingRecording) {
+	t.Helper()
+	front := 0
+	for _, run := range runs {
+		if question := run.shows(); question != "" {
+			front++
+			require.Equal(t, approver.last.Load(), question, "a run says that another question is on the screen")
+		}
+	}
+	require.LessOrEqual(t, front, 1)
+	line.mu.Lock()
+	defer line.mu.Unlock()
+	if line.open == nil || line.open.shown.Err() != nil {
+		return
+	}
+	for _, waits := range line.waiting {
+		require.LessOrEqual(t, line.open.rank, waits.rank)
+	}
+}
+
 func playLine(t *testing.T, seed uint64) {
 	t.Helper()
 	random := rand.New(rand.NewPCG(seed, 1))
@@ -83,10 +107,13 @@ func playLine(t *testing.T, seed uint64) {
 		windows[i].ctx, windows[i].close = context.WithCancel(admittedAs(t, windows[i].scope))
 	}
 	var callers []context.CancelFunc
+	var runs []*askingRecording
 	ask := func(ctx context.Context, kind invocation.Kind) {
 		ctx, leave := context.WithCancel(ctx)
 		callers = append(callers, leave)
-		go broker.Ask(ctx, access.Confirmation{Title: "played", Kind: string(kind)})
+		run := new(askingRecording)
+		runs = append(runs, run)
+		go broker.Ask(askingAbout(ctx, run), access.Confirmation{Title: "played", Kind: string(kind)})
 	}
 	events := []func(){
 		func() { ask(windows[random.IntN(len(windows))].ctx, invocation.KindWindow) },
@@ -121,6 +148,8 @@ func playLine(t *testing.T, seed uint64) {
 	}
 	for range 5 + random.IntN(40) {
 		events[random.IntN(len(events))]()
+		synctest.Wait()
+		requireOneFront(t, broker.person, approver, runs)
 	}
 
 	for _, leave := range callers {

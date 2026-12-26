@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActivity, type WindowActivity } from '../activity';
 import type { ActivityRecordLike, TaskState } from '../panel/activity';
+import { byNeed } from '../core/notices/order';
 import { createActivityFeed } from '../panel/activity';
 import { createOperations } from '../panel/operations';
 import { names, stamp, T0, task, units, type TaskOptions } from '../panel/operations/testing';
 import { classOf, listedAs } from './notice/model';
 import { countOf, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, reachedOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, whyOf, type ActivityClass } from './model';
+import { rankOf } from './order';
+import { rowsOf } from './rows';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -77,6 +80,17 @@ describe('a failure', () => {
     const looked = run('b', { state: 'succeeded', at: 20, action: 'view' });
     expect(counts(read([failed, { ...looked, action: { id: 'view', label: 'View', scope: 'instance', effect: 'read', digest: '' } }])), 'one that changes nothing').toEqual(kept);
     expect(counts(read([failed, run('b', { at: 20 })])), 'a run that goes on').toEqual({ failed: 1, running: 1 });
+  });
+});
+
+describe('runs that ask', () => {
+  it('stand with the one whose question is on the screen first, in the glance, the tool and the bell', () => {
+    const asks = (id: string, minute: number, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => ({ ...run(id, { title: id, state: 'starting' }), createdAt: stamp(minute), asking: true, ...more });
+    const all = read([asks('mine', 1), asks('shown', 2, { front: true, actor: { kind: 'agent' } }), asks('agent', 3, { actor: { kind: 'agent' } })]);
+    expect(listed(all).map((row) => row.id)).toEqual(['shown', 'mine', 'agent']);
+    expect(rowsOf(listed(all).toReversed(), 'all', 0).flatMap((row) => ('id' in row ? [row.id] : []))[0]).toBe('shown');
+    const needs = listed(all).toReversed().map((row) => ({ id: row.id, asks: true, unread: true, rank: rankOf(row), time: row.startedAt }));
+    expect(needs.sort(byNeed).map(({ id }) => id)).toEqual(['shown', 'mine', 'agent']);
   });
 });
 

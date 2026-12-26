@@ -109,7 +109,7 @@ export function rowsOf(runs: readonly Operation[], kind: Kind, midnight: number,
   }
 
   return (['asks', 'running', 'look', 'today', 'earlier'] as const).flatMap((section): readonly Row[] => {
-    const own = section === 'look' ? parts.look.sort((a, b) => byNeed(needsOf(a), needsOf(b))) : parts[section];
+    const own = section === 'look' || section === 'asks' ? parts[section].sort((a, b) => byNeed(needsOf(a), needsOf(b))) : parts[section];
     return own.length === 0 ? [] : [headingOf(section, own.length), ...piled(own, folds, section, open)];
   });
 }

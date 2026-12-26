@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -185,9 +186,9 @@ func TestThePersonsOwnPressGoesFirst(t *testing.T) {
 		require.Equal(t, brokerTestDecision{approved: true, reason: confirmationApproved}, <-first, "an own question steps back for nobody")
 		require.Equal(t, "own", f.next().Title)
 		f.approver.answer <- true
-		require.Equal(t, "agent", f.next().Title, "the others keep the order they were asked in")
+		require.Equal(t, "page", f.next().Title, "a press on a page comes before an agent that asked earlier")
 		f.approver.answer <- true
-		require.Equal(t, "page", f.next().Title)
+		require.Equal(t, "agent", f.next().Title)
 	})
 }
 
@@ -221,6 +222,29 @@ func TestAnOpenQuestionOfAnotherStepsBackForThePersonsOwnPress(t *testing.T) {
 	}
 }
 
+func TestAnOpenQuestionOfAnAgentStepsBackForAPressOnAPage(t *testing.T) {
+	inLine(t, func(t *testing.T, f *lineFixture) {
+		theirs, mine := new(askingRecording), new(askingRecording)
+		asked := f.ask(askingAbout(admittedAs(t, invocation.ForAgent("one")), theirs), invocation.KindAgent, "theirs")
+		before := f.next()
+		require.Equal(t, before.ID, theirs.shows())
+
+		page := f.ask(askingAbout(withPageLane(admittedAs(t, f.window), laneRun, f.window.Principal()), mine), invocation.KindWindow, "press on a page")
+		shown := f.next()
+		require.Equal(t, "press on a page", shown.Title)
+		require.Equal(t, shown.ID, mine.shows(), "the run whose question is on the screen says so")
+		require.True(t, theirs.asks())
+		require.Empty(t, theirs.shows())
+
+		f.approver.answer <- true
+		require.True(t, (<-page).approved)
+		require.Equal(t, f.next().ID, theirs.shows())
+		f.approver.answer <- true
+		require.True(t, (<-asked).approved)
+		require.False(t, theirs.asks())
+	})
+}
+
 // The clock of a question runs from when it was asked to its answer. To step back stops nothing of it.
 func TestAQuestionThatSteppedBackHasNoNewTime(t *testing.T) {
 	inLine(t, func(t *testing.T, f *lineFixture) {
@@ -241,20 +265,30 @@ func TestAQuestionThatSteppedBackHasNoNewTime(t *testing.T) {
 type askingRecording struct {
 	Recording
 
-	mu     sync.Mutex
-	asking bool
+	mu       sync.Mutex
+	question string
 }
 
 func (r *askingRecording) setAsking(question string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asking = question != ""
+	r.question = question
 }
 
 func (r *askingRecording) asks() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.asking
+	return r.question != ""
+}
+
+// shows is the question of the run that is on the screen, if it is.
+func (r *askingRecording) shows() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.question == hostactivity.QuestionInLine {
+		return ""
+	}
+	return r.question
 }
 
 func TestARunAsksFromItsPlaceInTheLine(t *testing.T) {

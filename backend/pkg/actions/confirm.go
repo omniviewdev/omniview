@@ -163,8 +163,8 @@ type pageWindows struct {
 }
 
 // lane is the line of questions that one approver answers: one is presented at a time, up to confirmationQueueLimit wait behind it, and each
-// ends no later than confirmationTimeout after it was asked, queue included. The person's own press goes first, and an open question of an agent or a page
-// steps back for it.
+// ends no later than confirmationTimeout after it was asked, queue included. The person's own press goes first, then a press on a page, then an agent, and an
+// open question steps back for one that goes before it.
 type lane struct {
 	approver access.Approver
 	admitted chan struct{}
@@ -177,14 +177,24 @@ type lane struct {
 
 	mu      sync.Mutex
 	asked   uint64
-	waiting []*question // in the order they were asked
+	waiting []*question
 	open    *question
 }
+
+// rank is who goes first in a line: the person's own press, then a press on a plugin's page, then an agent. The host cannot tell a press on a page from its script,
+// which gains by that no more than a place before the agents.
+type rank uint8
+
+const (
+	rankOwn rank = iota
+	rankPage
+	rankAgent
+)
 
 // question is one question in a line. One goroutine owns it from its place in the line to the end (lane.run): it alone takes the turn, puts the question to the
 // approver and gives the place back. The lane's lock guards place, shown, down and seen.
 type question struct {
-	own   bool
+	rank  rank
 	place uint64
 	turn  chan struct{}
 	// ctx is how long it may be put to the person; shown ends when it is taken down.
@@ -265,9 +275,8 @@ func (b *Broker) laneOf(ctx context.Context, kind string) (*lane, bool) {
 // seat is a question's place in its line, and for a page's question in the pages' share: taken by reserve, and given back when the question it is used
 // for is answered, or by release when none is asked.
 type seat struct {
-	line *lane
-	// own says that the question is of the person's own press.
-	own   bool
+	line  *lane
+	rank  rank
 	hold  func()
 	taken atomic.Bool
 }
@@ -320,9 +329,15 @@ func (b *Broker) reserve(ctx context.Context, kind, session string) (*seat, stri
 	if admitted {
 		session = request.Principal().Holder()
 	}
-	own := pageLaneOf(ctx) == "" && kind != string(invocation.KindAgent)
+	turn := rankOwn
+	switch {
+	case kind == string(invocation.KindAgent):
+		turn = rankAgent
+	case pageLaneOf(ctx) != "":
+		turn = rankPage
+	}
 	// An automation's line is no window's to fill.
-	if !own || admitted && line == b.person {
+	if turn != rankOwn || admitted && line == b.person {
 		var held bool
 		if hold, held = b.holdPlace(ctx, line, kind, session); !held {
 			return nil, confirmationBusy
@@ -334,13 +349,13 @@ func (b *Broker) reserve(ctx context.Context, kind, session string) (*seat, stri
 		if hold != nil {
 			hold()
 		}
-		if !own {
+		if turn != rankOwn {
 			// A page or an agent is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
 			return nil, confirmationBusy
 		}
 		return nil, confirmationUnavailable
 	}
-	return &seat{line: line, own: own, hold: hold, taken: atomic.Bool{}}, ""
+	return &seat{line: line, rank: turn, hold: hold, taken: atomic.Bool{}}, ""
 }
 
 // askIn asks a question in a place reserve took for it.
@@ -365,7 +380,7 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	originalScope := req.Target.Scope
 	req.Target.Scope = maps.Clone(originalScope)
 	open := new(openQuestion)
-	reason := line.wait(ctx, b.now, &req, place.own, hold, open)
+	reason := line.wait(ctx, b.now, &req, place.rank, hold, open)
 	open.end()
 	pageAskIn(ctx).answered(reason)
 	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
@@ -465,20 +480,20 @@ func (l *lane) leave(hold func()) {
 // here says whether somebody can be at the screen. It is asked without the lock.
 func (l *lane) here() bool { return l.atScreen == nil || l.atScreen() }
 
-// join puts a question in the line. An open question of another steps back for the person's own.
+// join puts a question in the line. An open question steps back for one that goes before it.
 func (l *lane) join(q *question) {
 	l.mu.Lock()
 	l.asked++
 	q.place = l.asked
 	l.waiting = append(l.waiting, q)
-	if q.own && l.open != nil && !l.open.own {
+	if l.open != nil && q.rank < l.open.rank {
 		l.open.down()
 	}
 	l.mu.Unlock()
 	l.advance()
 }
 
-// advance gives the turn to the next question when none is open: the first of the person's own, else the first.
+// advance gives the turn to the next question when none is open: of those that go first the one asked first.
 func (l *lane) advance() {
 	here := l.here()
 	l.mu.Lock()
@@ -486,9 +501,8 @@ func (l *lane) advance() {
 	if !here || l.open != nil || len(l.waiting) == 0 {
 		return
 	}
-	next := max(slices.IndexFunc(l.waiting, func(q *question) bool { return q.own }), 0)
-	q := l.waiting[next]
-	l.waiting = slices.Delete(l.waiting, next, next+1)
+	q := slices.MinFunc(l.waiting, func(a, b *question) int { return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.place, b.place)) })
+	l.waiting = slices.DeleteFunc(l.waiting, func(one *question) bool { return one == q })
 	l.open = q
 	q.shown, q.down = context.WithCancel(q.ctx)
 	q.turn <- struct{}{}
@@ -500,7 +514,6 @@ func (l *lane) stepBack(q *question) {
 	l.open = nil
 	q.down()
 	l.waiting = append(l.waiting, q)
-	slices.SortFunc(l.waiting, func(a, b *question) int { return cmp.Compare(a.place, b.place) })
 	l.mu.Unlock()
 	l.advance()
 }
@@ -520,10 +533,10 @@ func (l *lane) part(q *question, hold func()) {
 }
 
 // wait hands the question to a goroutine that owns it, and waits for its answer or the end of its time. The approver may keep the question longer than that.
-func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confirmation, own bool, hold func(), open *openQuestion) string {
+func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confirmation, turn rank, hold func(), open *openQuestion) string {
 	presentCtx, cancel := context.WithDeadline(ctx, time.Now().Add(confirmationTimeout))
 	q := &question{
-		own: own, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, put: make(chan struct{}), isPut: false, end: cancel,
+		rank: turn, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, put: make(chan struct{}), isPut: false, end: cancel,
 	}
 	stopped := func() string {
 		if !now().Round(0).Before(req.RequestedAt.Round(0).Add(confirmationTimeout)) {
@@ -535,6 +548,7 @@ func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confi
 	go func() {
 		reason := confirmationUnavailable
 		defer func() {
+			open.end() // Before the next one's turn: only one run says that its question is on the screen.
 			l.part(q, hold)
 			ended <- reason // Before its time is ended, so that who hears of that finds the reason.
 			cancel()
@@ -594,6 +608,9 @@ func (l *lane) run(ctx context.Context, now func() time.Time, req access.Confirm
 		}
 		if reason != confirmationAgain {
 			return reason
+		}
+		if req.Kind != string(invocation.KindAutomation) {
+			open.begin(ctx, hostactivity.QuestionInLine)
 		}
 		l.stepBack(q)
 	}
