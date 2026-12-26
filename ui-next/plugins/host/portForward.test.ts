@@ -639,6 +639,14 @@ describe('a forward the host could not start', () => {
     expect(error.message).not.toContain('code');
   });
 
+  it('says why the plugin refused, and keeps the class of the refusal', async () => {
+    const refused = envelope('omniview:connection/failed', 503, 'The source is unavailable.', { code: 'TARGET_SCALED_TO_ZERO' });
+    const error = await refusal(async () => Promise.reject(wire(refused)));
+
+    expect(error.message).toBe('It is scaled to 0.');
+    expect(error.code).toBe('UNAVAILABLE');
+  });
+
   it.each([
     ['a key and a value', 'the request was refused: "limit": 1048576'],
     ['a page of output', 'could not dial the server\n    at dial (net.js:1:2)\ngoroutine 12 [running]'],

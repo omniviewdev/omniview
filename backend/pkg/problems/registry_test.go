@@ -294,6 +294,19 @@ func TestARecordIsBounded(t *testing.T) {
 	assert.Equal(t, labels, only(t, r).Labels, "the registry keeps its own")
 }
 
+// A class is what a person narrows by: two cut to the same beginning would be counted and found as one.
+func TestAClassPastItsBoundIsLeftOut(t *testing.T) {
+	r := registry(t, nil)
+	long := record("a")
+	long.Class = strings.Repeat("c", maxNameBytes+1)
+	r.Publish(checks, []Record{long}, nil)
+	assert.Empty(t, only(t, r).Class)
+
+	long.Class = long.Class[:maxNameBytes]
+	r.Publish(checks, []Record{long}, nil)
+	assert.Equal(t, long.Class, only(t, r).Class)
+}
+
 // database is a settings database in memory.
 type database struct {
 	mu      sync.Mutex
@@ -417,6 +430,9 @@ func TestNothingWaitsWhereNothingCools(t *testing.T) {
 		time.Sleep(flapWindow)
 		synctest.Wait()
 		assert.Zero(t, r.histories(), "a history ends after ten quiet minutes")
+		assert.True(t, r.waits(), "what resolved is still to be forgotten")
+		time.Sleep(resolvedKept)
+		synctest.Wait()
 		assert.False(t, r.waits(), "no timer is armed with nothing waiting")
 		r.Close()
 	})

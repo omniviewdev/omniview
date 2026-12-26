@@ -38,6 +38,16 @@ describe('ListRows', () => {
     }
   });
 
+  it('keeps no row of an older list, where two rows are named alike', () => {
+    const titles = () => screen.getAllByRole('listitem').map((row) => row.textContent);
+    const { rerender } = render(<ListRows label="Users" rows={[{ id: 'note', title: 'partial' }, { id: 'a', title: 'first' }, { id: 'a', title: 'second' }, { id: 'b', title: 'third' }]} />);
+    expect(titles()).toEqual(['partial', 'first', 'second', 'third']);
+
+    // No row keeps its place, so every one is found again by its key.
+    rerender(<ListRows label="Users" rows={[{ id: 'a', title: 'first' }, { id: 'b', title: 'third' }]} />);
+    expect(titles()).toEqual(['first', 'third']);
+  });
+
   it('renders nothing for no rows', () => {
     const { container } = render(<ListRows label="Recent warnings" rows={[]} />);
     expect(container.firstChild).toBeNull();

@@ -1378,6 +1378,13 @@ export enum Feature {
     FeatureActionAgentOnly = "actionAgentOnly",
 
     /**
+     * FeatureActionReversedBy is announced by a host that reads action.Descriptor.ReversedBy. A plugin sends it only on
+     * calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
+     * without it.
+     */
+    FeatureActionReversedBy = "actionReversedBy",
+
+    /**
      * FeatureStartRefusal is announced by a host that reads why a port forward was refused its start: the code of a
      * networker.Reason beside the class of the error. A plugin sends it only on calls that announce it. A host from
      * before it is told the class alone, as it always was.

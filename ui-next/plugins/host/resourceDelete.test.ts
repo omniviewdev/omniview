@@ -21,7 +21,7 @@ async function deleted(statuses: ReadonlyArray<DeleteBatchResult['outcomes'][num
   const targets = ['alpha', 'beta'].map(target);
   runBuiltinDelete.mockResolvedValueOnce({ record: { id: 'delete-1', task: { state } }, outcomes: targets.map((one, index) => ({ target: one, status: statuses[index], ...(statuses[index] === 'accepted' ? { reference: one.reference } : { error: { ...error, code } }) })) });
   const refresh = vi.fn();
-  const deletes = createResourceDeletes(store, {} as DeleteActionHost, tellsEnd);
+  const deletes = createResourceDeletes(store, { runner: { front: () => false } } as unknown as DeleteActionHost, tellsEnd);
   const owner = OWNER as never;
   deletes.ask({ owner, connection: 'north', current: () => true, stillReady: () => true, watch: () => () => undefined, refresh }, targets);
   await vi.waitFor(() => {

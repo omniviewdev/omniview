@@ -89,6 +89,18 @@ func quietAll(t *testing.T, m *Manager, ids []string) []uint64 {
 	return last
 }
 
+// awaitCreditSpent waits for the host to have stopped for want of credit, or for the shell to have ended with nothing left to write. An
+// output that stands still for a moment is no sign of either on a busy machine.
+func awaitCreditSpent(t *testing.T, m *Manager, sink *pageSink, id string) {
+	t.Helper()
+	s := m.session(t, id)
+	require.Eventually(t, func() bool {
+		s.flow.mu.Lock()
+		defer s.flow.mu.Unlock()
+		return s.flow.paused || len(sink.closes(id)) > 0
+	}, 60*time.Second, time.Millisecond, "the host never stopped for want of credit")
+}
+
 func (p *testPage) isAlive() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -221,7 +233,7 @@ func TestAReloadUnderAFloodReattachesByteExactByOffset(t *testing.T) {
 			if kind == 2 {
 				// The sweep is slow (server mode: seconds after the socket goes): the host has run on, with nobody
 				// acknowledging, to the high mark of the credit, and the replay ring must hold all of that.
-				quiet(t, m, info.ID)
+				awaitCreditSpent(t, m, sink, info.ID)
 			}
 			released := m.ReleaseOwned(owner(reloads-1), ClosedByWindow)
 			if released.Detached == 1 {

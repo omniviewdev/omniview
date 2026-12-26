@@ -1,3 +1,4 @@
+import type { HomeProblems } from './homePage';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
@@ -39,6 +40,8 @@ export type HostPageProps = {
   readonly runs?: { readonly model: Operations; readonly open: OpenSubject } | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
+  /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /** What a page says of the things behind its rail entry that only a person can end: how many, and in words (`3 need your action`), which the entry's name and tip carry. Never for work under way. */

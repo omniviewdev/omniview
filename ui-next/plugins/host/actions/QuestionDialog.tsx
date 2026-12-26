@@ -101,6 +101,7 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
   const more = items.length - NAMED;
   return (
     <ConfirmDialog
+      data-ov-question=""
       title={drawnText(title)}
       message={line === undefined ? undefined : drawnText(line)}
       confirmLabel={drawnText(label)}

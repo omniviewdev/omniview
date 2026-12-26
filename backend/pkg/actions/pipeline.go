@@ -390,6 +390,11 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 
 	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
+	if again, moved := h.toSendAgain(send, pluginID, action, replyErr); moved {
+		action = again
+		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)
+		value, dispatched, replyErr = h.callUnary(send, pluginID, action, prepared, func() {})
+	}
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {
