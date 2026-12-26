@@ -1,5 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
 import type * as Runtime from '@omniviewdev/runtime/runtime';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
@@ -306,7 +307,9 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
     onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
   };
-  const host = (at: HostRoute) => <ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider>;
+  // The host's question draws what the window's catalogs name.
+  const client = new QueryClient();
+  const host = (at: HostRoute) => <QueryClientProvider client={client}><ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider></QueryClientProvider>;
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh, refreshing,
@@ -809,11 +812,23 @@ describe('host resource deletion', () => {
     });
   });
 
-  it('shows on the object’s page that its delete is running, until the host answers', async () => {
+  it('shows on the object’s page that its delete is running from the yes on, until the host answers', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
+    // Nothing is deleted while the host has yet to ask, and while its question is open.
+    expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Its delete is already being asked about.')).toBeVisible();
+    let yes: Promise<boolean> | undefined;
+    await act(async () => {
+      yes = submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+    expect(await yes).toBe(true);
     expect(main.getByText('Deleting')).toBeVisible();
     await user.click(main.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('A selected resource is still being deleted.')).toBeVisible();
@@ -823,6 +838,36 @@ describe('host resource deletion', () => {
       native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
     });
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+  });
+
+  it('says nothing is running again while the question is asked a second time, and leaves the page as it was on a No', async () => {
+    const native = pendingDelete();
+    const { user } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const main = within(screen.getByRole('main'));
+    const answer = async (id: string, press: string) => {
+      let said: Promise<boolean> | undefined;
+      await act(async () => {
+        said = submit.mock.calls[0][3]!.ask({ id, title: 'Delete alpha?', label: 'Delete', destructive: true });
+      });
+      const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
+      return { question, said: async () => said, press: async () => user.click(within(question).getByRole('button', { name: press })) };
+    };
+
+    await (await answer('q-1', 'Delete')).press();
+    expect(main.getByText('Deleting')).toBeVisible();
+
+    const again = await answer('q-2', 'Cancel');
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await again.press();
+    expect(await again.said()).toBe(false);
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+
+    await act(async () => {
+      native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
+    });
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    expect(main.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 
   // Whatever ran out of time on the way, a delete that was not sent was not answered in time: one sentence says it.
