@@ -1946,11 +1946,11 @@ describe('a form whose write can be refused', () => {
     });
     await settle();
     expect(form(runner).sending).toBe(true);
-    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/pods=4' }));
+    feed.tell(record('failed', { message: 'exceeded quota: shop-quota, limited: count/items=4' }));
     await vi.waitFor(() => {
       expect(form(runner).sending).toBeFalsy();
     });
-    expect(form(runner).failure).toBe('exceeded quota: shop-quota, limited: count/pods=4');
+    expect(form(runner).failure).toBe('exceeded quota: shop-quota, limited: count/items=4');
     expect(runner.getPending()).toBeUndefined();
     expect(feed.listeners.size).toBe(0);
 
@@ -1974,7 +1974,7 @@ describe('a form whose write can be refused', () => {
   });
 
   it.each([
-    ['counts its work', record('running', { progress: { kind: 'units', current: '0', total: '9', unit: 'pods' } })],
+    ['counts its work', record('running', { progress: { kind: 'units', current: '0', total: '9', unit: 'items' } })],
     ['was stopped', record('cancelled')],
   ] as const)('closes when the run %s', async (_case, next) => {
     const feed = feedOf();
