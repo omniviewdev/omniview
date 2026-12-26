@@ -463,7 +463,8 @@ export const LIMITS = Object.freeze({
   children: 20,
   /** Toasts on screen, the summary toast included (S79). */
   toasts: 3,
-  source: 40,
+  /** A source is a plugin's id, which is compared and never cut: the SDK's longest (`MaxPluginIDBytes`). */
+  source: 63,
   key: 64,
 });
 

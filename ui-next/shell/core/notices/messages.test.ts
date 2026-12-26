@@ -20,6 +20,19 @@ describe('posting a message', () => {
     expect(store.getSnapshot().bell).toMatchObject({ dot: 'info', unread: 1, label: 'Notifications, 1 unread' });
   });
 
+  it('keeps a plugin\'s whole id as the source, so two that begin alike are two, and each is called by its name', () => {
+    // 63 units, the longest plugin id.
+    const ids = [`${'stack-'.repeat(10)}one`, `${'stack-'.repeat(10)}two`];
+    const { store } = makeNotices({ pluginName: (plugin) => (plugin === ids[0] ? 'One' : plugin === ids[1] ? 'Two' : undefined) });
+    for (const id of ids) {
+      store.forSource(id).notify({ title: 'Snapshot created' });
+    }
+
+    expect(store.getSnapshot().recent.map(({ source, sourceName }) => [source, sourceName])).toEqual([[ids[1], 'Two'], [ids[0], 'One']]);
+    store.mute(ids[0] ?? '');
+    expect(store.getSnapshot().muted.map(({ source }) => source)).toEqual([ids[0]]);
+  });
+
   it('treats operation-shaped data sent through notify as an ordinary message', () => {
     const { store } = makeNotices();
     const input = { title: 'Job report', kind: 'operation', state: 'running', progress: 'indeterminate' };
