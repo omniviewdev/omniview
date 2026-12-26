@@ -146,6 +146,17 @@ function keyOf<TRow>({ getSelectionKey, getRowKey }: LiveRows<TRow>) {
   return getSelectionKey ?? getRowKey;
 }
 
+/** Two rows of one list can name one object; each is then held by its own row as well. */
+const twin = (name: string, rowKey: string) => `${name}\u0000${rowKey}`;
+
+/** What a row's pin is held by among `pins`, whose row keys are those of the rows as they are. */
+function pinKey<TRow>(row: TRow, live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>> | undefined): string {
+  const name = keyOf(live)(row);
+  const rowKey = live.getRowKey(row);
+  const held = pins?.get(name);
+  return pins?.has(twin(name, rowKey)) === true || (held?.state === 'matched' && held.rowKey !== rowKey) ? twin(name, rowKey) : name;
+}
+
 function pinRow<TRow>(row: TRow, live: LiveRows<TRow>, index = -1, capture?: SelectionCapture<TRow>): Pin<TRow> {
   const identity = live.getRowIdentity?.(row);
   const captured = capture?.required(identity) === true ? capture.witness(row) : undefined;
@@ -163,6 +174,10 @@ function matchesWitness<TRow>(pin: Pin<TRow>, row: TRow, getRowIdentity: LiveRow
 function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false): Snapshot<TRow> {
   const { rows, rowsKey, settled, view, getRowIdentity, getRowKey } = live;
   const nameOf = keyOf(live);
+  const holds = (key: string, row: TRow) => {
+    const name = nameOf(row);
+    return key === name || key === twin(name, getRowKey(row));
+  };
   if (!verify && saved.rowsKey === rowsKey && saved.settled === settled && saved.view === view && saved.identify === getRowIdentity) {
     return saved;
   }
@@ -214,7 +229,7 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
   for (const [key, pin] of saved.pins) {
     const at = pin.index;
     const previous = lastRow(pin);
-    if (at >= 0 && at < rows.length && (rows[at] === previous || nameOf(rows[at]) === key)) {
+    if (at >= 0 && at < rows.length && (rows[at] === previous || holds(key, rows[at]))) {
       found(key, pin, at, previous);
     } else {
       (unlocated ??= new Map()).set(key, pin);
@@ -236,7 +251,8 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
 
     if (unlocated.size !== 0) {
       for (let at = 0; at < rows.length; at++) {
-        const key = nameOf(rows[at]);
+        const name = nameOf(rows[at]);
+        const key = unlocated.has(name) ? name : twin(name, getRowKey(rows[at]));
         const pin = unlocated.get(key);
         if (pin !== undefined) {
           found(key, pin, at, lastRow(pin));
@@ -372,13 +388,12 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       return;
     }
 
-    const { rows } = live;
-    const nameOf = keyOf(live);
+    const { rows, getRowKey } = live;
     if (aligned.matched > SPARSE_SELECTION) {
       // Most of a list that is long is checked, or the reader stops soon: walk from the top, as far as the last checked row.
       let left = aligned.matched;
       for (let at = 0; left > 0 && at < rows.length; at++) {
-        if (aligned.pins.get(nameOf(rows[at]))?.state === 'matched') {
+        if (checked.has(getRowKey(rows[at]))) {
           left--;
           yield rows[at];
         }
@@ -390,22 +405,22 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     // A few rows are checked: each is where the selection last saw it, which a key read confirms. A row it has not placed yet (it was just checked) is found by the object, which reads no key; one that is not where it was is looked for by its key, once for all.
     const places: number[] = [];
     let lost: Set<string> | undefined;
-    for (const [key, pin] of aligned.pins) {
+    for (const pin of aligned.pins.values()) {
       if (pin.state !== 'matched') {
         continue;
       }
 
       const at = pin.index === -1 && pin.row !== undefined ? rows.indexOf(pin.row) : pin.index;
-      if (at >= 0 && at < rows.length && nameOf(rows[at]) === key) {
+      if (at >= 0 && at < rows.length && getRowKey(rows[at]) === pin.rowKey) {
         places.push(at);
       } else {
-        (lost ??= new Set()).add(key);
+        (lost ??= new Set()).add(pin.rowKey);
       }
     }
 
     if (lost !== undefined) {
       for (let at = 0; lost.size > 0 && at < rows.length; at++) {
-        if (lost.delete(nameOf(rows[at]))) {
+        if (lost.delete(getRowKey(rows[at]))) {
           places.push(at);
         }
       }
@@ -415,7 +430,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     for (const at of places) {
       yield rows[at];
     }
-  }, [aligned, live]);
+  }, [aligned, checked, live]);
   const allState = checked.size === 0 ? false : checked.size === live?.rows.length ? true : 'mixed';
   const hasAll = live !== undefined && live.rows.length !== 0;
   const clear = () => {
@@ -427,7 +442,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       return;
     }
 
-    const key = keyOf(live)(row);
+    const key = pinKey(row, live, aligned?.pins);
     const prior = aligned?.pins.get(key);
     const selecting = prior?.state !== 'matched';
     const observe = capture !== undefined && count + Number(prior === undefined) <= capture.max ? capture : undefined;
@@ -465,7 +480,11 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
 
     const pins = new Map<string, Pin<TRow>>();
     const observe = capture !== undefined && live.rows.length <= capture.max ? capture : undefined;
-    live.rows.forEach((row, index) => pins.set(keyOf(live)(row), pinRow(row, live, index, observe)));
+    live.rows.forEach((row, index) => {
+      // The identity is read first: what it reads of the row can name it.
+      const pin = pinRow(row, live, index, observe);
+      pins.set(pinKey(row, live, pins), pin);
+    });
     setSaved(snapshot(live, pins));
   }
 
