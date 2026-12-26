@@ -276,6 +276,16 @@ export class SearchAnswer {
     "reads": Read[];
     "checking": boolean;
 
+    /**
+     * Resolved says that something resolved that is served now: there is something to ask for.
+     */
+    "resolved"?: boolean;
+
+    /**
+     * Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
+     */
+    "unread"?: boolean;
+
     /** Creates a new SearchAnswer instance. */
     constructor($$source: Partial<SearchAnswer> = {}) {
         if (!("rows" in $$source)) {

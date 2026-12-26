@@ -245,6 +245,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1905492053: '_resource_graphqueryservice.Changes',
   1907192868: '_desktop_service.PreviewRecipe',
   1909822023: 'SettingsService.CommitConnectionSettings',
+  1912457843: '_history_service.Resolved',
   1957733758: '_mcprelay_servicewrapper.ListConnectionPolicies',
   1961134659: '_activity_frontendservice.BeginTask',
   1965627858: '_logsv2_servicewrapper.AckLines',

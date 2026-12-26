@@ -610,7 +610,8 @@ func (c *controller) startForward(
 			"connection_id", connectionID,
 			"errorClass", telemetryutil.ErrorClass(err),
 		)
-		if attempt != nil {
+		// The page of a first start shows the sentence of its own plugin, but where that gave a reason: the window has the words for it.
+		if attempt != nil || reasonOf(err) != networker.ReasonUnspecified {
 			return nil, inHostWords(err)
 		}
 		return nil, err

@@ -110,6 +110,11 @@ func WriteUnsettled(err error) bool {
 // PluginAnswered reports that err is the plugin's own answer to a write ([MarkRefused]), with no mark of an unknown outcome: its class still says why the write failed, whether it settles it or not.
 func PluginAnswered(err error) bool { return unmarkedAnswer(err) }
 
+// RefusedForCatalog reports the plugin's proof that it did not make a write because its catalog is another one than the write names.
+func RefusedForCatalog(err error) bool {
+	return resourcev2.ErrorCode(err) == actionResetRequired && resourcev2.IsWriteRefused(err)
+}
+
 const untoldChange = "It is not known whether the change was made."
 
 // UntoldChange says before the reason of a failed change that nobody knows whether it was made, once. Words of the host's that call it refused are worded as what the plugin answered.
