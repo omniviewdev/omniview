@@ -426,9 +426,9 @@ func YesHolds(ctx context.Context, digest string) bool {
 	return approved(ctx) && shown != nil && asked == digest
 }
 
-// stillYes refuses a delete whose yes is older than a delete may be sent after.
-func stillYes(yes time.Time) error {
-	if time.Since(yes) >= deleteYesLife {
+// stillYes refuses a delete whose yes is older than a delete may be sent after. now is also compared by the wall clock: the runtime's own clock stands while a computer sleeps.
+func stillYes(yes, now time.Time) error {
+	if time.Since(yes) >= deleteYesLife || now.Round(0).Sub(yes.Round(0)) >= deleteYesLife {
 		return ErrNoAnswer()
 	}
 	return nil
@@ -807,20 +807,16 @@ func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest
 
 // rereadForDelete reads one target right before its DELETE, for as long as the yes and the server's answers allow.
 func (h *Hub) rereadForDelete(ctx context.Context, plan NativeDeletePlan, place int, yes time.Time, run *deleteRun, cancel context.CancelFunc) (DeleteRecheck, error) {
-	checking, checked := context.WithDeadline(ctx, yes.Add(deleteYesLife))
+	checking, checked := context.WithDeadline(context.WithValue(ctx, deleteRunKey{}, run), yes.Add(deleteYesLife))
 	defer checked()
 	defer context.AfterFunc(run.halted, checked)()
 	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 		return plan.Recheck(checking, place)
 	}, nil)
 	// A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
-	// The end of the yes's own time says nothing of the server.
-	switch {
-	case ctx.Err() != nil || stillYes(yes) != nil:
-	case unanswered(err):
+	// The end of the yes's own time says nothing of the server. What the server did answer was noted as the record was read ([Heard]): what is read after it is no word of the server's.
+	if unanswered(err) && ctx.Err() == nil && stillYes(yes, h.registry.now()) == nil {
 		run.halt()
-	default:
-		run.answered()
 	}
 	return now, err
 }
@@ -835,7 +831,7 @@ func (h *Hub) sendDelete(
 ) (resourcev2.ResourceReference, string, bool, error) {
 	caller, _ := invocation.FromContext(ctx)
 	var gate nativeDeleteGate
-	gate.requestID, gate.yes, gate.silent = caller.ID(), yes, run.silent
+	gate.requestID, gate.yes, gate.silent, gate.now = caller.ID(), yes, run.silent, h.registry.now
 	gate.runFence = approval.childFence(recording.ID())
 	var reference resourcev2.ResourceReference
 	send, answered, err := h.AwaitWrite(ctx, caller.Target().Provider, "", "Delete "+request.Reference.Address.ID, recording)
@@ -896,7 +892,7 @@ func (h *Hub) runNativeDeleteChild(
 	if run.silent() {
 		return left(ErrNoAnswer())
 	}
-	if stillYes(yes) != nil {
+	if stillYes(yes, h.registry.now()) != nil {
 		// Where the server answered nothing at all the time went into waiting for it; else the other objects took it.
 		if run.unheard() {
 			return left(ErrNoAnswer())
@@ -905,7 +901,7 @@ func (h *Hub) runNativeDeleteChild(
 	}
 	now, err := h.rereadForDelete(ctx, plan, place, yes, run, cancel)
 	switch {
-	case run.silent() || stillYes(yes) != nil:
+	case run.silent() || stillYes(yes, h.registry.now()) != nil:
 		return left(ErrNoAnswer())
 	case err != nil:
 		return unsent(err, err)
@@ -959,6 +955,8 @@ type nativeDeleteGate struct {
 	late bool
 	// silent reports that the server does not answer.
 	silent func() bool
+	// now is the clock the life of the yes is read by.
+	now func() time.Time
 	// refused says that the gate itself refused for the time or the silence.
 	refused bool
 }
@@ -1024,7 +1022,7 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 		return err
 	}
 	// The last thing before the send: what stood before it may have answered late.
-	if g.late = g.late || stillYes(g.yes) != nil; g.late {
+	if g.late = g.late || stillYes(g.yes, g.now()) != nil; g.late {
 		g.refused = true
 		return ErrNoAnswer()
 	}

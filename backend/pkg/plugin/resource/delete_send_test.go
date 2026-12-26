@@ -301,7 +301,7 @@ func TestOneRefusedObjectStopsOnlyItself(t *testing.T) {
 		send := rig.provider.MutateFunc
 		rig.provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 			if req.Reference.Address.ID == "o1" {
-				return resourcev2.Record{}, resourcev2.NewError("RESOURCE_LIMIT", "The request exceeded a cluster resource or rate limit.")
+				return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", "A policy refuses this one.")
 			}
 			return send(ctx, req)
 		}
@@ -309,8 +309,8 @@ func TestOneRefusedObjectStopsOnlyItself(t *testing.T) {
 		result, err := yes(ask())
 		require.NoError(t, err)
 		require.Equal(t, 19, rig.sentCount())
-		require.Equal(t, "failed", result.Delete.Outcomes[1].Status, "a rate limit is the server's clear no")
-		require.Equal(t, "The request exceeded a cluster resource or rate limit.", result.Delete.Outcomes[1].Error.Detail)
+		require.Equal(t, "failed", result.Delete.Outcomes[1].Status)
+		require.Equal(t, "p1 says: A policy refuses this one.", result.Delete.Outcomes[1].Error.Detail)
 		rig.ctrl.StopConsent()
 	})
 }
@@ -393,6 +393,41 @@ func TestAProviderThatAnswersOneAtATimeLosesNoObject(t *testing.T) {
 		_, err := yes(asked)
 		require.NoError(t, err)
 		require.Equal(t, 16, rig.sentCount())
+		rig.ctrl.StopConsent()
+	})
+}
+
+// slowLinkGraph reads the links of an object in six seconds once the person said yes.
+type slowLinkGraph struct {
+	linkingGraph
+	yet *atomic.Bool
+}
+
+func (g slowLinkGraph) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
+	if g.yet.Load() {
+		time.Sleep(6 * time.Second)
+	}
+	return nil
+}
+
+// The server answers with the record it was asked for: what is read of the links after it is no silence of the server.
+func TestTheRecordsAnswerIsTheServers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newDeleteRig(t)
+		var yet atomic.Bool
+		rig.ctrl.SetDependents(slowLinkGraph{linkingGraph: linkingGraph{linked: nil}, yet: &yet})
+		rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			if yet.Load() {
+				time.Sleep(6 * time.Second)
+			}
+			return batchDeleteRecord(req), nil
+		}
+		ask, yes := deleteDialog(t, rig.ctrl, "one")
+		asked := ask()
+		yet.Store(true)
+		_, err := yes(asked)
+		require.NoError(t, err)
+		require.Equal(t, 1, rig.sentCount())
 		rig.ctrl.StopConsent()
 	})
 }

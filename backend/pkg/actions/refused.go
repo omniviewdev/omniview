@@ -46,8 +46,8 @@ func refused(err error) bool {
 		return false
 	}
 	switch resourcev2.ErrorCode(answer.error) {
-	// A rate or size limit (429, 413) is the server's clear no too.
-	case actionForbiddenCode, "PERMISSION_DENIED", actionUnauthorizedCode, "INVALID_INPUT", applyConflictCode, "NOT_FOUND", "RESOURCE_LIMIT":
+	// Not RESOURCE_LIMIT, though a server's rate limit (429) answers with it: the SDK says the same of a reply that is too large, which a delete that happened can have.
+	case actionForbiddenCode, "PERMISSION_DENIED", actionUnauthorizedCode, "INVALID_INPUT", applyConflictCode, "NOT_FOUND":
 		return true
 	}
 	return false

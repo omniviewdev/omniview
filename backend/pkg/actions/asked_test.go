@@ -354,7 +354,7 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	require.True(t, refused(apperror.ForResource(MarkRefused(resourcev2.NewError("FORBIDDEN", "no")), "r")))
 	require.False(t, refused(resourcev2.NewError("FORBIDDEN", "the host's own")))
 	for code, status := range map[string]string{
-		"FORBIDDEN": deleteFailed, "RESOURCE_LIMIT": deleteFailed, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
+		"FORBIDDEN": deleteFailed, "RESOURCE_LIMIT": deleteUncertain, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
 		// The host's own reading of a reply says these too, of a delete that may have been made.
 		"UNSUPPORTED": deleteUncertain, "INVALID_REQUEST": deleteUncertain,
 	} {
@@ -543,6 +543,31 @@ func TestNothingIsSentLongAfterItsYes(t *testing.T) {
 			time.Sleep(time.Hour)
 		})
 	}
+}
+
+// The two minutes pass by the wall clock too, which runs while a computer sleeps and the runtime's own clock does not: nothing is sent on a yes from before.
+func TestAYesDoesNotOutliveASleep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		var slept atomic.Bool
+		f.hub.registry.now = func() time.Time {
+			if slept.Load() {
+				return time.Now().Add(3 * time.Minute)
+			}
+			return time.Now()
+		}
+		f.recheck = func(context.Context) error {
+			slept.Store(true)
+			return nil
+		}
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		var refused *apperror.AppError
+		require.ErrorAs(t, (<-done).err, &refused)
+		require.Equal(t, "No answer. Nothing was sent.", refused.Detail)
+		require.Zero(t, f.dispatched.Load())
+	})
 }
 
 // What the run's record says of a refused delete is the server's reason, not only that one was denied.

@@ -92,6 +92,7 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 		return record, err
 	}
 	observed, err := getter.Get(ctx, request)
+	actions.Heard(ctx, err)
 	if err != nil {
 		switch apperror.ForResource(err, "").Code {
 		case hostGraphNotFoundCode:

@@ -78,6 +78,16 @@ func (r *deleteRun) quiet(began time.Time) time.Duration {
 // unheard reports whether nothing of the delete has been answered.
 func (r *deleteRun) unheard() bool { return r.heard.Load() == 0 }
 
+// deleteRunKey carries the run of the delete whose target a call reads again.
+type deleteRunKey struct{}
+
+// Heard notes that the server answered a read of a target of the delete that ctx reads again for, where err is no want of an answer.
+func Heard(ctx context.Context, err error) {
+	if run, ok := ctx.Value(deleteRunKey{}).(*deleteRun); ok && !unanswered(err) {
+		run.answered()
+	}
+}
+
 // answered notes that the server said something of the delete: an answer of any kind, a refusal included.
 func (r *deleteRun) answered() { r.heard.Store(time.Now().UnixNano()) }
 
