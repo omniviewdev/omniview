@@ -100,6 +100,6 @@ func TestAForwardThatDidNotCloseIsSaidAndKept(t *testing.T) {
 	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": &refusingClose{}}, sessionIndex: map[string]sessionIndex{
 		"one": {pluginID: "p", connectionID: "c"},
 	}}
-	require.ErrorContains(t, c.CloseSessionsOf("p", "c"), "still open")
+	require.ErrorContains(t, c.CloseSessionsOf("p", "c"), "The provider could not complete the operation.")
 	require.Equal(t, 1, c.CountSessions("p", "c"))
 }

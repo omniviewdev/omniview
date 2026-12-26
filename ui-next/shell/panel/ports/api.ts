@@ -10,6 +10,8 @@ import { copyToClipboard } from '../logs/clipboard';
 /** The host's two events on forwards (`backend/pkg/plugin/networker/controller.go`: `PortForwardSessionCreated`, `PortForwardSessionClosed`): the payload of each is the session. */
 export const CREATED_EVENT = 'core/networker/portforward/created';
 export const CLOSED_EVENT = 'core/networker/portforward/closed';
+/** The host's event of a forward that runs and lost its tunnel, or has it again (`backend/pkg/plugin/networker/ends.go`: `PortForwardSessionChanged`). */
+export const CHANGED_EVENT = 'core/networker/portforward/changed';
 /** The host's event of a forward that ended and was not closed: the same that a page's `ended` hears. */
 export { ENDED_EVENT } from '../../../plugins/host/portEnds';
 /** The host's event that the status of a connection changed (`backend/pkg/plugin/resource/controller.go`: `EventConnectionStatus`). A connection that is retired ends its forwards with no event of their own, so a change of status is a reason to read the list again. */

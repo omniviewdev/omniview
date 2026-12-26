@@ -59,6 +59,7 @@ function configure() {
     Object.freeze(Object.assign($Create.Events, {
         "connection/held": $$createType0,
         "connection/status": $$createType1,
+        "core/networker/portforward/changed": $$createType3,
         "core/networker/portforward/closed": $$createType3,
         "core/networker/portforward/created": $$createType3,
         "core/networker/portforward/ended": $$createType3,

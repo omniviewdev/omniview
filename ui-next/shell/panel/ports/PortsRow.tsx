@@ -9,7 +9,7 @@ import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
 // the same object while the forward says the same, and whether its port or address was just copied. The commands are always drawn (not on hover), as the mock's are, and are one Tab stop in the kit's roving group.
 
 /** The kit's role for each word of state: the glyph that the role fixes goes beside the word, and the word keeps its own spelling. A forward that is paused is stopped for a reason and nothing is wrong. */
-const ROLES: Readonly<Record<PortState, StatusRole>> = { running: 'running', paused: 'stopped', stopped: 'stopped', failed: 'error', stopping: 'progress' };
+const ROLES: Readonly<Record<PortState, StatusRole>> = { running: 'running', reconnecting: 'progress', paused: 'stopped', stopped: 'stopped', failed: 'error', stopping: 'progress' };
 
 /** The forward as a person names it: its resource, and its mapping to tell two forwards of one resource apart. */
 export const subjectOf = (row: PortRow): string => (row.resource === '' ? row.mapping : `${row.resource}, ${row.mapping}`);
