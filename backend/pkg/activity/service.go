@@ -497,10 +497,14 @@ var errActivityRevisionExhausted = errors.New("activity revision exhausted")
 
 // persistAndPublishLocked returns a record borrowed from the service.
 func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
+	return s.persistAndPublishAtLocked(v, time.Now().UTC())
+}
+
+func (s *Service) persistAndPublishAtLocked(v storedRecord, at time.Time) (sdk.Record, error) {
 	if s.state.Revision == math.MaxUint64 {
 		return sdk.Record{}, errActivityRevisionExhausted
 	}
-	if err := s.prepareCommitLocked(&v, s.state.Revision+1, time.Now().UTC()); err != nil {
+	if err := s.prepareCommitLocked(&v, s.state.Revision+1, at); err != nil {
 		return sdk.Record{}, err
 	}
 	if err := s.commitPreparedLocked(v.Record.ID, &v); err != nil {
@@ -966,7 +970,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		s.dropRunLogLocked(req.ID) // The stream was lost, and its lines go with it.
 		markObservationLost(v.Record.Task)
 	}
-	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why)
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why, time.Now().UTC())
 	if err != nil {
 		if v.isNativeStreamingAttempt() || s.cancellations[req.ID].actionState != "" {
 			durable := s.state.Records[req.ID]
