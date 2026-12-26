@@ -230,7 +230,7 @@ func windowQuestion(confirmation *access.Confirmation, targets int, typeName fun
 	return question
 }
 
-// keptBy is one line on what may keep the targets from going: the finalizers their records name, else that a record was not read, so that nothing is known of it.
+// keptBy is one line on what may keep the targets from going: the finalizers their records name, and that a record was not read, so that nothing is known of it.
 func keptBy(evidence []*DeleteEvidence) string {
 	held, unread := 0, 0
 	var names []string
@@ -248,14 +248,19 @@ func keptBy(evidence []*DeleteEvidence) string {
 			}
 		}
 	}
+	notRead := ""
+	switch {
+	case unread == 0:
+	case len(evidence) == 1:
+		notRead = "Its record could not be read, so what may keep it is not known."
+	default:
+		notRead = strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read."
+	}
 	if held == 0 {
-		switch {
-		case unread == 0:
-			return ""
-		case len(evidence) == 1:
-			return "Its record could not be read, so what may keep it is not known."
+		if unread > 0 && len(evidence) > 1 {
+			return strings.TrimSuffix(notRead, ".") + ", so what may keep them is not known."
 		}
-		return strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
+		return notRead
 	}
 	line := "It stays until a finalizer has run: "
 	switch {
@@ -266,7 +271,10 @@ func keptBy(evidence []*DeleteEvidence) string {
 	}
 	said, shown := apperror.PublicText(line+strings.Join(names, ", "), warningRunes)
 	if !shown {
-		return "Finalizers keep it until they have run."
+		said = "Finalizers keep it until they have run."
+	}
+	if notRead != "" {
+		said = strings.TrimSuffix(said, ".") + ". " + notRead
 	}
 	return said
 }

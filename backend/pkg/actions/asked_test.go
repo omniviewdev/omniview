@@ -477,6 +477,12 @@ func TestADeleteQuestionWarnsWhereTheRecordWasNotRead(t *testing.T) {
 	require.Equal(t, "Its record could not be read, so what may keep it is not known.", asked.Question.Warning)
 }
 
+// Where some targets name finalizers and others were not read, the one line says both.
+func TestADeleteWarningSaysWhatIsHeldAndWhatWasNotRead(t *testing.T) {
+	require.Equal(t, "1 of 3 stay until finalizers have run: a/one. 1 of 3 records could not be read.",
+		keptBy([]*DeleteEvidence{{Finalizers: []string{"a/one"}}, {Unrecorded: true}, {}}))
+}
+
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
