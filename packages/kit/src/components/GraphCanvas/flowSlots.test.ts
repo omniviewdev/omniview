@@ -61,9 +61,9 @@ describe.each(['right', 'down'] as const)('spare room flowing %s', (direction) =
   });
 
   it('keeps a full sibling footprint beside the last short leaf when the run wraps', () => {
-    // Two siblings never fold, so a third stands before them.
-    const nodes = [node('p'), node('0', { form: 'pill' }), node('a', { form: 'dot', label: 'A moderately long label' }), node('b', { form: 'pill' })];
-    const model = buildModel(nodes, [line('p', '0'), line('p', 'a'), line('p', 'b')], undefined, false);
+    // Three siblings never fold, so two more stand before them.
+    const nodes = [node('p'), node('0', { form: 'pill' }), node('1', { form: 'pill' }), node('a', { form: 'dot', label: 'A moderately long label' }), node('b', { form: 'pill' })];
+    const model = buildModel(nodes, [line('p', '0'), line('p', '1'), line('p', 'a'), line('p', 'b')], undefined, false);
     const layout = layoutGraph(model, 'flow', 0, undefined, { ...options, aspect: down ? 0.01 : 100 });
     const a = layout.byId.get('a')!;
     const b = layout.byId.get('b')!;

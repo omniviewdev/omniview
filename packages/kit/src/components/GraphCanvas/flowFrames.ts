@@ -349,8 +349,8 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
   return { frames, bands, width: frames[0]!.width, length: cursor - RANK_GAP };
 }
 
-/** Two cards of a rank stand abreast in any pane. Folded, they would stand in line with the next rank, and the lines of the first would have to go round the second. */
-const ABREAST = 2;
+/** Up to three cards of a rank stand abreast in any pane. Folded, they would stand in line with the next rank, and the lines of the first would have to go round the others. */
+const ABREAST = 3;
 
 function isNarrow(frames: readonly Frame[]): boolean {
   const counts = new Map<number, number>();
