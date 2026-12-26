@@ -10,7 +10,7 @@ import { tip } from '../TooltipHost';
 import { nodeDetails } from './describe';
 import type { GraphRect, GraphSceneIcon, GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
-import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle } from './geometry';
+import { CARD_INSET, CHAR_WIDTH, DOCKED_LIMIT, flowPillBox, truncateMiddle, lengthOf } from './geometry';
 import { GraphChips } from './GraphChips';
 import { FailurePip, GraphStatus, statusDescription } from './GraphStatus';
 import type { GraphZoom } from './levels';
@@ -229,6 +229,26 @@ function dockName(text: string, box: GraphRect): string {
   return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
 }
 
+/** Where the second line of a card begins, with the room after it, the glyph of a status and the gap after its word. */
+const META_TAKEN = 64;
+const META_CHAR_WIDTH = 6;
+
+/** The parts of a second line that fit whole beside a status word, the first ones first. A stump of the kind says less than its icon does. */
+function besideWord(line: string, word: string, box: GraphRect): string {
+  let room = Math.floor((box.x1 - box.x0 - META_TAKEN) / META_CHAR_WIDTH) - lengthOf(word);
+  const kept: string[] = [];
+  for (const part of line.split(' · ')) {
+    room -= lengthOf(part) + (kept.length === 0 ? 0 : 3);
+    if (room < 0) {
+      break;
+    }
+
+    kept.push(part);
+  }
+
+  return kept.join(' · ');
+}
+
 function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap = false, framed, onImageError }: FlowCardProps) {
   const { form, members, docked } = node;
   // Only non-dot flow nodes reach this layer. Their box is the same at every level.
@@ -265,7 +285,9 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const spoken = [title, description, state, statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
   const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} quiet={hover && full} />;
-  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{detail}</span> : null;
+  // A reason is worth a cut line. The kind is not.
+  const beside = observation === null || word === undefined || unsaidReason(node.reason, word) !== undefined ? detail : besideWord(detail, word, box);
+  const detailLine = full && !small && beside !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{beside}</span> : null;
   return (
     <>
       <Item

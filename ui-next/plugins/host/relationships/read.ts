@@ -54,7 +54,12 @@ export type RelationshipGraphData = {
   readonly centre: GraphNode;
   readonly groups: readonly Group[];
   readonly names: KindNames;
+  /** The same read with what the host records of the state of each resource, for the graph alone. None where the connection is not recorded: there the host would list whole kinds of the connection to answer it. */
+  readonly states: NeighbourhoodBinding | undefined;
 };
+
+/** What the state of a resource means. The word that comes with it is recorded only when this changes, so it may be an earlier one. */
+const STATE_FACTS = ['statusRole'];
 
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
@@ -352,6 +357,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     }
   }, [port]);
 
+  const isRecorded = connection?.recording?.connected === true && connection.recording.types.some(({ type, state: following }) => type === held.reference.address.type && following === 'recording');
+  const states = useMemo<NeighbourhoodBinding | undefined>(() => isRecorded && binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, attributes: STATE_FACTS } } : undefined, [isRecorded, binding, withheld]);
   const ready = useMemo(() => {
     if (data === undefined || names === undefined) {
       return undefined;
@@ -361,9 +368,9 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     const centre = data.nodes[0];
     const graph = centre === undefined || centre.stub !== undefined || relationships.groups.length === 0
       ? undefined
-      : { request: held, answer: data, centre, groups: relationships.groups, names };
+      : { request: held, answer: data, centre, groups: relationships.groups, names, states: relationships.live ? undefined : states };
     return { relationships, graph };
-  }, [data, names, held, others]);
+  }, [data, names, held, others, states]);
 
   // A reset is asked again once until the next answer. A read under another authority is another view, which begins with nothing: what was drawn stands until it has said something.
   const isReset = state.phase === 'failed' && state.error?.class === 'retrying';

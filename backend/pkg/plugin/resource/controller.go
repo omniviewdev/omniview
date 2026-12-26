@@ -111,6 +111,8 @@ type Controller interface {
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionStopped tells of each connection that was disconnected.
 	OnConnectionStopped(stopped func(pluginID, connectionID string))
+	// LoginRefused is why a connection needs a person to sign in. Nil: it does not.
+	LoginRefused(pluginID, connectionID string) *apperror.AppError
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
 	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
@@ -888,10 +890,17 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	// An agent does not sign in for a person: each try can run a login program.
+	if request, _ := invocation.FromContext(ctx); request.Principal().Kind() == invocation.KindAgent || request.Principal().Kind() == invocation.KindAutomation {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+	}
 	// The host's bindings of the connection are read before the call is registered, with no lock held: the credential records are
 	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
 	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).
 	bindingsErr := c.loadCredentialBindings(ctx, pluginID, connectionID)
+	known := c.LoginRefused(pluginID, connectionID)
 	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
 	if err != nil {
 		return types.ConnectionStatus{}, err
@@ -902,6 +911,10 @@ func (c *controller) startConnection(
 		// again, and the caller is told so.
 		restart.declined = true
 		return _result, nil
+	}
+	if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known && restart == nil {
+		// A start that this one waited for was refused its login. Every window asks for one, and one answer is for all of them.
+		return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
 	}
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
@@ -1079,11 +1092,22 @@ func (c *controller) Endings(ask actions.EndWindow) *actions.Endings {
 	return actions.NewEndings(c.Hub, ask)
 }
 
-func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
+func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	conn, err := c.stopConnection(ctx, pluginID, connectionID)
+	if err == nil {
+		c.tellStopped(pluginID, connectionID)
+	}
+	return conn, err
+}
+
+// stopConnection is StopConnection, and the end of a connection that moved, which is told as that.
+//
+//nolint:nonamedreturns // Its deferred completion observes the returned error.
+func (c *controller) stopConnection(ctx context.Context, pluginID, connectionID string) (_ types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.StopConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
 	if admissionErr != nil {
-		return _result, admissionErr
+		return types.Connection{}, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	c.retireConnectionCalls(pluginID, connectionID)
@@ -1118,7 +1142,6 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	if stops != nil {
 		stops.ConnectionStopped(pluginID, connectionID)
 	}
-	c.tellStopped(pluginID, connectionID)
 	return conn, nil
 }
 

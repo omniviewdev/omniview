@@ -631,7 +631,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	// A yes to a question about another connection than the one the action would now run on is asked again.
 	if asked, _ := ctx.Value(askedStampKey{}).(string); who == askNobody && asked != "" {
-		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp) != asked {
+		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp, &action.Request) != asked {
 			who = askWindow
 		}
 	}
@@ -705,6 +705,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		}
 	}
 	if ask {
+		shown := action.observation.key.stamp.Revision
 		asking := askingAbout(ctx, recording)
 		if kept {
 			asking = h.withEarlierReadYes(asking, plugin, yes, action)
@@ -713,6 +714,9 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
+		if now := action.observation.key.stamp.Revision; now != shown {
+			action.Context = catalogContext(original, action.Request.Route, now)
+		}
 	}
 	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
 	if err == nil && fix != nil && fix.fence != nil {
@@ -793,7 +797,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		if readErr != nil {
 			return access.Confirmation{}, readErr
 		}
-		if stampKey(current) != stampKey(stamp) {
+		if stampKey(current, &action.Request) != stampKey(stamp, &action.Request) {
 			return access.Confirmation{}, errRegistryChanged
 		}
 		fresh, readErr := h.actionQuestion(ctx, plugin, action, fix, stamp)
@@ -840,7 +844,7 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		return nil
 	}
 	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-		slot.stamp = stampKey(stamp)
+		slot.stamp = stampKey(stamp, &action.Request)
 	}
 	return putToWindow(ctx, &confirmation, func(id string) string {
 		if id == action.Type.Type {
@@ -1212,10 +1216,21 @@ func (c *DeleteConsent) Finish(err error, sent bool) {
 	}
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
-		// Mutate does not distinguish a provider failure from a lost reply or
-		// from a catalog fence that failed after the native change.
+		// A refusal of the provider's is the outcome, as for a delete of the host's own. Anything else may be a lost reply,
+		// or a catalog fence that failed after the native change.
 		request, _ := invocation.FromContext(ctx)
 		event = unobservedActionEvent(err, request.ID())
+		var problem *apperror.AppError
+		switch {
+		case refused(err):
+			event = failedActionEvent(err, request.ID())
+			event.refused = true
+		case errors.As(err, &problem):
+			// The record says what the call answers of a delete that nobody knows of, as a member of a batch does.
+			said := c.recording.Current().Presentation
+			said.Message = problem.Detail
+			event.Activity, event.Error = &said, nil
+		}
 	}
 	recordActionSnapshot(c.recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }

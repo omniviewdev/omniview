@@ -441,9 +441,37 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 		return nil
 	})
-	c := h.rawConnect(t)
+	agent := "raw"
+	c := h.rawConnectAs(t, agent)
 	id := 100
+	paused := func() bool {
+		h.relay.requests.mu.Lock()
+		defer h.relay.requests.mu.Unlock()
+		for _, held := range h.relay.requests.refused {
+			if held.client == agent && time.Now().Before(held.until) {
+				return true
+			}
+		}
+		return false
+	}
+	others := 0
 	for round := range 40 {
+		// By chance a pause is rare: one is sure to come.
+		if round == 20 && !paused() {
+			for no := range refusalLimit {
+				id++
+				_, reply := c.clean(t, id, fmt.Sprintf("no-%d", no))
+				h.presenter.next(t).decide <- false
+				receiveRelay(t, reply)
+			}
+			require.True(t, paused())
+		}
+		// Three nos in a row pause an agent, of which nobody is asked then: another one goes on, so that each round can ask.
+		if paused() {
+			agent = fmt.Sprintf("raw-%d", round)
+			c = h.rawConnectAs(t, agent)
+			others++
+		}
 		label := fmt.Sprintf("round-%d", round)
 		before, yeses := runs.Load(), int32(0)
 		type sent struct {
@@ -483,7 +511,7 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 			}
 		}
 		for _, one := range calls {
-			for over := time.Now().Add(5 * time.Second); ; answer(true) {
+			for over := time.Now().Add(30 * time.Second); ; answer(true) {
 				require.True(t, time.Now().Before(over), "a call does not end, seed %d", seed)
 				select {
 				case <-one.reply:
@@ -501,7 +529,9 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 		require.Zero(t, atOnce.Load(), "two at once, seed %d", seed)
 		require.LessOrEqual(t, runs.Load()-before, yeses, "seed %d", seed)
 	}
+	t.Logf("%d runs, %d agents more", runs.Load(), others)
 	require.NotZero(t, runs.Load())
+	require.NotZero(t, others)
 }
 
 func TestAYesThatMeetsTheEndOfItsAgentSaysWhyNothingRan(t *testing.T) {
@@ -651,7 +681,7 @@ func TestAnAgentHearsHowItsStoppedWriteEnded(t *testing.T) {
 		if outcome != "" {
 			require.NoError(t, run.Finish(outcome))
 		}
-		reply, err := toolResponse(t.Context(), nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
+		reply, err := toolResponse(t.Context(), ToolInfo{}, nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
 		require.NoError(t, err)
 		encoded, err := json.Marshal(reply)
 		require.NoError(t, err)

@@ -73,6 +73,10 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
     },
     [go],
   );
+  const signIn = useCallback((plugin: string, key: string): void => {
+    // A start never rejects: why it failed is what the row then says.
+    void connections?.store.connect(plugin, key);
+  }, [connections]);
   const retry = useCallback((): void => {
     void connections?.store.refresh();
   }, [connections]);
@@ -133,6 +137,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
       announcement={said}
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
+      onSignIn={signIn}
       onRetry={retry}
     />
   );

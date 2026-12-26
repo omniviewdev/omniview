@@ -5,6 +5,7 @@ import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
+import { SignInContext } from './signIn';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
@@ -332,6 +333,33 @@ describe('ListPage: the states of the body', () => {
     // the way back stays where it was
     expect(screen.getByRole('searchbox', { name: 'Search Items' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh Items' })).toBeInTheDocument();
+  });
+
+  it('offers the sign-in in the place of Retry where the login of its connection is refused', () => {
+    const retry = vi.fn();
+    const signIn = vi.fn();
+    render(<SignInContext value={signIn}>{page({ rows: [], complete: false, state: { kind: 'failed', message: 'The connection needs you to sign in.', retry } })}</SignInContext>);
+    const alert = within(screen.getByRole('alert'));
+    expect(alert.queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(alert.getByRole('button', { name: 'Sign in' }));
+    expect(signIn).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('offers the sign-in beside rows that are kept, where the login of their connection is refused since', () => {
+    const signIn = vi.fn();
+    const { container, rerender } = render(<SignInContext value={undefined}>{page()}</SignInContext>);
+    const names = rowNames();
+    rerender(<SignInContext value={signIn}>{page({ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry: vi.fn() } })}</SignInContext>);
+    expect(rowNames()).toEqual(names);
+    act(() => {
+      vi.advanceTimersByTime(STALE_GRACE_MS);
+    });
+    expect(screen.getByRole('img', { name: /out of date/ })).toBeVisible();
+    expect(footer(container)).toContain('Load failed');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(signIn).toHaveBeenCalledOnce();
   });
 
   it('keeps the rows when a failure came after them, says so beside them and marks them as old', () => {

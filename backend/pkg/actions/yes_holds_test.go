@@ -1,0 +1,189 @@
+package actions
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// movedCatalogs is what can happen to the catalog of a connection after a person was asked about an action of it.
+type movedCatalog struct {
+	change func(*registryFixture)
+	holds  bool
+}
+
+func movedCatalogs() map[string]movedCatalog {
+	return map[string]movedCatalog{
+		"another type was added": {holds: true, change: func(*registryFixture) {}},
+		"its type is another of the same name": {change: func(f *registryFixture) {
+			for i := range f.catalog.Resource.Types {
+				f.catalog.Resource.Types[i].DisplayName += " of another kind"
+			}
+		}},
+		"its action does something else": {change: func(f *registryFixture) { f.list[0].Description = "Does more." }},
+		"it is another system":           {change: func(f *registryFixture) { f.catalog.Stamp.Binding = "another" }},
+	}
+}
+
+// moveCatalog has the plugin offer another revision of the catalog, and the host know it.
+func moveCatalog(f *registryFixture, change func(*registryFixture)) {
+	types := append([]resourcev2.ResourceType(nil), f.catalog.Resource.Types...)
+	list := append([]sdkaction.Descriptor(nil), f.list...)
+	f.catalog.Resource.Types, f.list = types, list
+	f.catalog.Resource.Revision, f.catalog.Stamp.Revision = "moved", "moved"
+	f.catalog.Stamp.Changes++
+	f.catalog.Stamp.AuthorityChanges++
+	change(f)
+}
+
+func TestAYesToAnActionHoldsWhileTheActionAndItsTypeAreTheSame(t *testing.T) {
+	for name, tc := range movedCatalogs() {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			requireActionConsent(fixture, false, sdkaction.EffectWrite)
+			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+			usePipelineGuardRecorder(t, hub)
+			request := pipelineGuardRequest(fixture)
+			request.ExpectedDescriptor = new(fixture.list[0].Clone())
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+				moveCatalog(fixture, tc.change)
+				return true, nil
+			})))
+			_, err := runConsentLane(ctx, hub, request, false, false)
+			if tc.holds {
+				require.NoError(t, err)
+				require.EqualValues(t, 1, provider.dispatches.Load())
+				return
+			}
+			require.Error(t, err)
+			require.Zero(t, provider.dispatches.Load())
+		})
+	}
+}
+
+func TestABatchGoesOnWhileTheActionAndItsTypeAreTheSame(t *testing.T) {
+	for name, tc := range movedCatalogs() {
+		t.Run(name+", while it is asked", func(t *testing.T) {
+			want := 0
+			if tc.holds {
+				want = 3
+			}
+			require.Equal(t, want, membersSent(t, tc, true))
+		})
+		t.Run(name+", while it runs", func(t *testing.T) {
+			want := 1
+			if tc.holds {
+				want = 3
+			}
+			require.Equal(t, want, membersSent(t, tc, false))
+		})
+	}
+}
+
+// membersSent runs a batch of three under a catalog that moves while the batch is asked about, or else as its first member runs.
+func membersSent(t *testing.T, moved movedCatalog, asked bool) int {
+	t.Helper()
+	f := newBulkTestFixture(t, 3, false, nil)
+	sent := 0
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		if sent++; sent == 1 && !asked {
+			moveCatalog(f.catalog, moved.change)
+		}
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if asked {
+			moveCatalog(f.catalog, moved.change)
+		}
+		return true, nil
+	})))
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	if err == nil {
+		// What a member answered stands, whatever came to the catalog as it ran.
+		if ended := f.terminal(t, parent); moved.holds {
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), ended.Task.State)
+		}
+	}
+	return sent
+}
+
+// An action of a connection names no type, so nothing but the authorities says that the system behind it is another.
+func TestAYesToAnActionOfAConnectionEndsWithAChangeOfTheAuthorities(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, false, sdkaction.EffectWrite)
+	fixture.list[0].Scope, fixture.list[0].ParamsSchema = sdkaction.ScopeConnection, nil
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	usePipelineGuardRecorder(t, hub)
+	request := pipelineGuardRequest(fixture)
+	request.TypeTarget, request.ExpectedDescriptor = nil, new(fixture.list[0].Clone())
+	asked := 0
+	moves := false
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if asked++; moves {
+			moveCatalog(fixture, func(*registryFixture) {})
+		}
+		return true, nil
+	})))
+	_, err := runConsentLane(ctx, hub, request, false, false)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	moves = true
+	_, err = runConsentLane(ctx, hub, request, false, false)
+	require.Error(t, err)
+	require.Equal(t, 2, asked)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+// The host may still be taking over the new catalog when the next member is prepared.
+func TestABatchWaitsForACatalogThatIsTakenOver(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.approve()
+	sent, busy := 0, 0
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		if sent++; sent == 1 {
+			moveCatalog(f.catalog, func(*registryFixture) {})
+			busy = 3
+		}
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	f.catalog.load = func(context.Context, string) (Catalog, error) {
+		if busy > 0 {
+			busy--
+			return Catalog{}, errRegistryChanged
+		}
+		return f.catalog.catalog, nil
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	f.terminal(t, parent)
+	require.Equal(t, 3, sent)
+}
+
+// The approver of an automation says yes to what it was shown and no more: nobody reads that something moved since.
+func TestTheYesToAnAutomationIsForTheCatalogItWasShown(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, _ := newPipelineGuardHub(t, fixture, automationAuthorizer())
+	usePipelineGuardRecorder(t, hub)
+	moves := false
+	hub.SetBroker(NewBroker(&countedApprover{}, WithAutomation(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if moves {
+			moveCatalog(fixture, func(*registryFixture) {})
+		}
+		return true, nil
+	}))))
+	ctx := automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context())
+	request := pipelineGuardRequest(fixture)
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	moves = true
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.Error(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}

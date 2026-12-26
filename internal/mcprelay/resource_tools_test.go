@@ -44,6 +44,7 @@ type generatedNativeSource struct {
 	history              *resourcev2.HistoryPolicy
 	agentValues          resourcev2.AgentValues
 	actionDescriptors    []sdkaction.Descriptor
+	connectionActions    []sdkaction.Descriptor
 	actionDiscoveryError error
 	actionCalls          int
 	expectedAction       *sdkaction.Descriptor
@@ -52,9 +53,12 @@ type generatedNativeSource struct {
 	catalogCalls         int
 	typeCount            int
 	displayName          string
-	onActions            func()
-	onMutation           func()
-	mutationIncarnation  *string
+	system               string
+	// typeDescription is what the type says of itself. The relay copies it into no tool.
+	typeDescription     string
+	onActions           func()
+	onMutation          func()
+	mutationIncarnation *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 	// body, when set, is the body of the record that Get answers.
@@ -75,6 +79,10 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
 	}
+	if source.system != "" {
+		descriptor.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: source.system, Continuity: resourcev2.ContinuityConnectionLocal}
+	}
+	descriptor.Description = source.typeDescription
 	descriptor.History = source.history
 	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {
@@ -438,7 +446,10 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 	}
 	return []string{"default"}, nil
 }
-func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+func (source *generatedNativeSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	if typ == "" && source.connectionActions != nil {
+		return source.connectionActions, nil
+	}
 	if source.onActions != nil {
 		source.onActions()
 	}

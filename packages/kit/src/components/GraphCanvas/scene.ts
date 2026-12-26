@@ -89,10 +89,34 @@ export function bundleLabel(path: GraphScenePath): string | undefined {
   return path.count !== undefined && path.count > 1 ? `×${String(path.count)}` : undefined;
 }
 
-/** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words. */
-export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid): GraphPoint | undefined {
+/** Whether a leg of a square line passes through a box. */
+function crosses({ kind, points }: GraphScenePath, box: GraphRect): boolean {
+  for (let i = 1; kind === 'elbow' && i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (Math.min(a.x, b.x) <= box.x1 && Math.max(a.x, b.x) >= box.x0 && Math.min(a.y, b.y) <= box.y1 && Math.max(a.y, b.y) >= box.y0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words, and first where no other line runs. */
+export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid, others: readonly GraphScenePath[] = []): GraphPoint | undefined {
+  // Lines that share an end share a stretch before it: a word there reads as the word of any of them.
+  const isShared = (at: GraphPoint) => {
+    const box = wordBox(label, at);
+    return others.some((other) => crosses(other, box));
+  };
+
+  let shared: GraphPoint | undefined;
   if (clearWord(taken, label, middle)) {
-    return middle;
+    if (!isShared(middle)) {
+      return middle;
+    }
+
+    shared = middle;
   }
 
   for (const share of EDGE_WORD_STOPS) {
@@ -100,11 +124,15 @@ export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: s
     // Rounded to a hundredth, as the layout rounds its positions.
     const rounded = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
     if (clearWord(taken, label, rounded)) {
-      return rounded;
+      if (!isShared(rounded)) {
+        return rounded;
+      }
+
+      shared ??= rounded;
     }
   }
 
-  return undefined;
+  return shared;
 }
 
 export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string): GraphKind {
@@ -343,9 +371,35 @@ function wordsOf(edge: CanvasEdge, placed: PlacedEdge, flow: boolean): { readonl
 /** For each line of a layout, in its order, where its word is clear of what is drawn, or nothing: x and y in turn, NaN for none. */
 export type WordPlaces = Float64Array;
 
+/** The square lines of a flow by the cards they join. */
+function pathsByEnd(layout: GraphLayout): ReadonlyMap<string, readonly GraphScenePath[]> {
+  const byEnd = new Map<string, GraphScenePath[]>();
+  for (const { from, to, route: { path } } of layout.edges) {
+    for (const end of from === to ? [from] : [from, to]) {
+      const held = byEnd.get(end);
+      if (held === undefined) {
+        byEnd.set(end, [path]);
+      } else {
+        held.push(path);
+      }
+    }
+  }
+
+  return byEnd;
+}
+
+/** Between two cards with more lines than this, hardly a place is free of them all, and to look costs the square of their number. */
+const BESIDE_LIMIT = 16;
+
+function othersOf(byEnd: ReadonlyMap<string, readonly GraphScenePath[]> | undefined, { from, to }: CanvasEdge, own: GraphScenePath): readonly GraphScenePath[] {
+  const [out, into] = [byEnd?.get(from) ?? [], byEnd?.get(to) ?? []];
+  return out.length + into.length > BESIDE_LIMIT ? [] : [...out, ...into].filter((path) => path !== own);
+}
+
 function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout: GraphLayout): WordPlaces {
   const flow = layout.flow !== undefined;
   const places = new Float64Array(layout.edges.length * 2).fill(NaN);
+  const beside = flow ? pathsByEnd(layout) : undefined;
   for (const [index, placed] of layout.edges.entries()) {
     const edge = edgeOf.get(placed.id);
     if (edge === undefined) {
@@ -355,7 +409,7 @@ function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout
     const { route } = placed;
     const { label, count } = wordsOf(edge, placed, flow);
     const word = label ?? count;
-    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
+    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken, count === undefined ? undefined : othersOf(beside, edge, route.path));
     if (at !== undefined) {
       places[index * 2] = at.x;
       places[index * 2 + 1] = at.y;

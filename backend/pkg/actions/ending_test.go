@@ -355,7 +355,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	window := newEndWindow()
 	endings := NewEndings(f.hub, window)
 	connection := f.request.Request.Route.Connection
-	endings.AlsoEnds = func(_, id string) string { return "2 terminals on " + id }
+	endings.AlsoEnds = func(_, id string) AlsoEnds { return AlsoEnds{{Noun: "terminal on " + id, Count: 1}} }
 	type result struct {
 		ran bool
 		err error
@@ -365,7 +365,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 		_, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, connection, "Disconnect", "disconnect")
 		done <- result{ran, err}
 	}()
-	require.Equal(t, "2 terminals on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
+	require.Equal(t, "1 terminal on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
 	window.answer <- false
 	kept := receiveConsentTest(t, done)
 	require.True(t, kept.ran)
@@ -375,6 +375,119 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ran)
 	release()
+}
+
+// countedEnds is what else a connection ends, as it changes while a question is open.
+type countedEnds struct{ terminals, forwards atomic.Int32 }
+
+func (c *countedEnds) now(string, string) AlsoEnds {
+	return AlsoEnds{{Noun: "terminal", Count: int(c.terminals.Load())}, {Noun: "port forward", Count: int(c.forwards.Load())}}
+}
+
+func restarted(t *testing.T, e *Endings, connection string) <-chan endResult {
+	t.Helper()
+	done := make(chan endResult, 1)
+	go func() {
+		release, err := e.PrepareRestart(t.Context(), pipelineGuardPlugin, connection, "Sign in again", "sign in")
+		done <- endResult{release, err}
+	}()
+	return done
+}
+
+// A restart with nothing running asks only where it ends something else, and says in the question what. A yes covers no more than that.
+func TestARestartAsksAboutAllThatItEnds(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	asks := func(also string) {
+		t.Helper()
+		question := receiveConsentTest(t, window.shown)
+		require.Equal(t, "Sign in again?", question.Title)
+		require.Equal(t, "End and sign in", question.Label)
+		require.Equal(t, also, question.AlsoEnds)
+		require.Empty(t, question.Operations)
+	}
+	receiveConsentTest(t, restarted(t, endings, "prod")).release() // Nothing else ends, so nobody is asked.
+
+	ends.terminals.Store(2)
+	ends.forwards.Store(1)
+	done := restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+
+	done = restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	endings.Raise(pipelineGuardPlugin, "another")
+	endings.Raise(pipelineGuardPlugin, "prod")
+	require.True(t, receiveConsentTest(t, window.changes).Raise)
+	require.Empty(t, window.changes, "the question of another connection was raised")
+	ends.terminals.Store(1) // Fewer of one kind does not make up for more of another.
+	ends.forwards.Store(2)
+	window.reply(t, true)
+	asks("1 terminal, 2 port forwards")
+	ends.forwards.Store(1)
+	window.reply(t, true)
+	allowed := receiveConsentTest(t, done)
+	require.NoError(t, allowed.err, "fewer than the question named")
+	allowed.release()
+
+	endings.ask = nil
+	require.Error(t, receiveConsentTest(t, restarted(t, endings, "prod")).err, "without a window nothing ends")
+}
+
+// Nor does a yes to the question about operations. They run on until every question is answered.
+func TestAYesToStopOperationsCoversNoMoreOfTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	question := receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1)
+	require.Equal(t, "1 terminal", question.AlsoEnds)
+	ends.terminals.Store(2)
+	window.reply(t, true)
+	question = receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1, "the operation was stopped before the person was asked anew")
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+}
+
+// A question that closes because its operations ended was not answered. What else would end is asked about by itself.
+func TestOperationsThatEndAreNoYesToTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(2)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Len(t, receiveConsentTest(t, window.shown).Operations, 1)
+	close(f.finish)
+	question := receiveConsentTest(t, window.shown)
+	require.Empty(t, question.Operations)
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+}
+
+// A larger end that is under way covers the operations, and so nobody would be asked about them again and again. The sign in gives way to it.
+func TestARestartGivesWayToAnEndThatIsUnderWay(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	hold := f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin})
+	f.hub.runs.settle(hold)
+	// Ends the loop where the test fails.
+	t.Cleanup(func() { f.hub.runs.unhold(hold)(); ends.terminals.Store(0) })
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+	require.Empty(t, window.shown)
 }
 
 // endOf is the end of the fixture's connection, or without one of its whole plugin.

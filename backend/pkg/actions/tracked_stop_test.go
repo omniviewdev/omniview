@@ -184,7 +184,12 @@ func TestABatchStoppedHalfwayIsStopped(t *testing.T) {
 				case "UNKNOWN":
 					return resourcev2.Value{}, errors.New("reply lost")
 				}
-				return resourcev2.Value{}, resourcev2.NewError(code, "It says "+code+".")
+				said := resourcev2.NewError(code, "It says "+code+".")
+				if code == "CANCELLED" {
+					// A plugin that stopped before it wrote says so.
+					return resourcev2.Value{}, resourcev2.WriteRefused(said)
+				}
+				return resourcev2.Value{}, said
 			}
 			f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				if request.Reference.Address.ID == "deployment-0" {

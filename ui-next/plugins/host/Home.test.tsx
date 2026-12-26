@@ -996,3 +996,15 @@ describe('the page\'s stylesheet', () => {
     expect(said).toContain('overflow: hidden;');
   });
 });
+
+describe('a connection whose login was refused', () => {
+  it('has a button beside its row that signs in and opens nothing', async () => {
+    const onSignIn = vi.fn();
+    const { user, onOpenConnection } = mount({ onSignIn, groups: [group('acme', 'Acme', [connection('north', 'north'), connection('south', 'south', { word: 'Needs sign-in', role: 'attention', signIn: true })])] });
+    const button = screen.getByRole('button', { name: 'Sign in' });
+    expect(button).toHaveAccessibleDescription('south');
+    await user.click(button);
+    expect(onSignIn).toHaveBeenCalledExactlyOnceWith('acme', 'south');
+    expect(onOpenConnection).not.toHaveBeenCalled();
+  });
+});

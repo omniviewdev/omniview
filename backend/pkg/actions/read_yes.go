@@ -110,7 +110,7 @@ func (h *Hub) readYesKeyOf(ctx context.Context, plugin string, action *preparedA
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	return readYesKey{
 		window: mark.window, plugin: plugin, connection: action.Request.Route.Connection, object: string(object),
-		stamp: stampKey(stamp), generation: generation, group: cmp.Or(descriptor.Group, descriptor.ID),
+		stamp: stampKey(stamp, &action.Request), generation: generation, group: cmp.Or(descriptor.Group, descriptor.ID),
 	}, true
 }
 

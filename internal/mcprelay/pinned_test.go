@@ -36,6 +36,10 @@ type oneObject struct {
 	failed error
 	// refuses is what a write answers.
 	refuses error
+	// misanswers has a write made and answered with a record of another object, which the host cannot accept.
+	misanswers bool
+	// afterWrite has a write made and answered with this.
+	afterWrite error
 	// listed is what its connection says of itself, and reached the system that a start finds.
 	listed, reached atomic.Value
 	// unread has its plugin answer no catalog.
@@ -130,6 +134,12 @@ func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationReque
 	}
 	record, err := o.lazyCatalogProvider.Mutate(ctx, request)
 	record.Reference.Incarnation = request.Reference.Incarnation
+	if o.misanswers {
+		record.Reference.Address.ID = "another"
+	}
+	if o.afterWrite != nil {
+		return resourcev2.Record{}, o.afterWrite
+	}
 	return record, err
 }
 
@@ -397,7 +407,11 @@ func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
 			exactQuestion(t, h, done).decide <- true
 			receiveRelay(t, done)
-			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+			said := want
+			if code == "UNAVAILABLE" {
+				said = "Action outcome unknown" // A plugin with no mark of its own: the action may have run.
+			}
+			require.Equal(t, said, h.endedRecords(t, 1)[0].Presentation.Details)
 		})
 		t.Run("update "+code, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
@@ -524,6 +538,9 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 			o.listed.Store(sdktypes.Connection{Target: "sha256:same", SignIn: signIn("two")})
 			restart(t, h, o)
 		}},
+		{name: "another system stands behind its connection", want: errConsentChanged, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) {
+			catalog(o, func(source *generatedNativeSource) { source.revision, source.system = "two", "other" })
+		}},
 		{name: "nobody can read it", want: errConsentUnread, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { o.unread.Store(true) }},
 	} {
 		for _, operation := range []string{"delete", "update"} {
@@ -569,6 +586,7 @@ func TestAYesToAnActionOnATypeHoldsForItsOwnDefinition(t *testing.T) {
 			anew.Description = "Cleans more."
 			source.actionDescriptors = []sdkaction.Descriptor{anew}
 		}},
+		"another system stands behind its connection": {want: errConsentChanged, change: func(source *generatedNativeSource) { source.system = "other" }},
 		"it is gone": {want: errConsentChanged, change: func(source *generatedNativeSource) { source.actionDescriptors = nil }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -616,10 +634,15 @@ func TestAQuestionEndsWhenItsPluginStaysAway(t *testing.T) {
 
 func TestAnAgentHearsThatItsWriteMayHaveBeenDone(t *testing.T) {
 	maybe := []string{"UNAVAILABLE", "TIMEOUT", "INTERNAL", "RESET_REQUIRED", "INVALID_REQUEST"}
-	for _, code := range append(maybe, "FORBIDDEN", "NOT_FOUND", "CONFLICT") {
+	// A proof that nothing was written says more than the class does.
+	const proven = "proven TIMEOUT"
+	for _, code := range append(maybe, "FORBIDDEN", "NOT_FOUND", "CONFLICT", proven) {
 		t.Run(code, func(t *testing.T) {
 			h, object, write := newPinnedHarness(t)
 			object.refuses = resourcev2.NewError(code, "a word of the plugin")
+			if code == proven {
+				object.refuses = resourcev2.WriteRefused(resourcev2.NewError("TIMEOUT", "a word of the plugin"))
+			}
 			done := write("create", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
 			exactQuestion(t, h, done).decide <- true
 			reply := receiveRelay(t, done)
@@ -634,6 +657,49 @@ func TestAnAgentHearsThatItsWriteMayHaveBeenDone(t *testing.T) {
 			require.NotEqual(t, mayBeDone, said, "the cluster said that it did not do it")
 			require.Equal(t, string(sdkaction.OutcomeFailed), state)
 		})
+	}
+}
+
+// An agent whose edit was refused reads why, in the host's sentence for the class, and that nothing was written only where the plugin proved it.
+func TestAnAgentReadsWhyItsEditWasRefused(t *testing.T) {
+	answer := func(code string) error { return resourcev2.NewError(code, "a word of the plugin") }
+	for name, c := range map[string]struct {
+		refuses error
+		says    string
+	}{
+		"not permitted":       {answer("FORBIDDEN"), "The operation is not permitted."},
+		"a name in use":       {answer("ALREADY_EXISTS"), "The resource already exists."},
+		"proven forbidden":    {resourcev2.WriteRefused(answer("FORBIDDEN")), "The operation is not permitted. Refused. Nothing was written."},
+		"proven conflict":     {resourcev2.WriteRefused(answer("ALREADY_EXISTS")), "The resource already exists. Refused. Nothing was written."},
+		"proven rate limit":   {resourcev2.WriteRefused(answer("RESOURCE_LIMIT")), "A limit was reached. Refused. Nothing was written."},
+		"proven not valid":    {resourcev2.WriteRefused(answer("INVALID_REQUEST")), "The change is not valid. Refused. Nothing was written."},
+		"a limit, not proven": {answer("RESOURCE_LIMIT"), mayBeDone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.refuses = c.refuses
+			done := write("create", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+			exactQuestion(t, h, done).decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			require.Equal(t, c.says, said)
+		})
+	}
+}
+
+// A create read nothing that could have changed: its conflict is with what is there.
+func TestAnAgentReadsThatACreateConflictsWithWhatIsThere(t *testing.T) {
+	conflict := resourcev2.WriteRefused(resourcev2.NewError("CONFLICT", "a word of the plugin"))
+	for verb, says := range map[string]string{
+		"create": "The change conflicts with what is there. Refused. Nothing was written.",
+		"update": "The resource changed since it was read. Refused. Nothing was written.",
+	} {
+		result, err := toolResponse(t.Context(), ToolInfo{Resource: &ResourceBinding{Verb: verb}}, nil, conflict)
+		require.NoError(t, err)
+		said, failed := toolText(t, result, nil)
+		require.True(t, failed)
+		require.Equal(t, says, said)
 	}
 }
 
@@ -660,5 +726,73 @@ func TestADisconnectEndsTheQuestionsAboutTheConnection(t *testing.T) {
 	receiveRelay(t, shown.ctx.Done())
 	shown.decide <- true
 	require.Equal(t, errConsentDisconnected.message(), refused(t, object, receiveRelay(t, done)))
-	require.Equal(t, "Disconnected", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+	require.Equal(t, "Disconnect asked", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+}
+
+// An action of a connection names no type: what it was asked under is held whole.
+func TestAYesToAnActionOfAConnectionIsForTheSystemBehindIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*generatedNativeSource)
+		runs   int
+	}{
+		"nothing changed": {runs: 1, change: func(*generatedNativeSource) {}},
+		"another system stands behind its connection": {change: func(source *generatedNativeSource) { source.system = "other" }},
+		"its revision says so too":                    {change: func(source *generatedNativeSource) { source.revision, source.system = "two", "other" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := 0
+			clean := actionDescriptor("sweep", sdkaction.ScopeConnection, sdkaction.EffectWrite, new(true), "")
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, connectionActions: []sdkaction.Descriptor{clean}}, nil)
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error { ran++; return nil }
+			_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+			require.NoError(t, err)
+			rediscover(h.relay)
+			enableTools(t, h, "alpha_sweep")
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), &mcp.CallToolParams{Name: "alpha_sweep", Arguments: map[string]any{"connection_id": "route-a", "name": "x"}})
+			shown := h.presenter.nextForCall(t.Context(), t, done)
+			provider.catalogMu.Lock()
+			tc.change(provider.generatedNativeSource)
+			provider.catalogMu.Unlock()
+			shown.decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.Equal(t, tc.runs, ran, said)
+			require.Equal(t, tc.runs == 0, failed, said)
+		})
+	}
+}
+
+// The host's own reading of a reply refuses it in the classes a plugin refuses a write in, and a plugin from before the proof answers so of what it stored:
+// the write was made all the same. Only the proof says that it was not.
+func TestAnAgentHearsThatAStoredWriteMayHaveBeenDone(t *testing.T) {
+	invalid := resourcev2.NewError("INVALID_REQUEST", "a word of the plugin")
+	for name, c := range map[string]struct {
+		misanswers bool
+		afterWrite error
+		made       bool
+	}{
+		"a record of another object":        {misanswers: true, made: true},
+		"an invalid request with no proof":  {afterWrite: invalid, made: true},
+		"an invalid request with the proof": {afterWrite: resourcev2.WriteRefused(invalid)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.set("one", "7", nil)
+			object.misanswers, object.afterWrite = c.misanswers, c.afterWrite
+			done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+			exactQuestion(t, h, done).decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			require.Len(t, object.written(), 1)
+			state := sdkaction.OutcomeFailed
+			if c.made {
+				require.Equal(t, mayBeDone, said)
+				state = sdkaction.OutcomeUnknown
+			} else {
+				require.NotEqual(t, mayBeDone, said)
+			}
+			require.Equal(t, string(state), h.endedRecords(t, 1)[0].Task.State)
+		})
+	}
 }

@@ -392,6 +392,13 @@ func agentOperationOutcome(err error, dispatched bool) sdkaction.Outcome {
 	if unknownEnd(err) {
 		return sdkaction.OutcomeUnknown
 	}
+	// The proof that nothing was written settles a write, whatever its class says.
+	if dispatched && resourcev2.IsWriteRefused(err) {
+		if agentReplyCode(err) == codeCancelled {
+			return sdkaction.OutcomeCancelled
+		}
+		return sdkaction.OutcomeFailed
+	}
 	if errors.Is(err, errAuthority) || errors.Is(err, errResultRetired) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		if dispatched {
@@ -416,7 +423,7 @@ func agentReplyCode(err error) string {
 
 func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
 	switch code {
-	case "CANCELLED":
+	case codeCancelled:
 		return sdkaction.OutcomeCancelled
 	case codeForbidden, "GRANT_DENIED", codeUnauthorized, "PERMISSION_DENIED":
 		if !dispatched {

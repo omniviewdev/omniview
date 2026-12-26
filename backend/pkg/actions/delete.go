@@ -1160,15 +1160,7 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
 		if outcome.Status == deleteUncertain {
-			// The words of the class alone would say that nothing was deleted: the sentence for what nobody knows comes first, and why follows it where the provider's answer says so.
-			why := outcome.Error.Detail
-			outcome.Error.Title, outcome.Error.Detail, outcome.Error.Suggestions = "Action outcome unknown", uncertainDeletion, nil
-			switch {
-			case outcome.Error.Code == actionCancelledCode:
-				outcome.Error.Detail = stoppedMayBeDone
-			case unmarkedAnswer(err) && why != "":
-				outcome.Error.Detail += " " + why
-			}
+			UntoldDeletion(outcome.Error, err)
 		}
 	}
 	return outcome, ActionSnapshot{

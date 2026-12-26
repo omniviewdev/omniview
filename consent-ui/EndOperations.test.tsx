@@ -99,6 +99,9 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   it('says what else ends', async () => {
     ask(Confirm, { ...question, alsoEnds: '2 terminals, 1 port forward' });
     expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
+    cleanup();
+    ask(Confirm, { ...question, title: 'Sign in again?', label: 'End and sign in', operations: [], alsoEnds: '2 terminals' });
+    expect(await screen.findByText('Ends: 2 terminals')).toBeVisible();
   });
 
   it('says whose each operation is, on the name that the host has for the plugin', async () => {

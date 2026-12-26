@@ -267,7 +267,12 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
 		if failure := snapshot.Event.Error; failure != nil {
-			r.Failed(failure.Code)
+			// An end that nobody observed has no class: its row says that the outcome is unknown, and not that the host failed.
+			if failure.Code == observationLostCode {
+				r.Explain(failure.Title)
+			} else {
+				r.Failed(failure.Code)
+			}
 		}
 		_ = r.Finish(snapshotOutcome(snapshot))
 	}

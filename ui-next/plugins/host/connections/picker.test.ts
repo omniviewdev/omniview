@@ -75,6 +75,16 @@ describe('the picker of the connection face', () => {
     expect(pickerOf(input({ named: 'k2', text: 'north' }))?.current).toBe('k2');
   });
 
+  it('offers the sign-in of the connection the face says where its login was refused, and not while something is done to it', () => {
+    const onSignIn = vi.fn();
+    const action = pickerOf(input({ named: 'k2', onSignIn }))?.action;
+    expect(action?.label).toBe('Sign in to south');
+    action?.onSelect();
+    expect(onSignIn).toHaveBeenCalledExactlyOnceWith('k2');
+    expect(pickerOf(input({ named: 'k1', onSignIn }))?.action).toBeUndefined();
+    expect(pickerOf(input({ named: 'k2', onSignIn, connections: [{ ...connection('acme', 'k2', 'south', 'unauthorized'), busy: 'checking' }] }))?.action).toBeUndefined();
+  });
+
   it('hands what was chosen and the opening to the window by key', () => {
     const onChoose = vi.fn();
     const onOpen = vi.fn();

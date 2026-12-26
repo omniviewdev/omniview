@@ -157,9 +157,20 @@ type resentKey struct{}
 // apartKey marks a call that answers a question said to be asked apart.
 type apartKey struct{}
 
-// stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
-func stampKey(stamp Stamp) string {
-	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
+// stampKey is what of a source's stamp says which connection, and which system behind it, a question about request was about. What came to its catalog or
+// left it says nothing of that: the action and its type are compared themselves, and the type's authority with them. An action that names no type has no
+// authority of its own to compare, so any change of the authorities counts.
+func stampKey(stamp Stamp, request *resourcev2.ActionRequest) string {
+	key := strconv.FormatUint(stamp.Epoch, 10) + "/" + stamp.Binding
+	if typ, _ := registryTypeIdentity(*request); typ == "" {
+		key += "/" + strconv.FormatUint(stamp.AuthorityChanges, 10)
+	}
+	return key
+}
+
+// sameSource says that a yes given under one stamp is about the same start of the plugin and the connection, and the same system, as another.
+func sameSource(asked, now Stamp, request *resourcev2.ActionRequest) bool {
+	return asked.Generation == now.Generation && stampKey(asked, request) == stampKey(now, request)
 }
 
 // approvedCall says that the window sent the call as the person's yes.
@@ -214,6 +225,9 @@ func saidYes(ctx context.Context) string {
 	}
 	return ""
 }
+
+// askedAnew is on a question that takes the place of one the person said yes to: what it was about is declared otherwise now, or is on another system.
+const askedAnew = "Changed since you were asked"
 
 // errAsked is the refusal of a run that needs the person's yes and has none. The window reads the question beside it and not the error.
 var errAsked = resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
