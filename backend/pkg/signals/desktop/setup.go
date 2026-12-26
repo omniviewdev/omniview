@@ -112,7 +112,7 @@ func (s *Service) TrySource(ctx context.Context, request string) (*TestAnswer, e
 	source.Front = s.front(ctx, call.caller, in.Front)
 	result, err := s.config.Hub.TrySource(ctx, call.caller, source)
 	if err != nil {
-		return nil, datasourceError(err)
+		return nil, testError(err)
 	}
 	return testAnswer(&result), nil
 }

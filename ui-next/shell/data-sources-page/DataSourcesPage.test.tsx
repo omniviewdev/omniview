@@ -740,4 +740,36 @@ describe('the form of a new source', () => {
 
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(false);
   });
+
+  it('shows the plain HTTP switch once in the edit of a saved source, at its address', async () => {
+    const local = { ...source('ds-1', 'Main', 'metrics', 'http://127.0.0.1:9090', ''), settings: [{ name: 'url', value: 'http://127.0.0.1:9090' }, { name: 'allow_insecure_http', value: 'true' }] };
+    const { client } = world({ saved: [local] });
+    await open(client);
+    fireEvent.click(card('Main'));
+    await flush();
+
+    await click('Edit');
+
+    expect(screen.getAllByRole('radiogroup', { name: 'Allow plain HTTP' })).toHaveLength(1);
+  });
+
+  it.each([
+    ['http://prometheus:9090', true],
+    ['http://prom.lan:9090', true],
+    ['http://prom.local', true],
+    ['http://prom.internal', true],
+    ['http://172.20.0.5', true],
+    ['http://[fd00::1]:9090', true],
+    ['http://metrics.example', false],
+    ['http://172.32.0.5', false],
+    ['http://169.254.169.254', false],
+    ['http://8.8.8.8', false],
+  ])('puts the switch at the address %s where it is of this computer or a private network: %s', async (at, expected) => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', at);
+    await flush();
+
+    expect(atTheAddress()).toBe(expected);
+  });
 });

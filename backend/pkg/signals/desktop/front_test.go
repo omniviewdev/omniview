@@ -60,3 +60,22 @@ func TestTheWindowThatSavesIsToldWhereANewSourceSends(t *testing.T) {
 
 	assert.Equal(t, []hub.SourceChange{{Added: true, Name: "new", Address: "metrics.example"}, {Added: true, Name: "other", Address: "elsewhere.example"}}, told)
 }
+
+// A person who says no to a test is told that the test was cancelled: nothing was to be changed.
+func TestATestThatIsNotConfirmedSaysItWasCancelled(t *testing.T) {
+	d := newSources(t)
+	d.fake.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return signals.ConfigureResponse{}, nil
+	})
+	ctx, _ := d.windows.window(t)
+	d.person.yes = false
+
+	_, tried := d.service.TrySource(ctx, trySaved)
+	_, tested := d.service.TestDatasource(ctx, `{`+onConnection+`,"datasource":{"name":"new","type":"prom","settings":[{"name":"url","value":"`+savedURL+`"}]}}`)
+	_, saved := d.service.SetUpSource(ctx, setUpTyped)
+
+	for err, want := range map[error]string{tried: "Test cancelled.", tested: "Test cancelled.", saved: "The change was not confirmed."} {
+		_, detail := problem(t, err)
+		assert.Equal(t, want, detail)
+	}
+}

@@ -85,7 +85,8 @@ const USER_IN_ADDRESS = /^https?:\/\/[^/?#]*@/i;
 /** Whether a value is still the start of an address that is being typed, of which nothing is said yet. */
 export const startsAnAddress = (value: string): boolean => STARTS.some((start) => start.startsWith(value.toLowerCase()));
 
-const LOCAL_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\])$/i;
+// A name with no dot is looked up on the network the computer is on.
+const LOCAL_HOST = /^([^.:[\]]+|.*\.localhost|.*\.local|.*\.lan|.*\.internal|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\])$/i;
 
 /** Whether an address is of this computer or of a private network, by the text of its host. */
 export function isLocal(address: string): boolean {
@@ -95,7 +96,7 @@ export function isLocal(address: string): boolean {
 /** The fields with `offered` right after the address. */
 export const atTheAddress = (fields: readonly ProductField[], offered: ProductField | undefined): readonly ProductField[] => (offered === undefined
   ? fields
-  : fields.flatMap((field) => (field === offered ? [] : field.type === 'url' ? [field, offered] : [field])));
+  : fields.flatMap((field) => (field.name === offered.name ? [] : field.type === 'url' ? [field, offered] : [field])));
 
 /** The switch that lets the plain HTTP `address` of this computer or a private network through: the one that the plugin `refused` it for, or that is on. */
 export function plainSwitch(address: string, fields: readonly ProductField[], refused: ReadonlyMap<string, string> | undefined, values: ReadonlyMap<string, string>): ProductField | undefined {
