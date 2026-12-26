@@ -8,7 +8,7 @@
  *
  * `generate.ts` writes both, and fails `--check` when a committed file differs from what the directories produce.
  */
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -45,6 +45,19 @@ export function exampleKey(file: string): string {
     .join('');
 }
 
+/** The part directories that a subpath entry (`src/<subpath>/index.ts`, as `cells`) re-exports: they are public there and not in the root entry. */
+async function subpathParts(srcRoot: string): Promise<ReadonlySet<string>> {
+  const found = new Set<string>();
+  for (const entry of await readdir(srcRoot, { withFileTypes: true })) {
+    const barrel = entry.isDirectory() && entry.name !== 'components' ? await readFile(path.join(srcRoot, entry.name, 'index.ts'), 'utf8').catch(() => '') : '';
+    for (const [, part] of barrel.matchAll(/^export \* from '\.\.\/components\/(\w+)';$/gm)) {
+      found.add(part!);
+    }
+  }
+
+  return found;
+}
+
 /** What the part directories hold: `index.ts` and examples files, read from `src`. */
 export async function scanLayout(srcRoot: string): Promise<Layout> {
   const publicDirectories: PublicDirectory[] = [];
@@ -59,6 +72,7 @@ export async function scanLayout(srcRoot: string): Promise<Layout> {
     publicDirectories.push({ directory, typesOnly: kind === 'types' });
   }
 
+  const elsewhere = await subpathParts(srcRoot);
   const parts = await readdir(path.join(srcRoot, 'components'), { withFileTypes: true });
   for (const part of parts) {
     if (!part.isDirectory()) {
@@ -67,7 +81,7 @@ export async function scanLayout(srcRoot: string): Promise<Layout> {
 
     const entries = await readdir(path.join(srcRoot, 'components', part.name));
     // A directory without an index.ts is internal to its neighbours (TableFit): nothing of it is public.
-    if (entries.includes('index.ts')) {
+    if (entries.includes('index.ts') && !elsewhere.has(part.name)) {
       publicDirectories.push({ directory: `components/${part.name}`, typesOnly: false });
     }
 

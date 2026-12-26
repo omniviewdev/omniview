@@ -28,8 +28,8 @@ export function hrefOf(hit: Stored): string {
 /** What the "copy" key puts on the clipboard: the thing itself, as it is written in code, or else the link. */
 export function payloadOf(hit: Stored, link: string): string {
   switch (hit.k) {
-    case 'component': return `import { ${hit.a ?? hit.p} } from '@omniviewdev/kit';`;
-    case 'export': return `import ${hit.a === 'type' ? 'type ' : ''}{ ${hit.n} } from '@omniviewdev/kit';`;
+    case 'component': return `import { ${hit.a ?? hit.p} } from '${hit.f ?? '@omniviewdev/kit'}';`;
+    case 'export': return `import ${hit.a === 'type' ? 'type ' : ''}{ ${hit.n} } from '${hit.f ?? '@omniviewdev/kit'}';`;
     case 'prop': return hit.n;
     case 'token': return `var(${hit.n})`;
     case 'icon': return `<Icon name="${hit.n}" />`;

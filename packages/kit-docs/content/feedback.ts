@@ -83,6 +83,13 @@ export const entries = {
       'It is as wide as its pips and its words: put it in a line of text or a table cell. Use Meter for a quantity against a scale, and ProgressBar for work that is under way.',
     ],
   },
+  AxisHead: {
+    summary: 'A time axis in a column header with one line over the body of the table, moved by the pointer or by keys.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Make the cursor with useAxisCursor, give it to the head of the column and its domain to the lanes of the column.',
+      'Read the time with value or subscribe: nothing renders while it moves.',
+    ],
+  },
   Timeline: {
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
@@ -189,6 +196,29 @@ export const entries = {
       'Use a nonempty tile id unique across groups. Duplicate ids or invalid partitions replace the drawing with an error. Each fraction must be between zero and one, and sums must differ from one by less than 1e-9.',
       'Own selectedId and onSelect together. Omit onSelect for a read-only list. Mark unavailable actions disabled and explain why in state. Clear the selected id on removal, overflow or loss of access. Keep groups immutable and reuse them when only selection changes.',
       'Keep small items in the list even when their label cannot fit on the plot. Name the members of Other upstream. Beyond 128 groups, tiles and member names combined, offer a coarser answer through overflow.',
+    ],
+  },
+  OutcomeStrip: {
+    summary: 'The last samples of one thing as bars: the colour a state, the height a figure, the newest at the end.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it a label, a fixed number of slots and the items oldest first; strips with the same number line up.',
+      'A zero is a line on the baseline, a figure that was not recorded is a hollow bar and a slot with no sample is a dot. Say the state and the figure in each item’s label.',
+      'With onSelect the strip takes a sample by a click, or by the arrows and Enter.',
+    ],
+  },
+  DayStrip: {
+    summary: 'One row’s calendar days: a shade for the count, the failed share, a mark and a waiting outline.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it the last day as end, the number of days, the time zone and one item for each day that has something.',
+      'A day with no item has no data, which is not zero: pass a count of 0 for a day with none. The shade is against the busiest day of the same row.',
+      'With onSelect the strip takes a day by a click, or by the arrows and Enter.',
+    ],
+  },
+  LaneCell: {
+    summary: 'Spans, waits and marks of one row on a shared domain, in a table cell; SpanCell places one span in a whole.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give every lane of a column the same domain, and put an AxisHead over them.',
+      'In a column that has a head the lane takes the column’s drawn width. The worst span or mark is on top.',
     ],
   },
   Heatmap: {

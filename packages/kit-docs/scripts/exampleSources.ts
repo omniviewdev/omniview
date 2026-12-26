@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
+import { kitSpecifiers } from './entries.ts';
 
 export type SourceFile = { name: string; code: string };
 
@@ -107,6 +108,7 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
   });
   const checker = program.getTypeChecker();
   const publicLogTypes = join(kit, 'src/log/types');
+  const published = new Set([...kitSpecifiers(kit), 'react']);
   return inputs.flatMap(({ group, path, exportName, name }) => {
     const ast = program.getSourceFile(path);
     if (!ast) throw new Error(`Missing example module: ${path}`);
@@ -159,7 +161,7 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
 
       const dependencies = new Map<string, SourceFile>();
       function importSpecifier(specifier: string, from: string): string {
-        if (specifier === '@omniviewdev/kit' || specifier === '@omniviewdev/kit/styles.css' || specifier === 'react') return specifier;
+        if (published.has(specifier)) return specifier;
         const resolved = resolve(dirname(from), specifier);
         if (specifier.startsWith('.') && resolved === publicLogTypes) return '@omniviewdev/kit';
         const local = relative(root, resolved);

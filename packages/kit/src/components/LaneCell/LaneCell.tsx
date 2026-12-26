@@ -3,7 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { countsByState, rankOf, worstLast } from '../../shared/severity';
 import { clearSlot, refreshSlot, showSlot, slotAt } from '../../shared/slotTip';
 import slotStyles from '../../shared/slotTip.module.css';
-import { lanes, type LaneReader } from '../AxisCursor/lanes';
+import { lanes, type LaneReader } from '../AxisHead/lanes';
 import { CellColumn, ColumnWidths } from '../DataTable/columnWidth';
 import type { TimelineMark, TimelineSpan } from '../Timeline';
 import { Icon } from '../Icon';
@@ -196,7 +196,7 @@ function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[];
  * each, with one element for each tone; its tip counts the spans under the pointer. It is one image named by `label` and what it holds.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
- * @icon chart-gantt
+ * @icon calendar-clock
  */
 export function LaneCell({ label, domain, spans = [], marks = [], width, onSelect, ...rest }: LaneCellProps) {
   const [column, row] = useContext(CellColumn) ?? [];
@@ -282,7 +282,7 @@ export type SpanCellProps = {
  * Where one span stands in a whole, on a track, with its figure after it: the share a step has of its run. The same drawing as a
  * `LaneCell`, for a row that has one span and no shared axis. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
- * @icon move-horizontal
+ * @icon chart-column
  */
 export function SpanCell({ label, domain, span, value, width, onSelect, ...rest }: SpanCellProps) {
   const [, row] = useContext(CellColumn) ?? [];

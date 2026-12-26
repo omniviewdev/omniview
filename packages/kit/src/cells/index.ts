@@ -2,10 +2,8 @@
 // them and never before. They draw with the same parts as the root entry, which a build shares between the two. A plugin imports from
 // here by this name (`host/kit-cells@0`).
 import '../styles/layers.css';
-export { AxisHead, type AxisHeadProps } from '../components/AxisCursor/AxisHead';
-export { useAxisCursor, type AxisCursor } from '../components/AxisCursor/useAxisCursor';
-export { DayStrip, type DayItem, type DayStripProps } from '../components/DayStrip/DayStrip';
-export { LaneCell, SpanCell, type LaneCellProps, type LaneSpan, type SpanCellProps } from '../components/LaneCell/LaneCell';
-export { OutcomeStrip, type OutcomeStripProps } from '../components/OutcomeStrip/OutcomeStrip';
-export type { OutcomeItem } from '../components/OutcomeStrip/paths';
+export * from '../components/AxisHead';
+export * from '../components/DayStrip';
+export * from '../components/LaneCell';
+export * from '../components/OutcomeStrip';
 export { count, groupBy, max, min, sum, worst, type Aggregate, type Aggregated, type Group } from '../shared/groupBy';

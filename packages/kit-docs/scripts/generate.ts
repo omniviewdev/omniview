@@ -14,6 +14,7 @@ import { nav } from '../content/nav.ts';
 import { synonyms } from '../content/search.ts';
 import { appExample } from '../content/setup.ts';
 import { spacingNotes, tokenGroupNotes } from '../content/tokens.ts';
+import { kitEntries, partEntries, ROOT, type KitEntry } from './entries.ts';
 import { exampleSources, kitInputs, type ExampleSource, type SourceFile } from './exampleSources.ts';
 import { buildIcons, buildScales, buildThemes, buildTokens, readGlyphs, tokenUsers, tokenValuesOf, type TokensFile } from './foundations.ts';
 import { resolveNav, type NavFile, type NavFilePart, type ResolvedNav, type ResolvedPart } from './nav.ts';
@@ -50,11 +51,13 @@ function assertCleanKit(...except: readonly string[]) {
 }
 
 function publicParts() {
-  return read('src/index.ts').statements.flatMap((statement) => {
-    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
-    const path = statement.moduleSpecifier.text;
-    return path.startsWith('./components/') ? [basename(path)] : [];
-  });
+  return [...partEntries(kit).keys()];
+}
+
+/** The subpaths that hold parts: each has its own report, and what else it exports belongs to the reference too. */
+function partSubpaths(): KitEntry[] {
+  const held = new Set([...partEntries(kit).values()].map(({ specifier }) => specifier));
+  return kitEntries(kit).filter(({ specifier }) => specifier !== ROOT && held.has(specifier));
 }
 
 function barrelExports(path: string) {
@@ -86,6 +89,9 @@ function readNav(parts: readonly string[]) {
 }
 
 /** `3 tag, 1 rule`: how many of the values are each, most common first. */
+/** What a record says of where it is imported from: nothing for the root, which is what a record without it means. */
+const subpathOf = ({ specifier }: KitEntry) => (specifier === ROOT ? {} : { from: specifier });
+
 function tally(values: readonly string[]) {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -145,7 +151,7 @@ function apiKind(name: string, declarations: readonly string[]): ExportKind {
 }
 
 /** Every public export, with the part whose page shows it. */
-function searchExports(api: ReadonlyMap<string, string[]>, owners: ReadonlyMap<string, { part?: string; owner: string }>): SearchExport[] {
+function searchExports(api: ReadonlyMap<string, string[]>, owners: ReadonlyMap<string, { part?: string; owner: string; from?: string }>): SearchExport[] {
   return [...api].map(([name, declarations]) => {
     const owner = owners.get(name);
     if (!owner) throw new Error(`Public export ${name} is in no part's barrel, nor in a foundation directory of the kit`);
@@ -302,6 +308,11 @@ function generate(mode: 'site' | 'check' | 'package') {
   assertCleanKit(...(mode === 'package' ? ['package.json'] : []));
   const report = readKit('api/kit.api.md');
   const api = apiDeclarations(report);
+  const homes = partEntries(kit);
+  const subpaths = partSubpaths().map((entry) => ({ ...entry, file: `api-${entry.specifier.slice(ROOT.length + 1)}.md`, text: readKit(entry.report) }));
+  for (const { text } of subpaths) {
+    for (const [name, declarations] of apiDeclarations(text)) api.set(name, declarations);
+  }
   const files = new Map<string, string>();
   const snippets = new Map<string, SourceFile[]>([['styling', [{ name: 'App.tsx', code: appExample }]]]);
   const parts = publicParts();
@@ -411,7 +422,9 @@ function generate(mode: 'site' | 'check' | 'package') {
         `- \`${name}\` — ${kind}, \`${selector}\` → \`${property}\` ([source](${source(path)}))`).join('\n')}`);
     }
     lines.push(`## Copyable example: ${primary.name}\n\nUse the [styling setup](../styling.md).${primary.files.length > 1 ? ' Save these files in the same directory.' : ''}\n\n${primary.files.map(({ name, code }) => `\`${name}\`\n\n${codeFence(code, name.split('.').at(-1))}`).join('\n\n')}\n\n[Download example bundle](../${examplePath(primary)})`);
-    lines.push(`## Public API\n\nImport ${names(exports)} from \`@omniviewdev/kit\`. This declaration excerpt is for reference; see the [full API report](../api.md) for referenced types.\n\n${codeFence(declarations.join('\n\n'))}\n\n[Public exports source](${source(barrel)})`);
+    const home = homes.get(part)!.specifier;
+    const full = subpaths.find(({ specifier }) => specifier === home)?.file ?? 'api.md';
+    lines.push(`## Public API\n\nImport ${names(exports)} from \`${home}\`. This declaration excerpt is for reference; see the [full API report](../${full}) for referenced types.\n\n${codeFence(declarations.join('\n\n'))}\n\n[Public exports source](${source(barrel)})`);
     lines.push(`## Examples\n\n${list.map((example) => `- ${location(example)}${example.group !== part ? ' (parity)' : ''}${example.caption ? ` — ${example.caption}` : ''}`).join('\n')}`);
     files.set(page(part), `${lines.join('\n\n')}\n`);
   }
@@ -420,12 +433,13 @@ function generate(mode: 'site' | 'check' | 'package') {
     const listed = members.filter(({ hidden }) => hidden !== 'all');
     return listed.length ? [{ label, parts: listed }] : [];
   });
-  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names, groups and values by theme and density.\n- [Public API report](${prefix}api.md): exact exported declarations.\n- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n${components.map(({ label, parts: members }) => `## ${label}\n\n${members.map(({ part }) => `- [${part}](${prefix}${page(part)})`).join('\n')}`).join('\n\n')}\n`;
+  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names, groups and values by theme and density.\n- [Public API report](${prefix}api.md): exact exported declarations.\n${subpaths.map(({ specifier, file }) => `- [API report of ${specifier}](${prefix}${file}): what is imported from \`${specifier}\`.\n`).join('')}- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n${components.map(({ label, parts: members }) => `## ${label}\n\n${members.map(({ part }) => `- [${part}](${prefix}${page(part)})`).join('\n')}`).join('\n\n')}\n`;
   const tokenFiles = tokenArtifacts(tokensFile);
   files.set('styling.md', stylingGuide());
   files.set('tokens.md', tokenFiles.markdown);
   files.set('tokens.json', tokenFiles.json);
   files.set('api.md', report);
+  for (const { file, text } of subpaths) files.set(file, text);
   files.set('catalog.json', catalogue());
   // The package ships the pages an agent reads and nothing of the site: its index, its data and the type check of its examples stay with the site.
   if (mode === 'package') {
@@ -435,18 +449,24 @@ function generate(mode: 'site' | 'check' | 'package') {
 
   typecheck(snippets);
   const listed = parts.filter((part) => placement.get(part)!.hidden !== 'all');
-  const apiExports = searchExports(api, new Map<string, { part?: string; owner: string }>([
-    ...parts.flatMap((part) => barrelExports(`src/components/${part}/index.ts`).map((name) => [name, { part, owner: placement.get(part)!.label }] as const)),
+  const apiExports = searchExports(api, new Map<string, { part?: string; owner: string; from?: string }>([
+    ...parts.flatMap((part) => barrelExports(`src/components/${part}/index.ts`).map((name) => [name, { part, owner: placement.get(part)!.label, ...subpathOf(homes.get(part)!) }] as const)),
     ...Object.keys(FOUNDATION_DIRECTORIES).flatMap((directory) => {
       const owner = directory === 'theme' ? 'Theming' : `${directory.charAt(0).toUpperCase()}${directory.slice(1)}`;
       return barrelExports(`src/${directory}/index.ts`).map((name) => [name, { owner }] as const);
     }),
+    // What a subpath exports that no part holds (`groupBy`): the row says where to import it from.
+    ...subpaths.flatMap(({ specifier, source: entry }) => read(entry).statements.flatMap((statement) =>
+      ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)
+        ? statement.exportClause.elements.map(({ name }) => [name.text, { owner: specifier, from: specifier }] as const)
+        : [])),
   ]));
   const propsFile = buildProps(revision, listed.map((part) => ({ part, propGroups: propGroups[part] })));
   const apiFile = buildApi(revision, apiExports, api);
   const shards = searchShards({
     parts: listed.map((part) => ({
       part,
+      ...subpathOf(homes.get(part)!),
       label: placement.get(part)!.label,
       category: categoryLabels.get(placement.get(part)!.category)!,
       summary: guidance[part].summary,
@@ -513,6 +533,7 @@ function generate(mode: 'site' | 'check' | 'package') {
     if (hidden === 'all') continue;
     const file = buildPartFile({
       part,
+      from: homes.get(part)!.specifier,
       preferred: curated[part],
       examples: examplesByPart.get(part)!,
       layout,

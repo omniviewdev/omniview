@@ -12,6 +12,8 @@ import { mainExport } from './nav.ts';
 export type SearchPart = {
   /** The public name: the key of the page and of `?component=`. */
   part: string;
+  /** The subpath the part is imported from; absent for the root. */
+  from?: string | undefined;
   /** What navigation, titles and search call it (`Sortable` is `useSortable`). */
   label: string;
   category: string;
@@ -33,6 +35,8 @@ export type SearchExport = {
   part?: string | undefined;
   /** What the row says it belongs to: the part's label, `Theming`. */
   owner: string;
+  /** The subpath it is imported from; absent for the root. */
+  from?: string | undefined;
 };
 
 export type SearchToken = {
@@ -100,7 +104,7 @@ export function searchDocs(input: SearchInput): Record<ShardName, SearchDoc[]> {
     const alias = [...new Set([entry.part, ...entry.exports])].filter((name) => name !== entry.label).join(' ');
     const main = mainExport(entry.part, entry.exports);
     core.push({
-      k: 'component', n: entry.label, p: entry.part, ...(main === entry.part ? {} : { a: main }),
+      k: 'component', n: entry.label, p: entry.part, ...(main === entry.part ? {} : { a: main }), ...(entry.from ? { f: entry.from } : {}),
       alias, keywords: keywords(entry.part), text: `${entry.category} ${plain(entry.summary)}`,
     });
   }
@@ -142,7 +146,7 @@ export function searchDocs(input: SearchInput): Record<ShardName, SearchDoc[]> {
     }
   }
   for (const entry of input.exports) {
-    api.push({ k: 'export', n: entry.name, ...(entry.part ? { p: entry.part } : {}), s: entry.owner, a: entry.kind, text: `${entry.kind} ${entry.owner}` });
+    api.push({ k: 'export', n: entry.name, ...(entry.part ? { p: entry.part } : {}), s: entry.owner, a: entry.kind, ...(entry.from ? { f: entry.from } : {}), text: `${entry.kind} ${entry.owner}` });
   }
   for (const entry of input.parts) {
     for (const tip of entry.usage) api.push({ k: 'usage', n: clip(plain(tip), 64), p: entry.part, text: plain(tip) });

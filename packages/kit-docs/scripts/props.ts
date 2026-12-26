@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 import ts from 'typescript';
+import { kitEntries } from './entries.ts';
 
 type Prop = {
   name: string;
@@ -148,20 +149,23 @@ export function readProps(kit: string, parts: readonly string[]): PartSource {
   if (!config) throw new Error('Cannot read Kit TypeScript config');
   if (config.errors.length) fail(config.errors);
 
-  const entry = join(kit, 'src/index.ts');
-  const program = ts.createProgram([entry], config.options);
+  const entries = kitEntries(kit).map(({ source }) => join(kit, source));
+  const program = ts.createProgram(entries, config.options);
   const checker = program.getTypeChecker();
-  const root = program.getSourceFile(entry);
-  const rootSymbol = root && checker.getSymbolAtLocation(root);
-  if (!root || !rootSymbol) throw new Error('Cannot load the Kit public entry point');
+  const roots = entries.map((entry) => {
+    const root = program.getSourceFile(entry);
+    const symbol = root && checker.getSymbolAtLocation(root);
+    if (!root || !symbol) throw new Error(`Cannot load the Kit public entry ${entry}`);
+    return { root, symbol };
+  });
   const react = reactTypes(program, checker);
-  const publicNames = new Map(checker.getExportsOfModule(rootSymbol)
+  const publicNames = new Map(roots.flatMap(({ symbol }) => checker.getExportsOfModule(symbol))
     .map((symbol) => [symbol.name, resolveAlias(checker, symbol)]));
   const requested = new Set(parts);
   const result: Record<string, PropGroup[]> = Object.fromEntries(parts.map((part) => [part, []]));
   const tags: Record<string, PartTags> = {};
 
-  for (const statement of root.statements) {
+  for (const statement of roots.flatMap(({ root }) => [...root.statements])) {
     if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.moduleSpecifier
       || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const part = basename(statement.moduleSpecifier.text);

@@ -4,7 +4,7 @@
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
-import * as axisHeadModule from '../components/AxisCursor/AxisHead.examples';
+import * as axisHeadModule from '../components/AxisHead/AxisHead.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
 import * as barChartModule from '../components/BarChart/BarChart.examples';
 import * as barListModule from '../components/BarList/BarList.examples';

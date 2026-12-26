@@ -72,7 +72,7 @@ const days_ = (count: number) => `${String(count)} ${count === 1 ? 'day' : 'days
  * no outline; ninety of them in each of thousands of rows is also ninety elements a row. This is at most ten paths a row.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
- * @icon calendar-days
+ * @icon calendar-clock
  */
 export function DayStrip({ label, end, days, timeZone, items, onSelect, ...rest }: DayStripProps) {
   const zone = resolveZone('local', timeZone);
