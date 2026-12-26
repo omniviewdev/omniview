@@ -1,6 +1,7 @@
 package derived
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -8,6 +9,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
@@ -234,4 +238,23 @@ func TestPreviewRefusesADraftWithoutAUserID(t *testing.T) {
 	if len(got.Issues) != 1 || got.Issues[0].ID != "fixture/pods" {
 		t.Fatalf("issues %+v", got.Issues)
 	}
+}
+
+type askedArtwork struct{ asked []string }
+
+func (a *askedArtwork) Resolve(_ context.Context, url string) (visualassets.Asset, bool) {
+	a.asked = append(a.asked, url)
+	return visualassets.Asset{}, false
+}
+
+func (*askedArtwork) Subscribe(func(string, visualassets.Asset)) func() { return func() {} }
+
+// The artwork forgives its failures when it is on again, so it has to know that it was off.
+func TestArtworkLearnsThatItIsOffWithNothingShown(t *testing.T) {
+	artwork := &askedArtwork{asked: nil}
+	engine := NewEngine(Options{Artwork: artwork})
+	engine.ApplySettings("", true)
+	require.Empty(t, artwork.asked)
+	engine.ApplySettings("", false)
+	require.Equal(t, []string{""}, artwork.asked)
 }

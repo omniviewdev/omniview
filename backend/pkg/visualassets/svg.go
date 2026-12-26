@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -17,12 +18,18 @@ const (
 	maxSVGDepth    = 32
 	// A <use> may reference a group of further uses; with at most 8 the expansion product stays small.
 	maxSVGUses = 8
+	// The rasterizer copies every stop of a gradient for each shape that it fills, and reads the rules of a class again for each element that has it.
+	maxSVGStops  = 256
+	maxSVGStyles = 16 << 10
 
 	// The root element, the style element and attribute, and the reference attribute.
 	svgName   = "svg"
 	styleName = "style"
 	hrefName  = "href"
 )
+
+// svgDoctype is the declaration of an SVG document of the W3C, with no subset of its own.
+var svgDoctype = regexp.MustCompile(`^DOCTYPE\s+svg(\s+PUBLIC\s+"-//W3C//DTD SVG [A-Za-z0-9. ]+//EN"\s+"https?://www\.w3\.org/[A-Za-z0-9./-]+")?\s*$`)
 
 // Elements the rasterizer draws. Everything else in the SVG namespace that is
 // not refused below is dropped together with its subtree.
@@ -70,10 +77,13 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 	decoder.CharsetReader = func(label string, _ io.Reader) (io.Reader, error) {
 		return nil, fmt.Errorf("%w: charset %q", ErrUnsafe, label)
 	}
-	var out bytes.Buffer
+	// The rasterizer knows a gradient only once it has read it, and many programs write them last: they are written first.
+	var root, body, gradients bytes.Buffer
+	out := &root
+	gradient := 0      // the depth of the outermost gradient that is open
 	var stack []string // element names, "" when dropped
 	dropped := 0       // depth inside a dropped subtree
-	elements, uses := 0, 0
+	elements, uses, stops, styles := 0, 0, 0, 0
 	sawRoot := false
 	for {
 		token, err := decoder.Token()
@@ -85,7 +95,11 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 		}
 		switch t := token.(type) {
 		case xml.Directive:
-			// DOCTYPE and ENTITY declarations: entity expansion and external DTDs.
+			// Entity expansion and external DTDs. The plain declaration that drawing programs write says nothing, and
+			// nothing is fetched for it: it is dropped.
+			if !sawRoot && svgDoctype.Match(t) {
+				continue
+			}
 			return nil, fmt.Errorf("%w: document type declaration", ErrUnsafe)
 		case xml.ProcInst:
 			if t.Target != "xml" {
@@ -125,7 +139,17 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 					return nil, fmt.Errorf("%w: too many <use> elements", ErrTooLarge)
 				}
 			}
+			if name == "stop" {
+				stops++
+				if stops > maxSVGStops {
+					return nil, fmt.Errorf("%w: too many gradient stops", ErrTooLarge)
+				}
+			}
 			stack = append(stack, name)
+			if gradient == 0 && strings.HasSuffix(name, "Gradient") {
+				gradient = len(stack)
+				out = &gradients
+			}
 			out.WriteByte('<')
 			out.WriteString(name)
 			if name == svgName && len(stack) == 1 {
@@ -139,12 +163,15 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 				out.WriteByte(' ')
 				out.WriteString(attr.Name.Local)
 				out.WriteString(`="`)
-				if err = xml.EscapeText(&out, []byte(value)); err != nil {
+				if err = xml.EscapeText(out, []byte(value)); err != nil {
 					return nil, err
 				}
 				out.WriteByte('"')
 			}
 			out.WriteByte('>')
+			if len(stack) == 1 {
+				out = &body
+			}
 		case xml.EndElement:
 			name := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
@@ -153,16 +180,23 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 				continue
 			}
 			out.WriteString("</" + name + ">")
+			if gradient > len(stack) {
+				gradient = 0
+				out = &body
+			}
 		case xml.CharData:
 			if dropped > 0 || len(stack) == 0 {
 				continue
 			}
 			if stack[len(stack)-1] == styleName {
+				if styles += len(t); styles > maxSVGStyles {
+					return nil, fmt.Errorf("%w: style sheet is too long", ErrTooLarge)
+				}
 				if err = refusedStyleSheet(string(t)); err != nil {
 					return nil, err
 				}
 			}
-			if err = xml.EscapeText(&out, t); err != nil {
+			if err = xml.EscapeText(out, t); err != nil {
 				return nil, err
 			}
 		}
@@ -170,7 +204,13 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 	if !sawRoot {
 		return nil, fmt.Errorf("%w: not an SVG document", ErrInvalidImage)
 	}
-	return out.Bytes(), nil
+	if gradients.Len() != 0 {
+		root.WriteString("<defs>")
+		_, _ = gradients.WriteTo(&root)
+		root.WriteString("</defs>")
+	}
+	_, _ = body.WriteTo(&root)
+	return root.Bytes(), nil
 }
 
 func refusedAttribute(attr xml.Attr) error {
