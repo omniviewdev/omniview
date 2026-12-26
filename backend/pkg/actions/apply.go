@@ -483,12 +483,16 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
 	var presentation *resourcev2.ActivityPresentation
-	if pageOf(plan.Context, caller.Target()) != "" {
+	if page := pageOf(plan.Context, caller.Target()) != ""; page || plan.unasked {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))
-		presentation.Message = applyPageRecord
-		if plan.unasked {
+		switch {
+		case !page:
+			presentation.Message = applySheetRecord
+		case plan.unasked:
 			presentation.Message = applyUnaskedRecord
+		default:
+			presentation.Message = applyPageRecord
 		}
 	}
 	return h.recorder.Begin(recordCtx, caller.Target().Provider, applyRunRequest(request), presentation, "")
@@ -501,6 +505,8 @@ const (
 	applyPageRecord = "Started by a page of the plugin."
 	// applyUnaskedRecord is what it says where nobody was asked in a window.
 	applyUnaskedRecord = "Started from the page."
+	// applySheetRecord is what it says of the window's own save that nobody was asked about: the edit sheet's, the one caller of an apply in the window.
+	applySheetRecord = "Started from the edit sheet."
 )
 
 // pageOf is the plugin whose page started this run, or empty for the window's own.
@@ -717,6 +723,8 @@ type ApplyScope interface {
 	Hidden() bool
 	// Declares says that the type's schema declares a member of this name here, set or not.
 	Declares(name string) bool
+	// Secret says that the name of this member, or of one on the way to it, is a secret's: a key of a value beneath it may be the secret itself.
+	Secret() bool
 }
 
 // diffApply compares the stored body with the edited copy. Objects are compared member by member and lists element by element, in order, with what a list

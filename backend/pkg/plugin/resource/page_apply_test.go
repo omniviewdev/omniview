@@ -231,6 +231,10 @@ func TestAWindowsOwnSaveAsksNobodyOnlyTheAskingWay(t *testing.T) {
 				}
 				require.Empty(t, f.asked)
 				require.Len(t, f.mutations, 5)
+				// The history says where a save that nobody was asked about came from.
+				for _, record := range f.activity.Snapshot().Records {
+					require.Equal(t, "Started from the edit sheet.", record.Presentation.Message)
+				}
 			}
 			saveAsking(window, t, f, service)
 			require.Len(t, f.asked, 1)

@@ -60,17 +60,37 @@ func refusedFields(patch []resourcev2.FieldChange, fields map[string]string, sco
 	var held []refusedField
 	for _, change := range patch {
 		pointer := change.Path.Pointer()
+		named := namedPrefix(scope, change.Path)
+		cut := len(named) < len(change.Path)
 		if said, ok := fields[pointer]; ok {
-			held = append(held, refusedField{path: change.Path, rows: nil, said: said, inside: false})
+			held = append(held, refusedField{path: named, rows: nil, said: said, inside: cut})
 		}
 		for _, key := range keys {
 			if rest, under := strings.CutPrefix(key, pointer+"/"); under {
-				path, rows, whole := innerPath(scope, change, strings.Split(rest, "/"))
+				path, rows, whole := named, []int(nil), false
+				if !cut {
+					path, rows, whole = innerPath(scope, change, strings.Split(rest, "/"))
+				}
 				held = append(held, refusedField{path: path, rows: rows, said: fields[key], inside: !whole})
 			}
 		}
 	}
 	return held
+}
+
+// namedPrefix is a path of the host's edit up to the first key of a value beneath a member that has a secret's name: an edit goes into maps key by key,
+// and such a key may be the secret itself, so no sentence names it.
+func namedPrefix(scope ApplyScope, path resourcev2.FieldPath) resourcev2.FieldPath {
+	for i, segment := range path {
+		if scope == nil {
+			break
+		}
+		if scope.Secret() && !scope.Declares(segment) {
+			return path[:i]
+		}
+		scope = scope.Member(segment)
+	}
+	return path
 }
 
 // memberIdentifier is what the name of a member of a type looks like.
@@ -219,7 +239,7 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 	var held []resourcev2.FieldPath
 	for _, change := range patch {
 		if _, ok := fields[change.Path.Pointer()]; ok {
-			held = append(held, change.Path)
+			held = append(held, namedPrefix(scope, change.Path))
 		}
 	}
 	names, unnamed := fieldList(held, scope, applyFieldBytes, nil)

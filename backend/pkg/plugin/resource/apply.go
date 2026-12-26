@@ -280,10 +280,12 @@ func coveredPlaces(ctx context.Context, schema *resourcecatalog.Schema) func(res
 type applyScope struct {
 	privacy *resourcecatalog.PointerPrivacy // nil: the type declares no schema
 	at      resourcecatalog.PrivacyScope
+	depth   int
+	secret  bool // a member on the way here has a secret's name, which hides no value: it keeps the keys beneath it from being named
 }
 
 func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applyScope {
-	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}}
+	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, secret: false}
 	if schema != nil {
 		scope.privacy = resourcecatalog.NewPointerPrivacy(ctx, schema, resourcecatalog.DefaultPolicy())
 		scope.at = scope.privacy.Root()
@@ -292,11 +294,15 @@ func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applySco
 }
 
 func (s applyScope) Member(token string) actions.ApplyScope {
+	s.secret = s.secret || secretMemberName(token, s.depth)
+	s.depth++
 	if s.privacy != nil {
 		s.at = s.privacy.Child(s.at, token)
 	}
 	return s
 }
+
+func (s applyScope) Secret() bool { return s.secret }
 
 func (s applyScope) Hidden() bool {
 	return s.privacy != nil && s.at.Sensitive()

@@ -57,6 +57,8 @@ func (s markedScope) Hidden() bool {
 
 func (s markedScope) Declares(name string) bool { return s.inner != nil && s.inner.Declares(name) }
 
+func (s markedScope) Secret() bool { return s.inner != nil && s.inner.Secret() }
+
 // scope is what may be shown of a diff of two objects, and whether no value of it may: where the rule cannot say, none is.
 func (plan ApplyPlan) scope(before, after resourcev2.Value) (ApplyScope, bool) {
 	if plan.Covered == nil {

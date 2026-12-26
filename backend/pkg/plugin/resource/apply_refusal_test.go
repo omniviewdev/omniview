@@ -123,6 +123,28 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 	}
 }
 
+// A key of a map beneath a member with a secret's name may be the secret itself: a refusal and a conflict of the edit of it name the member and no key.
+func TestApplyNamesNoKeyBeneathAMemberWithASecretsName(t *testing.T) {
+	const keyed = "live-9f3b7c21d4"
+	for name, tc := range map[string]struct {
+		code, detail string
+	}{
+		"refused":  {"INVALID_REQUEST", plainRefusal + " Refused fields: tokens (a field inside it: not valid)."},
+		"conflict": {"CONFLICT", "These fields no longer hold what was read: tokens."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, applyModes{patch: true})
+			provider.patchErr = &resourcev2.ResourceOperationError{Code: tc.code, Message: keyed, Fields: map[string]string{"/tokens/" + keyed: "not valid"}}
+			f.stored.Body.Map["tokens"] = obj(map[string]resourcev2.Value{keyed: str("a")})
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", map[string]resourcev2.Value{"tokens": obj(map[string]resourcev2.Value{keyed: str("b")})}))
+			problem := requireAppError(t, err)
+			require.Contains(t, problem.Detail, tc.detail)
+			require.NotContains(t, problem.Detail, keyed)
+		})
+	}
+}
+
 // A refused dry run says why as a refused write does, and a secret field is named with no value of it.
 func TestApplyDryRunRefusalNamesTheFieldAndNoValue(t *testing.T) {
 	f := newApplyFixture(t)
