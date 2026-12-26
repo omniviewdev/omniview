@@ -884,7 +884,10 @@ func BenchmarkCatalogCallResolve(b *testing.B) {
 	for _, tool := range group {
 		published[tool.MCPName] = tool
 	}
-	view := &catalogAccess{cfg: DefaultConfig("token"), groups: map[subjectKey]*ToolInfo{}, opGroups: map[string]string{"enumerate": resourceReadGroup}}
+	view := &catalogAccess{
+		cfg: DefaultConfig("token"), groups: map[subjectKey]*ToolInfo{}, opGroups: map[string]string{"enumerate": resourceReadGroup},
+		runs: map[toolOn]bool{}, named: map[connectionOf]connectionName{},
+	}
 	for _, tool := range group {
 		view.groups[subjectKey{plugin: "alpha", name: tool.Group, owner: ""}] = &tool
 	}
