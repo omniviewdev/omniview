@@ -49,6 +49,11 @@ type watchedConnections struct {
 	actions *hubFake
 }
 
+// Catalog says that the world declares no resource types. A relay that listens asks for them.
+func (w *watchedConnections) Catalog(ctx context.Context, plugin string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return w.declared().Catalog(ctx, plugin, request)
+}
+
 // The actions of the plugins are the hub fake's. A world with none declares none.
 func (w *watchedConnections) declared() *hubFake {
 	if w.actions == nil {

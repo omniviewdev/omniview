@@ -135,6 +135,11 @@ func (f *hubFake) callCount() int {
 	return len(f.calls)
 }
 
+// Catalog says that the fake declares no resource types. A relay that listens asks for them.
+func (f *fakeConnections) Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{}, resourcev2.NewError(codeUnsupported, "the fake declares no resource types")
+}
+
 type fakeConnections struct {
 	resource.Service
 	// shown is what a person called a connection, by plugin and connection ID. The lists say it, as the host's do; GetConnection, which a
