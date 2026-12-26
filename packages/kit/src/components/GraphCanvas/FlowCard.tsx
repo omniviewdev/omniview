@@ -54,7 +54,7 @@ function blockTone(activity: Activity | undefined, role: StatusRole | undefined)
   return worstStatusRole(verdicts) as Activity | undefined;
 }
 
-/** A missing observation is not a verdict. The 24 visible squares are only a sample, never the basis of the totals. */
+/** A missing observation is not a verdict. The visible squares are only a sample, never the basis of the totals. */
 function totals(members: readonly CanvasNode[]) {
   let worst: Activity | undefined;
   let failed = 0;
@@ -192,23 +192,18 @@ function Findings({ findings }: { readonly findings: NonNullable<CanvasNode['fin
   );
 }
 
-/** The members that get a square, in their order. When not all fit, the ones with a problem come first: a card that counts failures shows them. */
+/** The members that get a square, in their order. When not all fit, the worst come first: a card that says a state shows the members that have it. */
 function sampleOf(members: readonly CanvasNode[], limit: number): readonly CanvasNode[] {
   if (members.length <= limit) {
     return members;
   }
 
-  const problems: CanvasNode[] = [];
-  const others: CanvasNode[] = [];
-  for (const member of members) {
+  const rank = (member: CanvasNode): number => {
     const tone = blockTone(member.activity, member.status === undefined ? undefined : nodeStatus(member)?.role);
-    const kept = tone === 'error' || tone === 'attention' ? problems : others;
-    if (kept.length < limit) {
-      kept.push(member);
-    }
-  }
+    return tone === undefined ? PRIORITY.healthy : PRIORITY[tone];
+  };
 
-  return [...problems, ...others].slice(0, limit);
+  return members.map((member) => ({ member, rank: rank(member) })).sort((a, b) => b.rank - a.rank).slice(0, limit).map(({ member }) => member);
 }
 
 function MemberGrid({ members, worded }: { readonly members: readonly CanvasNode[]; readonly worded: boolean }) {
