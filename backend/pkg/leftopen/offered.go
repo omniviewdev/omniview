@@ -74,14 +74,12 @@ func fieldAt(at resourcev2.Value, path []string) (resourcev2.Value, bool) {
 	return at, true
 }
 
-var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
-
 // limited says whether a coverage path leaves the field not acquired.
 func limited(paths, field []string, found bool) bool {
 	var pointer strings.Builder
 	for _, key := range field {
 		pointer.WriteByte('/')
-		_, _ = pointerEscape.WriteString(&pointer, key)
+		pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1"))
 	}
 	at := pointer.String()
 	for _, path := range paths {
@@ -93,7 +91,7 @@ func limited(paths, field []string, found bool) bool {
 }
 
 func equal(value resourcev2.Value, expected *sdkaction.Scalar) bool {
-	if expected == nil || string(value.Kind) != string(expected.Kind) {
+	if expected == nil || value.Kind != expected.Kind {
 		return false
 	}
 	switch value.Kind {

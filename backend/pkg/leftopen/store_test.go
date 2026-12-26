@@ -222,7 +222,7 @@ func TestANewerReadClosesWithoutHavingShownTheObjectOpen(t *testing.T) {
 func TestWhatASessionShowsBeforeTheRunEndsCounts(t *testing.T) {
 	h := newHost(t)
 	observer, _ := h.bind("suspend", "nightly")
-	observer.(interface{ Dispatched() }).Dispatched()
+	dispatch(t, observer)
 	seen := h.record(true, false, "live")
 	seen.ID = h.store.Watches("k8s", "prod")[0].ID
 	h.store.Saw("k8s", "prod", []leftopen.Sighting{seen})
@@ -314,7 +314,7 @@ func TestEntriesSurviveAStartAndARunThatWasNotSeenToEndIsNotKnown(t *testing.T) 
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	observer, _ := h.bind("cordon", "node")
-	observer.(interface{ Dispatched() }).Dispatched()
+	dispatch(t, observer)
 	h.store.Close()
 	h.open(t)
 	assert.Equal(t, []string{"cordon not_known", "suspend not_read"}, h.states())
@@ -378,11 +378,18 @@ func (h *host) flagged(flag resourcev2.Value, newer bool, source, revision strin
 	return seen
 }
 
-var (
-	on      = resourcev2.Value{Kind: "bool", Bool: true}
-	off     = resourcev2.Value{Kind: "bool", Bool: false}
-	between = resourcev2.Value{Kind: "string", String: "stopping"}
-)
+func on() resourcev2.Value  { return resourcev2.Value{Kind: "bool", Bool: true} }
+func off() resourcev2.Value { return resourcev2.Value{Kind: "bool", Bool: false} }
+
+// between is neither on nor off: neither action is offered.
+func between() resourcev2.Value { return resourcev2.Value{Kind: "string", String: "stopping"} }
+
+func dispatch(t *testing.T, observer actions.RunObserver) {
+	t.Helper()
+	told, ok := observer.(interface{ Dispatched() })
+	require.True(t, ok)
+	told.Dispatched()
+}
 
 // shows gives the store what a session holds, of every watched object.
 func (h *host) shows(sightings ...leftopen.Sighting) {
@@ -399,11 +406,11 @@ func TestARunThatFailedAfterShowingTheStateIsKept(t *testing.T) {
 	for _, outcome := range []sdkaction.Outcome{sdkaction.OutcomeFailed, sdkaction.OutcomeCancelled} {
 		h := newHost(t)
 		observer, _ := h.bind("suspend", "nightly")
-		observer.(interface{ Dispatched() }).Dispatched()
-		h.shows(h.flagged(on, false, "live", ""))
+		dispatch(t, observer)
+		h.shows(h.flagged(on(), false, "live", ""))
 		observer.Finish(outcome)
 		assert.Equal(t, []string{"suspend not_read"}, h.states(), outcome)
-		h.shows(h.flagged(off, false, "live", ""))
+		h.shows(h.flagged(off(), false, "live", ""))
 		assert.Empty(t, h.states(), outcome)
 	}
 }
@@ -411,7 +418,7 @@ func TestARunThatFailedAfterShowingTheStateIsKept(t *testing.T) {
 func TestAFailedRunThatChangedNothingIsJudgedByTheNextRead(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeFailed)
-	h.sightings = []leftopen.Sighting{h.flagged(off, true, "new", "")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "")}
 	assert.Empty(t, h.states())
 }
 
@@ -419,21 +426,21 @@ func TestAFailedRunThatChangedNothingIsJudgedByTheNextRead(t *testing.T) {
 func TestAStateOnItsWayClosesNothing(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
-	h.sightings = []leftopen.Sighting{h.flagged(between, true, "new", "")}
+	h.sightings = []leftopen.Sighting{h.flagged(between(), true, "new", "")}
 	assert.Equal(t, []string{"suspend not_read"}, h.states())
-	h.sightings = []leftopen.Sighting{h.flagged(on, true, "new", "")}
+	h.sightings = []leftopen.Sighting{h.flagged(on(), true, "new", "")}
 	assert.Equal(t, []string{"suspend open"}, h.states())
-	h.sightings = []leftopen.Sighting{h.flagged(between, true, "new", "")}
+	h.sightings = []leftopen.Sighting{h.flagged(between(), true, "new", "")}
 	assert.Empty(t, h.states(), "once the state was shown, leaving it closes")
 }
 
 func TestAReadBegunAfterTheRunWithTheRevisionFromBeforeItIsNotNewer(t *testing.T) {
 	h := newHost(t)
-	h.sightings = []leftopen.Sighting{h.flagged(off, false, "old", "1")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "1")}
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
-	h.sightings = []leftopen.Sighting{h.flagged(off, true, "cache", "1")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "1")}
 	assert.Equal(t, []string{"suspend not_read"}, h.states())
-	h.sightings = []leftopen.Sighting{h.flagged(off, true, "cache", "3")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "3")}
 	assert.Empty(t, h.states())
 }
 
@@ -441,11 +448,11 @@ func TestAReadBegunAfterTheRunWithTheRevisionFromBeforeItIsNotNewer(t *testing.T
 func TestALateResumedDoesNotCloseTheNextSuspend(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
-	h.sightings = []leftopen.Sighting{h.flagged(on, false, "live", "2")}
+	h.sightings = []leftopen.Sighting{h.flagged(on(), false, "live", "2")}
 	h.run("resume", "nightly", sdkaction.OutcomeSucceeded)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	h.sightings = nil
-	h.shows(h.flagged(off, false, "live", "3"))
+	h.shows(h.flagged(off(), false, "live", "3"))
 	assert.Equal(t, []string{"suspend not_read"}, h.states())
 }
 
@@ -507,11 +514,11 @@ func TestEveryCordonOfAnAgentAppears(t *testing.T) {
 	require.NoError(t, err)
 	recorder := actions.NewAgentRecorder(service, actions.JoinRunHistories(h.store, nothing{}))
 	for _, node := range []string{"one", "two"} {
-		ctx, run, err := recorder.Begin(t.Context(), access.Confirmation{
+		ctx, run, beginErr := recorder.Begin(t.Context(), access.Confirmation{
 			MCPName: "k8s_cordon", PluginID: "k8s", ConnectionID: "prod", SessionID: "123e4567-e89b-42d3-a456-426614174000",
 			Effect: string(sdkaction.EffectWrite),
 		})
-		require.NoError(t, err)
+		require.NoError(t, beginErr)
 		run.BindEvidence(ctx, "k8s", resourcev2.ActionRequest{
 			Route: resourcev2.AccessRoute{Connection: "prod"}, Reference: h.reference(node), Action: "cordon",
 			ExpectedDescriptor: &sdkaction.Descriptor{ID: "cordon", Label: "Cordon", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite},

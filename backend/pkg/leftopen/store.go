@@ -189,7 +189,9 @@ func Open(config Config) *Store {
 		config.Now = time.Now
 	}
 	s := &Store{
-		config: config, entries: map[string]*entry{}, pending: map[string]*entry{},
+		config: config, mu: sync.Mutex{}, entries: map[string]*entry{}, pending: map[string]*entry{},
+		dropped: 0, revision: 0, order: 0, damaged: false, unsaved: false, closed: false,
+		watched: atomic.Pointer[map[[2]string][]Watch]{}, writing: sync.Mutex{}, readOnly: false,
 		wake: make(chan struct{}, 1), tell: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	s.load()
@@ -404,7 +406,7 @@ func (s *Store) BindActionRun(_ context.Context, start actions.RunStart) actions
 	if request.Scope() != sdkaction.ScopeInstance {
 		return nil
 	}
-	o := &run{store: s, start: start, opening: s.opening(&start)}
+	o := &run{store: s, start: start, opening: s.opening(&start), order: 0, target: "", began: atomic.Bool{}}
 	if o.opening == nil && !slices.ContainsFunc(s.Watches(start.PluginID, request.Route.Connection), func(w Watch) bool {
 		return w.Address.ID == request.Reference.Address.ID
 	}) {
@@ -418,14 +420,18 @@ func (s *Store) BindActionRun(_ context.Context, start actions.RunStart) actions
 	if e := o.opening; e != nil {
 		e.Order, e.Target = o.order, o.target
 		// What a session holds now is from before the run, whenever it is read again.
-		watch := Watch{ID: e.ID, Address: e.Reference.Address}
+		var running time.Time
+		watch := Watch{ID: e.ID, Address: e.Reference.Address, Representation: "", Since: running}
 		for _, seen := range s.config.Connections.Look(e.Plugin, e.Connection, []Watch{watch}) {
 			if seen.Revision != "" && !slices.Contains(e.Before, seen.Revision) {
 				e.Before = append(e.Before, seen.Revision)
 			}
 		}
 	}
-	o.start.Request = resourcev2.ActionRequest{Route: request.Route, Reference: request.Reference, Action: request.Action}
+	// No input is kept.
+	var kept resourcev2.ActionRequest
+	kept.Route, kept.Reference, kept.Action = request.Route, request.Reference, request.Action
+	o.start.Request = kept
 	return o
 }
 
@@ -446,11 +452,10 @@ func (s *Store) opening(start *actions.RunStart) *entry {
 	if action.ReversedBy == "" || action.ReversedBy == action.ID {
 		return nil
 	}
-	e := &entry{
-		ID: start.RunID, Plugin: plugin, Owner: start.ConnectionOwner, Connection: request.Route.Connection,
-		Reference: request.Reference, Action: action.ID, ActionLabel: action.Label, Reverse: action.ReversedBy,
-		Who: Who{Kind: start.ActorKind, Label: start.SessionLabel}, RunID: start.RunID,
-	}
+	e := new(entry)
+	e.ID, e.RunID, e.Who = start.RunID, start.RunID, Who{Kind: start.ActorKind, Label: start.SessionLabel}
+	e.Plugin, e.Owner, e.Connection, e.Reference = plugin, start.ConnectionOwner, request.Route.Connection, request.Reference
+	e.Action, e.ActionLabel, e.Reverse = action.ID, action.Label, action.ReversedBy
 	// A list that rights or an optional part made may lack the opposite: its rule is learnt later.
 	if opposite, _ := s.config.Descriptors(plugin, request.Route, typ, action.ReversedBy); opposite.ID != "" {
 		rule, ok := declared(opposite, action.ID)
@@ -573,65 +578,30 @@ func (s *Store) saw(plugin, connection string, sightings []Sighting) map[string]
 	if len(sightings) == 0 {
 		return nil
 	}
-	reaches := map[string]Reach{}
-	s.mu.Lock()
-	byID := map[string]*entry{}
-	keys := map[*entry]string{}
-	for _, held := range [...]map[string]*entry{s.entries, s.pending} {
-		for key, e := range held {
-			if e.Plugin == plugin && e.Connection == connection {
-				byID[e.ID], keys[e] = e, key
-				reaches[e.connectionPlugin()] = Reach{}
-			}
-		}
-	}
-	s.mu.Unlock()
-	for owner := range reaches {
-		reaches[owner] = s.config.Connections.Reach(owner, connection)
-	}
-
+	reaches := s.reaches(plugin, connection)
 	open := map[string]resourcev2.ResourceReference{}
 	s.mu.Lock()
+	byID := map[string]*entry{}
+	for _, e := range s.ofLocked(plugin, connection) {
+		byID[e.ID] = e
+	}
 	changed, dirty := false, false
 	now := s.config.Now()
 	for i := range sightings {
-		seen := &sightings[i]
-		e := byID[seen.ID]
-		if e == nil || (s.entries[keys[e]] != e && s.pending[keys[e]] != e) {
+		e := byID[sightings[i].ID]
+		if e == nil {
+			continue
+		}
+		// One that an earlier sighting closed is not held any more.
+		if _, _, held := s.heldLocked(e); !held {
 			continue
 		}
 		// A connection that reaches another system says nothing of the object.
-		if reach := reaches[e.connectionPlugin()]; reach.Moved || e.Target != "" && reach.Target != e.Target {
+		if reach, known := reaches[e.connectionPlugin()]; !known || reach.Moved || e.Target != "" && reach.Target != e.Target {
 			continue
 		}
-		// A record held before the run says nothing of what the run did.
-		old := seen.Revision != "" && slices.Contains(e.Before, seen.Revision)
-		shown, closed := judge(e, seen)
-		if shown {
-			open[e.ID] = seen.Reference
-		}
-		switch {
-		case old:
-		case shown:
-			if !e.openIn[seen.Source] {
-				if e.openIn == nil {
-					e.openIn = map[string]bool{}
-				}
-				e.openIn[seen.Source] = true
-			}
-			if now.Sub(e.Verdict) >= verdictGrain {
-				changed = changed || e.Verdict.IsZero()
-				e.Verdict, dirty = now, true
-			}
-		case closed:
-			if s.pending[keys[e]] == e {
-				delete(s.pending, keys[e])
-			} else {
-				delete(s.entries, keys[e])
-			}
-			delete(open, e.ID)
-			changed = true
-		}
+		moved, noted := s.judgeLocked(e, &sightings[i], now, open)
+		changed, dirty = changed || moved, dirty || noted
 	}
 	if changed || dirty {
 		s.dirtyLocked()
@@ -643,9 +613,77 @@ func (s *Store) saw(plugin, connection string, sightings []Sighting) map[string]
 	return open
 }
 
+// reaches asks the host, outside mu, of the connections of the entries of a plugin's connection.
+func (s *Store) reaches(plugin, connection string) map[string]Reach {
+	reaches := map[string]Reach{}
+	var unasked Reach
+	s.mu.Lock()
+	for _, e := range s.ofLocked(plugin, connection) {
+		reaches[e.connectionPlugin()] = unasked
+	}
+	s.mu.Unlock()
+	for owner := range reaches {
+		reaches[owner] = s.config.Connections.Reach(owner, connection)
+	}
+	return reaches
+}
+
+// ofLocked are the entries of a plugin's connection, those of runs that have not ended among them.
+func (s *Store) ofLocked(plugin, connection string) []*entry {
+	var of []*entry
+	for _, held := range [...]map[string]*entry{s.entries, s.pending} {
+		for _, e := range held {
+			if e.Plugin == plugin && e.Connection == connection {
+				of = append(of, e)
+			}
+		}
+	}
+	return of
+}
+
+// heldLocked is the list that holds e now and its key there, and false where neither does: a run that has not ended is
+// held by its id.
+func (s *Store) heldLocked(e *entry) (map[string]*entry, string, bool) {
+	if key := keyOf(e); s.entries[key] == e {
+		return s.entries, key, true
+	}
+	return s.pending, e.RunID, s.pending[e.RunID] == e
+}
+
+// judgeLocked applies one sighting to an entry: changed says that the list changed, noted that only what is written did.
+func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[string]resourcev2.ResourceReference) (bool, bool) {
+	// A record held before the run says nothing of what the run did.
+	old := seen.Revision != "" && slices.Contains(e.Before, seen.Revision)
+	shown, closed := judge(e, seen)
+	if shown {
+		open[e.ID] = seen.Reference
+	}
+	switch {
+	case old:
+	case shown:
+		if !e.openIn[seen.Source] {
+			if e.openIn == nil {
+				e.openIn = map[string]bool{}
+			}
+			e.openIn[seen.Source] = true
+		}
+		if now.Sub(e.Verdict) >= verdictGrain {
+			first := e.Verdict.IsZero()
+			e.Verdict = now
+			return first, true
+		}
+	case closed:
+		held, key, _ := s.heldLocked(e)
+		delete(held, key)
+		delete(open, e.ID)
+		return true, false
+	}
+	return false, false
+}
+
 // judge says what one sighting says of an entry: that it shows the state, or that the state is over. A read that did not
 // show the state before says it only if it began after the run. A removal of the very object is proof by itself.
-func judge(e *entry, seen *Sighting) (shown, closed bool) {
+func judge(e *entry, seen *Sighting) (bool, bool) {
 	same := sameIncarnation(e.Reference.Incarnation, seen.Reference.Incarnation)
 	later := seen.Newer || e.openIn[seen.Source]
 	switch {

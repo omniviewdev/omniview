@@ -267,9 +267,10 @@ func descriptorKey(key registryType, catalog *catalogSnapshot) registryEntry {
 
 // Declared is an action of a type of a plugin's connection in the newest list that is held of it, however long ago. listed
 // says that there is such a list: the descriptor is zero where that list lacks the action. It asks no plugin.
-func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (found sdkaction.Descriptor, listed bool) {
+func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var found sdkaction.Descriptor
 	var newest *descriptorSnapshot
 	var version uint64
 	for key, snapshot := range r.descriptors {

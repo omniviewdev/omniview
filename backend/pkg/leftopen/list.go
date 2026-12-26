@@ -102,39 +102,8 @@ func (s *Store) List() Listing {
 			reaches[at] = reach
 			names[at] = s.config.Connections.Name(at[0], at[1])
 		}
-		row := Row{
-			ID: e.ID, State: StateNotRead, At: stamp(e.At), Who: e.Who, Plugin: e.Plugin,
-			Connection: Named{ID: e.Connection, Name: cmp.Or(names[at], e.Connection)},
-			Action:     Act{ID: e.Action, Label: e.ActionLabel}, Reverse: Act{ID: e.Reverse, Label: e.ReverseLabel},
-			Object: Object{Type: e.Reference.Address.Type, Scope: e.Reference.Address.Scope, Name: e.Reference.Address.ID},
-			RunID:  e.RunID,
-		}
-		if row.Object.Scope == nil {
-			row.Object.Scope = []resourcev2.ScopeEntry{}
-		}
-		since := cmp.Or(e.Verdict, e.At)
 		reference, shown := open[e.ID]
-		switch {
-		case reach.Moved || e.Target != "" && reach.Target != e.Target:
-			row.Note = noteMoved
-		case shown:
-			row.State, since = StateOpen, e.At
-		}
-		// The opposite is looked up each time: what a plugin declares now may not be what it declared at the run. With no list
-		// held there is nothing to refuse it by: the window's path lists, checks and says why not.
-		route := resourcev2.AccessRoute{Connection: e.Connection}
-		opposite, listed := s.config.Descriptors(e.Plugin, route, e.Reference.Address.Type, e.Reverse)
-		if opposite.ID != "" {
-			row.Reverse.Label = opposite.Label
-		}
-		if row.State == StateOpen && (!listed || runnable(opposite)) {
-			row.Target = &Target{Reference: reference, Route: route}
-		}
-		if e.Unknown && row.State != StateOpen && e.Verdict.IsZero() {
-			row.State, since = StateNotKnown, e.At
-		}
-		row.Since = stamp(since)
-		list.Entries = append(list.Entries, row)
+		list.Entries = append(list.Entries, s.row(e, reach, names[at], reference, shown))
 	}
 	return list
 }
@@ -143,6 +112,42 @@ func (s *Store) List() Listing {
 func runnable(opposite sdkaction.Descriptor) bool {
 	return opposite.Scope == sdkaction.ScopeInstance && opposite.PersonEligible() &&
 		(opposite.Effect == sdkaction.EffectWrite || opposite.Effect == sdkaction.EffectDestructive)
+}
+
+// row is an entry as a window reads it. reference is what a held record shows open, where one does.
+func (s *Store) row(e *entry, reach Reach, name string, reference resourcev2.ResourceReference, shown bool) Row {
+	row := Row{
+		ID: e.ID, State: StateNotRead, At: stamp(e.At), Who: e.Who, Plugin: e.Plugin,
+		Connection: Named{ID: e.Connection, Name: cmp.Or(name, e.Connection)},
+		Action:     Act{ID: e.Action, Label: e.ActionLabel}, Reverse: Act{ID: e.Reverse, Label: e.ReverseLabel},
+		Object: Object{Type: e.Reference.Address.Type, Scope: e.Reference.Address.Scope, Name: e.Reference.Address.ID},
+		RunID:  e.RunID, Since: "", Target: nil, Note: "",
+	}
+	if row.Object.Scope == nil {
+		row.Object.Scope = []resourcev2.ScopeEntry{}
+	}
+	since := cmp.Or(e.Verdict, e.At)
+	switch {
+	case reach.Moved || e.Target != "" && reach.Target != e.Target:
+		row.Note = noteMoved
+	case shown:
+		row.State, since = StateOpen, e.At
+	}
+	// The opposite is looked up each time: what a plugin declares now may not be what it declared at the run. With no list
+	// held there is nothing to refuse it by: the window's path lists, checks and says why not.
+	route := resourcev2.AccessRoute{Connection: e.Connection}
+	opposite, listed := s.config.Descriptors(e.Plugin, route, e.Reference.Address.Type, e.Reverse)
+	if opposite.ID != "" {
+		row.Reverse.Label = opposite.Label
+	}
+	if row.State == StateOpen && (!listed || runnable(opposite)) {
+		row.Target = &Target{Reference: reference, Route: route}
+	}
+	if e.Unknown && row.State != StateOpen && e.Verdict.IsZero() {
+		row.State, since = StateNotKnown, e.At
+	}
+	row.Since = stamp(since)
+	return row
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }

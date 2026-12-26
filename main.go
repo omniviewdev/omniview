@@ -1031,6 +1031,7 @@ func main() {
 		leftOpenDatabase = settingsStore
 	}
 	leftOpen := leftopen.Open(leftopen.Config{
+		Now:      time.Now,
 		Database: leftOpenDatabase, Descriptors: declarations.Declared, Connections: leftOpenConnections,
 		Changed: func(revision uint64) {
 			app.Event.Emit(leftopendesktop.ChangedEvent, map[string]uint64{"revision": revision})

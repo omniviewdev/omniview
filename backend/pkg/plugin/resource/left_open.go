@@ -52,7 +52,7 @@ func (l leftOpenConnections) Look(pluginID, connection string, watches []leftope
 	for _, session := range sessions {
 		session.mu.Lock()
 		if session.hasSnapshot && !session.closed && session.ctx.Err() == nil && !session.readCurrentStale &&
-			(session.status.State == sourceStateFollowing || session.status.State == "finished") {
+			(session.status.State == sourceStateFollowing || session.status.State == sourceStateFinished) {
 			for _, watch := range watches {
 				if seen, ok := session.sightLocked(watch, nil); ok {
 					sightings = append(sightings, seen)
@@ -106,10 +106,10 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 }
 
 func (s *sourceSession) sighting(watch leftopen.Watch) leftopen.Sighting {
-	return leftopen.Sighting{
-		ID: watch.ID, Source: s.generation + "/" + strconv.FormatInt(s.opened.UnixNano(), 36),
-		Newer: !watch.Since.IsZero() && s.opened.After(watch.Since) && s.confirmed.Load() >= s.opened.UnixNano(),
-	}
+	var seen leftopen.Sighting
+	seen.ID, seen.Source = watch.ID, s.generation+"/"+strconv.FormatInt(s.opened.UnixNano(), 36)
+	seen.Newer = !watch.Since.IsZero() && s.opened.After(watch.Since) && s.confirmed.Load() >= s.opened.UnixNano()
+	return seen
 }
 
 func scopeHolds(query resourcev2.QueryScope, address []resourcev2.ScopeEntry) bool {
@@ -155,7 +155,7 @@ func (s *sourceSession) tellLeftOpenLocked(only map[string]*sourceMember, remove
 			seen.Gone, seen.Reference = true, reference
 			sightings = append(sightings, seen)
 		}
-		if seen, ok := s.sightLocked(watch, only); ok {
+		if seen, held := s.sightLocked(watch, only); held {
 			sightings = append(sightings, seen)
 		}
 	}
