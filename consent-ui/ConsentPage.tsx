@@ -123,6 +123,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly origin?: Origin;
   /** The name of the connection does not say which one it is: its id is drawn beside it. */
   readonly showConnectionID?: true;
+  /** RFC 3339: when the person stopped an equal change of an agent, which may still run. Only the question about that change has one. */
+  readonly stoppedAt?: string;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
   /** What that plugin's manifest calls it, beside its id. */
@@ -374,6 +376,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
+    || (data.stoppedAt !== undefined && (typeof data.stoppedAt !== 'string' || Number.isNaN(Date.parse(data.stoppedAt)) || data.kind !== 'agent' || stage !== 'exact'))
     || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {

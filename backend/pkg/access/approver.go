@@ -293,6 +293,8 @@ type Confirmation struct {
 	Title           string            `json:"title"`
 	Message         string            `json:"message"`
 	Label           string            `json:"label"`
+	// StoppedAt is when a person stopped an equal change of an agent, which may still run. The host sets it, on the question about that change alone.
+	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
 	// TypedName is what a person types before the yes works, of a deletion that takes much with it, and of a plugin's destructive action on many; empty where nothing is typed. The host sets it.
 	TypedName        string `json:"typedName,omitempty"`
 	Effect           string `json:"effect"`

@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -587,6 +587,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           </Text>
         </div>
         <dl id={factsId} className={styles.rows}>
+          {request.stoppedAt !== undefined && <Row icon="circle-help" label="Stopped">{stoppedText(request.stoppedAt)}</Row>}
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
             {borrowed.object !== undefined && (

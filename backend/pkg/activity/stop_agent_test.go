@@ -20,8 +20,9 @@ func TestAPersonStopsTheRunningWriteOfAnAgent(t *testing.T) {
 			require.Equal(t, cancellationUnsupported, f.cancellation(f.starter, t, agent.ID), "nothing runs yet")
 
 			stops := 0
-			require.NoError(t, f.service.OfferAgentStop("native:alpha", agent.ID, func() error { stops++; return nil }))
+			require.NoError(t, f.service.AgentWriteBegan("native:alpha", agent.ID, func() error { stops++; return nil }))
 			require.Equal(t, cancellationAvailable, f.cancellation(f.other, t, agent.ID))
+			require.Equal(t, stateRunning, f.service.Snapshot().Records[0].Task.State)
 			stored := f.service.state.Records[agent.ID]
 			require.Equal(t, cancellationUnsupported, f.service.viewRecordLocked(stored, invocation.Principal{}, asEvent).Task.Cancellation, "a viewer that is no window of the host")
 

@@ -69,7 +69,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -86,6 +86,9 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
 		return r.refusalResult(resource.AgentWriteOnlySentence), toolResultError{code: resourcev2.ErrorCode(resource.ErrAgentWriteOnly)}
 	}
+	if !r.requests.stoppedAt(asks).IsZero() {
+		r.authority.Insist(ctx)
+	}
 	confirm, authErr := r.authority.Confirm(ctx)
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {
@@ -101,7 +104,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		result, err = r.dispatchTool(ctx, tool, attempt, args)
 		err = r.explained(ctx, attempt, err)
 		if err != nil && errors.Is(context.Cause(ctx), errStoppedByPerson) {
-			result, err = nil, stoppedWriteError{cause: err}
+			result, err = nil, stoppedWriteError{cause: err, said: saidOfStopped(attempt.run)}
 		}
 	}
 
@@ -189,6 +192,9 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if attempt.connection != nil {
 		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
+	if at := r.requests.stoppedAt(attempt.call); !at.IsZero() && req.Stage == stageExact {
+		req.StoppedAt = &at
+	}
 	if err := r.askConsent(ctx, attempt.call, req, approve); err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
@@ -208,8 +214,8 @@ func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool Tool
 	}
 	attempt.begun = true
 	if attempt.run != nil {
-		if err := attempt.run.OfferStop(attempt.stop); err != nil {
-			r.log.Warnw(ctx, "MCP operation cannot be stopped from Activity", errorLogFields(err)...)
+		if err := attempt.run.Began(attempt.stop); err != nil {
+			r.log.Warnw(ctx, "MCP operation is not shown as running, and cannot be stopped from Activity", errorLogFields(err)...)
 		}
 	}
 	if attempt.limit != nil {

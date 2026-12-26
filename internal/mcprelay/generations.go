@@ -536,7 +536,7 @@ func (gs *generations) pingWhenIdle(every time.Duration) mcp.Middleware {
 				return next(ctx, method, req)
 			}
 			for gs.inCall(session) {
-				time.Sleep(every)
+				time.Sleep(min(every, time.Second)) // the session or the relay may end meanwhile
 			}
 			// The time of this ping went by meanwhile.
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), every)

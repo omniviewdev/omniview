@@ -1018,7 +1018,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	v.Record.Task.State = req.State
 	why := ""
 	asked := s.cancellations[req.ID]
-	if asked.ofHost && asked.actionState == cancellationRequested && req.State != stateSucceeded {
+	if asked.ofHost && asked.actionState == cancellationRequested && (req.State == stateCancelled || req.State == stateUnknown) {
 		v.Record.Presentation.Details = StoppedByPerson // The record of an agent's run has no message (validateAgentActor).
 	}
 	switch req.State {
@@ -1049,8 +1049,8 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	return cloneRecord(r), nil
 }
 
-// OfferAgentStop lets a person stop the write of an agent that began, in the windows of the host only.
-func (s *Service) OfferAgentStop(owner, id string, stop func() error) error {
+// AgentWriteBegan says that the write of an agent runs, and lets a person stop it, in the windows of the host only.
+func (s *Service) AgentWriteBegan(owner, id string, stop func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
@@ -1061,6 +1061,8 @@ func (s *Service) OfferAgentStop(owner, id string, stop func() error) error {
 		return errCancellationUnavailable
 	}
 	s.cancellations[id] = taskCancellation{run: stop, caller: invocation.Principal{}, actionState: cancellationAvailable, ofHost: true}
+	v = detach(v)
+	v.Record.Task.State = stateRunning
 	if _, err = s.persistAndPublishLocked(v); err != nil {
 		delete(s.cancellations, id)
 	}

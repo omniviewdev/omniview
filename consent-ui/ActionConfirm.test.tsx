@@ -186,6 +186,23 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       expect(exchange(fetch)).toHaveLength(1);
     });
 
+    it('says that the person stopped the same change of an agent, and that it may still run', async () => {
+      for (const [ago, words] of [[20_000, 'just now'], [61_000, '1 min ago'], [9 * 60_000 + 30_000, '9 min ago']] as const) {
+        privateChannel(Response.json({ challenge, request: { ...request, stoppedAt: new Date(Date.now() - ago).toISOString() } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect(factOf(within(await find()), 'Stopped')).toHaveTextContent(`You stopped this ${words} · May still run`);
+        await leave();
+      }
+
+      // Only the question of an agent's change has it, and it is a time.
+      for (const wrong of [{ stoppedAt: 'yesterday' }, { stoppedAt: 5 }, { stoppedAt: new Date().toISOString(), kind: 'window' }, { stoppedAt: new Date().toISOString(), stage: 'group' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...wrong } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        await screen.findByText('No action request is available. Close this window.');
+        await leave();
+      }
+    });
+
     it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
       const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
       const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';

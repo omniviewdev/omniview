@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -532,32 +533,126 @@ func (yesToStop) AnswerStop(context.Context, *activity.Record, activity.StopCall
 	return activity.StopVerdict{Yes: true, Question: nil}, nil
 }
 
-func TestAPersonStopsTheWriteOfAnAgentAndBothAreTold(t *testing.T) {
+// stoppable keeps the records of the relay where a window of the host reaches them, and answers how a person stops the newest run that goes on.
+func (h *harness) stoppable(t *testing.T) func() {
+	t.Helper()
 	realm, window := newStopWindow(t)
 	records, err := activity.NewService(appstate.NewTestService(t).RootDir(), nil, activity.WithHostWindows(realm))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, records.Shutdown()) })
+	h.relay.recorder, h.activity = actions.NewAgentRecorder(records, nil), records
+	front := activity.FrontendService{Service: records, Realm: realm, Stops: yesToStop{}}
+	return func() {
+		t.Helper()
+		for _, record := range records.Snapshot().Records {
+			if record.FinishedAt == "" {
+				answer, stopErr := front.StopRun(window, record.ID, "yes")
+				require.NoError(t, stopErr)
+				require.NotNil(t, answer.Record)
+				return
+			}
+		}
+		t.Fatal("nothing runs")
+	}
+}
+
+func TestAPersonStopsTheWriteOfAnAgentAndBothAreTold(t *testing.T) {
 	began := make(chan context.Context, 1)
 	h := newGroupHarness(t, func(ctx context.Context, _ resourcev2.ActionRequest) error {
 		began <- ctx
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	h.relay.recorder = actions.NewAgentRecorder(records, nil)
-	h.activity = records
+	stop := h.stoppable(t)
 	_, replied := h.rawConnect(t).clean(t, 7, "one")
 	h.presenter.next(t).decide <- true
 	h.presenter.next(t).decide <- true
 	receiveRelay(t, began)
 
-	front := activity.FrontendService{Service: records, Realm: realm, Stops: yesToStop{}}
-	answer, err := front.StopRun(window, records.Snapshot().Records[0].ID, "yes")
-	require.NoError(t, err)
-	require.NotNil(t, answer.Record)
+	stop()
 	require.Contains(t, receiveRelay(t, replied), writeStopped)
 	ended := h.endedRecords(t, 1)[0]
 	require.Equal(t, string(sdkaction.OutcomeUnknown), ended.Task.State)
 	require.Equal(t, activity.StoppedByPerson, ended.Presentation.Details)
+}
+
+// newQuietHarness is a relay on the host's own controller, with a write that a group finds and that the person's rules let run without a question. began hears of each,
+// which ends with its context.
+func newQuietHarness(t *testing.T) (*harness, <-chan context.Context) {
+	t.Helper()
+	began := make(chan context.Context, 4)
+	write := groupChangeDescriptor()
+	write.Effect, write.Confirmation = sdkaction.EffectWrite, nil
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{write}}, nil)
+	provider.actionHook = func(ctx context.Context, _ resourcev2.ActionRequest) error {
+		began <- ctx
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	return h, began
+}
+
+func TestWhatAPersonStoppedRunsAgainOnlyAfterTheirYes(t *testing.T) {
+	h, began := newQuietHarness(t)
+	stop := h.stoppable(t)
+	c := h.rawConnect(t)
+	_, first := c.clean(t, 7, "one")
+	receiveRelay(t, began)
+	stop()
+	require.Contains(t, receiveRelay(t, first), writeStopped)
+
+	for id, agent := range []*rawClient{c, h.rawConnect(t)} {
+		_, again := agent.clean(t, 8+id, "one")
+		question := h.presenter.next(t)
+		require.NotNil(t, question.request.StoppedAt, "the question says that they stopped it")
+		require.WithinDuration(t, time.Now(), *question.request.StoppedAt, 5*time.Second)
+		require.Empty(t, began)
+		question.decide <- false
+		require.Contains(t, receiveRelay(t, again), "denied")
+	}
+	c.clean(t, 20, "another")
+	receiveRelay(t, began)
+	require.Empty(t, h.presenter.shown, "another change is another request")
+
+	c.clean(t, 21, "one")
+	h.presenter.next(t).decide <- true
+	receiveRelay(t, began)
+}
+
+func TestWhatAPersonStoppedDoesNotRunWhereNobodyCanBeAsked(t *testing.T) {
+	h, began := newQuietHarness(t)
+	h.relay.broker = actions.NewBroker(nil)
+	stop := h.stoppable(t)
+	c := h.rawConnect(t)
+	_, first := c.clean(t, 7, "one")
+	receiveRelay(t, began)
+	stop()
+	receiveRelay(t, first)
+	_, again := c.clean(t, 8, "one")
+	require.Contains(t, receiveRelay(t, again), "stopped the same request")
+	require.Empty(t, began)
+}
+
+// The end and the Stop can meet: the agent hears what Activity says.
+func TestAnAgentHearsHowItsStoppedWriteEnded(t *testing.T) {
+	for outcome, said := range map[sdkaction.Outcome]string{
+		sdkaction.OutcomeSucceeded: writeEndedFirst, sdkaction.OutcomeCancelled: writeNotBegun, sdkaction.OutcomeUnknown: writeStopped, "": writeStopped,
+		sdkaction.OutcomeFailed: writeStopped, sdkaction.OutcomeDenied: writeStopped,
+	} {
+		_, run, err := actions.NewAgentRecorder(newRelayActivity(t), nil).Begin(t.Context(), access.Confirmation{
+			PluginID: "alpha", MCPName: "alpha_note", SessionID: "05095e14-58ed-47ae-8174-d13de64b69f2", Effect: string(sdkaction.EffectWrite),
+		})
+		require.NoError(t, err)
+		if outcome != "" {
+			require.NoError(t, run.Finish(outcome))
+		}
+		reply, err := toolResponse(t.Context(), nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
+		require.NoError(t, err)
+		encoded, err := json.Marshal(reply)
+		require.NoError(t, err)
+		require.Contains(t, string(encoded), said, outcome)
+	}
 }
 
 func TestTheEndOfItsSessionIsSeenAtTheStartOfACall(t *testing.T) {
