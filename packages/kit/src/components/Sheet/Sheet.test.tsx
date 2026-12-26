@@ -934,7 +934,9 @@ describe('a sheet that holds its top edge', () => {
   // The edge was measured in a window of another size: held there, the frame of a smaller one has its footer under the window.
   it('takes the edge anew, from where the sheet is centred, when the window is resized', () => {
     const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
-    render(<Sheet title="Scale" onClose={() => undefined} holdTop>Body</Sheet>);
+    const view = render(<Sheet title="Scale" onClose={() => undefined} holdTop>Body</Sheet>);
+    // Held is held until the sheet goes: a caller that no longer asks for it leaves a frame that still hangs from its edge.
+    view.rerender(<Sheet title="Scale" onClose={() => undefined} holdTop={false}>Body</Sheet>);
     const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
     top.mockImplementation(function measured(this: Element) {
       // Held, it says where it hangs; let go, where it is centred.

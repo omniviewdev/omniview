@@ -105,9 +105,10 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
 
   // The sheet is centred, so that what it gains moves its head. A caller that is about to show more where a person's hand is, holds the top edge first: measured in the commit that says so, before it has grown.
   useLayoutEffect(() => {
-    const frame = holdTop ? dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]') : null;
+    const frame = dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]');
     // The settings window fills the page: it has no edge to hold.
-    if (!frame || size === 'settings') {
+    // A frame that hangs from its edge stays so, whatever is asked next, and follows the window like one that was just held.
+    if (!frame || size === 'settings' || (!holdTop && frame.dataset.ovHeld === undefined)) {
       return undefined;
     }
 
