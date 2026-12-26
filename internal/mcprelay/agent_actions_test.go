@@ -933,7 +933,7 @@ func TestABorrowedRunIsRecordedWithItsOwner(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, "gadgets", records[0].Source.PluginID)
 	require.Empty(t, records[0].Source.ConnectionID, "a connection id of the owner is no connection of the borrower")
-	require.Equal(t, "gadgets_borrow via widgets/Widgets one", records[0].Presentation.Title,
+	require.Equal(t, "Label borrow via widgets/Widgets one", records[0].Presentation.Title,
 		"the row names the owner and the person's name for the owner's connection")
 	mu.Lock()
 	defer mu.Unlock()

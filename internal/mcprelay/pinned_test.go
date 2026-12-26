@@ -25,6 +25,10 @@ type oneObject struct {
 	mu     sync.Mutex
 	held   *resourcev2.Record
 	failed error
+	// refuses is what a write answers.
+	refuses error
+	// unsaid has it give no revision any more.
+	unsaid bool
 	writes []resourcev2.MutationRequest
 	// before is called when a write arrives, which the object refuses when it is no longer at the revision that was named.
 	before func()
@@ -62,6 +66,9 @@ func (o *oneObject) Get(ctx context.Context, request resourcev2.GetRequest) (res
 	}
 	record, err := o.lazyCatalogProvider.Get(ctx, request)
 	record.Body, record.SourceRevision, record.Reference.Incarnation = o.held.Body, o.held.SourceRevision, o.held.Reference.Incarnation
+	if o.unsaid {
+		record.SourceRevision = nil
+	}
 	return record, err
 }
 
@@ -69,8 +76,15 @@ func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationReque
 	if o.before != nil {
 		o.before()
 	}
+	if o.refuses != nil {
+		return resourcev2.Record{}, o.refuses
+	}
 	o.mu.Lock()
-	moved := request.ExpectedRevision != nil && o.held != nil && *request.ExpectedRevision != *o.held.SourceRevision
+	if o.held == nil && o.failed == nil {
+		o.mu.Unlock()
+		return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "gone")
+	}
+	moved := request.ExpectedRevision != nil && *request.ExpectedRevision != *o.held.SourceRevision
 	if !moved {
 		o.writes = append(o.writes, request)
 	}
@@ -247,6 +261,7 @@ func TestAnObjectWithoutAnIdentityIsAskedAboutAsBefore(t *testing.T) {
 				_, failed := toolText(t, reply.result, reply.err)
 				require.False(t, failed)
 				require.Len(t, object.written(), 1)
+				require.Equal(t, "Delete an Items", requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title, "no word of the agent's")
 			})
 		}
 	}
@@ -297,7 +312,79 @@ func TestAnUpdateOfABusyObjectIsTriedAgain(t *testing.T) {
 			_, failed := toolText(t, reply.result, reply.err)
 			require.False(t, failed)
 			require.Len(t, object.written(), 1)
-			requireAgentActivity(t, h, sdkaction.OutcomeSucceeded)
+			require.Equal(t, "Update Items item", requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title)
 		})
 	}
+}
+
+func TestAnObjectThatGoesJustBeforeTheWriteIsSaidToHaveChanged(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	object.before = object.gone
+	done := write("delete", nil)
+	exactQuestion(t, h, done).decide <- true
+	require.Equal(t, errConsentReplaced.message(), refused(t, object, receiveRelay(t, done)))
+}
+
+func TestAnUpdateIsNotTriedAgainWithoutARevision(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	object.before = func() {
+		object.set("one", "8", nil)
+		object.mu.Lock()
+		defer object.mu.Unlock()
+		object.unsaid = true
+	}
+	done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+	exactQuestion(t, h, done).decide <- true
+	require.Equal(t, errConsentReplaced.message(), refused(t, object, receiveRelay(t, done)))
+}
+
+func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
+	for code, want := range map[string]string{"FORBIDDEN": "Access denied", "INVALID_REQUEST": "Invalid request", "UNAVAILABLE": "Source unavailable"} {
+		failure := resourcev2.NewError(code, "a word of the plugin")
+		t.Run("action "+code, func(t *testing.T) {
+			h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { return failure })
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+			exactQuestion(t, h, done).decide <- true
+			receiveRelay(t, done)
+			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+		})
+		t.Run("update "+code, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			object.set("one", "7", nil)
+			object.refuses = failure
+			done := write("delete", nil)
+			exactQuestion(t, h, done).decide <- true
+			receiveRelay(t, done)
+			require.Equal(t, want, h.endedRecords(t, 1)[0].Presentation.Details)
+		})
+	}
+}
+
+func TestATitleNeverPassesForAnother(t *testing.T) {
+	const secret = "password=hunter2hunter2"
+	name := func(id string) *resourcev2.Record {
+		return &resourcev2.Record{Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{ID: id}}}
+	}
+	for _, tc := range []struct {
+		label, kind string
+		read        *resourcev2.Record
+		want        string
+	}{
+		{label: "Restart", kind: "Secret", read: name("api"), want: "Restart Secret api"},
+		{label: secret, kind: "Secret", read: name("api"), want: "Run an action on Secret api"},
+		{label: "omniview_graph_find", kind: "Secret", read: name("api"), want: "Run an action on Secret api"},
+		{label: "Omniview_graph_find", kind: "Secret", want: "Run an action on a Secret"},
+		{label: "omniview_graph_find", kind: "omniview_x", read: name("api"), want: "Run an action"},
+		{label: "Restart", kind: "Secret", read: name(secret), want: "Restart a Secret"},
+	} {
+		exact := &resourceInvocation{observed: tc.read}
+		exact.args.Reference = &resourcev2.ResourceReference{}
+		tool := ToolInfo{MCPName: "alpha_resource_action", Resource: &ResourceBinding{
+			Operation: opResourceAction, ActionDescriptor: &sdkaction.Descriptor{Label: tc.label}, Descriptor: resourcev2.ResourceType{DisplayName: tc.kind},
+		}}
+		require.Equal(t, tc.want, runTitle(tool, exact))
+	}
+	require.Empty(t, runTitle(ToolInfo{MCPName: "acme_sync", Title: "omniview_graph_find"}, nil), "the name that the agent called stands there")
 }

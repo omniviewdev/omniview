@@ -93,6 +93,12 @@ type resourceClass struct {
 	detail   string
 }
 
+// ClassTitle is what the host calls a class of errors: "Access denied". No provider has a word in it.
+func ClassTitle(code string) string {
+	_, class := classifyResource(code)
+	return class.title
+}
+
 func classifyResource(code string) (string, resourceClass) {
 	switch code {
 	case "PERMISSION_DENIED":
