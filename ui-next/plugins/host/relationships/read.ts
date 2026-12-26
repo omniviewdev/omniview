@@ -150,6 +150,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   // The section's own asks for the authority, after a reset. They ask for the binding alone, not for the names of the kinds.
   const [renewal, setRenewal] = useState(0);
   const renewed = useRef(renewal);
+  // The mode of the links that the binding was made with.
+  const boundWeak = useRef<boolean>(undefined);
   const [recorded, setRecorded] = useState(0);
   const [binding, setBinding] = useState<NeighbourhoodBinding>();
   const [names, setNames] = useState<KindNames>();
@@ -164,13 +166,15 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   // The binding of the object, with the authority that is current for its kind: asked once for as long as the section is drawn, and again with a Refresh and when the person turns the probable links on or off.
   useEffect(() => {
     const call = port.binding(held, weak);
-    const own = renewed.current !== renewal;
+    // An ask that also stands for a change of the links that has not been answered is the person's.
+    const own = renewed.current !== renewal && boundWeak.current === weak;
     renewed.current = renewal;
     let active = true;
     Promise.resolve(call).then((made) => {
       if (active) {
         setFailure(undefined);
         setBinding(made);
+        boundWeak.current = weak;
       }
     }, () => {
       // The binding that there is still says how it stands: the person asked for nothing that failed.
@@ -384,7 +388,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
       clearTimeout(timer);
     };
   }, [reset.ask, refreshBinding]);
-  const drawnBefore = state.phase === 'loading' && reset.weak === weak ? reset.drawn : undefined;
+  const asking = isReset && reset.ask !== 'over';
+  const drawnBefore = (state.phase === 'loading' || asking) && reset.weak === weak ? reset.drawn : undefined;
   const shown = ready ?? drawnBefore;
 
   // What the connections said of the asks, of the connections that this answer holds and of this answer only.
@@ -403,7 +408,6 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [present, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
   // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
-  const asking = isReset && reset.ask !== 'over';
   const superseded = shown !== undefined && (asking || drawnBefore !== undefined || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {

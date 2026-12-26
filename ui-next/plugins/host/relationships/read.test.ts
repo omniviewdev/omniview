@@ -209,6 +209,25 @@ describe('what the section says', () => {
       expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'RESET_REQUIRED' } });
     });
 
+    it('leaves the answer that is drawn where the view of the other authority is reset too, until the wait ends', async () => {
+      vi.useFakeTimers();
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'ready', graph: { answer: TWO } });
+      await act(async () => {
+        vi.advanceTimersByTime(RESET_WAIT_MS);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'RESET_REQUIRED' } });
+    });
+
     it.each(['denied', 'not-found', 'replaced'] as const)('draws nothing of the answer before once the host says %s, nor while the next view is read', async (phase) => {
       const drawn = await read(TWO);
       await act(async () => {
@@ -239,6 +258,23 @@ describe('what the section says', () => {
       expect(drawn.state().kind).toBe('ready');
       expect(drawn.view.result.current.live).toBe(true);
       expect(drawn.named()).toBe(names);
+    });
+
+    it('tells a failed ask for the authority that also stood for a change of the links', async () => {
+      const drawn = await read(TWO);
+      const { promise } = Promise.withResolvers<never>();
+      vi.spyOn(drawn.port, 'binding')
+        // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+        .mockImplementationOnce(() => Object.assign(promise, { cancel: () => undefined }))
+        // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+        .mockImplementationOnce(() => Object.assign(Promise.reject(new Error('gone')), { cancel: () => undefined }));
+      await act(async () => {
+        drawn.turnWeak(true);
+      });
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'AUTHORITY_RESOLUTION', retry: true } });
     });
 
     it('is said as a failure with a Retry when the wait ends, though the host tells the same failure to nobody, and is not asked for in a loop', async () => {
