@@ -38,7 +38,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - id: channel
-        uses: omniviewdev/publish-plugin-action/resolve-channel@v1.2.0
+        uses: omniviewdev/publish-plugin-action/resolve-channel@main
         with:
           kind: host
           channels-url: https://updates.omniview.dev/channels/index.json
