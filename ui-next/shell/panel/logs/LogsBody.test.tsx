@@ -481,15 +481,15 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
 describe('a log whose container has not started', () => {
   it('says what it waits for where it said "Waiting for lines…", with a way to the page of what is read', () => {
     const open = vi.fn();
-    const route = { plugin: 'acme', contribution: 'pod', params: { name: 'banner-test' } };
-    const { feed } = mount({ resource: { label: 'Pod banner-test', kind: 'Pod', route }, linkOf: () => ({ href: '#/pod', open }) });
+    const route = { plugin: 'acme', contribution: 'widget', params: { name: 'banner-test' } };
+    const { feed } = mount({ resource: { label: 'Widget banner-test', kind: 'Widget', route }, linkOf: () => ({ href: '#/widget', open }) });
     act(() => {
       feed.set({ sources: [{ id: 'app', label: 'banner-test/app', state: 'pending', selected: true, labels: { waiting: 'ImagePullBackOff' } }] });
     });
     frames();
     expect(screen.getByText('banner-test/app is waiting to start: ImagePullBackOff')).toBeInTheDocument();
     expect(screen.queryByText('Waiting for lines…')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Pod' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Widget' }));
     expect(open).toHaveBeenCalledTimes(1);
   });
 
