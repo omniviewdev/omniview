@@ -186,7 +186,7 @@ export async function landingIsUp(page, timeoutMs = 20_000) {
   return table.isVisible();
 }
 
-// The landing's table as the page draws it (`readLanding` of landing.mjs makes the model): the headers, and for each row the name of the connection (the button that opens it) and the text of each cell. `null` when no such table is on screen: a page the
+// The landing's table as the page draws it (`readLanding` of landing.mjs makes the model): the headers, and for each row the name of the connection (the link that opens it) and the text of each cell. `null` when no such table is on screen: a page the
 // keep-alive holds hidden is not read, and the landing is hidden while the Overview it opened is on screen.
 export async function readLandingDom(page) {
   return page.evaluate((label) => {
@@ -199,16 +199,16 @@ export async function readLandingDom(page) {
 
     return {
       heads: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)),
-      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('button')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
+      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('td a')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
     };
   }, LANDING_TABLE);
 }
 
-// A press on the connection's name in the landing's table: the name is a button that opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then turns the tab into its Overview). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well (a role of button finds the table's alone, and the scope says it). A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
+// A press on the connection's name in the landing's table: the name is a link whose plain press opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then turns the tab into its Overview). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well. A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
 export async function openFromLanding(page, context, timeoutMs = 20_000) {
-  const button = landingTable(page).getByRole('button', { name: context, exact: true });
+  const link = landingTable(page).getByRole('link', { name: context, exact: true });
   try {
-    await button.click({ timeout: timeoutMs });
+    await link.click({ timeout: timeoutMs });
   } catch (error) {
     const problems = listedProblems(readLanding(await readLandingDom(page)), context);
     if (problems.length === 0) {

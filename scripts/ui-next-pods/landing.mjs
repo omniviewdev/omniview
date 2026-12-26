@@ -3,7 +3,7 @@
 //
 // What the page is (the plugin's `ui/src/landing/`: pages.ts, home.tsx, collection.tsx, parts.tsx, navigator.ts; the host's `custom` page kind draws it, with no scope lane because it is read in no connection): a tab titled Kubernetes; a sidebar, which is the plugin's navigator,
 // a navigation named `Kubernetes connections` (the way back to the plugin's home, the state filters with their counts, and each connection as a leaf, a tree item and not a button), where a connection's own pages have the tree of their resources, a navigation named `Kubernetes resources`;
-// one h1, the plugin's name; a section Connections whose table, a region of that name, has one row for each connection the host lists for the plugin. The check reads that table and nothing of the navigator. A row says the connection's name (a button: its press opens the connection, which the
+// one h1, the plugin's name; a section Connections whose table, a region of that name, has one row for each connection the host lists for the plugin. The check reads that table and nothing of the navigator. A row says the connection's name (a link: its plain press opens the connection, which the
 // host starts first when it is not connected and then turns this tab into its Overview), its state in the host's word (`Disconnected`, `Connecting`, `Connected`, ...), the Kubernetes version of its server (`v1.35.0`, as the cluster says it once the connection
 // is connected; for one that is not connected, the last version the host kept for it, drawn muted, and a dash when it kept none, which is what a host the check starts says, each on a home of its own; nothing while the read is on its way) and its region.
 
