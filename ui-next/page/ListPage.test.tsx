@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { PENDING_DELAY_MS, PENDING_FADE_MS } from '@omniviewdev/kit';
+import { PENDING_DELAY_MS, PENDING_FADE_MS, STALE_GRACE_MS } from '@omniviewdev/kit';
 import userEvent from '@testing-library/user-event';
 import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -334,10 +334,22 @@ describe('ListPage: the states of the body', () => {
     expect(screen.getByRole('button', { name: 'Refresh Items' })).toBeInTheDocument();
   });
 
-  it('keeps the rows when a failure came after them', () => {
-    render(page({ state: { kind: 'failed', message: 'Late.' } }));
-    expect(rowNames()).toHaveLength(5);
+  it('keeps the rows when a failure came after them, says so beside them and marks them as old', () => {
+    const { container, rerender } = render(page());
+    const names = rowNames();
+    rerender(page({ state: { kind: 'failed', message: 'Late.' } }));
+    expect(rowNames()).toEqual(names);
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(footer(container)).toContain('Load failed');
+    act(() => {
+      vi.advanceTimersByTime(STALE_GRACE_MS);
+    });
+    expect(screen.getByRole('img', { name: 'Items may be out of date. Showing the last results received. Refresh to update.' })).toBeVisible();
+
+    rerender(page());
+    expect(rowNames()).toEqual(names);
+    expect(footer(container)).toBe('5 Items');
+    expect(screen.queryByRole('img', { name: /out of date/ })).toBeNull();
   });
 
   it('counts what is loaded, not what there is, while the set is still arriving', () => {

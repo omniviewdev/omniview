@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:405960f809e81d6e40197c5f2ecb335379487e769fcf36bc8565316403818149",
+  "digest": "sha256:99af23b66703974dcebfa6e51b02e551b382ec19a0560e7b280ad25bd8ae8dd2",
   "items": [
     {
       "key": "export:AccessChip",
@@ -12016,6 +12016,10 @@
     {
       "key": "member:PageLiveChoice.value",
       "since": 23
+    },
+    {
+      "key": "member:PageLiveProvider.(0).asOf",
+      "since": 52
     },
     {
       "key": "member:PageLiveProvider.(0).children",

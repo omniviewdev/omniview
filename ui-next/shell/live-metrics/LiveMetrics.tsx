@@ -1,6 +1,7 @@
 // The person's choice of how live metrics are (`general.live_metrics`), as the window applies it: everything it draws reads under the choice, and the header of a page that reads live values offers it.
 import { PageLiveProvider, type PageLiveChoice } from '@omniviewdev/kit';
 import { LiveSignalsScope, type LiveCadence } from '@omniviewdev/runtime';
+import { sinceText } from '../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { paced } from '../../../packages/omniviewdev-runtime/src/signals/live';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createHostValue } from '../settings/hostValue';
@@ -85,7 +86,7 @@ export function WindowLiveMetrics({ setting = windowSetting, children }: { reado
   return <LiveSignalsScope cadence={cadence}>{children}</LiveSignalsScope>;
 }
 
-/** One tab's page: its header offers the choice while the page reads live values. */
+/** One tab's page: its header offers the choice while the page reads live values, and says since when what it shows is old while its server does not answer. */
 export function PageLiveMetrics({ setting = windowSetting, children }: { readonly setting?: LiveSetting; readonly children?: ReactNode }) {
   const cadence = useSyncExternalStore(setting.subscribe, setting.get);
   const [readers, setReaders] = useState<ReadonlyArray<{ readonly intervalMs: number }>>([]);
@@ -97,6 +98,15 @@ export function PageLiveMetrics({ setting = windowSetting, children }: { readonl
     };
   }, []);
   const fastest = readers.length === 0 ? undefined : Math.min(...readers.map(({ intervalMs }) => intervalMs));
+  const [old, setOld] = useState<ReadonlyArray<{ readonly since: number }>>([]);
+  const onOld = useCallback((since: number) => {
+    const reader = { since };
+    setOld((held) => [...held, reader]);
+    return () => {
+      setOld((held) => held.filter((one) => one !== reader));
+    };
+  }, []);
+  const asOf = old.length === 0 ? undefined : `As of ${sinceText(Math.min(...old.map(({ since }) => since)))}`;
   const [asked, setAsked] = useState(0);
   const choice = useMemo((): PageLiveChoice | undefined => (fastest === undefined ? undefined : { label: 'Live metrics', value: cadence, options: optionsOf(fastest), onChange: (id) => {
     setting.set(id as LiveCadence);
@@ -104,8 +114,8 @@ export function PageLiveMetrics({ setting = windowSetting, children }: { readonl
     setAsked((count) => count + 1);
   } }), [fastest, cadence, setting]);
   return (
-    <LiveSignalsScope cadence={cadence} asked={asked} onReading={onReading}>
-      <PageLiveProvider choice={choice}>{children}</PageLiveProvider>
+    <LiveSignalsScope cadence={cadence} asked={asked} onReading={onReading} onOld={onOld}>
+      <PageLiveProvider choice={choice} asOf={asOf}>{children}</PageLiveProvider>
     </LiveSignalsScope>
   );
 }
