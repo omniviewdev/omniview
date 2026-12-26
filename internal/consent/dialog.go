@@ -428,6 +428,10 @@ func (d *dialog) serveAlive(w http.ResponseWriter, r *http.Request) {
 		case <-d.chosen:
 		}
 	}
+	// A request that the page gave up takes no change with it.
+	if r.Context().Err() != nil {
+		return
+	}
 	d.mu.Lock()
 	change := d.change
 	d.change = nil

@@ -58,7 +58,7 @@ type lineFixture struct {
 func newLineFixture(t *testing.T, asked access.Approver, approver *lineApprover) *lineFixture {
 	t.Helper()
 	f := &lineFixture{T: t, approver: approver, window: invocation.NewScope(invocation.KindWindow)}
-	f.broker = NewBroker(asked, WithPresence(func() bool { return !f.locked.Load() }))
+	f.broker = NewBroker(asked, WithPresence(func() bool { return !f.locked.Load() }, nil))
 	return f
 }
 
@@ -149,9 +149,27 @@ func TestAgentsAndPagesLeavePlacesForThePersonsOwnPress(t *testing.T) {
 		for range confirmationPageLimit {
 			f.page("page")
 		}
-		for range lineOwnPlaces {
-			require.True(t, waits(t, f.own("own")), "agents and pages took a place that is the person's")
+		for range lineOwnPlaces / confirmationOwnPerWindow {
+			for range confirmationOwnPerWindow {
+				require.True(t, waits(t, f.own("own")), "agents and pages took a place that is the person's")
+			}
+			f.window = invocation.NewScope(invocation.KindWindow)
 		}
+	})
+}
+
+func TestOneWindowLeavesPlacesForAPressInAnother(t *testing.T) {
+	inLine(t, func(t *testing.T, f *lineFixture) {
+		for range confirmationWindowLimit {
+			require.True(t, waits(t, f.own("own")))
+		}
+		require.Equal(t, brokerTestDecision{reason: confirmationBusy}, <-f.own("one too many"))
+		for _, session := range []string{"a", "b", "c"} {
+			f.agent(session, "agent")
+			f.agent(session, "agent")
+		}
+		f.window = invocation.NewScope(invocation.KindWindow)
+		require.True(t, waits(t, f.own("in another window")))
 	})
 }
 
@@ -314,7 +332,7 @@ func TestAQuestionThatIsAskedAnewIsReadAgain(t *testing.T) {
 			f.away(true)
 			f.away(false)
 			if refused != nil {
-				require.Equal(t, brokerTestDecision{reason: confirmationUnavailable}, <-asked, "what cannot be read again is not asked")
+				require.Equal(t, brokerTestDecision{reason: confirmationChanged}, <-asked, "what cannot be read again is not asked")
 				return
 			}
 			after := f.next()

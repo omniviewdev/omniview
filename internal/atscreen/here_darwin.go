@@ -8,7 +8,14 @@ package atscreen
 
 static bool omniviewFlag(CFDictionaryRef session, CFStringRef key, bool none) {
 	CFTypeRef value = CFDictionaryGetValue(session, key);
-	return value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID() ? CFBooleanGetValue(value) : none;
+	if (value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID()) {
+		return CFBooleanGetValue(value);
+	}
+	int number = 0;
+	if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue(value, kCFNumberIntType, &number)) {
+		return number != 0;
+	}
+	return none;
 }
 
 static bool omniviewAtScreen(void) {

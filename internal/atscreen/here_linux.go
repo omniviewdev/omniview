@@ -4,6 +4,8 @@ package atscreen
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -16,13 +18,26 @@ const (
 	readLimit  = 200 * time.Millisecond
 )
 
+//nolint:gochecknoglobals // One connection for the process, made apart: a bus that hangs holds up nobody.
+var (
+	connected atomic.Pointer[dbus.Conn]
+	connect   = sync.OnceFunc(func() {
+		go func() {
+			if bus, err := dbus.SystemBus(); err == nil {
+				connected.Store(bus)
+			}
+		}()
+	})
+)
+
 func here() bool {
-	ctx, stop := context.WithTimeout(context.Background(), readLimit)
-	defer stop()
-	bus, err := dbus.SystemBus()
-	if err != nil {
+	connect()
+	bus := connected.Load()
+	if bus == nil {
 		return true
 	}
+	ctx, stop := context.WithTimeout(context.Background(), readLimit)
+	defer stop()
 	read := func(name string, none bool) bool {
 		var value dbus.Variant
 		if bus.Object(login, session).CallWithContext(ctx, properties, 0, login+".Session", name).Store(&value) != nil {

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage } from './ConsentPage';
@@ -83,4 +83,42 @@ it.each(ways)('takes no answer by %s again until the guard is over when the wind
   press(shown);
   await shown.pass(GUARD_MS - 1);
   expect(shown.answers()).toEqual([]);
+});
+
+it('keeps the question, and what changed of it, when the host takes no answer yet', async () => {
+  const operation = (title: string) => ({ title, state: 'Running', plugin: 'Tools', where: '' });
+  const end = { ...request, stage: 'end-operations', effect: 'destructive', providerDeclared: false, title: 'Quit and stop 2 running operations?', message: '', label: 'Stop and quit', operations: [operation('Upgrade web'), operation('Upgrade db')], alsoEnds: '', stopping: undefined };
+  const alive: Array<(response: Response) => void> = [], taken: Array<(response: Response) => void> = [];
+  const waits = async (to: typeof alive) => new Promise<Response>((resolve) => {
+    to.push(resolve);
+  });
+  vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>(async (url) => {
+    const path = url as string;
+    return path.endsWith('/request') ? Response.json({ challenge: 'secret', request: end }) : path.endsWith('/alive') ? waits(alive) : path === answerURL ? waits(taken) : new Response(null, { status: 204 });
+  }));
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  render(<ConsentPage Confirm={ActionConfirm} />);
+  const stop = await screen.findByRole('button', { name: 'Stop and quit' });
+  await waitFor(() => {
+    expect(stop).not.toHaveAttribute('aria-disabled');
+    expect(alive).toHaveLength(1);
+  }, { timeout: 3000 });
+  fireEvent.click(stop);
+  await waitFor(() => {
+    expect(taken).toHaveLength(1);
+  });
+  fireEvent.click(stop);
+  expect(taken, 'one answer at a time').toHaveLength(1);
+  await act(async () => {
+    alive[0](Response.json({ title: 'Quit and stop 3 running operations?', operations: [operation('Upgrade web'), operation('Upgrade db'), operation('Drain node')] }));
+  });
+  await act(async () => {
+    taken[0](new Response(null, { status: 425 }));
+  });
+  expect(screen.getByRole('heading', { name: 'Quit and stop 3 running operations?' })).toBeVisible();
+  expect(screen.getByText('Drain node')).toBeVisible();
+  fireEvent.click(stop);
+  await waitFor(() => {
+    expect(taken).toHaveLength(2);
+  });
 });

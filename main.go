@@ -928,7 +928,7 @@ func main() {
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
 		return meta.Name
-	}), actions.WithPresence(atscreen.Here))
+	}), actions.WithPresence(atscreen.Here, atscreen.Awake))
 	endings := resourceController.Endings(presenter)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)

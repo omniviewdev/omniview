@@ -1,6 +1,7 @@
 package atscreen
 
 import (
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -25,7 +26,16 @@ var (
 	wtsapi     = windows.NewLazySystemDLL("wtsapi32.dll")
 	query      = wtsapi.NewProc("WTSQuerySessionInformationW")
 	freeMemory = wtsapi.NewProc("WTSFreeMemory")
+	unbiased   = windows.NewLazySystemDLL("kernel32.dll").NewProc("QueryUnbiasedInterruptTime")
 )
+
+// awake reads the clock without sleep. Go's own goes on in sleep here.
+func awake() time.Duration {
+	const unit = 100 * time.Nanosecond
+	var count uint64
+	_, _, _ = unbiased.Call(uintptr(unsafe.Pointer(&count)))
+	return time.Duration(count) * unit
+}
 
 func here() bool {
 	var info *sessionInfo

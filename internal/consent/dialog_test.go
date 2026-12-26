@@ -694,6 +694,12 @@ func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
 		answer := alive()
 		require.Equal(t, http.StatusOK, answer.Code)
 		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
+
+		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 3 running operations?", Operations: nil})
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		callContext(gone, d, http.MethodPost, alivePath, allowedWindowStamp, "")
+		require.Contains(t, alive().Body.String(), "3 running", "a request that the page gave up takes no change with it")
 		d.invalidate()
 		var output bytes.Buffer
 		d.report(&output)

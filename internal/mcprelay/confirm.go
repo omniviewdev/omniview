@@ -25,6 +25,7 @@ const (
 	errConsentMoved       consentError = "moved"
 	errConsentBusy        consentError = "busy"
 	errConsentUnseen      consentError = "unseen"
+	errConsentChanged     consentError = "changed"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -42,7 +43,9 @@ func (failure consentError) message() string {
 	case errConsentBusy:
 		return "too many confirmations are waiting; nobody was asked"
 	case errConsentUnseen:
-		return "the confirmation was never shown, because others came first; nobody was asked"
+		return "the confirmation was not shown in time; nobody was asked"
+	case errConsentChanged:
+		return "what the confirmation was about has changed; ask again"
 	default:
 		return "the user denied this call"
 	}
@@ -50,7 +53,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied

@@ -501,12 +501,11 @@ function windowSignals() {
 
 type PageState =
   | { readonly phase: 'confirm'; readonly prompt: Prompt }
-  | { readonly phase: 'loading' | 'unavailable' | 'sending' | 'sent' | 'unacknowledged' };
+  | { readonly phase: 'loading' | 'unavailable' | 'sent' | 'unacknowledged' };
 
 const statusText = {
   loading: 'Loading action request…',
   unavailable: 'No action request is available. Close this window.',
-  sending: 'Sending decision…',
   sent: 'Decision sent.',
   unacknowledged: 'Could not verify delivery of the decision. Close this window.',
 } as const;
@@ -563,20 +562,19 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   }
 
   return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
-    // Unmount the question immediately, and never retry a decision the host may have received.
+    // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
     if (answered.current) {
       return;
     }
 
     answered.current = true;
-    setState({ phase: 'sending' });
     void sendDecision(state.prompt.challenge, isApproved).then(
       isTaken => {
-        if (!isTaken) {
+        if (isTaken) {
+          setState({ phase: 'sent' });
+        } else {
           answered.current = false;
         }
-
-        setState(isTaken ? { phase: 'sent' } : state);
       },
       () => {
         setState({ phase: 'unacknowledged' }); 

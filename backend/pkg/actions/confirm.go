@@ -31,10 +31,16 @@ const (
 	confirmationPerAgent   = 2
 	// confirmationOwnPlaces is how many places of the line only the person's own presses take.
 	confirmationOwnPlaces = 4
+	// confirmationOwnPerWindow is how many of those one window takes, so that a press in another one still fits. What more it asks takes a place that agents and pages
+	// can take too, up to confirmationWindowLimit in all.
+	confirmationOwnPerWindow = 2
+	confirmationWindowLimit  = 8
 	// lineTick is how often a question that waits or is shown looks at the time of day and whether somebody can be at the screen.
 	lineTick = time.Second
 	// sleepGap is how much further the time of day went than the machine's own clock when it slept.
 	sleepGap = 2 * time.Second
+	// seenAfter is how long a question stands before a person can have seen it.
+	seenAfter = time.Second
 
 	confirmationApproved    = "approved"
 	confirmationDenied      = "denied"
@@ -44,6 +50,8 @@ const (
 	confirmationTimedOut    = "timeout"
 	// confirmationUnseen is the reason of a question whose time was over before its turn came: nobody was asked.
 	confirmationUnseen = "unseen"
+	// confirmationChanged is the reason of a question that could not be read again before it was put to the person anew.
+	confirmationChanged = "changed"
 	// confirmationAgain is the reason of a question that was taken down with no answer, and is put to the person anew.
 	confirmationAgain = "again"
 	// confirmationPaused is the reason of a page's question that was not put to the person, because they refused the like of it a moment ago (pageAsk).
@@ -51,6 +59,9 @@ const (
 	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
 	confirmationInternal = "internal"
 )
+
+//nolint:gochecknoglobals // Never written: a point to count the machine's own clock from.
+var processStart = time.Now()
 
 // Broker serializes consent prompts and limits the number of queued requests. It keeps two lines of them: the person's, and an automation's. A
 // question of an automation run waits in a line of its own for the approver of grants and never in the person's, so that a burst of one cannot
@@ -64,12 +75,55 @@ type Broker struct {
 	pageShare chan struct{}
 	// pageWindows counts the places of the share that each window holds.
 	pageWindows pageWindows
-	// agents counts the places that each agent holds, by its session.
+	// agents counts the places that each agent holds, by its session, and own those of each window's own presses.
 	agents agentPlaces
+	own    ownPlaces
 	// pluginName is what a plugin's manifest calls it, or empty: see [WithPluginNames].
 	pluginName func(pluginID string) string
 	// now is the time of day, which goes on while the machine sleeps.
 	now func() time.Time
+}
+
+// ownPlaces counts, for each window, the places of its own presses: those kept for them, and all. The zero value is ready.
+type ownPlaces struct {
+	mu   sync.Mutex
+	held map[string]ownHeld
+}
+
+type ownHeld struct{ kept, all int }
+
+// take says whether the window may ask one more, and whether it does so in a place that is kept for own presses.
+func (o *ownPlaces) take(window string) (bool, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	held := o.held[window]
+	if held.all >= confirmationWindowLimit {
+		return false, false
+	}
+	isKept := held.kept < confirmationOwnPerWindow
+	if isKept {
+		held.kept++
+	}
+	held.all++
+	if o.held == nil {
+		o.held = make(map[string]ownHeld)
+	}
+	o.held[window] = held
+	return true, isKept
+}
+
+func (o *ownPlaces) give(window string, isKept bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	held := o.held[window]
+	if isKept {
+		held.kept--
+	}
+	if held.all--; held.all == 0 {
+		delete(o.held, window)
+		return
+	}
+	o.held[window] = held
 }
 
 // agentPlaces counts the places in the person's line that agents hold. The zero value is ready.
@@ -114,10 +168,12 @@ type pageWindows struct {
 type lane struct {
 	approver access.Approver
 	admitted chan struct{}
-	// others holds a place for each question that is not the person's own press.
+	// others holds a place for each question that has none kept for the person's own presses.
 	others chan struct{}
 	// atScreen says whether somebody can be at the screen; nil is always.
 	atScreen func() bool
+	// awake is the machine's own clock, which stands still while it sleeps.
+	awake func() time.Duration
 
 	mu      sync.Mutex
 	asked   uint64
@@ -125,7 +181,8 @@ type lane struct {
 	open    *question
 }
 
-// question is one question in a line. The lane's lock guards all but turn and own.
+// question is one question in a line. One goroutine owns it from its place in the line to the end (lane.run): it alone takes the turn, puts the question to the
+// approver and gives the place back. The lane's lock guards place, shown, down and seen.
 type question struct {
 	own   bool
 	place uint64
@@ -135,15 +192,18 @@ type question struct {
 	shown context.Context
 	down  context.CancelFunc
 	seen  bool
-	// since is when it was shown, by the time of day and by the machine's own clock.
-	since, sinceOwn time.Time
+	// put is closed when it is put to the approver for the first time, which may keep it longer than its asker waits.
+	put   chan struct{}
+	isPut bool
+	// end ends ctx.
+	end context.CancelFunc
 }
 
 func newLane(approver access.Approver) *lane {
 	return &lane{
 		approver: approver,
 		admitted: make(chan struct{}, 1+confirmationQueueLimit), others: make(chan struct{}, 1+confirmationQueueLimit-confirmationOwnPlaces),
-		atScreen: nil, mu: sync.Mutex{}, asked: 0, waiting: nil, open: nil,
+		atScreen: nil, awake: nil, mu: sync.Mutex{}, asked: 0, waiting: nil, open: nil,
 	}
 }
 
@@ -162,8 +222,9 @@ func WithAutomation(approver access.Approver) BrokerOption {
 
 // WithPresence tells the line whether somebody can be at the screen: it is not locked, and it is this person's. While nobody can, no question is shown, and the
 // one that was is taken down and asked anew.
-func WithPresence(atScreen func() bool) BrokerOption {
-	return func(b *Broker) { b.person.atScreen = atScreen }
+// awake is the machine's own clock, which stands still while it sleeps.
+func WithPresence(atScreen func() bool, awake func() time.Duration) BrokerOption {
+	return func(b *Broker) { b.person.atScreen, b.person.awake = atScreen, awake }
 }
 
 // WithPluginNames has a page's question name its plugin as a person knows it, beside its id. Without a name that can be shown the id stands alone.
@@ -175,7 +236,7 @@ func WithPluginNames(name func(pluginID string) string) BrokerOption {
 // what a build with no native surface has, fails closed.
 func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
 	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer(), pageShare: make(chan struct{}, confirmationPageLimit), pageWindows: pageWindows{mu: sync.Mutex{}, held: nil},
-		agents: agentPlaces{mu: sync.Mutex{}, all: 0, held: nil}, pluginName: nil, now: time.Now}
+		agents: agentPlaces{mu: sync.Mutex{}, all: 0, held: nil}, own: ownPlaces{mu: sync.Mutex{}, held: nil}, pluginName: nil, now: time.Now}
 	for _, option := range options {
 		option(broker)
 	}
@@ -255,13 +316,15 @@ func (b *Broker) reserve(ctx context.Context, kind, session string) (*seat, stri
 	// A page's question holds a place in the share for as long as it holds its place in the line, and both are given back at one point (lane.leave): a question
 	// whose asker has gone still holds its place until the approver lets go of it.
 	var hold func()
-	if request, admitted := invocation.FromContext(ctx); admitted {
+	request, admitted := invocation.FromContext(ctx)
+	if admitted {
 		session = request.Principal().Holder()
 	}
 	own := pageLaneOf(ctx) == "" && kind != string(invocation.KindAgent)
-	if !own {
+	// An automation's line is no window's to fill.
+	if !own || admitted && line == b.person {
 		var held bool
-		if hold, held = b.holdOthersPlace(ctx, line, kind, session); !held {
+		if hold, held = b.holdPlace(ctx, line, kind, session); !held {
 			return nil, confirmationBusy
 		}
 	}
@@ -269,8 +332,10 @@ func (b *Broker) reserve(ctx context.Context, kind, session string) (*seat, stri
 	case line.admitted <- struct{}{}:
 	default:
 		if hold != nil {
-			// A page or an agent is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
 			hold()
+		}
+		if !own {
+			// A page or an agent is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
 			return nil, confirmationBusy
 		}
 		return nil, confirmationUnavailable
@@ -314,18 +379,25 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	return reason == confirmationApproved, reason
 }
 
-// holdOthersPlace takes a place among those that are not kept for the person's own presses, within the share of its page or its agent, and returns what gives it
-// back, or false when one of them is full.
-func (b *Broker) holdOthersPlace(ctx context.Context, line *lane, kind, session string) (func(), bool) {
-	give := func() { b.agents.give(session) }
-	var held bool
-	if kind == string(invocation.KindAgent) {
-		held = b.agents.take(session)
-	} else {
+// holdPlace takes a place within the share of its page, its agent or its window, and returns what gives it back, or false when one of them is full. Of the person's own
+// presses the first of a window have places kept for them; every other question takes one of the rest.
+func (b *Broker) holdPlace(ctx context.Context, line *lane, kind, session string) (func(), bool) {
+	var give func()
+	var held, isKept bool
+	switch {
+	case pageLaneOf(ctx) != "":
 		give, held = b.holdPagePlace(ctx)
+	case kind == string(invocation.KindAgent):
+		give, held = func() { b.agents.give(session) }, b.agents.take(session)
+	default:
+		held, isKept = b.own.take(session)
+		give = func() { b.own.give(session, isKept) }
 	}
 	if !held {
 		return nil, false
+	}
+	if isKept {
+		return sync.OnceFunc(give), true
 	}
 	select {
 	case line.others <- struct{}{}:
@@ -422,8 +494,19 @@ func (l *lane) advance() {
 	q.turn <- struct{}{}
 }
 
-// quit takes a question that is not before the approver out of the line, and gives back its place.
-func (l *lane) quit(q *question, hold func()) {
+// stepBack ends the turn of a question that was taken down, and puts it in the line again where it was.
+func (l *lane) stepBack(q *question) {
+	l.mu.Lock()
+	l.open = nil
+	q.down()
+	l.waiting = append(l.waiting, q)
+	slices.SortFunc(l.waiting, func(a, b *question) int { return cmp.Compare(a.place, b.place) })
+	l.mu.Unlock()
+	l.advance()
+}
+
+// part takes a question out of the line, whatever became of it: its turn, if it has it, and its place. Only its owner calls it, once.
+func (l *lane) part(q *question, hold func()) {
 	l.mu.Lock()
 	if l.open == q {
 		l.open = nil
@@ -436,119 +519,146 @@ func (l *lane) quit(q *question, hold func()) {
 	l.advance()
 }
 
+// wait hands the question to a goroutine that owns it, and waits for its answer or the end of its time. The approver may keep the question longer than that.
 func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confirmation, own bool, hold func(), open *openQuestion) string {
 	presentCtx, cancel := context.WithDeadline(ctx, time.Now().Add(confirmationTimeout))
-	defer cancel()
-	over := func() bool { return !now().Round(0).Before(req.RequestedAt.Round(0).Add(confirmationTimeout)) }
 	q := &question{
-		own: own, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, since: time.Time{}, sinceOwn: time.Time{},
+		own: own, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, put: make(chan struct{}), isPut: false, end: cancel,
 	}
-	// stopped is why the question ends without an answer, if it does. One that was never shown was not left unanswered.
 	stopped := func() string {
-		if over() {
+		if !now().Round(0).Before(req.RequestedAt.Round(0).Add(confirmationTimeout)) {
 			cancel()
 		}
-		stop := confirmationStopReason(ctx, presentCtx)
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		if stop == confirmationTimedOut && !q.seen {
-			return confirmationUnseen
+		return l.stopReason(ctx, q)
+	}
+	ended := make(chan string, 1)
+	go func() {
+		reason := confirmationUnavailable
+		defer func() {
+			l.part(q, hold)
+			ended <- reason // Before its time is ended, so that who hears of that finds the reason.
+			cancel()
+		}()
+		reason = l.run(ctx, now, *req, q, open, stopped)
+		// The next question's turn comes after this, and a page's own no counts for it.
+		pageAskIn(ctx).answered(reason)
+	}()
+	select {
+	case reason := <-ended:
+		return cmp.Or(stopIfCalledOff(ctx), reason)
+	case <-presentCtx.Done():
+	}
+	// One that is not before the approver ends at once, and has given back its place then.
+	select {
+	case reason := <-ended:
+		return cmp.Or(stopIfCalledOff(ctx), reason)
+	case <-q.put:
+	}
+	select {
+	case reason := <-ended:
+		return cmp.Or(stopIfCalledOff(ctx), reason)
+	default:
+		return l.stopReason(ctx, q)
+	}
+}
+
+// stopIfCalledOff is the reason of a question whose caller has gone, whatever the answer.
+func stopIfCalledOff(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return confirmationCancelled
+	}
+	return ""
+}
+
+// stopReason is why the question ends without an answer, if it does. One that was never shown was not left unanswered.
+func (l *lane) stopReason(ctx context.Context, q *question) string {
+	stop := confirmationStopReason(ctx, q.ctx)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if stop == confirmationTimedOut && !q.seen {
+		return confirmationUnseen
+	}
+	return stop
+}
+
+// run is the life of a question in the line, and returns what became of it.
+func (l *lane) run(ctx context.Context, now func() time.Time, req access.Confirmation, q *question, open *openQuestion, stopped func() string) string {
+	l.join(q)
+	for {
+		if stop := l.awaitTurn(ctx, &req, q, open, stopped); stop != "" {
+			return stop
 		}
-		return stop
+		reason := l.present(ctx, now, &req, q, open)
+		if stop := stopped(); stop != "" {
+			return stop
+		}
+		if reason != confirmationAgain {
+			return reason
+		}
+		l.stepBack(q)
+	}
+}
+
+// awaitTurn waits until the question may be put to the person, or says why it will not be.
+func (l *lane) awaitTurn(ctx context.Context, req *access.Confirmation, q *question, open *openQuestion, stopped func() string) string {
+	select {
+	case <-q.turn:
+		return stopped()
+	default:
+	}
+	// The run asks from its place in the line on. No person answers for an automation, and one that is held back is not asked.
+	if req.Kind != string(invocation.KindAutomation) && !pageAskIn(ctx).paused() {
+		open.begin(ctx, hostactivity.QuestionInLine)
 	}
 	tick := time.NewTicker(lineTick)
 	defer tick.Stop()
-	l.join(q)
-	// The run asks from its place in the line on. No person answers for an automation, and one that is held back is not asked.
-	mark := func() {
-		l.mu.Lock()
-		isOpen := l.open == q
-		l.mu.Unlock()
-		if !isOpen && req.Kind != string(invocation.KindAutomation) && !pageAskIn(ctx).paused() {
-			open.begin(ctx, hostactivity.QuestionInLine)
-		}
-	}
-	mark()
 	for {
 		select {
 		case <-q.turn:
-			if stop := stopped(); stop != "" {
-				l.quit(q, hold)
-				return stop
-			}
-			if reason := l.show(ctx, now, req, q, hold, open, tick.C, stopped); reason != confirmationAgain {
-				return reason
-			}
-			mark()
-			continue
+			return stopped()
 		case <-tick.C:
 			l.advance()
-		case <-presentCtx.Done():
+		case <-q.ctx.Done():
 		}
 		if stop := stopped(); stop != "" {
-			l.quit(q, hold)
 			return stop
 		}
 	}
 }
 
-// show puts the question to the approver and waits for what becomes of it.
-func (l *lane) show(ctx context.Context, now func() time.Time, req *access.Confirmation, q *question, hold func(), open *openQuestion, tick <-chan time.Time, stopped func() string) string {
-	reply := make(chan string, 1)
-	go func() {
-		reason := l.present(ctx, now, req, q, open)
-		here := l.watched(q, now)
-		stop := stopped()
-		l.mu.Lock()
-		// An answer to a question that was taken down is none, whatever it says.
-		again := stop == "" && (!here || q.shown.Err() != nil)
-		// Hold the turn until Approve returns, even if Ask has already timed out. An uncooperative approver cannot pile up workers.
-		l.open = nil
-		q.down()
-		if again {
-			l.waiting = append(l.waiting, q)
-			slices.SortFunc(l.waiting, func(a, b *question) int { return cmp.Compare(a.place, b.place) })
-		}
-		l.mu.Unlock()
-		if again {
-			reason = confirmationAgain
-		} else {
-			// The next question's turn comes after this, and a page's own no counts for it.
-			pageAskIn(ctx).answered(cmp.Or(stop, reason))
-			l.leave(hold)
-		}
-		reply <- reason
-		l.advance()
-	}()
-	for {
-		select {
-		case reason := <-reply:
-			if reason == confirmationAgain {
-				return reason
-			}
-			return cmp.Or(stopped(), reason)
-		case <-tick:
-			if !l.watched(q, now) {
-				q.down()
-			}
-			if stop := stopped(); stop != "" {
-				return stop
-			}
-		case <-q.ctx.Done():
-			return stopped()
-		}
+// watch takes the question down when nobody can be at the screen, or could not all the time since it was shown, and ends it when its time is over. What it
+// returns says whether somebody could be there until now.
+func (l *lane) watch(shown context.Context, req *access.Confirmation, down func(), now func() time.Time, cancel func()) func() bool {
+	since, awake := now().Round(0), l.sinceBoot()
+	isWatched := func() bool {
+		return now().Round(0).Sub(since)-(l.sinceBoot()-awake) <= sleepGap && l.here()
 	}
+	over := req.RequestedAt.Round(0).Add(confirmationTimeout)
+	go func() {
+		tick := time.NewTicker(lineTick)
+		defer tick.Stop()
+		for {
+			select {
+			case <-shown.Done():
+				return
+			case <-tick.C:
+			}
+			if !now().Round(0).Before(over) {
+				cancel()
+			}
+			if !isWatched() {
+				down()
+			}
+		}
+	}()
+	return isWatched
 }
 
-// watched says whether somebody could be at the screen all the time since the question was shown: the machine did not sleep, and the screen is not locked.
-func (l *lane) watched(q *question, now func() time.Time) bool {
-	l.mu.Lock()
-	since, sinceOwn := q.since, q.sinceOwn
-	l.mu.Unlock()
-	if !since.IsZero() && now().Round(0).Sub(since.Round(0))-time.Since(sinceOwn) > sleepGap {
-		return false
+func (l *lane) sinceBoot() time.Duration {
+	if l.awake == nil {
+		return time.Since(processStart)
 	}
-	return l.here()
+	return l.awake()
 }
 
 type freshQuestionKey struct{}
@@ -574,35 +684,54 @@ func refreshQuestion(ctx context.Context, req *access.Confirmation) error {
 	return nil
 }
 
+// present puts the question to the approver, in its turn. An answer to a question that was taken down is none, whatever it says.
 func (l *lane) present(ctx context.Context, now func() time.Time, req *access.Confirmation, q *question, open *openQuestion) string {
 	// The person refused the like of it while it waited: they are not asked again so soon.
 	if !pageAskIn(ctx).asking() {
 		return confirmationPaused
 	}
 	l.mu.Lock()
-	seen, shownCtx := q.seen, q.shown
+	shown, down, hadSeen := q.shown, q.down, q.seen
 	l.mu.Unlock()
-	if seen {
-		if err := refreshQuestion(shownCtx, req); err != nil {
-			return confirmationUnavailable
+	if q.isPut {
+		if err := refreshQuestion(shown, req); err != nil {
+			if shown.Err() != nil {
+				return confirmationAgain
+			}
+			return confirmationChanged
 		}
 	}
 	// An answer to the window that was taken down answers nothing of the new one.
 	req.ID = uuid.NewString()
-	l.mu.Lock()
-	q.seen, q.since, q.sinceOwn = true, now(), time.Now()
-	l.mu.Unlock()
-	if shown, ok := shownCtx.Value(shownKey{}).(func()); ok && !seen {
-		shown()
+	if first, ok := shown.Value(shownKey{}).(func()); ok && !q.isPut {
+		first()
 	}
 	if req.Kind != string(invocation.KindAutomation) {
 		open.begin(ctx, req.ID)
 	}
-	approved, err := l.approver.Approve(shownCtx, *req)
-	if err != nil {
-		return confirmationUnavailable
+	l.mu.Lock()
+	q.seen = true
+	l.mu.Unlock()
+	if !q.isPut {
+		q.isPut = true
+		close(q.put)
 	}
-	if approved {
+	at := time.Now()
+	isWatched := l.watch(shown, req, down, now, q.end)
+	approved, err := l.approver.Approve(shown, *req)
+	if !isWatched() || shown.Err() != nil {
+		// One that stood for a moment only was not left unanswered.
+		if time.Since(at) < seenAfter {
+			l.mu.Lock()
+			q.seen = hadSeen
+			l.mu.Unlock()
+		}
+		return confirmationAgain
+	}
+	switch {
+	case err != nil:
+		return confirmationUnavailable
+	case approved:
 		return confirmationApproved
 	}
 	return confirmationDenied

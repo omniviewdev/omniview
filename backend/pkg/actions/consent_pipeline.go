@@ -395,7 +395,9 @@ func consentRefusal(reason string) error {
 	case confirmationTimedOut:
 		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", hostactivity.QuestionExpired)}
 	case confirmationUnseen:
-		return resourcev2.NewError("RESOURCE_LIMIT", "The confirmation was never shown: others came first.")
+		return resourcev2.NewError("RESOURCE_LIMIT", "The confirmation was not shown in time.")
+	case confirmationChanged:
+		return resourcev2.NewError("CONFLICT", "What was asked about has changed. Nothing was run.")
 	case confirmationBusy:
 		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
 	case confirmationInternal:
@@ -767,6 +769,14 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		return err
 	}
 	ctx = withFreshQuestion(ctx, func(ctx context.Context) (access.Confirmation, error) {
+		// A yes is held to the source as it was first shown.
+		current, readErr := sourceStamp(ctx, action.source)
+		if readErr != nil {
+			return access.Confirmation{}, readErr
+		}
+		if stampKey(current) != stampKey(stamp) {
+			return access.Confirmation{}, errRegistryChanged
+		}
 		fresh, readErr := h.actionQuestion(ctx, plugin, action, fix, stamp)
 		if readErr == nil {
 			readErr = h.completeQuestion(ctx, &fresh)
