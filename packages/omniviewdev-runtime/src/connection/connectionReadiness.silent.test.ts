@@ -30,7 +30,7 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource
   StopConnection: transport.stop,
 }));
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-import { resetConnectionReadinessForTests } from './connectionReadiness';
+import { getConnectionReadinessGeneration, requireConnectionReady, resetConnectionReadinessForTests } from './connectionReadiness';
 
 const options = { pluginID: 'kubernetes', connectionID: 'cluster' };
 const answer = (value: string) => ({ status: value, connection: { id: 'cluster', name: 'dead-east' }, error: '', details: '' });
@@ -96,6 +96,44 @@ describe('a connection whose server stops answering', () => {
     transport.check.mockResolvedValue({ ...answer('TIMEOUT'), error: 'dead-east does not answer.' });
     await act(() => result.current.retry());
     expect(result.current.message).toBe('dead-east does not answer since 14:05.');
+  });
+
+  it('ends nothing of a page that was connected: the same connection goes on, with its sentence, and goes on again when the server answers', async () => {
+    const { result } = await connectedPage();
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    expect(result.current).toMatchObject({ phase: 'connected', message: 'dead-east does not answer since 14:05.' });
+    transport.check.mockRejectedValue(connectionRefused);
+    await act(() => result.current.retry());
+    expect(result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    expect(result.current).toMatchObject({ phase: 'connected', message: undefined });
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('sends nothing to a server that does not answer', async () => {
+    await connectedPage();
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    transport.check.mockRejectedValue(connectionRefused);
+
+    await expect(requireConnectionReady(options.pluginID, options.connectionID)).rejects.toThrow('dead-east does not answer since 14:05.');
+  });
+
+  it('has nothing to hold for a page that never read, and holds nothing once the server answered that the person may not', async () => {
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    expect(result.current.phase).toBe('error');
+
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'FORBIDDEN' });
+    expect(result.current.phase).toBe('forbidden');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).not.toBe(generation);
   });
 
   it('gives the date of a time that is not today', async () => {

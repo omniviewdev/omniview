@@ -40,7 +40,8 @@ export interface ConnectionReadiness {
   retry: () => Promise<void>;
 }
 
-type Snapshot = Pick<ConnectionReadiness, 'phase' | 'message' | 'connection'>;
+/** `silent`: the connection's server stopped answering. An entry that was connected stays so (`published`): what its pages read stays, and nothing is sent to it. */
+type Snapshot = Pick<ConnectionReadiness, 'phase' | 'message' | 'connection'> & { readonly silent?: boolean };
 type Operation = { kind: 'check' | 'start'; promise: Promise<ConnectionStatus>; version: number };
 type Entry = {
   pluginID: string;
@@ -88,15 +89,25 @@ function getEntry(pluginID: string, connectionID: string): Entry {
   return entry;
 }
 
-function publish(entry: Entry, snapshot: Snapshot) {
+/**
+ * What an entry holds for what was found. A server that stops answering ends nothing of a connected entry: the host still holds the connection and tries it again, and the rows its pages
+ * read are the last known. The sentence says what was found.
+ */
+const published = (entry: Entry, snapshot: Snapshot): Snapshot => snapshot.silent && entry.snapshot.phase === 'connected' ? { ...snapshot, phase: 'connected' } : snapshot;
+
+/** Whether the connection that pages read is another from here: not for a server that goes silent, or answers again, under a connected entry. */
+const replaces = (entry: Entry, snapshot: Snapshot): boolean => !(published(entry, snapshot).phase === 'connected' && (snapshot.silent || entry.snapshot.silent));
+
+function publish(entry: Entry, found: Snapshot) {
+  const snapshot = published(entry, found);
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
-  if (snapshot.phase === 'connected' || snapshot.phase === 'disconnected') entry.silentSince = undefined;
+  if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
   entry.snapshot = snapshot;
   for (const listener of entry.listeners) listener();
 }
 
 function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false) {
-  entry.generation = ++generation;
+  if (replaces(entry, snapshot)) entry.generation = ++generation;
   entry.version++;
   if (!preserveOperation) entry.operation = undefined;
   publish(entry, snapshot);
@@ -129,6 +140,7 @@ function statusSnapshot(status: Pick<ConnectionStatus, 'status' | 'error' | 'det
   return {
     phase,
     connection,
+    ...(phase === 'error' && silentSince !== undefined && isSilent(status.status, silentSince) && { silent: true }),
     message: phase === 'error' && connection && silentSince !== undefined && isSilent(status.status, silentSince)
       ? silentSentence(connection.name, silentSince, safeMessage(status.error))
       : safeMessage(status.error || status.details) || (phase === 'error' ? 'The connection is not ready.' : undefined),
@@ -144,7 +156,7 @@ function failureSnapshot(error: unknown, connection?: Connection, silentSince?: 
   const message = phase === 'error' && connection && isSilent(parsed.code, silentSince)
     ? silentSentence(connection.name, silentSince, safeMessage(parsed.detail))
     : safeMessage(parsed.detail || parsed.title);
-  return { phase, connection, message };
+  return { phase, connection, message, ...(phase === 'error' && silentSince !== undefined && isSilent(parsed.code, silentSince) && { silent: true }) };
 }
 
 function readinessProblem(phase: ConnectionReadinessPhase, message: string, failure: unknown): AppError {
@@ -314,7 +326,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   if (entry.operation && (kind === 'check' || entry.operation.kind === 'start')) return entry.operation.promise;
   const version = ++entry.version;
   const startedEventsEpoch = actionEventsEpoch;
-  if (background !== 'resume' && (!background || entry.snapshot.phase !== 'connected')) {
+  if (background !== 'resume' && !entry.snapshot.silent && (!background || entry.snapshot.phase !== 'connected')) {
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
   if (kind === 'start') entry.starts.add(version);
@@ -390,7 +402,7 @@ export async function requireConnectionReady(pluginID: string, connectionID: str
   const release = retain(entry);
   try {
     try { await run(entry, 'check', true); } catch { /* Use the same classified state as the UI. */ }
-    if (entry.snapshot.phase !== 'connected') {
+    if (entry.snapshot.phase !== 'connected' || entry.snapshot.silent) {
       throw new Error(entry.snapshot.message || `Connection ${connectionID} is ${entry.snapshot.phase}. Connect before continuing.`);
     }
   } finally { release(); }
@@ -423,7 +435,7 @@ export function withActionConnectionReady<T>(
 }
 
 function freshConnected(entry: Entry): boolean {
-  if (entry.snapshot.phase !== 'connected' || entry.stop || entry.operation || entry.starts.size
+  if (entry.snapshot.phase !== 'connected' || entry.snapshot.silent || entry.stop || entry.operation || entry.starts.size
     || unavailablePlugins.has(entry.pluginID) || entry.heardAt === undefined
     || entry.actionEventsEpoch !== actionEventsEpoch) return false;
   // Browsers can miss the closure of an initial socket that predated observation. Only desktop Wails has a native event bridge.
@@ -438,14 +450,14 @@ function resetBeforeStart(connectionID: string): Error {
 }
 
 function readyGeneration(entry: Entry, generation: number, eventsEpoch: number | undefined): boolean {
-  return entry.generation === generation && entry.snapshot.phase === 'connected'
+  return entry.generation === generation && entry.snapshot.phase === 'connected' && !entry.snapshot.silent
     && (eventsEpoch === undefined || eventsEpoch === actionEventsEpoch);
 }
 
 /** Observe the already ready route across an action's result lifetime. */
 export function watchActionConnectionReadiness(pluginID: string, connectionID: string, invalidated: () => void): () => void {
   const entry = entries.get(JSON.stringify([pluginID, connectionID]));
-  if (!entry || entry.snapshot.phase !== 'connected') {
+  if (!entry || entry.snapshot.phase !== 'connected' || entry.snapshot.silent) {
     invalidated();
     return () => {};
   }
@@ -510,8 +522,8 @@ async function withReadyConnection<T>(
       catch (cause) { checkFailure = cause; }
     }
     signal?.throwIfAborted();
-    const { phase, message } = entry.snapshot;
-    if (phase !== 'connected') {
+    const { phase, message, silent } = entry.snapshot;
+    if (phase !== 'connected' || silent) {
       const detail = message || `Connection ${connectionID} is ${phase}. Connect before continuing.`;
       const refusal = new Error(detail);
       throw pinGeneration
@@ -553,7 +565,7 @@ export function captureConnectionReadiness(pluginID: string, connectionID: strin
   const entry = entries.get(key);
   if (entry) {
     const generation = entry.generation;
-    return { generation, current: () => entries.get(key) === entry && entry.generation === generation && entry.snapshot.phase === 'connected' };
+    return { generation, current: () => entries.get(key) === entry && readyGeneration(entry, generation, undefined) };
   }
 }
 
