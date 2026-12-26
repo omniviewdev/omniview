@@ -1091,6 +1091,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       }
 
       const runner = actions.runner;
+      // An open question is what the pick is for: the palette closes on it.
+      if (runner.front()) {
+        return true;
+      }
+
       if (actionLaunchPending || runner.busy()) {
         return ACTION_BUSY;
       }

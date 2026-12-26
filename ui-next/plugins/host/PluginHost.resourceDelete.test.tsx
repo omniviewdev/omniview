@@ -819,14 +819,19 @@ describe('host resource deletion', () => {
     const main = within(screen.getByRole('main'));
     // Nothing is deleted while the host has yet to ask, and while its question is open.
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+    // A second press says nothing and sends nothing: before the question there is nothing to show, and after it the question is brought to the front.
     await user.click(main.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Its delete is already being asked about.')).toBeVisible();
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
     let yes: Promise<boolean> | undefined;
     await act(async () => {
       yes = submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true });
     });
     const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
     expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
     await user.click(within(question).getByRole('button', { name: 'Delete' }));
     expect(await yes).toBe(true);
     expect(main.getByText('Deleting')).toBeVisible();

@@ -151,6 +151,8 @@ export type ActionRunner = {
   /** Whether this exact action on this exact target waits on the host. */
   readonly pending: (item: ActionItemV1) => boolean;
   readonly busy: () => boolean;
+  /** Where a question of this window's is open, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
+  readonly front: () => boolean;
   readonly dispose: () => void;
 };
 
@@ -852,6 +854,20 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
   let afterwards: (() => void) | undefined;
 
+  const front = () => {
+    if (dialog?.kind !== 'question') {
+      return false;
+    }
+
+    // Its Cancel, unless the person is already in it.
+    const cancel = document.querySelector<HTMLElement>('dialog [data-ov-part="cancel"]');
+    if (cancel?.closest('dialog')?.contains(document.activeElement) === false) {
+      cancel.focus();
+    }
+
+    return true;
+  };
+
   const show = (next: ActionDialog | null) => {
     if (next === dialog) {
       return;
@@ -930,7 +946,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     const id = ++nextID;
     // A second press cannot replace a draft or in-flight invocation.
     if (active !== undefined) {
-      // The pending control already says why; a second press is dropped without a window.
+      // The pending control or the open question already says why; a second press is dropped without a window.
+      front();
       release?.();
       throw new BusyIssue();
     }
@@ -1695,6 +1712,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     getSnapshot: () => dialog,
     getPending: () => pending,
     pending: item => pending?.has(actionPendingKey(item)) === true,
+    front,
     busy: () => active !== undefined,
     dispose: () => {
       if (disposed) {

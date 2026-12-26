@@ -440,7 +440,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (!origin.current() || input.length === 0) {
+    // A press while a question is open is for that question, whatever it was on.
+    if (!origin.current() || input.length === 0 || actions.runner.front()) {
       return;
     }
 
@@ -470,7 +471,11 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         }
 
         if (isSent(origin.owner, origin.connection, target.key)) {
-          refuse(isRunning(origin.owner, origin.connection, target.key) ? 'A selected resource is still being deleted.' : 'Its delete is already being asked about.');
+          // Before the yes, nothing has failed and nothing is said: the question is on its way, or with the person.
+          if (isRunning(origin.owner, origin.connection, target.key)) {
+            refuse('A selected resource is still being deleted.');
+          }
+
           return;
         }
 

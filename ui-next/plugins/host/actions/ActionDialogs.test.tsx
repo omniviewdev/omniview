@@ -45,6 +45,28 @@ function setup(names?: ConnectionNames, notices: NoticesBindings | null = null) 
   return { runner, action };
 }
 
+it('brings the open question to the front at a second press, which says nothing', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockImplementation(async ({ approval }: { readonly approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> } }) => {
+    await approval.ask({ id: 'q-1', title: 'Reveal it?', label: 'Reveal' });
+    return { kind: 'null' };
+  });
+  const confirmed: ActionItemV1 = { ...action, descriptor: { ...action.descriptor, confirmation: { title: 'Reveal it?', label: 'Reveal' } } };
+  act(() => {
+    triggerAction(runner, confirmed);
+  });
+  const dialog = await screen.findByRole('dialog', { name: 'Reveal it?' });
+  (document.activeElement as HTMLElement | null)?.blur();
+  await act(async () => {
+    triggerAction(runner, confirmed);
+  });
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  act(() => {
+    runner.dispose();
+  });
+});
+
 it('renders caller output as inert text and removes it when dismissed', async () => {
   const { runner, action } = setup();
   const payload = '<img src=x onerror=alert(1)>';
