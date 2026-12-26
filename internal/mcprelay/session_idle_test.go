@@ -62,26 +62,57 @@ func TestASessionDoesNotEndDuringACall(t *testing.T) {
 	h.sessionsEnd(t)
 }
 
-// A client that listens to the stream of its session is there while it does, though it asks nothing. The session ends once it
-// has stopped listening for the idle time.
-func TestASessionWhoseStreamIsListenedToDoesNotEnd(t *testing.T) {
-	h := newIdleHarness(t)
-	c := h.rawConnect(t)
+// listen has the client listen to the stream of its session, and answers what ends that.
+func (c *rawClient) listen(t *testing.T) context.CancelFunc {
+	t.Helper()
 	listening, stop := context.WithCancel(context.Background())
-	defer stop()
-	req, err := http.NewRequestWithContext(listening, http.MethodGet, h.url, http.NoBody)
+	t.Cleanup(stop)
+	req, err := http.NewRequestWithContext(listening, http.MethodGet, c.h.url, http.NoBody)
 	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+h.token)
+	req.Header.Set("Authorization", "Bearer "+c.h.token)
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set(sessionHeader, c.session)
 	stream, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = stream.Body.Close() })
 	require.Equal(t, http.StatusOK, stream.StatusCode)
+	return stop
+}
+
+// A client that listens to the stream of its session is there while it does, though it asks nothing. The session ends once it
+// has stopped listening for the idle time.
+func TestASessionWhoseStreamIsListenedToDoesNotEnd(t *testing.T) {
+	h := newIdleHarness(t)
+	c := h.rawConnect(t)
+	stop := c.listen(t)
 
 	time.Sleep(2 * testIdle)
 	require.Len(t, h.relay.gens.allSessions(), 1)
 	require.Equal(t, http.StatusOK, c.status(t))
 	stop()
 	h.sessionsEnd(t)
+}
+
+// The relay keeps so many sessions. One more ends the one that has been idle longest, never one that is in use, and none
+// begins while every one is in use.
+func TestOneSessionTooManyEndsTheOneThatWasIdleLongest(t *testing.T) {
+	h := newHarness(t)
+	h.relay.gens.most = 3
+	listened, first, second := h.rawConnect(t), h.rawConnect(t), h.rawConnect(t)
+	listened.listen(t)
+	require.Equal(t, http.StatusOK, first.status(t))
+
+	third := h.rawConnect(t)
+	require.Equal(t, http.StatusNotFound, second.status(t), "it was idle longest of those that are not in use")
+	for _, kept := range []*rawClient{listened, first, third} {
+		require.Equal(t, http.StatusOK, kept.status(t))
+	}
+
+	first.listen(t)
+	third.listen(t)
+	refused := &rawClient{h: h, session: ""}
+	response, err := refused.post(context.Background(), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusTooManyRequests, response.StatusCode)
 }

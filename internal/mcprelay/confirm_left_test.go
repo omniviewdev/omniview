@@ -447,12 +447,8 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 	paused := func() bool {
 		h.relay.requests.mu.Lock()
 		defer h.relay.requests.mu.Unlock()
-		for _, held := range h.relay.requests.refused {
-			if held.client == agent && time.Now().Before(held.until) {
-				return true
-			}
-		}
-		return false
+		held := h.relay.requests.refused[asker{client: agent, session: ""}]
+		return held.count == refusalLimit && !held.lapsed()
 	}
 	others := 0
 	for round := range 40 {

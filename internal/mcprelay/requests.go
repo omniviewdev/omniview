@@ -49,92 +49,63 @@ type requests struct {
 	calls  map[*agentCall]struct{}
 	// stopped holds when a person stopped a change, whoever asked for it.
 	stopped map[request]time.Time
-	// refused holds how often a person said no to an agent in a row, by its session, and left the same of a session that ended, by the name
-	// of its client.
-	refused, left map[string]refusals
+	// refused holds how often a person said no to an agent in a row.
+	refused map[asker]refusals
 }
 
-// refusals are the nos in a row to one agent, and until when nobody is asked for it.
+// asker is whom a person said no to: the program, by its name, which every session of it has, and the session only where it
+// gives no name. A client may begin a session for each call and need not end any, so a count by session never comes to a pause.
+type asker struct{ client, session string }
+
+func askerOf(call *agentCall) asker {
+	if call.client != "" {
+		return asker{client: call.client, session: ""}
+	}
+	return asker{client: "", session: call.request.session}
+}
+
+// refusals are the nos in a row to one asker.
 type refusals struct {
 	count int
-	until time.Time
-	// client is the name of the program, which its next session has too, and ended when this one ended.
-	client string
-	ended  time.Time
+	// last is when the latest of them was said.
+	last time.Time
 }
 
 const (
 	// refusalLimit is how many nos in a row pause an agent. A question that nobody answered is no no: it says that nobody was there.
 	refusalLimit = 3
+	// refusalPause is how long the pause is, and how long a no counts.
 	refusalPause = 10 * time.Minute
 )
 
-// refusedLocked is what a person said to the agent of a call: in its session, or in one of the same client that ended a short time ago or that
-// is paused. A client that listens to nothing has a new session every few seconds, any can begin one, and one that was killed leaves its own
-// open for a while.
-func (r *requests) refusedLocked(call *agentCall) refusals {
-	if held, ok := r.refused[call.request.session]; ok {
-		return held
-	}
-	held := refusals{count: 0, until: time.Time{}, client: call.client, ended: time.Time{}}
-	if call.client == "" {
-		return held
-	}
-	if left, ok := r.left[call.client]; ok && time.Since(left.ended) < refusalPause {
-		held = left
-	}
-	for _, other := range r.refused {
-		if other.client == call.client && other.until.After(held.until) && time.Now().Before(other.until) {
-			held = other
-		}
-	}
-	return held
-}
+// lapsed says that the latest no is so long ago that none of them counts.
+func (r refusals) lapsed() bool { return time.Since(r.last) >= refusalPause }
 
 // said counts the answer of a person to an agent.
 func (r *requests) said(call *agentCall, yes bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	held := r.refusedLocked(call)
 	if yes {
-		delete(r.refused, call.request.session)
-		delete(r.left, call.client)
+		delete(r.refused, askerOf(call))
 		return
 	}
-	switch {
-	case time.Now().Before(held.until):
+	maps.DeleteFunc(r.refused, func(_ asker, held refusals) bool { return held.lapsed() })
+	held := r.refused[askerOf(call)]
+	if held.count == refusalLimit {
 		return // to a question that was open when the pause began
-	case held.count == refusalLimit:
-		held.count = 0
 	}
 	held.count++
-	if held.count == refusalLimit {
-		held.until = time.Now().Add(refusalPause)
-	}
+	held.last = time.Now()
 	if r.refused == nil {
-		r.refused = map[string]refusals{}
+		r.refused = map[asker]refusals{}
 	}
-	r.refused[call.request.session] = held
+	r.refused[askerOf(call)] = held
 }
 
-// sessionEnded keeps the nos to an agent for the next session of its client.
-func (r *requests) sessionEnded(session string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	maps.DeleteFunc(r.left, func(_ string, held refusals) bool { return time.Since(held.ended) >= refusalPause })
-	held, ok := r.refused[session]
-	delete(r.refused, session)
-	if !ok || held.client == "" {
-		return
-	}
-	if running := r.left[held.client].until; time.Now().Before(running) && !held.until.After(running) {
-		return // A pause runs out by itself.
-	}
-	held.ended = time.Now()
-	if r.left == nil {
-		r.left = map[string]refusals{}
-	}
-	r.left[held.client] = held
+// pausedLocked says that nobody is asked for the agent of a call.
+func (r *requests) pausedLocked(call *agentCall) bool {
+	held := r.refused[askerOf(call)]
+	return held.count == refusalLimit && !held.lapsed()
 }
 
 // waitsLong gives the call the one long question that an agent has, unless another call of it has that. The rest have the short time, so
@@ -200,7 +171,7 @@ func (r *requests) claimLocked(call *agentCall) (bool, error) {
 func (r *requests) ask(call *agentCall, plugin, connection string, end context.CancelCauseFunc) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if time.Now().Before(r.refusedLocked(call).until) {
+	if r.pausedLocked(call) {
 		return false, errConsentPaused
 	}
 	ended, err := r.claimLocked(call)

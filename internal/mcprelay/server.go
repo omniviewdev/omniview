@@ -63,6 +63,10 @@ const (
 // listens to no stream. The Python and Ruby SDKs of the protocol take as long; the Go and TypeScript ones set no end.
 const sessionIdle = 30 * time.Minute
 
+// maxSessions is how many sessions of clients the relay keeps. When one more begins, the one that has been idle longest ends;
+// one that serves a request or is listened to is never ended for it.
+const maxSessions = 1024
+
 // methodPing is the request by which a client looks whether the relay is there.
 const methodPing = "ping"
 

@@ -115,6 +115,7 @@ type generations struct {
 	made     uint64
 	closer   func(*mcp.ServerSession) // closes a session; a field so that a test can look at what is closed
 	idleFor  time.Duration            // sessionIdle, which a test shortens
+	most     int                      // maxSessions, which a test lowers
 	// connections are the contexts of the requests that are being answered, by the id that connectionHeader carries (caller.go).
 	connections sync.Map
 }
@@ -129,6 +130,7 @@ func newGenerations() *generations {
 		made:        0,
 		closer:      closeSession,
 		idleFor:     sessionIdle,
+		most:        maxSessions,
 		connections: sync.Map{},
 	}
 }
@@ -470,8 +472,12 @@ func kindOf(w http.ResponseWriter, req *http.Request, id string) (requestKind, s
 }
 
 func refuse(w http.ResponseWriter, status int) {
-	if status == http.StatusNotFound {
+	switch status {
+	case http.StatusNotFound:
 		http.Error(w, "session not found", status)
+		return
+	case http.StatusTooManyRequests:
+		http.Error(w, "the relay holds as many sessions as it may, and all are in use", status)
 		return
 	}
 	http.Error(w, "the relay is stopping", status)
@@ -483,6 +489,9 @@ func (gs *generations) admitNew(gate *listenerGate) (*generation, int) {
 	defer gs.mu.Unlock()
 	if gate.fenced {
 		return nil, http.StatusServiceUnavailable
+	}
+	if len(gs.byID) >= gs.most && gs.idlestLocked(nil) == "" {
+		return nil, http.StatusTooManyRequests
 	}
 	gs.newest.leases++
 	gate.leases++
@@ -543,6 +552,37 @@ func (gs *generations) expire(held *genSession) {
 	held.closing = true
 	gs.mu.Unlock()
 	gs.closer(held.session)
+}
+
+// idlestLocked is the id of the session, other than kept, that has been idle longest, and "" when a request or a stream of
+// every one is open.
+func (gs *generations) idlestLocked(kept *genSession) string {
+	idlest, since := "", time.Time{}
+	for id, held := range gs.byID {
+		if held == kept || held.expiry == nil || held.open > 0 || held.closing {
+			continue
+		}
+		if idlest == "" || held.quietSince.Before(since) {
+			idlest, since = id, held.quietSince
+		}
+	}
+	return idlest
+}
+
+// evictLocked takes away the sessions that are one too many for kept, which is new: the ones that have been idle longest, and
+// none that is in use. The caller closes them.
+func (gs *generations) evictLocked(kept *genSession) []*mcp.ServerSession {
+	var evicted []*mcp.ServerSession
+	for len(gs.byID) > gs.most {
+		id := gs.idlestLocked(kept)
+		if id == "" {
+			break
+		}
+		gs.byID[id].closing = true
+		evicted = append(evicted, gs.byID[id].session)
+		delete(gs.byID, id)
+	}
+	return evicted
 }
 
 // closeLocked says whether the relay is to close the session now, and records that it does. A POST that named no session
@@ -639,8 +679,10 @@ func (gs *generations) register(ctx context.Context, g *generation, session *mcp
 		held.expiry = time.AfterFunc(gs.idleFor, func() { gs.expire(held) })
 	}
 	g.sessions[session] = held
+	var evicted []*mcp.ServerSession
 	if id := session.ID(); id != "" {
 		gs.byID[id] = held
+		evicted = gs.evictLocked(held)
 	}
 	if g.state != genLive {
 		// A session reached a generation that was retired before it did: it will not be kept. The request that creates it
@@ -652,6 +694,7 @@ func (gs *generations) register(ctx context.Context, g *generation, session *mcp
 		}
 	}
 	gs.mu.Unlock()
+	gs.closeAll(evicted)
 	go gs.await(g, session)
 	return false // its first request: the request that creates it, which a lease holds
 }
