@@ -4,6 +4,7 @@ import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, ty
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
+const TOO_EARLY = 425;
 const RENDERED_PATH = '/__omniview_consent/rendered';
 const RESIZE_PATH = '/__omniview_consent/resize';
 const ALIVE_PATH = '/__omniview_consent/alive';
@@ -437,16 +438,23 @@ async function live(signal: AbortSignal, onChange: (change: { readonly title: st
   }
 }
 
-async function sendDecision(challenge: string, approved: boolean): Promise<void> {
+/** Sends the answer, and says whether the host took it: not in the moment after it brought the window to the front. */
+async function sendDecision(challenge: string, approved: boolean): Promise<boolean> {
   const response = await fetch(ANSWER_PATH, {
     ...privateFetch,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ challenge, approved }),
   });
+  if (response.status === TOO_EARLY) {
+    return false;
+  }
+
   if (response.status !== 204) {
     throw new Error('Consent decision not acknowledged');
   }
+
+  return true;
 }
 
 // What the page tells the host about its window. The window is hidden until the page says the prompt is drawn, and
@@ -493,12 +501,11 @@ function windowSignals() {
 
 type PageState =
   | { readonly phase: 'confirm'; readonly prompt: Prompt }
-  | { readonly phase: 'loading' | 'unavailable' | 'sending' | 'sent' | 'unacknowledged' };
+  | { readonly phase: 'loading' | 'unavailable' | 'sent' | 'unacknowledged' };
 
 const statusText = {
   loading: 'Loading action request…',
   unavailable: 'No action request is available. Close this window.',
-  sending: 'Sending decision…',
   sent: 'Decision sent.',
   unacknowledged: 'Could not verify delivery of the decision. Close this window.',
 } as const;
@@ -555,16 +562,19 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   }
 
   return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
-    // Unmount the question immediately, and never retry a decision the host may have received.
+    // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
     if (answered.current) {
       return;
     }
 
     answered.current = true;
-    setState({ phase: 'sending' });
     void sendDecision(state.prompt.challenge, isApproved).then(
-      () => {
-        setState({ phase: 'sent' }); 
+      isTaken => {
+        if (isTaken) {
+          setState({ phase: 'sent' });
+        } else {
+          answered.current = false;
+        }
       },
       () => {
         setState({ phase: 'unacknowledged' }); 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionConfirm as CurrentConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm as NextConfirm } from '../ui-next/consent/ActionConfirm';
@@ -42,6 +42,13 @@ function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
   render(<ConsentPage Confirm={Confirm} />);
 }
 
+// The question takes no answer until the window was in front for this long, and a little more.
+const guarded = async () => act(async () => {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 800);
+  });
+});
+
 afterEach(() => {
   cleanup();
   answers.length = 0;
@@ -83,6 +90,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     await waitFor(() => {
       expect(keep).toHaveFocus();
     });
+    await guarded();
     fireEvent.click(keep);
     await screen.findByText('Decision sent.');
     expect(answers).toEqual([false]);
@@ -106,9 +114,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Stop and quit' })).toBeEnabled();
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 600);
-    });
+    await guarded();
     fireEvent.click(screen.getByRole('button', { name: 'Stop and quit' }));
     await screen.findByText('Decision sent.');
     expect(answers).toEqual([true]);
@@ -147,6 +153,7 @@ it('keeps everything running on Escape, and does nothing on it while the operati
   await waitFor(() => {
     expect(keep).toHaveFocus();
   });
+  await guarded();
   fireEvent.keyDown(window, { key: 'Escape' });
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);

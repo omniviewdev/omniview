@@ -173,6 +173,11 @@ export class Record {
     "asking"?: boolean;
 
     /**
+     * Front says that this question is the one on the screen, and not one that waits for its turn. It is held in memory only.
+     */
+    "front"?: boolean;
+
+    /**
      * AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
      */
     "answeredAt"?: string;

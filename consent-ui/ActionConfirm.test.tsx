@@ -79,9 +79,9 @@ const findPrompt = async () => screen.findByRole('alertdialog');
 const focused = async (control: HTMLElement) => waitFor(() => {
   expect(control).toHaveFocus();
 });
-// The command that approves is armed 500 ms after the page is first drawn. A test that presses it runs on a fake clock from before the page is rendered, and lets that moment pass once the page is up. Only `setTimeout` is
+// The question takes an answer 700 ms after the page is first drawn. A test that presses it runs on a fake clock from before the page is rendered, and lets that moment pass once the page is up. Only `setTimeout` is
 // faked, because Testing Library polls by interval; it drains its own waits through `jest.advanceTimersByTime` when it finds fake timers, and user-event is told not to wait on the clock.
-const ARMING_MS = 500;
+const ARMING_MS = 700;
 const fakeClock = () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
@@ -137,7 +137,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
   {
     flavour: 'next', Confirm: NextActionConfirm, denyLabel: 'Cancel', allowLabel: 'Restart Pods', find: findPrompt, open: findDialog,
     escape: async () => {
-      await userEvent.setup().keyboard('{Escape}'); 
+      await person().keyboard('{Escape}');
     },
   },
 ] satisfies readonly Flavour[]) {
@@ -209,11 +209,13 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
     });
 
     it('focuses denial for an agent request even for a read, so Enter cannot approve', async () => {
+      fakeClock();
       const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
       const dialog = await find();
       await focused(within(dialog).getByRole('button', { name: denyLabel }));
-      await userEvent.setup().keyboard('{Enter}');
+      await armed();
+      await person().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
     });
@@ -246,9 +248,11 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
     });
 
     it('denies on Escape, not just via the deny control', async () => {
+      fakeClock();
       const fetch = privateChannel(Response.json({ request, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
       const dialog = await open();
+      await armed();
       await escape(dialog);
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
@@ -816,10 +820,12 @@ it.each([
 });
 
 it('fails closed without offering a retry when the child rejects the decision', async () => {
+  fakeClock();
   const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
   const dialog = await findPrompt();
   expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+  await armed();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify delivery');
   expectDecision(fetch, false);
@@ -1036,10 +1042,12 @@ describe('next consent window', () => {
   });
 
   it('starts every question on Cancel, so that Enter is the safe answer', async () => {
+    fakeClock();
     for (const overrides of [{}, { kind: 'agent' }] as const) {
       const { fetch, prompt } = await show(overrides);
       await focused(prompt.getByRole('button', { name: 'Cancel' }));
-      await userEvent.setup().keyboard('{Enter}');
+      await armed();
+      await person().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
       await leave();
@@ -1047,20 +1055,22 @@ describe('next consent window', () => {
   });
 
   it('asks for the word delete before it takes a destructive request of an agent, which names no subject', async () => {
+    fakeClock();
     for (const overrides of [{}, { typedName: 'production' }]) {
       const { fetch, prompt } = await show({ ...overrides, kind: 'agent', effect: 'destructive', label: 'ok' });
       const field = prompt.getByRole('textbox', { name: 'Type delete to confirm' });
       await focused(field);
-      await userEvent.setup().keyboard('{Enter}');
+      await armed();
+      await person().keyboard('{Enter}');
       expect(exchange(fetch)).toHaveLength(1);
-      await userEvent.setup().keyboard('{Escape}');
+      await person().keyboard('{Escape}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
       await leave();
     }
   });
 
-  it('keeps the command off for 500 ms after the page is first drawn, and then lets it be pressed', async () => {
+  it('keeps the command off for 700 ms after the page is first drawn, and then lets it be pressed', async () => {
     fakeClock();
     const { fetch, prompt } = await show();
     const allow = prompt.getByRole('button', { name: 'Restart Pods' });
@@ -1100,20 +1110,12 @@ describe('next consent window', () => {
     await turn(false);
     await waits(5000);
     await turn(true);
-    await waits(499);
+    await waits(ARMING_MS - 1);
     fireEvent.click(allow);
     expect(allow).toHaveAttribute('aria-disabled', 'true');
     expect(exchange(fetch)).toHaveLength(1);
     await waits(1);
     expect(allow).not.toHaveAttribute('aria-disabled');
-  });
-
-  it('never keeps Cancel off, nor Escape', async () => {
-    fakeClock();
-    const { fetch, prompt } = await show();
-    await person().click(prompt.getByRole('button', { name: 'Cancel' }));
-    await screen.findByText('Decision sent.');
-    expectDecision(fetch, false);
   });
 
   it('says of an agent\'s question who asks, about which object and on which connection', async () => {
@@ -2386,10 +2388,12 @@ describe('the next window for a fix that says why', () => {
   });
 
   it('starts on Cancel, so that Enter is the safe answer, whatever the command', async () => {
+    fakeClock();
     for (const overrides of [{}, { kind: 'agent' }]) {
       const { prompt, fetch } = await showWire({ ...fixRun, ...overrides });
       await focused(prompt.getByRole('button', { name: 'Cancel' }));
-      await userEvent.setup().keyboard('{Enter}');
+      await armed();
+      await person().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
       await leave();
@@ -2882,6 +2886,7 @@ const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.f
 const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
 
 it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
+  fakeClock();
   const fetch = privateChannel(Response.json({ request, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
   expect(urls(fetch)).toEqual([requestURL]);
@@ -2891,20 +2896,23 @@ it('tells the host once that the prompt is drawn, and not before there is a prom
   });
   // jsdom has no layout, so the page has no height to give.
   expect(fetch).toHaveBeenLastCalledWith(...sizeCall(renderedURL));
-  await userEvent.setup().keyboard('{Escape}');
+  await armed();
+  await person().keyboard('{Escape}');
   await screen.findByText('Decision sent.');
   expect(urls(fetch).filter(url => url === renderedURL)).toHaveLength(1);
 });
 
 it('still offers the decision when the host rejects the rendered signal', async () => {
+  fakeClock();
   const fetch = vi.fn<typeof globalThis.fetch>(async url => (
     url === requestURL ? Response.json({ request, challenge })
       : new Response(null, { status: url === renderedURL || url === resizeURL ? 410 : 204 })
   ));
   vi.stubGlobal('fetch', fetch);
   render(<ConsentPage Confirm={NextActionConfirm} />);
-  await userEvent.setup().click(within(await findPrompt()).getByRole('button', { name: 'Details' }));
-  await userEvent.setup().keyboard('{Escape}');
+  await person().click(within(await findPrompt()).getByRole('button', { name: 'Details' }));
+  await armed();
+  await person().keyboard('{Escape}');
   await screen.findByText('Decision sent.');
   expectDecision(fetch, false);
 });

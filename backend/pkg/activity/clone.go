@@ -88,6 +88,7 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
 			strings.HasPrefix(stored.Owner, "native:"),
 		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
+		Front:      active(stored.Record) && s.asking[stored.Record.ID] != "" && s.asking[stored.Record.ID] != QuestionInLine,
 		AnsweredAt: s.answered[stored.Record.ID],
 		Count:      s.repeats[stored.Record.ID].count,
 		RepeatedAt: s.repeats[stored.Record.ID].at,

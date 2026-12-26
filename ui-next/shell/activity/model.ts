@@ -7,6 +7,7 @@ import type { BatchParent, Operation, OperationsSnapshot } from '../panel/operat
 import type { Seeable } from './useSeen';
 import { isUnseen } from './unseen';
 import { ASKS_FACE, BATCH_WORDS, DECLINED_FACE, PARTIAL_FACE, STATE_FACES, TOLD_FACES, UNANSWERED_FACE, UNFOLLOWED_FACE, type StateFace } from '../panel/operations/words';
+import { rankOf } from './order';
 
 // The one place that counts and words the activities of the status bar: the operations of the host's activity service and this window's own short work, as rows of one kind. Each is in exactly one class.
 
@@ -134,7 +135,7 @@ const timeOf = (row: Operation): number => (row.active ? row.startedAt : (row.en
 
 /** The rows of a glance: what needs an answer, what runs, then what ended, each the newest first. */
 export const listed = (all: Tally, messages: readonly Operation[] = []): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended, ...messages]
-  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.asks === true) - Number(a.asks === true) || timeOf(b) - timeOf(a));
+  .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.asks === true) - Number(a.asks === true) || (a.asks === true && b.asks === true ? rankOf(a) - rankOf(b) : 0) || timeOf(b) - timeOf(a));
 
 /** It ended badly, and nobody has dealt with it. */
 export const isOpenFailure = (row: Operation): boolean => (row.state === 'failed' || row.state === 'unknown') && !row.dealt;

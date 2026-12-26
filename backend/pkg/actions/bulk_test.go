@@ -103,7 +103,7 @@ func newBulkTestFixtureWithChanges(t *testing.T, count int, stream bool, policy 
 	source := catalog.source(ctx)
 	source.Provider = provider
 	hub := New(diagnosticHost{boundary: invocation.NewBoundary(policy), source: source}, nil)
-	changes := make(chan hostactivity.Change, 2*count+8)
+	changes := make(chan hostactivity.Change, 2*count+16)
 	activity, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), func(_ string, change hostactivity.Change) {
 		changes <- change
 		if onChange != nil {
