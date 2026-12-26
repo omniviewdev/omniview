@@ -5,7 +5,7 @@ import { cleanText } from '../../core/fields/text';
 import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
-import { ANSWER, OPEN_ICON, OPENING_RETRY, STOP, stopHeld } from '../../panel/operations/words';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, stopCommand, stopHeld } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
 import { markOf, SourceName } from '../SourceName';
@@ -155,9 +155,9 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const elapsed = useAge(row.active ? workedSince(row) : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // Stop keeps its place when the run ends, so that no other command comes under a pointer that is on its way to it.
-  const [stoppable, setStoppable] = useState(row.cancel !== 'none');
-  if (!stoppable && row.cancel !== 'none') {
-    setStoppable(true);
+  const [command, setCommand] = useState<string>();
+  if (row.cancel !== 'none' && command !== stopCommand(row)) {
+    setCommand(stopCommand(row));
   }
 
   const reached = reachedOf(row);
@@ -197,7 +197,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
                 commands.open(row, undefined);
               } }]),
             ],
-            danger: !stoppable ? undefined : { id: 'stop', label: STOP, disabledReason: stopping, gone: isStopGone, onSelect: stop },
+            danger: command === undefined ? undefined : { id: 'stop', label: command, disabledReason: stopping, gone: isStopGone, onSelect: stop },
           }}
         />
       ) : (
@@ -206,7 +206,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           <span className={styles.commands}>
             {row.asks ? <Button size="compact" variant="primary" description={name} onClick={answer}>{ANSWER}</Button> : null}
             {row.retry === undefined ? null : <Button size="compact" icon="rotate-cw" description={name} disabledReason={opening} onClick={retry}>Retry</Button>}
-            {!stoppable ? null : isStopGone ? <span className={styles.gone} aria-hidden="true"><Button size="compact">{STOP}</Button></span> : <Button size="compact" description={name} disabledReason={stopping} onClick={stop}>{STOP}</Button>}
+            {command === undefined ? null : isStopGone ? <span className={styles.gone} aria-hidden="true"><Button size="compact">{command}</Button></span> : <Button size="compact" description={name} disabledReason={stopping} onClick={stop}>{command}</Button>}
             {row.subject === undefined ? null : <Button size="compact" icon={OPEN_ICON} onClick={(event) => {
               commands.open(row, event);
             }}>{openLabel(row)}</Button>}

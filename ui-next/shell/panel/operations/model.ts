@@ -207,7 +207,9 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
   const { title } = record.presentation;
   const failed = !active && state !== 'succeeded';
   const note = failed ? [record.presentation.message, record.presentation.details].find((text) => YES_NOTES.has(text) && text !== undefined) : undefined;
-  const message = note !== undefined && record.presentation.message === note ? undefined : record.presentation.message;
+  // The host's words for it say no place, and the row knows it.
+  const message = record.unfollowed && target !== undefined ? `Goes on in ${target}`
+    : note !== undefined && record.presentation.message === note ? undefined : record.presentation.message;
   const details = note !== undefined && record.presentation.details === note ? undefined : record.presentation.details;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
@@ -485,8 +487,9 @@ export function createOperations(deps: OperationsDeps): Operations {
       return undefined;
     }), apart: false, failed: false };
     questions.set(attemptId, question);
-    question.apart = (await question.answer)?.apart === true;
-    return question.apart;
+    const answer = await question.answer;
+    question.apart = answer?.apart === true;
+    return question.apart || answer?.none === true;
   }
 
   async function cancel(id: string, attemptId = id): Promise<void> {

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -103,7 +104,7 @@ type stopsRig struct {
 
 func newStopsRig(t *testing.T) *stopsRig {
 	t.Helper()
-	rig := &stopsRig{askedRig: newAskedRig(t, sdkaction.EffectWrite, false), yes: true, by: hostactivity.StopCaller{OfHost: true, Elsewhere: false}}
+	rig := &stopsRig{askedRig: newAskedRig(t, sdkaction.EffectWrite, false), yes: true, by: hostactivity.StopCaller{OfHost: true, Elsewhere: false, Watching: false}}
 	rig.stops = rig.hub.Stops()
 	rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
 		rig.apart++
@@ -208,7 +209,7 @@ func TestTheRunOfAnotherWindowIsAskedInAWindowOfTheHosts(t *testing.T) {
 	require.Equal(t, 2, rig.apart, "one question for each press")
 
 	// A served page has no window of the host's: its dialog is what asks.
-	rig.by = hostactivity.StopCaller{OfHost: false, Elsewhere: false}
+	rig.by = hostactivity.StopCaller{OfHost: false, Elsewhere: false, Watching: false}
 	served := rig.ask(rig.window, t, "two")
 	require.False(t, served.Apart)
 	require.True(t, rig.answer(rig.window, t, "two", served.ID).Yes)
@@ -225,6 +226,95 @@ func TestTheQuestionOfAStopSaysWhatGoesOn(t *testing.T) {
 		return []string{c.Title, c.TitleParts[0].Text, c.Message, c.Label}
 	}
 	require.Equal(t, []string{"Stop “Copy”?", "Stop ", "What is done stays.", "Stop"}, says("stop", 0))
-	require.Equal(t, []string{"Stop following “Copy”?", "Stop following ", "What it started goes on.", "Stop following"}, says("detach", 0))
 	require.Equal(t, []string{"Stop “Copy”?", "Stop ", "What has begun goes on.", "Stop"}, says("detach", 3))
+}
+
+// A stop that only ends the watching changes nothing: nobody is asked, in the window that started the run and in any other, in a burst and beside a plugin
+// without a backend. Each other stop has its question in the same places.
+func TestAStopThatOnlyEndsTheWatchingAsksNothing(t *testing.T) {
+	for name, set := range map[string]func(*stopsRig){
+		"its own window":              func(*stopsRig) {},
+		"another window":              func(rig *stopsRig) { rig.by.Elsewhere = true },
+		"a served page":               func(rig *stopsRig) { rig.by.OfHost = false },
+		"beside code with no backend": func(rig *stopsRig) { rig.hub.SetUnbackedUI(func() bool { return true }) },
+		"a burst": func(rig *stopsRig) {
+			for range pageBurstLimit {
+				rig.hub.burst(rig.window)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStopsRig(t)
+			set(rig)
+			rig.by.Watching = true
+			question := rig.ask(rig.window, t, "one")
+			require.Equal(t, hostactivity.StopQuestion{ID: "", Apart: false, None: true}, *question)
+			require.True(t, rig.answer(rig.window, t, "one", question.ID).Yes)
+			require.Zero(t, rig.apart)
+
+			rig.by.Watching = false
+			question = rig.ask(rig.window, t, "two")
+			require.False(t, question.None)
+			require.NotEmpty(t, question.ID)
+			require.False(t, rig.answer(rig.window, t, "two", "").Yes, "no question is no yes")
+		})
+	}
+}
+
+// Of a plugin that calls the stop of its action harmless, the host is as good as its word: its cancel is not called, and what is left without a watcher is its
+// own stream. Another window needs no question for that, and the way that a plugin reaches still stops nothing there.
+func TestAnotherWindowEndsTheWatchingOfARunAtOnce(t *testing.T) {
+	left := make(chan struct{})
+	service, _, provider, _ := pageStreamFixture(t, sdkaction.EffectWrite, yes, func(ctx context.Context, out chan<- actionStreamEvent) error {
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		<-ctx.Done()
+		close(left)
+		return ctx.Err()
+	})
+	controller, ok := service.controller.(pageStreamController)
+	require.True(t, ok)
+	declared := provider.list
+	provider.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+		list, err := declared(ctx, route, typ)
+		list = slices.Clone(list)
+		list[0].Cancellation = sdkaction.CancellationDetach
+		return list, err
+	}
+	first, second := &commandTestWindow{id: 1}, &commandTestWindow{id: 2}
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) {
+		add(first)
+		add(second)
+	}))
+	records, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil, hostactivity.WithHostWindows(realm))
+	require.NoError(t, err)
+	controller.hub.SetRecorder(NewRecorder(records, nil, nil))
+	t.Cleanup(func() {
+		controller.hub.Runs().StopAll()
+		require.NoError(t, records.Shutdown())
+	})
+	windows := invocation.NewAuthenticatedWindows(realm)
+	service = NewService(controller, windows, nil, NewHostCatalog())
+	call := func(window application.Window) context.Context {
+		return invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
+	}
+	request := pageLaneRequestJSON(t, nil)
+	ran, err := service.Run(call(first), "p1", laneRun, request)
+	require.NoError(t, err)
+	controller.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+		t.Error("the person was asked")
+		return false, nil
+	})))
+	front := hostactivity.FrontendService{Service: records, Realm: windows, Stops: controller.hub.Stops()}
+	_, err = front.RequestCancellation(call(second), ran.ActivityID)
+	require.Error(t, err)
+	question, err := front.AskStop(call(second), ran.ActivityID)
+	require.NoError(t, err)
+	require.True(t, question.None)
+	answer, err := front.StopRun(call(second), ran.ActivityID, question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, answer.Record)
+	receiveConsentTest(t, left)
+	requireOneState(t, records, "cancelled")
+	require.True(t, records.Snapshot().Records[0].Unfollowed)
+	require.Empty(t, provider.stops, "the plugin's cancel was called")
 }

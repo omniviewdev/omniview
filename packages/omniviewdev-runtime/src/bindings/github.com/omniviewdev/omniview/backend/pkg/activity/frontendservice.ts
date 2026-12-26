@@ -153,7 +153,7 @@ export function SnapshotWithText(): $CancellablePromise<$models.Snapshot> {
 
 /**
  * StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
- * question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
+ * question that the host holds it stops nothing, but for a run whose stop has none ([StopQuestion.None]). A run that has ended meanwhile is answered as it is: nothing went wrong.
  */
 export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
     return $Call.ByID(459196426, id, question).then(($result: any) => {

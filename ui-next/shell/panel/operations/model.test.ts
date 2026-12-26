@@ -3,6 +3,7 @@ import { createActivityFeed, HOST_SOURCE, type ActivityFeed, type ActivityRecord
 import { createOperations } from './model';
 import { copy, names, other, T0, task, units, type Cancellation, stamp } from './testing';
 import { faceOf } from '../../activity/model';
+import { stopLabel } from './words';
 import type { CancelFailure, Operation, OperationRetry, OperationsSnapshot } from './types';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114): the feed's task records as rows that hold every decision a table needs (the order, the words a producer gave, what Cancel may say, what is unread), and a
@@ -294,7 +295,19 @@ describe('a run that can only be left', () => {
     push([run, task('b', { cancellation: 'available' })]);
     expect([row('a').leavesWork, row('b').leavesWork]).toEqual([true, undefined]);
     push([{ ...run, finishedAt: stamp(9), unfollowed: true, task: { ...run.task, state: 'cancelled' } }, task('b')]);
-    expect(faceOf(row('a')).word).toBe('No longer followed');
+    expect(faceOf(row('a')).word).toBe('Not watched any more');
+  });
+
+  it('is only watched once every member of its batch was sent', () => {
+    const { push, row } = setup();
+    const batch = { ...task('batch'), batchSize: 2, task: { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const } };
+    const member = (id: string, state: 'starting' | 'running' | 'succeeded') => ({ ...task(id, { state }), parentId: 'batch', batchChild: true });
+    push([batch, member('a', 'running'), member('b', 'starting')]);
+    expect(stopLabel(row('batch'))).toBe('Stop');
+    push([batch, member('a', 'running')]);
+    expect(stopLabel(row('batch')), 'one is not known').toBe('Stop');
+    push([batch, member('a', 'succeeded'), member('b', 'running')]);
+    expect(stopLabel(row('batch'))).toBe('Stop watching');
   });
 
   it('is counted by its batch while it runs after it', () => {
