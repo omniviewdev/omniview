@@ -86,29 +86,10 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
-	_, whole := showable(&confirmation)
-	if hasDialog(admitted) && whole && !h.unbacked() && !h.bursting(admitted) {
-		// A yes is to the declaration and the connection its question was about.
-		stamp := stampKey(pin.key.stamp)
-		asked, _ := admitted.Value(askedStampKey{}).(string)
-		if !approvedFor(admitted, first.ExpectedDescriptor) || asked != "" && asked != stamp {
-			if slot, ok := admitted.Value(questionSlotKey{}).(*questionSlot); ok {
-				slot.stamp = stamp
-			}
-			counts := make([]*access.DependentCounts, len(evidence))
-			for i := range evidence {
-				counts[i] = &evidence[i].Counts
-			}
-			confirmation.DependentCounts = totalDependents(counts)
-			err = putToWindow(admitted, &confirmation, nil)
+	if hasDialog(admitted) {
+		if admitted, err = h.askBatchInDialog(admitted, stampKey(pin.key.stamp), first.ExpectedDescriptor, confirmation, evidence); err != nil {
 			return sdkactivity.Record{}, err
 		}
-		// A batch is one change of the window's burst. One that another change pushed past the limit meanwhile is asked apart after all.
-		if h.burst(admitted) {
-			admitted = context.WithValue(admitted, approvedKey{}, false)
-		}
-	} else if hasDialog(admitted) {
-		admitted = context.WithValue(admitted, approvedKey{}, false)
 	}
 	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
 	if err != nil {
@@ -341,6 +322,33 @@ func (p bulkPreparation) discard() {
 	if p.cleanup != nil {
 		p.cleanup()
 	}
+}
+
+// askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
+// apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
+func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
+	apart := context.WithValue(ctx, approvedKey{}, false)
+	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
+		return apart, nil
+	}
+	// A yes is to the declaration and the connection its question was about.
+	asked, _ := ctx.Value(askedStampKey{}).(string)
+	if !approvedFor(ctx, descriptor) || asked != "" && asked != stamp {
+		if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+			slot.stamp = stamp
+		}
+		counts := make([]*access.DependentCounts, len(evidence))
+		for i := range evidence {
+			counts[i] = &evidence[i].Counts
+		}
+		confirmation.DependentCounts = totalDependents(counts)
+		return ctx, putToWindow(ctx, &confirmation, nil)
+	}
+	// A batch is one change of the window's burst.
+	if h.burst(ctx) {
+		return apart, nil
+	}
+	return ctx, nil
 }
 
 // prepareBulkAction keeps a blocked catalog read in the run quota until it
