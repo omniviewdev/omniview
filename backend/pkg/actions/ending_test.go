@@ -3,7 +3,6 @@ package actions
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -82,10 +81,13 @@ func startEndRun(t *testing.T, mode sdkaction.Cancellation) *trackedStopFixture 
 	receiveConsentTest(t, f.dispatched)
 	close(f.ready)
 	require.NoError(t, receiveConsentTest(t, started).err)
-	// The window was answered at the admission: the run is accepted once its first event is no longer outstanding.
+	// The window was answered at the admission: the run is accepted once it has its handle and its first event is no longer outstanding.
 	for {
-		runs, changed := f.hub.runs.stoppable(EndScope{PluginID: "", ConnectionID: ""})
-		if !slices.ContainsFunc(runs, func(run endedRun) bool { return run.awaited }) {
+		f.hub.runs.mu.Lock()
+		accepted := len(f.hub.runs.entries) == 1 && len(f.hub.runs.awaited) == 0
+		changed := f.hub.runs.changed
+		f.hub.runs.mu.Unlock()
+		if accepted {
 			return f
 		}
 		<-changed
