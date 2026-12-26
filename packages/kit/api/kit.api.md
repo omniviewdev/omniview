@@ -6093,6 +6093,7 @@ export type TimelineCadence = {
 
 // @public (undocumented)
 export type TimelineMark = {
+    readonly id?: string | undefined;
     readonly at: number;
     readonly label: string;
     readonly icon?: IconName | undefined;
@@ -6114,7 +6115,8 @@ export type TimelineProps = {
         readonly to: number;
     } | undefined;
     readonly selectedId?: string | undefined;
-    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly selectedItem?: string | undefined;
+    readonly onSelect?: ((id: string, item?: string) => void) | undefined;
     readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
     readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
@@ -6137,6 +6139,7 @@ export type TimelineRow = {
 
 // @public (undocumented)
 export type TimelineSpan = {
+    readonly id?: string | undefined;
     readonly from: number;
     readonly to: number;
     readonly label: string;

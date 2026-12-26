@@ -202,11 +202,13 @@
     cursor: default;
   }
 
-  button.row > :first-child {
+  button.row > :first-child,
+  .row[data-ov-items='true'] > :first-child {
     margin-inline-start: var(--ov-spacing-6);
   }
 
-  button.row:not([data-ov-selected]):hover {
+  button.row:not([data-ov-selected]):hover,
+  .row[data-ov-items='true']:not([data-ov-selected]):hover {
     background-color: var(--ov-hover-row);
   }
 
@@ -221,6 +223,55 @@
   button.row:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* A row with things that can be chosen by themselves: the label is the row's button, and its ring goes round the whole row. */
+  .row[data-ov-items='true'] {
+    position: relative;
+    border-radius: var(--ov-radius-control);
+    cursor: default;
+  }
+
+  /* The lane is the measure of its items (1cqi is 1% of the axis), and holds the order in which they lie on each other. */
+  .row[data-ov-items='true'] .lane {
+    container-type: inline-size;
+    isolation: isolate;
+  }
+
+  .row[data-ov-items='true'] .span,
+  .row[data-ov-items='true'] .tail,
+  .row[data-ov-items='true'] .mark {
+    z-index: var(--_layer, auto);
+  }
+
+  .pick {
+    display: flex;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    appearance: none;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    font-feature-settings: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .pick:focus-visible {
+    outline: none;
+  }
+
+  .pick:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-control);
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+    pointer-events: none;
   }
 
   .row[data-ov-depth='1'] > :first-child {
@@ -513,6 +564,58 @@
     --_tone: var(--ov-fg-muted);
   }
 
+  /* A span or a mark that is a button looks as it does without one. It is pressed in a box of 24 px, also where a short stretch is 2 px wide; two that stand closer share what is between their middles. */
+  button.span,
+  button.mark {
+    margin: 0;
+    padding: 0;
+    appearance: none;
+    cursor: default;
+  }
+
+  button.span:not([data-ov-shape='hatch'], [data-ov-shape='bracket']) {
+    border: 0;
+  }
+
+  button.mark {
+    border: 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: transparent;
+  }
+
+  button.span::after,
+  button.mark::after {
+    content: '';
+    position: absolute;
+    inset-block: calc(50% - 12px);
+    pointer-events: auto;
+  }
+
+  button.span::after {
+    inset-inline: min(0px, calc(50% - min(12px, var(--_before, 100) * 1cqi))) min(0px, calc(50% - min(12px, var(--_after, 100) * 1cqi)));
+  }
+
+  /* Only the box of a mark is pressed, not its glyph: that can reach over the glyph beside it. */
+  button.mark {
+    pointer-events: none;
+  }
+
+  button.mark::after {
+    inset-inline: calc(50% - min(12px, var(--_before, 100) * 1cqi)) calc(50% - min(12px, var(--_after, 100) * 1cqi));
+  }
+
+  button.span[aria-pressed='true'],
+  button.mark[aria-pressed='true'] {
+    outline: 1px solid var(--ov-fg);
+    outline-offset: 2px;
+  }
+
+  button.span:focus-visible,
+  button.mark:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
   /* The moment: a 2 px line across the axis and every row, with a box wider than the line so that it can be pointed at. A glyph, if it has one, sits on the line in the axis. */
   .now {
     --_tone: var(--ov-accent);
@@ -586,5 +689,28 @@
 
   .now[data-ov-tone='neutral'] {
     --_tone: var(--ov-fg-muted);
+  }
+
+  /* Forced colours take the fills away: a bar, a diamond and the moment keep an edge. */
+  @media (forced-colors: active) {
+    .span:not([data-ov-shape='bracket']),
+    button.span:not([data-ov-shape='hatch'], [data-ov-shape='bracket']) {
+      border: 1px solid CanvasText;
+    }
+
+    /* Without its fill the moment would be a gap in what it crosses. */
+    .now {
+      box-sizing: border-box;
+      border-inline-start: 2px solid CanvasText;
+    }
+
+    .tail {
+      border-block: 1px solid CanvasText;
+    }
+
+    .mark:empty::before {
+      box-sizing: border-box;
+      border: 1px solid CanvasText;
+    }
   }
 }

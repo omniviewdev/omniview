@@ -153,6 +153,25 @@ export const Windows = () => (
   </div>
 );
 
+const clock = (value: number) => `14:${String(value).padStart(2, '0')}`;
+const LIFE: readonly TimelineRow[] = [
+  { id: 'revisions', label: 'Revisions', marks: [{ id: 'r6', at: 4, label: 'r6 installed 14:04' }, { id: 'r7', at: 31, label: 'r7 upgraded 14:31', tone: 'error' }] },
+  { id: 'checkout', label: 'checkout', visual: { fallback: 'box' }, spans: [{ id: 'up', from: 0, to: 33, label: '3 of 3 ready', tone: 'success' }, { id: 'gap', from: 14, to: 14.2, label: '2 of 3 ready', tone: 'warning' }, { id: 'down', from: 33, to: 50, label: '1 of 3 ready', tone: 'error' }], value: '1/3' },
+  { id: 'outside', label: 'Changed outside', marks: [{ id: 'config', at: 26, label: 'kubectl-patch 14:26', icon: 'pencil', tone: 'warning' }] },
+];
+
+/** A span or a mark with an `id` is chosen by itself: a pointer has 24 px for it, however short it is. Tab goes from row to row, Left and Right through what is on the row in the order of time. */
+export const Items = () => {
+  const [[row, item], select] = useState<readonly [string, (string | undefined)?]>(['outside', 'config']);
+  return (
+    <div className={styles.frame}>
+      <Timeline label="Life" domain={[0, 50]} format={clock} rows={LIFE} selectedId={row} selectedItem={item} onSelect={(...chosen) => {
+        select(chosen);
+      }} />
+    </div>
+  );
+};
+
 /** A cadence is one box that runs to the end of its axis, whatever its step: where the ticks would be closer than 4 px every k-th check is drawn, and a cadence that starts before the axis begins at its first tick. */
 export const DenseCadence = () => (
   <div className={styles.frame}>
