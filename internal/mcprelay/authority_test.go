@@ -239,10 +239,13 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 		name         string
 		effect       sdkaction.Effect
 		confirmation *sdkaction.Confirmation
+		wentOn       bool
 		required     bool
 	}{
 		{name: "ordinary read", effect: sdkaction.EffectRead},
 		{name: "ordinary write", effect: sdkaction.EffectWrite},
+		{name: "ordinary read whose group question was left out", effect: sdkaction.EffectRead, wentOn: true, required: true},
+		{name: "ordinary write whose group question was left out", effect: sdkaction.EffectWrite, wentOn: true, required: true},
 		{name: "explicit read", effect: sdkaction.EffectRead, confirmation: confirmation, required: true},
 		{name: "destructive", effect: sdkaction.EffectDestructive, confirmation: confirmation, required: true},
 	} {
@@ -278,6 +281,9 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 			confirm, err := a.Confirm(bound)
 			require.NoError(t, err)
 			require.False(t, confirm, "the group may start without consent under its override")
+			if test.wentOn {
+				require.True(t, a.goOn(bound))
+			}
 			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
 				args := []byte(`{"input":{"kind":"map","value":{}}}`)
 				_, required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)

@@ -1373,14 +1373,14 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	input := map[string]any{
 		"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}},
 	}
-	// The group asks first, and the action it resolves to asks again: consent is bound to the exact operation.
+	// The connection is up, so the one question is about the action itself, also for one that reads.
 	result, err = h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: "fixture_resource_action",
 		Arguments: map[string]any{
 			"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
 			"arguments": map[string]any{"input": input},
 		},
-	}, true, true)
+	}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, source.actionCalls)

@@ -5,25 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
-
-// beforeQuestionTimeout is how long the look at the arguments may hold up the question.
-const beforeQuestionTimeout = 10 * time.Second
 
 // cannotRun is the refusal of a call whose arguments are wrong, and nil for one that may run. It is asked before a person is, so that nobody decides about a call that
 // can do nothing. It decides nothing else: the arguments are checked again, against what the plugin offers then, when the call begins.
-func (r *Relay) cannotRun(ctx context.Context, tool ToolInfo, connection *sdktypes.Connection, args []byte) *mcp.CallToolResult {
+func (r *Relay) cannotRun(tool ToolInfo, args []byte) *mcp.CallToolResult {
 	switch {
 	case tool.Group != "":
-		if err := r.groupCannotRun(ctx, tool, connection, args); err != nil {
+		if err := groupCannotRun(tool, args); err != nil {
 			return r.refusalResult(err.Error())
 		}
 	case tool.Host:
@@ -56,31 +50,29 @@ func pluginToolCannotRun(tool ToolInfo, args []byte) error {
 	return shapeRefusal(tool.PluginID, toolShapeRefused, &schema, sent)
 }
 
-// groupCannotRun looks at a call of a grouped tool as far as it can without doing anything. To start a connection is what the first question is about, so a call to one that
-// is not started is looked at without its catalog. The catalog is read as the host, for no run: what is found is bound to nothing.
-func (r *Relay) groupCannotRun(ctx context.Context, tool ToolInfo, connection *sdktypes.Connection, args []byte) error {
+// groupCannotRun looks at the text of a call of a grouped tool. Its arguments are checked against what the plugin offers once its connection is up, before the question about
+// the change itself.
+func groupCannotRun(tool ToolInfo, args []byte) error {
 	op, err := resourceGroupSelectedOperation(tool.Group, args)
 	if err != nil {
 		return err
 	}
-	request, err := parseResourceGroupArguments(op, args)
-	if err != nil {
-		return err
-	}
-	if connection == nil || op.operation == opResourceCatalog || !slices.Contains(r.readyConnections(ctx, tool.PluginID), connection.ID) {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(invocation.HostContext(ctx), beforeQuestionTimeout)
-	defer cancel()
-	// Its actions are read as a list is: with no observation, and so with no evidence of a run.
-	selection := resourceActionSelection{all: false, exactType: "", listing: op.operation == opResourceAction, listedType: request.ResourceType, notOffered: nil}
-	route := ResourceRoute{PluginID: tool.PluginID, PluginName: tool.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
-	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
-	if err != nil {
-		return nil // Nothing is known of the arguments: the call begins as it always did, and says what is wrong.
-	}
-	finalizeCatalog(catalog)
-	_, _, err = resolveResourceGroupTool(op, tool.PluginID, connection.ID, args, catalog)
+	_, err = parseResourceGroupArguments(op, args)
 	return err
+}
+
+// goesOn has a call of a grouped tool look for its change without a question where its connection is up: that question is about starting it. The change is asked about as ever.
+// The catalog has no other question, so where a person wants to be asked about it, this is the one.
+func (r *Relay) goesOn(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) bool {
+	if tool.Group == "" || attempt.connection == nil {
+		return false
+	}
+	op, err := resourceGroupSelectedOperation(tool.Group, args)
+	if err != nil || op.operation == opResourceCatalog || !slices.Contains(r.readyConnections(ctx, tool.PluginID), attempt.connection.ID) || !r.authority.goOn(ctx) {
+		return false
+	}
+	attempt.up = true
+	// Nothing is known of its change yet, so it has no row until then.
+	attempt.unresolved = !tool.ReadOnly
+	return true
 }

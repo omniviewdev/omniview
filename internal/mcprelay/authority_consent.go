@@ -36,6 +36,21 @@ func (a *Authority) Insist(ctx context.Context) {
 	c.confirm = c.confirm || c.tool.Group == "" && !c.tool.ReadOnly
 }
 
+// goOn has a call of a group look for its change without a question, and owe one about the change.
+func (a *Authority) goOn(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !c.bound || c.dispatched || c.tool.Group == "" || !a.startsLocked(ctx, c) {
+		return false
+	}
+	c.confirm, c.owed = false, true
+	return true
+}
+
 // Approve accepts only the decision for this still-current immutable call.
 // Consent never carries over to another revision or target.
 func (a *Authority) Approve(ctx context.Context) error {
