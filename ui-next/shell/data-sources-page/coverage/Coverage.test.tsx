@@ -281,7 +281,7 @@ describe('the Coverage tab', () => {
     expect(screen.getByText('Beta is not running')).toBeTruthy();
   });
 
-  it('asks nothing again of a connection that is not connected when the window is looked at', async () => {
+  it('asks nothing again of a connection that is not connected, or that takes no source, when the window is looked at', async () => {
     const { client } = await open({}, [EAST, connection('beta', 'b-2', 'West', 'disconnected')]);
     const settings = vi.spyOn(client, 'settings');
     const catalogue = vi.spyOn(client, 'catalogue');
@@ -291,5 +291,6 @@ describe('the Coverage tab', () => {
     await flush();
     const asked = [...settings.mock.calls, ...catalogue.mock.calls].map(([target]) => target.connection);
     expect(asked).not.toContain('b-2');
+    expect(asked).not.toContain('b-1');
   });
 });
