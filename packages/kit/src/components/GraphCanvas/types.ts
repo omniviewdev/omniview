@@ -167,6 +167,8 @@ export type CanvasNode = {
     readonly dock?: boolean;
     /** Stack matching siblings that share this threshold once there are this many. Default 4. */
     readonly stackAt?: number;
+    /** Stack this node with matching ones whose connections all go to the same one node, also when that node is not their parent. Default `false`. */
+    readonly stackOnNeighbour?: boolean;
   } | undefined;
   /** Facts for a present flow card, in priority order. The card draws as many of the first three as its line has room for, whole, and counts the rest as "+N". */
   readonly chips?: readonly GraphChip[] | undefined;

@@ -309,6 +309,7 @@ export type CanvasNode = {
     readonly fold?: {
         readonly dock?: boolean;
         readonly stackAt?: number;
+        readonly stackOnNeighbour?: boolean;
     } | undefined;
     readonly chips?: readonly GraphChip[] | undefined;
     readonly findings?: {
