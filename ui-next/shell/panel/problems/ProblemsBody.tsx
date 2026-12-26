@@ -8,9 +8,9 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { ResolvedGroup } from './ResolvedGroup';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved, ResolvedCondition } from './types';
+import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
+import { RESOLVED_GROUP, NOTHING_RESOLVED, resolvedTree } from './resolvedRows';
 import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
@@ -208,7 +208,7 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
  * The columns, made once: a cell is a function of its row alone (the table renders a cell again only when its row changes), and `open` is reached through the context. The identity column is the Condition, the only flexible
  * one: it takes the room the three fixed columns leave (the mock's pinned column collapsed to 14 to 37 px). `text` is what the table measures to fit it, and `lead` the glyph and its gap before it (16 and 4 px).
  */
-const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
+const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
   { id: 'condition', header: 'Condition', fit: 'id', lead: 20, cell: (row) => <ConditionCell condition={row} />, text: (row) => row.label },
   {
     id: 'source',
@@ -229,11 +229,11 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
-];
+]);
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ...COLUMNS.slice(0, -1),
-  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
+  ...linesAside([COLUMNS[0]!, { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> }]).slice(1),
 ];
 
 /** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
@@ -249,31 +249,16 @@ function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): Rea
       </span>
     )),
   };
-  return [...columns.slice(0, 2), connection, ...columns.slice(2)];
+  return [...columns.slice(0, 2), ...linesAside([columns[0]!, connection]).slice(1), ...columns.slice(2)];
 }
 
 const NAMED_COLUMNS = withConnection(COLUMNS);
 const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
 
-/** What resolved is drawn as the open rows are, with when it did and how often beside the condition, where a narrow panel shows it without scrolling. */
-function withWhen(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<ResolvedCondition>> {
-  // A column of the open rows reads nothing that a resolved row lacks.
-  const shared = columns as ReadonlyArray<DataTableColumn<ResolvedCondition>>;
-  return [
-    ...shared.slice(0, 1),
-    {
-      id: 'when',
-      header: 'Resolved',
-      fit: 'fixed',
-      width: 200,
-      cell: (row) => <span className={styles.clip} data-ov-clip="">{row.times === undefined ? row.when : `${row.when} \u00b7 ${row.times}`}</span>,
-    },
-    ...shared.slice(1),
-  ];
+/** A row that is no problem fills the first column alone. */
+function linesAside(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
+  return columns.map((column, index) => (index === 0 ? column : { ...column, cell: (row: Condition) => (row.line === undefined ? column.cell(row) : null) }));
 }
-
-const RESOLVED_COLUMNS = withWhen(COMMAND_COLUMNS);
-const NAMED_RESOLVED_COLUMNS = withWhen(NAMED_COMMAND_COLUMNS);
 
 const keyOf = (row: Condition): string => row.key;
 
@@ -307,7 +292,22 @@ type ProblemsBodyProps = {
 export function ProblemsBody({ problems, open, details, resolved }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
-  const named = rows.some((row) => row.connection !== undefined);
+  const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
+  // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
+  const tree = query === '' ? resolvedTree(gone) : undefined;
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(new Set());
+  const listed = tree === undefined ? rows : [...rows, tree.head];
+  const every = tree === undefined ? rows : [...rows, ...gone.rows];
+  const named = every.some((row) => row.connection !== undefined);
+  const commands = every.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
+  const nest = tree === undefined ? undefined : {
+    children: tree.children,
+    open: gone.open ? new Set([...openLines, RESOLVED_GROUP]) : openLines,
+    onOpenChange: (next: ReadonlySet<string>) => {
+      resolved?.setOpen(next.has(RESOLVED_GROUP));
+      setOpenLines(new Set([...next].filter((key) => key !== RESOLVED_GROUP)));
+    },
+  };
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
@@ -422,7 +422,14 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
   };
 
   const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {
-    if (row.group !== undefined) {
+    if (row.line !== undefined && nest !== undefined) {
+      const next = new Set(nest.open);
+      if (!next.delete(row.key)) {
+        next.add(row.key);
+      }
+
+      nest.onOpenChange(next);
+    } else if (row.group !== undefined) {
       problems.toggle(row.group.id);
     } else if (row.finding !== undefined) {
       showDetails(row);
@@ -441,15 +448,14 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
               <div className={styles.view}>
                 <Search problems={problems} snapshot={snapshot} />
                 {nothing()}
-                {columns.waiting || rows.length === 0 ? null : (
+                {columns.waiting || listed.length === 0 ? null : (
                   <DataView<Condition>
                     label={PROBLEMS_LABEL}
                     table={{
-                      rows,
+                      rows: listed,
+                      nest,
                       getRowKey: keyOf,
-                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined)
-                        ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS)
-                        : (named ? NAMED_COLUMNS : COLUMNS),
+                      columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
                       layout: columns.layout,
                       onLayoutChange: columns.onLayoutChange,
                       lines: 1,
@@ -461,7 +467,6 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
                 )}
                 <Unsure rows={unsure} total={unsureTotal} />
                 {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
-                {resolved === undefined || query !== '' ? null : <ResolvedGroup resolved={resolved} columns={RESOLVED_COLUMNS} namedColumns={NAMED_RESOLVED_COLUMNS} onRowActivate={activate} />}
               </div>,
             )}
           </ToggleContext>

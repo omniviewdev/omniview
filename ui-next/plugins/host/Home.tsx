@@ -1,4 +1,4 @@
-import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, ListRows, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, ListRows, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, tip, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
@@ -68,6 +68,8 @@ export type HomeResolved = {
   readonly total: number;
   /** What it is from, as a person reads it. */
   readonly since: string;
+  /** `Not seen 4 h`, of all the gaps together; empty without one. */
+  readonly unseen: string;
   /** The latest few; the rest are in Problems. */
   readonly rows: ReadonlyArray<{ readonly id: string; readonly label: string; readonly role: StatusRole; readonly target: string; readonly when: string }>;
   /** The times a connection was not read: `prod-eu` and `Not seen 23:10 – 01:55`. */
@@ -262,19 +264,24 @@ type ResolvedProps = Pick<HomeProps, 'onOpenResolved' | 'onShowResolved'> & { re
 
 /** What resolved: the latest rows and a way to all of them. With times a connection was not read it says so, and with those alone it says only them: it never says that all is well. */
 const ResolvedSection = memo(function ResolvedSection({ resolved, onOpenResolved, onShowResolved }: ResolvedProps) {
-  const { total, since, rows, gaps } = resolved;
+  const { total, since, unseen, rows, gaps } = resolved;
   return (
-    <section className={styles.recent} aria-label="Resolved">
+    <section aria-label="Resolved">
       <SectionCard
         title="Resolved"
         count={total === 0 ? undefined : total}
-        meta={gaps.length === 0 ? `since ${since}` : 'gaps'}
-        actions={total === 0 ? undefined : <Button size="compact" variant="ghost" onClick={() => onShowResolved?.()}>Show all</Button>}
+        meta={`since ${since}`}
+        actions={(
+          <>
+            {unseen === '' ? null : <span {...tip(gaps.map((gap) => gap.connection).join(', '))}><Text variant="caption" tone="muted">{unseen}</Text></span>}
+            {total === 0 ? null : <Button size="compact" variant="ghost" onClick={() => onShowResolved?.()}>Show all</Button>}
+          </>
+        )}
       >
         <ListRows
           label="Resolved problems"
           rows={rows.length > 0
-            ? rows.map((row) => ({ id: row.id, title: <Status role={row.role}>{row.label}</Status>, detail: row.target, meta: row.when, onActivate: () => onOpenResolved?.(row.id) }))
+            ? rows.map((row) => ({ id: row.id, title: <span className={styles.gone}><Status role={row.role}>{row.label}</Status></span>, detail: row.target, meta: row.when, onActivate: () => onOpenResolved?.(row.id) }))
             : gaps.map((gap) => ({ id: gap.key, title: gap.connection, detail: gap.summary }))}
         />
       </SectionCard>
@@ -335,14 +342,19 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
           </output>
         </div>
       ) : null}
-      {shownRecent.length === 0 ? null : (
-        <section className={styles.recent} aria-label="Recent">
-          <SectionCard title="Recent">
-            <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} />
-          </SectionCard>
-        </section>
+      {/* Recent and what resolved stand in one place of the grid, one under the other. */}
+      {shownRecent.length === 0 && (!showResolved || narrowed) ? null : (
+        <div className={styles.recent}>
+          {shownRecent.length === 0 ? null : (
+            <section aria-label="Recent">
+              <SectionCard title="Recent">
+                <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} />
+              </SectionCard>
+            </section>
+          )}
+          {showResolved && !narrowed ? <ResolvedSection resolved={resolved} onOpenResolved={onOpenResolved} onShowResolved={onShowResolved} /> : null}
+        </div>
       )}
-      {showResolved && !narrowed ? <ResolvedSection resolved={resolved} onOpenResolved={onOpenResolved} onShowResolved={onShowResolved} /> : null}
       {showConnections ? (
         <section className={styles.connections} aria-label="Connections" aria-busy={state === 'loading' ? 'true' : undefined}>
           <SectionCard title="Connections">

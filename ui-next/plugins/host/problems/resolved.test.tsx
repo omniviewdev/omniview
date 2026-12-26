@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MenuHost } from '@omniviewdev/kit';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Resolved, Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
@@ -75,19 +75,18 @@ describe('what resolved, in the Problems tool', () => {
       </MenuHost>,
     );
 
-    const group = await screen.findByRole('button', { name: /^Resolved/ });
-    expect(group.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Label a')).toBeNull();
-    await user.click(group);
-    const table = within(screen.getByRole('region', { name: 'Resolved' }));
-    expect(table.getByText('02:14 \u2013 02:31 \u00b7 3 times')).toBeDefined();
-    expect(table.getByText('by 06:40')).toBeDefined();
+    const head = (await screen.findByText('Resolved')).closest('tr')!;
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Label a (02:14 \u2013 02:31 \u00b7 3 times)')).toBeNull();
+    await user.click(within(head as HTMLElement).getByText('Resolved'));
+    const table = within(screen.getByRole('treegrid', { name: 'Problems' }));
+    expect(table.getByText('Label a (02:14 \u2013 02:31 \u00b7 3 times)')).toBeDefined();
+    expect(table.getByText('Label b (by 06:40)')).toBeDefined();
     await user.click(table.getByRole('button', { name: 'Open item a' }));
     expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'alpha' }, expect.anything());
 
-    const gap = screen.getByRole('button', { name: /staging/ });
-    expect(gap.textContent).toContain('Not seen 2 times \u00b7 4 h');
-    await user.click(gap);
+    expect(screen.getByText('Not seen 2 times \u00b7 4 h')).toBeDefined();
+    await user.click(screen.getByText('staging'));
     expect(screen.getByText('03:00 \u2013 05:00')).toBeDefined();
     expect(await violationsOf(container)).toEqual([]);
   });
@@ -100,7 +99,28 @@ describe('what resolved, in the Problems tool', () => {
       </MenuHost>,
     );
     await screen.findByText(/No problems/);
-    expect(screen.queryByRole('button', { name: /^Resolved/ })).toBeNull();
+    expect(screen.queryByText('Resolved')).toBeNull();
+  });
+
+  it.each([2, 200])('lists the group after the last of %i open ones, which keep their room in a low panel', async (open_) => {
+    const { service, host, list, open } = world();
+    service.holds(Array.from({ length: open_ }, (_, index) => row(`o${String(index).padStart(3, '0')}`, { state: 'open' })));
+    service.resolves({ rows: [resolved('a')] });
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} resolved={list} />
+      </MenuHost>,
+    );
+
+    // The first of the open ones is what is seen first, whatever resolved.
+    await screen.findByText('Label o000');
+    const table = screen.getByRole('treegrid', { name: 'Problems' });
+    expect(table.getAttribute('aria-rowcount')).toBe(String(open_ + 2));
+    // The one scroll of the table ends on the group.
+    const region = screen.getByRole('region', { name: 'Problems' });
+    region.scrollTop = 24 * (open_ + 2);
+    fireEvent.scroll(region);
+    expect((await within(table).findByText('Resolved')).closest('tr')!.getAttribute('aria-rowindex')).toBe(String(open_ + 2));
   });
 });
 
@@ -130,6 +150,7 @@ describe('what resolved, on Home', () => {
     const region = within(await card());
     expect(region.getByRole('heading').textContent).toContain('Resolved');
     expect((await card()).textContent).toContain('since 01:04');
+    expect((await card()).textContent).not.toContain('Not seen');
     expect(region.getAllByRole('listitem')).toHaveLength(5);
     await user.click(region.getByRole('button', { name: /Label a/ }));
     expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'alpha' }, undefined);
@@ -141,10 +162,12 @@ describe('what resolved, on Home', () => {
   it('says that there are gaps, and with nothing resolved says only them', async () => {
     const { service } = draw();
     service.resolves({ rows: [resolved('a')], gaps });
-    expect((await card()).textContent).toContain('gaps');
+    expect((await card()).textContent).toContain('Not seen 4 h');
+    expect((await card()).textContent).toMatch(/since .*18:04/);
     service.resolves({ rows: [], total: 0, gaps });
     await vi.waitFor(async () => {
       expect((await card()).textContent).toContain('Not seen 2 times');
+      expect((await card()).textContent).toContain('Not seen 4 h');
     });
     expect((await card()).textContent).not.toMatch(/all (fine|clear|good)/i);
     expect(within(await card()).queryByRole('button', { name: 'Show all' })).toBeNull();

@@ -9,7 +9,7 @@ import type { HostProblems } from './store';
 
 const PAGE = 500;
 
-const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', open: false };
+const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', open: false };
 
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -32,6 +32,16 @@ function span(from: string, to: string | undefined, now: Date): string {
 function length(milliseconds: number): string {
   const minutes = Math.max(1, Math.round(milliseconds / 60_000));
   return minutes < 60 ? `${String(minutes)} min` : `${String(Math.round(minutes / 60))} h`;
+}
+
+/** The time of all the gaps together, one that lasts until now. */
+function unseenOf(gaps: ResolvedAnswer['gaps'], now: Date): string {
+  const all = (gaps ?? []).flatMap((one) => one.gaps ?? []);
+  if (all.length === 0) {
+    return '';
+  }
+
+  return `Not seen ${length(all.reduce((sum, gap) => sum + (gap.to === undefined || gap.to === '' ? now.getTime() : Date.parse(gap.to)) - Date.parse(gap.from), 0))}`;
 }
 
 function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswer['gaps'][number], now: Date): GapLine {
@@ -80,10 +90,11 @@ export function createResolved(host: HostProblems): Resolved {
       const named = connection === '' ? undefined : host.nameOfConnection(plugin, connection);
       // A time that is not known says only the latest it can have been.
       const when = after === undefined || after === '' ? span(row.firstSeen, at, now) : `by ${clock(new Date(at), now)}`;
-      const said = JSON.stringify([row, when, times, name, named]);
+      const resolved = times > 1 ? `${when} \u00b7 ${String(times)} times` : when;
+      const said = JSON.stringify([row, resolved, name, named]);
       let held = made.get(row.id);
       if (held?.said !== said) {
-        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), when, times: times > 1 ? `${String(times)} times` : undefined } };
+        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), resolved } };
       }
 
       next.set(row.id, held);
@@ -96,7 +107,7 @@ export function createResolved(host: HostProblems): Resolved {
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;
     const same = rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index]);
-    tell({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), open: snapshot.open });
+    tell({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf(answer.gaps, now), open: snapshot.open });
   }
 
   const read = reading(

@@ -36,7 +36,7 @@ export type HomeProblems = {
   readonly showAll: () => void;
 };
 
-const NOTHING_RESOLVED: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', open: false };
+const NOTHING_RESOLVED: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', open: false };
 const NO_RESOLVED = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): ResolvedSnapshot => NOTHING_RESOLVED };
 
 /** The most rows of what resolved that Home lists; the rest are in Problems. */
@@ -79,20 +79,20 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
   const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
   const gone = problems?.resolved ?? NO_RESOLVED;
-  const { rows, total, gaps, since } = useSyncExternalStore(gone.subscribe, gone.getSnapshot);
+  const { rows, total, gaps, since, unseen } = useSyncExternalStore(gone.subscribe, gone.getSnapshot);
   const resolved = useMemo(() => ({
     total,
     since,
+    unseen,
     gaps,
     rows: rows.slice(0, HOME_RESOLVED).map((row) => ({
       id: row.key,
       label: row.label,
       role: ROLE_OF[row.severity],
-      // How often comes first, where a narrow card cuts the line's end.
-      target: [row.times, row.target ?? row.source.name, row.connection].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
-      when: row.when,
+      target: [row.target ?? row.source.name, row.connection].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
+      when: row.resolved,
     })),
-  }), [rows, total, gaps, since]);
+  }), [rows, total, gaps, since, unseen]);
   const openResolved = useCallback((id: string): void => {
     const subject = problems?.resolved.getSnapshot().rows.find((row) => row.key === id)?.subject;
     if (subject === undefined) {

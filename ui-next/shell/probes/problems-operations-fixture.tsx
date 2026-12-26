@@ -43,6 +43,7 @@ import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
 import { createProblems } from '../panel/problems/testing';
+import { resolvedWorld } from './resolved-world';
 import type { OpenSubject, Subject } from '../panel/subject';
 import { staticPanel } from '../panel/testing';
 import { STATIC_RAIL, StaticShell } from '../testing';
@@ -51,6 +52,8 @@ type Kind = 'problems' | 'operations';
 
 const params = new URLSearchParams(window.location.search);
 const CONTROL = params.get('control') ?? '';
+/** `?resolved=1` adds what resolved under the open problems: for pictures, and counted by no probe. */
+const RESOLVED = params.get('resolved') === null ? undefined : resolvedWorld(params.get('resolved') ?? '');
 const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
@@ -340,7 +343,7 @@ const panel = staticPanel({
   badges: badgesOf(problems, operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} />);
+      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} resolved={RESOLVED} />);
     }
 
     if (tool === OPERATIONS_TOOL_ID) {

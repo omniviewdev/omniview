@@ -36,6 +36,10 @@ export type Condition = {
   readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
   /** A row listed under its group. */
   readonly member?: boolean | undefined;
+  /** Of one that resolved: when, as the row says it in the place of its state. */
+  readonly resolved?: string | undefined;
+  /** A row that is no problem: the head of what resolved, the times a connection was not read, or one of them. It fills the first column alone. */
+  readonly line?: string | undefined;
 };
 
 export type Fixes = ReadonlyArray<{
@@ -78,13 +82,8 @@ export type ProblemsSnapshot = {
   readonly badge: ToolBadge | undefined;
 };
 
-/** A problem that resolved: the row it was, and when. */
-export type ResolvedCondition = Condition & {
-  /** `02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known. */
-  readonly when: string;
-  /** `3 times`, where it was more than once. */
-  readonly times: string | undefined;
-};
+/** A problem that resolved: the row it was, with `resolved` saying when (`02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known), and how often where that was more than once. */
+export type ResolvedCondition = Condition & { readonly resolved: string };
 
 /** The times one connection was not read. */
 export type GapLine = {
@@ -102,6 +101,8 @@ export type ResolvedSnapshot = {
   readonly gaps: readonly GapLine[];
   /** What the list is from, as a person reads it: empty before the first answer. */
   readonly since: string;
+  /** `Not seen 4 h`, the time of all the gaps together; empty without one. */
+  readonly unseen: string;
   /** The group in Problems is open. */
   readonly open: boolean;
 };
