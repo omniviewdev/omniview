@@ -277,7 +277,7 @@ export class SearchAnswer {
     "checking": boolean;
 
     /**
-     * Resolved says that something resolved, or that a connection was not read for a time: there is something to ask for.
+     * Resolved says that something resolved that is served now: there is something to ask for.
      */
     "resolved"?: boolean;
 

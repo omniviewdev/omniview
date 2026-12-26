@@ -459,7 +459,7 @@ type SearchAnswer struct {
 	// Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
 	Reads    []Read `json:"reads"`
 	Checking bool   `json:"checking"`
-	// Resolved says that something resolved, or that a connection was not read for a time: there is something to ask for.
+	// Resolved says that something resolved that is served now: there is something to ask for.
 	Resolved bool `json:"resolved,omitempty"`
 	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
 	Unread bool `json:"unread,omitempty"`
