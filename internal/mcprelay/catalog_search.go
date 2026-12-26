@@ -24,6 +24,8 @@ const (
 	ToolsSearch ReadOperation = "tools.search"
 
 	kindTools = "tools"
+	// argPlugin is the argument of the tools of the catalog that names a plugin.
+	argPlugin = "plugin"
 
 	// maxCatalogArgumentBytes is more than every argument of a search at its bound, written with escapes.
 	maxCatalogArgumentBytes = 16 << 10
@@ -101,7 +103,7 @@ func searchCatalogTool() *mcp.Tool {
 		},
 		InputSchema: object(map[string]any{
 			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out."),
-			"plugin":                text("The id of one plugin."),
+			argPlugin:               text("The id of one plugin."),
 			actions.MCPConnectionID: text("The id of one connection."),
 			"kind":                  text("A resource kind."),
 			"effect":                map[string]any{actions.SchemaKeyType: "array", "items": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: effects}, "maxItems": maxSearchEffects},
@@ -218,22 +220,23 @@ func searchPage(
 }
 
 // catalogRead is one call of a tool of the catalog that only reads: a bound read, whose reply is dropped where the policy,
-// the credential or the session changed while it was made. answer returns the reply, and the error that the record says it
-// failed for.
+// the credential or the session changed while it was made. answer is given the context of the agent's session, under which
+// the host's lists of connections may be read, and that of the read, under which nothing may; it returns the reply, and the
+// error that the record says it failed for.
 func (r *Relay) catalogRead(
 	ctx context.Context, session *mcp.ServerSession, operation ReadOperation, name string,
-	answer func(context.Context, BoundRead) (*mcp.CallToolResult, error),
+	answer func(session, read context.Context, call BoundRead) (*mcp.CallToolResult, error),
 ) (*mcp.CallToolResult, error) {
-	ctx, err := r.authority.Session(ctx, session)
+	agent, err := r.authority.Session(ctx, session)
 	if err != nil {
 		return r.refusalResult("authenticated session is unavailable"), nil //nolint:nilerr // The refusal is the answer.
 	}
-	ctx, call, err := r.authority.BindRead(ctx, operation, name, "", r.access)
+	read, call, err := r.authority.BindRead(agent, operation, name, "", r.access)
 	if err != nil {
 		return r.refusalResult(toolAuthorizationExpired), nil //nolint:nilerr // The refusal is the answer.
 	}
-	result, failure := answer(ctx, call)
-	if errors.Is(r.authority.EndRead(ctx, failure), errResultRetired) {
+	result, failure := answer(agent, read, call)
+	if errors.Is(r.authority.EndRead(read, failure), errResultRetired) {
 		return r.refusalResult(toolAuthorizationExpired), nil
 	}
 	return result, nil
@@ -241,7 +244,7 @@ func (r *Relay) catalogRead(
 
 // searchCatalog is the handler of [searchToolName].
 func (r *Relay) searchCatalog(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return r.catalogRead(ctx, req.Session, ToolsSearch, searchToolName, func(ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
+	return r.catalogRead(ctx, req.Session, ToolsSearch, searchToolName, func(_, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
 		var args searchArguments
 		var query toolcatalog.Query
 		ok := decodeArguments(req.Params.Arguments, &args)

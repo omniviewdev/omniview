@@ -1,0 +1,258 @@
+package mcprelay
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+const (
+	connectionsToolName = "omniview_connections"
+	// ConnectionsList is the bound read that a list of connections is.
+	ConnectionsList ReadOperation = "tools.connections"
+
+	stateConnected  = "connected"
+	stateConfigured = "configured"
+	// allowedConnectionAction is the word of a connection action, beside the names of the groups.
+	allowedConnectionAction = "connection-action"
+
+	noteConnectionsUnread  = "The connections of some plugins could not be read. Ask again for more."
+	connectionsArgsRefused = codeInvalidRequest + ": the arguments of the list cannot be read."
+)
+
+// connectionsCatalogTool is the listing of the connections.
+func connectionsCatalogTool() *mcp.Tool {
+	return &mcp.Tool{
+		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: connectionsToolName,
+		Description: "List the connections of the plugins that this agent may use, with what it may do on each. " +
+			"Their ids are what the other tools take as connection_id.",
+		Annotations: &mcp.ToolAnnotations{
+			Title: "List connections", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
+		},
+		InputSchema: map[string]any{
+			actions.SchemaKeyType: actions.SchemaTypeObject,
+			actions.SchemaKeyProperties: map[string]any{
+				argPlugin: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "The id of one plugin."},
+			},
+			actions.SchemaKeyAdditionalProperties: false,
+		},
+	}
+}
+
+// catalogConnection is one row of the list. Name is what a person calls the connection.
+type catalogConnection struct {
+	ID     string `json:"id"`
+	Plugin string `json:"plugin"`
+	// Owner is the plugin whose connection a borrowing plugin is lent; empty for the plugin's own.
+	Owner string `json:"owner,omitempty"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	// Allowed is what of read, write, action, telemetry and connection-action a published tool may do on the connection.
+	Allowed []string `json:"allowed"`
+}
+
+// shortConnection is a row that the size of a reply has no room for in full.
+type shortConnection struct {
+	ID     string `json:"id"`
+	Plugin string `json:"plugin"`
+	Owner  string `json:"owner,omitempty"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+}
+
+type catalogConnectionsDoc struct {
+	Connections []json.RawMessage `json:"connections"`
+	// Complete is false where a list could not be read: what is not listed then is not said to be absent.
+	Complete bool       `json:"complete"`
+	Note     string     `json:"note,omitempty"`
+	Cut      *cutNotice `json:"cut,omitempty"`
+	// NotOffered counts the connections whose id cannot be shown as it is (see [agentout.ShownAsIs]).
+	NotOffered int `json:"notOffered,omitempty"`
+}
+
+// connectionTools are the published tools of one plugin that run on a connection of one owner, "" for its own.
+type connectionTools struct{ plugin, owner string }
+
+// connectionRoutes are whose connections the published tools run on, with the connection actions of each. A plugin with
+// such a tool lists its own connections, and those of an owner that a tool of it borrows from.
+func (a *catalogAccess) connectionRoutes(only string) map[connectionTools][]*ToolInfo {
+	routes := map[connectionTools][]*ToolInfo{}
+	add := func(plugin, owner string, tool *ToolInfo) {
+		if only != "" && plugin != only {
+			return
+		}
+		own := connectionTools{plugin: plugin, owner: ""}
+		if _, known := routes[own]; !known {
+			routes[own] = nil
+		}
+		route := connectionTools{plugin: plugin, owner: owner}
+		if tool != nil {
+			routes[route] = append(routes[route], tool)
+		}
+	}
+	for key := range a.groups {
+		add(key.plugin, "", nil)
+	}
+	for key, tool := range a.actions {
+		if tool.Scope == ScopeConnection {
+			add(key.plugin, key.owner, tool)
+		}
+	}
+	return routes
+}
+
+// allowedOn is what the published tools of route may do on connection.
+func (a *catalogAccess) allowedOn(route connectionTools, connection string, connectionActions []*ToolInfo) []string {
+	allowed := []string{}
+	enabled := func(tool *ToolInfo) bool { return a.cfg.ConnectionEnabled(route.plugin, connection, *tool) }
+	// A grouped tool runs on the plugin's own connections.
+	if route.owner == "" {
+		for _, group := range [...]string{resourceReadGroup, resourceWriteGroup, resourceActionGroup, resourceTelemetryGroup} {
+			if tool := a.groups[subjectKey{plugin: route.plugin, name: group, owner: ""}]; tool != nil && enabled(tool) {
+				allowed = append(allowed, group)
+			}
+		}
+	}
+	if slices.ContainsFunc(connectionActions, enabled) {
+		allowed = append(allowed, allowedConnectionAction)
+	}
+	return allowed
+}
+
+// catalogConnections are the rows of the connections that the agent may use, those of only where it names a plugin. ctx is
+// of the agent's session, under which the host's lists are read; no connection is started and no plugin is asked. complete
+// is false where a list could not be read.
+func (r *Relay) catalogConnections(
+	ctx context.Context, view *catalogAccess, connected map[string][]string, only string,
+) ([]catalogConnection, int, bool) {
+	rows, notOffered, complete := []catalogConnection{}, 0, true
+	routes := view.connectionRoutes(only)
+	if r.connections == nil {
+		return rows, 0, complete
+	}
+	sorted := slices.SortedFunc(maps.Keys(routes), func(a, b connectionTools) int {
+		return cmp.Or(cmp.Compare(a.plugin, b.plugin), cmp.Compare(a.owner, b.owner))
+	})
+	for _, route := range sorted {
+		if !view.cfg.PluginOn(route.plugin) {
+			continue
+		}
+		listed, err := r.lentOrOwn(ctx, route)
+		if err != nil {
+			complete = false
+			continue
+		}
+		holder := cmp.Or(route.owner, route.plugin)
+		for _, connection := range listed {
+			if !view.cfg.connectionAllowed(Scope{PluginID: route.plugin, OwnerID: route.owner, ConnectionID: connection.ID}) {
+				continue
+			}
+			if !agentout.ShownAsIs(connection.ID, agentout.IdentifierBytes) {
+				notOffered++
+				continue
+			}
+			state := stateConfigured
+			if slices.Contains(connected[holder], connection.ID) {
+				state = stateConnected
+			}
+			rows = append(rows, catalogConnection{
+				ID: connection.ID, Plugin: route.plugin, Owner: route.owner, Name: plainShown(connection.Name), State: state,
+				Allowed: view.allowedOn(route, connection.ID, routes[route]),
+			})
+		}
+	}
+	return rows, notOffered, complete
+}
+
+// lentOrOwn are the connections of route as list_connections reads them, under the names that a person gave them.
+func (r *Relay) lentOrOwn(ctx context.Context, route connectionTools) ([]sdktypes.Connection, error) {
+	if route.owner == "" {
+		return r.connections.ListConnections(ctx, route.plugin)
+	}
+	if r.borrowedConnections == nil {
+		return nil, nil
+	}
+	borrowed, err := r.borrowedConnections(ctx, route.plugin, route.owner, true)
+	if err != nil {
+		return nil, err
+	}
+	names := r.shownNames(ctx, route.owner)
+	out := slices.Clone(borrowed)
+	for i := range out {
+		if name, named := names[out[i].ID]; named {
+			out[i].Name = name
+		}
+	}
+	return out, nil
+}
+
+// connectionsReply is the list within the size of frame. One that does not fit keeps every connection by id and name,
+// because a call needs the id, and as many in full as the size holds.
+func connectionsReply(frame replyFrame, rows []catalogConnection, notOffered int, note string) (*mcp.CallToolResult, error) {
+	short := make([]json.RawMessage, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		var err error
+		if short[i], err = encodeEntry(identified{
+			value:      shortConnection{ID: row.ID, Plugin: row.Plugin, Owner: row.Owner, Name: row.Name, State: row.State},
+			identifies: frame.identifies,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	prepare := func(row *catalogConnection) any { return identified{value: row, identifies: frame.identifies} }
+	plan := listPlan(rows, false, askConnectionsCut, prepare, func(kept []json.RawMessage, cut *cutNotice) any {
+		return catalogConnectionsDoc{
+			Connections: append(kept[:len(kept):len(kept)], short[len(kept):]...), Complete: note == "", Note: note, Cut: cut,
+			NotOffered: notOffered,
+		}
+	})
+	plan.partial, plan.refuse = true, askRaiseSize
+	answer, err := fitPlan(frame, plan)
+	return answer.result, err
+}
+
+const askConnectionsCut = "What each connection allows was left out of some to fit the size; every connection is listed by id and name. Name a plugin to see them."
+
+// connectionIdentifier says whether a string of the list is one that a caller sends back.
+func connectionIdentifier(member, value string) bool {
+	switch member {
+	case "id", "plugin", "owner":
+		return agentout.ShownAsIs(value, agentout.DescriptionBytes)
+	}
+	return false
+}
+
+// listCatalogConnections is the handler of [connectionsToolName].
+func (r *Relay) listCatalogConnections(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	answer := func(session, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
+		var args struct {
+			Plugin string `json:"plugin"`
+		}
+		if !decodeArguments(req.Params.Arguments, &args) || len(args.Plugin) > maxConnectionIDBytes {
+			return errorResult(connectionsArgsRefused), errArgumentsRefused
+		}
+		view := r.catalogAccess()
+		rows, notOffered, complete := r.catalogConnections(session, view, r.builder.Snapshot().Inventory.Connected, args.Plugin)
+		var note string
+		switch {
+		case !view.projected:
+			note = noteReading
+		case !complete:
+			note = noteConnectionsUnread
+		}
+		frame := newReplyFrame(ctx, ident.HostPlugin, kindConnections, "")
+		frame.size, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, connectionIdentifier, true
+		return connectionsReply(frame, rows, notOffered, note)
+	}
+	return r.catalogRead(ctx, req.Session, ConnectionsList, connectionsToolName, answer)
+}

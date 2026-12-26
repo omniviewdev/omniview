@@ -247,7 +247,7 @@ func TestACatalogReadIsDroppedWhenThePolicyMoves(t *testing.T) {
 	h.relay.mu.Lock()
 	h.relay.listing.AddTool(&mcp.Tool{Name: "held", InputSchema: map[string]any{"type": "object"}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return h.relay.catalogRead(ctx, req.Session, ToolsSearch, "held", func(context.Context, BoundRead) (*mcp.CallToolResult, error) {
+			return h.relay.catalogRead(ctx, req.Session, ToolsSearch, "held", func(context.Context, context.Context, BoundRead) (*mcp.CallToolResult, error) {
 				publishPolicy(h.relay, func(c *Config) { c.Global.Preset = actions.PresetNone })
 				return errorResult("judged before"), nil
 			})
