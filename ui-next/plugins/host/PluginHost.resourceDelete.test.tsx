@@ -877,6 +877,28 @@ describe('host resource deletion', () => {
     expect(await screen.findByText(/^alpha: Widgets .*(?:are|held)…$/)).toBeVisible();
   });
 
+  it('keeps a selection made while a delete runs, through the list being read again at its end', async () => {
+    const native = pendingDelete();
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA], { filters: { useFiltering: filtering.useValue } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await user.click(selected('alpha'));
+    await user.click(selected('beta'));
+    const reference = rowTarget('alpha', 'first-alpha').reference;
+    await act(async () => {
+      native.finish({ record, outcomes: [{ target: { reference }, status: 'accepted', reference }] });
+    });
+    act(() => {
+      filtering.set({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' });
+    });
+    act(() => {
+      filtering.set(READABLE_FILTERING);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Select beta' })).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+  });
+
   it('keeps the question while the window is hidden', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));

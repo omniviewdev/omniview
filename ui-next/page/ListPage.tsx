@@ -713,7 +713,7 @@ function ListCollection<TRow>({
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
   // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
   const heldReason = actionRows === undefined ? stale?.label : undefined;
-  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined);
+  const owner = options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
   const capture = options?.capture;
@@ -726,11 +726,14 @@ function ListCollection<TRow>({
     scope, hostScope, text: appliedText, filter: appliedFilter,
   } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
   const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter,
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner, view,
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
-  }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
-  const selected = useListSelection(live, verifyFilter);
+  }, [selectionRows, selectionScope, owner, view, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
+  const selected = useListSelection(live, verifyFilter, owner);
+  // What is selected keeps its bar while the rows are read again.
+  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
   const { count: selectedCount, checkedRows } = selected;
   // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees, and whether its rows may be acted on (`ready`, as the menus' rows are). The rows are read lazily, from where the selection knows them.
   useLayoutEffect(() => {

@@ -34,8 +34,10 @@ export type SelectedRows<TRow> = { readonly count: number; readonly ready: boole
 /** Internal host adapter. Action targets and row menu items are never part of selection state. */
 export type ListSelectionOptions<TRow> = {
   readonly actions: ReadonlyArray<ListSelectionAction<TRow>>;
-  /** Stable host scope token. Changing connection or collection scope retires the selection and its retries. */
+  /** Stable host scope token. A batch taken under another one is never revived: its retry is refused. */
   readonly scope?: unknown;
+  /** What the selection belongs to: the connection of the rows. Another one ends the selection. */
+  readonly owner?: string | undefined;
   /** A cheap, stable witness for a key that can be reused. Without it, the key itself names the identity. */
   readonly getRowIdentity?: ((row: TRow) => unknown) | undefined;
   /** Bounded compatibility evidence for one action. Read only when the person explicitly selects rows. */
@@ -56,8 +58,13 @@ type SelectionCapture<TRow> = {
   readonly reason: string;
 };
 
-type Scope = { readonly text: string; readonly filter: string | null; readonly scope: unknown };
-type LiveRows<TRow> = Scope & {
+type LiveRows<TRow> = {
+  readonly text: string;
+  readonly filter: string | null;
+  readonly scope: unknown;
+  readonly owner: string | undefined;
+  /** What chose the rows: the search, the filter and the host's choice of what is read, as one comparable text. */
+  readonly view: string;
   readonly rows: readonly TRow[];
   readonly rowsKey: symbol;
   readonly ready: boolean;
@@ -68,6 +75,7 @@ type LiveRows<TRow> = Scope & {
   readonly capture: ListSelectionOptions<TRow>['capture'];
 };
 
+/** `missing`: not among the rows shown, which may be hidden or still read. `stale`: something of its key is there that cannot be told to be it. */
 type PinState = 'matched' | 'missing' | 'stale';
 type Pin<TRow> = {
   /** Keep the clicked row only until its index is known. */
@@ -77,9 +85,13 @@ type Pin<TRow> = {
   /** Source-order hint, never trusted without checking the row. A row click needs no index lookup. */
   readonly index: number;
   readonly state: PinState;
+  /** The view the row was last found in: rows that the same view lacks, with nothing hiding any, are gone. */
+  readonly seen: string;
 };
 
-type Snapshot<TRow> = Scope & {
+type Snapshot<TRow> = {
+  readonly owner: string | undefined;
+  readonly view: string;
   /** Match the observed view without retaining its unselected rows through live patches. */
   readonly rowsKey: symbol;
   /** Stable through live row changes, new for each change to the user's selection. */
@@ -163,24 +175,23 @@ class CheckedKeys<TRow> implements ReadonlySet<string> {
   }
 }
 
-function sameScope(a: Scope, b: Scope) {
-  return a.text === b.text && a.filter === b.filter && Object.is(a.scope, b.scope);
-}
-
 function pinRow<TRow>(row: TRow, live: LiveRows<TRow>, index = -1, capture?: SelectionCapture<TRow>): Pin<TRow> {
   const identity = live.getRowIdentity?.(row);
   const captured = capture?.required(identity) === true ? capture.witness(row) : undefined;
-  return { row: index === -1 ? row : undefined, identity, captured, index, state: 'matched' };
+  return { row: index === -1 ? row : undefined, identity, captured, index, state: 'matched', seen: live.view };
 }
 
 function matchesWitness<TRow>(pin: Pin<TRow>, row: TRow, getRowIdentity: LiveRows<TRow>['getRowIdentity']) {
   return Object.is(pin.identity, getRowIdentity?.(row));
 }
 
-/** Check known positions first. An action also checks live witnesses, even for an unchanged presentation row. */
+/**
+ * Check known positions first. An action also checks live witnesses, even for an unchanged presentation row. A row leaves the selection where it is known to be gone: another object is at its key, or a whole,
+ * unfiltered reading of the view it was last seen in lacks it.
+ */
 function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false): Snapshot<TRow> {
-  const { rows, rowsKey, settled, getRowIdentity, getRowKey } = live;
-  if (!verify && saved.rowsKey === rowsKey && saved.settled === settled) {
+  const { rows, rowsKey, settled, view, getRowIdentity, getRowKey } = live;
+  if (!verify && saved.rowsKey === rowsKey && saved.settled === settled && saved.view === view) {
     return saved;
   }
 
@@ -192,24 +203,38 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
   let next: Map<string, Pin<TRow>> | undefined;
   let matched = saved.matched;
   function put(key: string, pin: Pin<TRow>, state: PinState, index: number) {
-    if (state !== pin.state || index !== pin.index) {
-      (next ??= new Map(saved.pins)).set(key, { ...pin, row: state === 'missing' ? pin.row : undefined, state, index });
+    const seen = state === 'matched' ? view : pin.seen;
+    if (state !== pin.state || index !== pin.index || seen !== pin.seen) {
+      (next ??= new Map(saved.pins)).set(key, { ...pin, row: state === 'missing' ? pin.row : undefined, state, index, seen });
       matched += Number(state === 'matched') - Number(pin.state === 'matched');
     }
   }
 
+  function drop(key: string, pin: Pin<TRow>) {
+    (next ??= new Map(saved.pins)).delete(key);
+    matched -= Number(pin.state === 'matched');
+  }
+
   function found(key: string, pin: Pin<TRow>, index: number, previous: TRow | undefined) {
     const row = rows[index];
-    const agrees = (!verify && row === previous) || matchesWitness(pin, row, getRowIdentity);
-    put(key, pin, agrees ? 'matched' : 'stale', index);
+    if (!verify && row === previous && pin.state === 'matched') {
+      put(key, pin, 'matched', index);
+      return;
+    }
+
+    const identity = getRowIdentity?.(row);
+    if (Object.is(pin.identity, identity)) {
+      put(key, pin, 'matched', index);
+    } else if (typeof identity === 'string' && typeof pin.identity === 'string') {
+      // Both say which object they are, and it is another one.
+      drop(key, pin);
+    } else {
+      put(key, pin, 'stale', index);
+    }
   }
 
   let unlocated: Map<string, Pin<TRow>> | undefined;
   for (const [key, pin] of saved.pins) {
-    if (pin.state === 'stale') {
-      continue;
-    }
-
     const at = pin.index;
     const previous = lastRow(pin);
     if (at >= 0 && at < rows.length && (rows[at] === previous || getRowKey(rows[at]) === key)) {
@@ -245,28 +270,33 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
         }
       }
 
+      const whole = settled && live.text === '' && live.filter === null;
       for (const [key, pin] of unlocated) {
-        put(key, pin, settled ? 'stale' : 'missing', -1);
+        if (whole && pin.seen === view) {
+          drop(key, pin);
+        } else {
+          put(key, pin, 'missing', -1);
+        }
       }
     }
   }
 
-  return next === undefined ? saved : { ...saved, rowsKey, settled, pins: next, matched };
+  return next === undefined ? saved : { ...saved, rowsKey, settled, view, pins: next, matched };
 }
 
 function snapshot<TRow>(live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>>, matched = pins.size): Snapshot<TRow> {
-  return { text: live.text, filter: live.filter, scope: live.scope, rowsKey: live.rowsKey, intent: Symbol(), settled: live.settled, pins, matched };
+  return { owner: live.owner, view: live.view, rowsKey: live.rowsKey, intent: Symbol(), settled: live.settled, pins, matched };
 }
 
 function rowsFor<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, keys: readonly string[]) {
   return keys.map(key => live.rows[saved.pins.get(key)!.index]);
 }
 
-/** A stored retry retains only keys and an intent, not the old rows or their pins. */
-function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>, intent: symbol, keys: readonly string[]) {
+/** A stored retry retains only keys, a scope and an intent, not the old rows or their pins. */
+function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>, scope: unknown, intent: symbol, keys: readonly string[]) {
   return () => {
     const committed = latest.current;
-    if (committed?.selection?.intent !== intent || !committed.live.ready || committed.verifyFilter?.() === false) {
+    if (committed?.selection?.intent !== intent || committed.live.scope !== scope || !committed.live.ready || committed.verifyFilter?.() === false) {
       return undefined;
     }
 
@@ -277,13 +307,20 @@ function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>
 }
 
 /**
- * Selection follows an applied query, never a sort or a viewport. A new search/filter clears it. A live replacement or a row
- * missing from a settled view unchecks and fences the whole batch until the user chooses again; a partial read can restore an
- * already pinned identity. The header replaces the selection with exactly the present match set, or clears it when checked.
+ * A selection lasts as long as its rows: a sort, a search, a filter, a reading again and a reload leave it, and rows that are not shown stay counted and keep every command off. A row that is gone leaves it, and another
+ * object of the same name is not selected. It ends with its owner. The header replaces the selection with exactly the present match set, or clears it when checked.
  */
-export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean): ListSelectionState<TRow> {
+export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean, owner?: string): ListSelectionState<TRow> {
   const [saved, setSaved] = useState<Snapshot<TRow>>();
-  const aligned = useMemo(() => saved === undefined || live?.enabled !== true || !sameScope(saved, live) ? undefined : align(saved, live), [saved, live]);
+  const aligned = useMemo(() => {
+    if (saved === undefined || (owner !== undefined && saved.owner !== undefined && saved.owner !== owner)) {
+      return undefined;
+    }
+
+    // Rows that are being read, or that nothing vouches for, say nothing of what is there.
+    const next = live?.enabled === true && live.ready ? align(saved, live) : saved;
+    return next.pins.size === 0 ? undefined : next;
+  }, [saved, live, owner]);
   // Remember structural changes once. An unrelated patch with the same selected positions returns the original snapshot.
   if (aligned !== saved) {
     setSaved(aligned);
@@ -460,7 +497,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       capturedFor: key => activated.pins.get(key)?.captured,
       clear: (accepted, rowWitness, options) => {
         setSaved(before => {
-          if (before === undefined || !sameScope(activated, before) || (options?.sameIntent && before.intent !== activated.intent)) {
+          if (before === undefined || before.owner !== activated.owner || (options?.sameIntent && before.intent !== activated.intent)) {
             return before;
           }
 
@@ -490,7 +527,8 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     const { live } = committed;
 
     const verified = align(aligned, live, true);
-    if (verified.matched !== verified.pins.size) {
+    // A row that only this check finds gone was still counted for the person: nothing is done on what they did not see.
+    if (verified.matched !== verified.pins.size || verified.pins.size !== aligned.pins.size) {
       setSaved(before => before === aligned ? verified : before);
       return undefined;
     }
@@ -508,7 +546,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       rowKeys.sort((a, b) => verified.pins.get(a)!.index - verified.pins.get(b)!.index);
     }
 
-    return makeBatch(verified, rowsFor(verified, live, rowKeys), rowKeys, bulkRetry(latest, verified.intent, rowKeys));
+    return makeBatch(verified, rowsFor(verified, live, rowKeys), rowKeys, bulkRetry(latest, live.scope, verified.intent, rowKeys));
   }
 
   function rowBatch(row: TRow, key: string): ListSelectionBatch<TRow> {
@@ -521,7 +559,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
     return makeBatch(activated, rows, rowKeys, () => {
       const committed = latest.current;
       const current = committed?.live;
-      if (current === undefined || !current.ready || !sameScope(activated, current) || committed?.verifyFilter?.() === false) {
+      if (current === undefined || !current.ready || current.scope !== live.scope || committed?.verifyFilter?.() === false) {
         return undefined;
       }
 

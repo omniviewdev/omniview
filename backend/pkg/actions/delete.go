@@ -738,7 +738,6 @@ func (h *Hub) rereadForDelete(ctx context.Context, plan NativeDeletePlan, place 
 	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 		return plan.Recheck(checking, place)
 	}, nil)
-	// A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
 	// The end of the yes's own time says nothing of the server. A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
 	switch {
 	case ctx.Err() != nil || stillYes(yes, h.registry.now()) != nil:

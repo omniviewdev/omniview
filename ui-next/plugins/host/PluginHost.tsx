@@ -1436,6 +1436,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     return {
       actions,
       scope: selectionScope,
+      owner: readIn,
       getRowIdentity: row => {
         const witness = listRowWitness(row, noting);
         if (typeof row !== 'object' || row === null) {
@@ -1455,7 +1456,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rowButtons: deletion?.rowButtons,
       subscribe: deletion?.subscribe,
     };
-  }, [commands, bulk, deletion, noting, selectionScope, proven]);
+  }, [commands, bulk, deletion, noting, selectionScope, readIn, proven]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   // Only rows that the source vouches for say what the page offers: a page that offers nothing on a first part of its rows, or on a stale reply, has not stopped offering it.
   const vouched = ready && isVouched(source);
