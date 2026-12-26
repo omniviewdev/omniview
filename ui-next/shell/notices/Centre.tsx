@@ -1,9 +1,10 @@
 import { Button, EmptyState, Icon, RovingGroup, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import type { NoticesStore, RecordView } from '../core/notices';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { useSeen, type Seeable } from '../activity/useSeen';
+import type { NoticesStore } from '../core/notices';
 import type { Centre } from './centreControl';
 import { focusInto, idOf, rowsOf, showPopover, type Place } from './centreDom';
-import { listOf, nameOfSource, sourcesOf } from './centreList';
+import { listOf, nameOfSource, openingOf, SHOWN, sourcesOf } from './centreList';
 import { emptyOf, mutedNote, olderLabel, said, undoLabel } from './centreWords';
 import { CentreRow } from './CentreRow';
 import { useNotices } from './context';
@@ -16,8 +17,8 @@ import { useRows } from './useRows';
 // narrowed to and which are muted. Each row is the model's record drawn once for every surface (./CentreRow.tsx).
 //
 // Mounting is opening: the popover is drawn only while it is open (S151: a closed popover holds no live rendering), so a closed centre holds no row, no listener and no timer. While it is open the toast stack waits
-// (`hold('center')`, S89a: the records a toast stood for are in the list), the focus is in it, and Escape or a press outside closes it and gives the focus back to the bell. What the centre listed is read when it
-// closes, if it was open for a second (S81: opening keeps every row as it was).
+// (`hold('center')`, S89a: the records a toast stood for are in the list), the focus is in it, and Escape or a press outside closes it and gives the focus back to the bell. A row is read once it
+// was in sight for a second (S81), and stays where it was.
 //
 // NOT built here, because the step is the history and not the views of it: the segmented view (All, Unread, Active, Needs attention), the severity group of the Filter menu, the details of a record (its diagnostics and
 // Copy), the Active group and its progress (operations), and the footer's two links (Open Operations, Notification settings): none of them has anything to open yet.
@@ -34,40 +35,36 @@ export type CentreProps = {
 /** A focus owed after the next draw: to the neighbour of a row that was removed, once it has left, or to the first row that "Show older" revealed, once it is there. */
 type Later = { readonly kind: 'gone'; readonly id: string; readonly index: number } | { readonly kind: 'shown'; readonly id: string };
 
-/** What the centre listed is read when it closes after being open a second, each record counted from the moment it was last listed (the mock's `centerClosed`, S81). */
-function markSeen(store: NoticesStore, records: readonly RecordView[], openedAt: number): void {
-  const early: string[] = [];
-  for (const record of records) {
-    const since = Math.max(openedAt, record.finishedAt ?? 0, record.createdAt);
-    if (since === openedAt) {
-      early.push(record.id);
-    } else {
-      store.seen([record.id], { since });
-    }
-  }
-
-  if (early.length > 0) {
-    store.seen(early, { since: openedAt });
-  }
-}
+/** The records as what is read once it was in sight (`useSeen`). A question is not read by a look. */
+const seeable = (store: NoticesStore): Seeable => ({
+  getSnapshot: () => {
+    const ids = store.selectors.recent().flatMap(({ id, read, run, asks }) => (read || (run !== undefined && asks === true) ? [] : [id]));
+    return { rows: ids.map((id) => ({ id })), unread: { ids } };
+  },
+  markRead: store.read,
+});
 
 export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
   const { store, announcer } = useNotices();
   const recent = useSyncExternalStore(store.subscribe, store.selectors.recent);
-  const counts = useSyncExternalStore(store.subscribe, store.selectors.counts);
   const muted = useSyncExternalStore(store.subscribe, () => store.getSnapshot().muted);
   const undo = useSyncExternalStore(store.subscribe, () => store.getSnapshot().undo);
   const { source } = useSyncExternalStore(centre.subscribe, centre.getSnapshot);
-  // When it opened: where "open for a second" is counted from (S81). What Today is is not fixed at this moment: a day's heading follows the clock (`DayHeading`).
-  const [openedAt] = useState(() => Date.now());
+  const [opened] = useState(() => openingOf(recent));
   const [more, setMore] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const later = useRef<Later | null>(null);
-  const listed = useRef<readonly RecordView[]>([]);
+  const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
+  const records = useMemo(() => seeable(store), [store]);
+  useSeen(records, scroll, true);
 
-  const view = listOf(recent, { source, more });
+  const view = listOf(recent, { source, more, opened });
+  const unread = recent.reduce((sum, record) => sum + Number(record.unread && (record.run === undefined || record.asks !== true)), 0);
+  // The first rows open the list, and hundreds more come with the next draw: they do not hold up the first.
+  const isWhole = useDeferredValue(true, false);
+  const items = isWhole ? view.items : view.items.slice(0, SHOWN);
   const empty = emptyOf({ total: recent.length, matched: view.matched.length, undo });
   const name = nameOfSource(recent, muted, source);
   const note = mutedNote(muted);
@@ -167,17 +164,6 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
     };
   }, [store, invoker]);
 
-  // What it listed is the rows it drew; they are read when it closes (S81), counted from the moment each was listed.
-  useEffect(() => {
-    listed.current = view.shown;
-  });
-  useLayoutEffect(
-    () => () => {
-      markSeen(store, listed.current, openedAt);
-    },
-    [store, openedAt],
-  );
-
   // The shared Filter popup lives inside this popover, so a press in it is not outside the centre.
   useEffect(() => {
     const element = root.current;
@@ -231,7 +217,8 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
   };
 
   const showMore = (): void => {
-    const first = view.matched[view.shown.length];
+    const drawn = new Set(view.shown);
+    const first = view.matched.find((record) => !drawn.has(record));
     if (first !== undefined) {
       later.current = { kind: 'shown', id: first.id };
     }
@@ -276,10 +263,9 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
               variant="ghost"
               size="compact"
               icon="check-check"
-              disabledReason={counts.unread === 0 ? 'Everything is read' : undefined}
+              disabledReason={unread === 0 ? 'Everything is read' : undefined}
               data-notices-part="centreTool"
               onClick={() => {
-                const unread = counts.unread;
                 store.readAll();
                 tell(said.readAll(unread));
               }}
@@ -344,10 +330,10 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
             </div>
           )}
         </div>
-        <div className={styles.scroll} data-notices-part="centreScroll">
+        <div ref={setScroll} className={styles.scroll} data-notices-part="centreScroll" data-run-list="">
           {empty === undefined ? (
             <ul ref={list} className={styles.list} aria-label="Notifications" data-notices-part="centreList" onFocus={rows.onFocus} onKeyDown={rows.onKeyDown}>
-              {view.items.map((item) =>
+              {items.map((item) =>
                 item.kind === 'row' ? (
                   <li key={`row:${item.record.id}`} className={styles.item}>
                     <CentreRow record={item.record} expanded={expanded.has(item.record.id)} onToggle={toggle} onRemove={remove} onRun={run} onReport={centre.reportError} />
@@ -364,7 +350,7 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
                   </li>
                 ),
               )}
-              {view.older === 0 ? null : (
+              {view.older === 0 || !isWhole ? null : (
                 <li key="more" className={styles.more}>
                   <Button icon="chevron-down" data-notices-part="centreMore" onClick={showMore}>
                     {olderLabel(view.older)}

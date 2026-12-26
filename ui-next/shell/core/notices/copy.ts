@@ -1,4 +1,4 @@
-import { line } from './text';
+import { line, name } from './text';
 import { LIMITS, type ActionView, type Cancellation, type FoldKind, type Kind, type Progress, type Severity, type State, type Target } from './types';
 
 // One function behind every rendering of a record (S75): a surface may show fewer actions, never other text. The mock's `present`, `headline`, `failedTitle`, `foldNote`, `laneText` and
@@ -86,7 +86,7 @@ export function failedTitle(title: string): string {
   const one = /^(\S+)(\s.*)?$/.exec(title);
   const at = two !== null && lookup(VERBS, (two[1] ?? '').toLowerCase()) !== undefined ? two : one;
   const verb = at === null ? undefined : lookup(VERBS, (at[1] ?? '').toLowerCase());
-  return verb === undefined ? '' : line(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
+  return verb === undefined ? '' : name(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
 }
 
 /** What the folded records are: an explicit kind of target, else the noun the title starts with, or the noun itself. */
@@ -104,7 +104,7 @@ const outcomeOf = (phrase: Phrase): string => (phrase.kind === 'operation' ? (OP
 export function headline(phrase: Phrase): string {
   if (phrase.fold === 'repeat') {
     const tail = ` ${String(phrase.count)} times`;
-    return `${line(phrase.title, LIMITS.title - tail.length)}${tail}`;
+    return `${name(phrase.title, LIMITS.title - tail.length)}${tail}`;
   }
 
   if (phrase.fold === 'group') {

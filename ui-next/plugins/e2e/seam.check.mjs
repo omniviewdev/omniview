@@ -6482,6 +6482,8 @@ async function checkToasts(page, base, engine) {
       window.__fixtureDetail = { failure: name, runs: [] };
     }, failure);
   const runs = () => page.evaluate(() => window.__fixtureDetail.runs.length);
+  /** A toast that has just come to where another stood takes no press for half a second (`useStill`): the press may have been for the other. */
+  const stands = () => page.waitForTimeout(600);
   const noToast = () => page.waitForFunction(() => document.querySelectorAll('[data-notices-part="layer"] [data-notices-part="toast"]').length === 0);
 
   assert.equal(await layer.count(), 1, `${engine}: the toast layer is always there`);
@@ -6534,11 +6536,13 @@ async function checkToasts(page, base, engine) {
   await press();
   const second = layer.getByRole('alert', { name: 'Error: Timed out 2 times' });
   await second.waitFor({ timeout: 10_000 });
+  await stands();
   await second.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.waitForFunction(() => window.__fixtureDetail.runs.length === 2);
   await layer.getByRole('alert', { name: 'Error: Timed out 3 times' }).waitFor({ timeout: 10_000 });
   assert.equal(await toasts.count(), 1, `${engine}: the second and the third failure are counts on the one toast`);
   assert.equal(await runs(), 2, `${engine}: Retry asked the command again, once`);
+  await stands();
   await toasts.first().getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 
@@ -6550,6 +6554,7 @@ async function checkToasts(page, base, engine) {
   assert.match(await generic.innerText(), /The operation could not be completed\./, `${engine}: a generic failure says the generic sentence`);
   const everything = await page.evaluate(() => `${document.body.innerText}\n${document.body.textContent}\n${document.documentElement.outerHTML}`);
   for (const secret of ['hunter2', 'ECONNREFUSED', '10.0.0.5']) assert.equal(everything.includes(secret), false, `${engine}: ${secret} is nowhere in the document`);
+  await stands();
   await generic.getByRole('button', { name: /^Dismiss/ }).click();
   await noToast();
 

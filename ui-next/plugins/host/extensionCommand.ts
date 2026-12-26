@@ -13,7 +13,7 @@ export type CommandHost = {
   readonly name: (contributor: string) => string;
   /** Opens a page of the contributor in a new tab, read in `connection` when it names one. False when the contributor has no such page. */
   readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
-  /** Whether the window's notice of runs tells of a run of the contributor that began since `since` and failed (`activity/notice`). Absent: it tells of none. */
+  /** Whether a toast of this window tells of a run of the contributor that began since `since` and failed (`activity/notice`). Absent: it tells of none. */
   readonly tells?: ((contributor: string, since: number) => Promise<boolean>) | undefined;
 };
 

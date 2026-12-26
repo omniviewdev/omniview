@@ -19,7 +19,7 @@ export type ActivityBinding = {
   readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'>;
   readonly open: OpenSubject;
   /** Told how many records the host did not clear, or did not bring back. */
-  readonly clearFailed: (count: number) => void;
+  readonly clearFailed: (count: number, what: 'clear' | 'undo') => void;
 };
 
 const NO_CONTACT = 'No contact';
@@ -313,7 +313,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
       const ids = refused.flatMap((id) => records.get(id) ?? []);
       setAsked((before) => new Map([...before].filter(([id]) => !ids.includes(id))));
       mark(ids, !dealt);
-      clearFailed(refused.length);
+      clearFailed(refused.length, dealt ? 'clear' : 'undo');
     });
   };
 

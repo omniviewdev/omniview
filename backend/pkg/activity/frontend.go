@@ -562,13 +562,23 @@ func (f *FrontendService) AskStop(ctx context.Context, id string) (StopQuestion,
 }
 
 // StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
-// question that the host holds it stops nothing.
+// question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
 func (f *FrontendService) StopRun(ctx context.Context, id, question string) (StopAnswer, error) {
-	none := StopAnswer{Record: nil, Question: nil}
 	if _, err := f.caller(ctx); err != nil {
-		return none, err
+		return StopAnswer{Record: nil, Question: nil}, err
 	}
 	windows, principal := f.authenticatedWindow(ctx)
+	answer, err := f.stopRun(ctx, windows, principal, id, question)
+	if err != nil {
+		if record, ok := f.Service.ended(id, principal); ok {
+			return StopAnswer{Record: &record, Question: nil}, nil
+		}
+	}
+	return answer, err
+}
+
+func (f *FrontendService) stopRun(ctx context.Context, windows invocation.AuthenticatedWindows, principal invocation.Principal, id, question string) (StopAnswer, error) {
+	none := StopAnswer{Record: nil, Question: nil}
 	current := func() bool { return windows.CallerCurrent(ctx, principal) }
 	record, by, err := f.Service.stoppable(id, principal, current)
 	if err != nil || f.Stops == nil || question == "" {

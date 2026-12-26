@@ -434,18 +434,22 @@ export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe
 
 /**
  * What the person is told when the host did not stop a task they asked it to stop (S84: Cancel never claims more than the producer did): an error notice of the host, which stays until they have seen it, as every error does (S78). While the
- * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work had finished (it ended
- * while the request was on its way, or the host dropped it) the row is no longer cancellable and a Retry would ask for nothing, so the notice says that the work had already finished and offers none. The words are the host's own: nothing
+ * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work has ended there is
+ * nothing to stop, and nothing is said: its row says how it ended. The words are the host's own: nothing
  * of the error's text is drawn (the host's refusals are plain Go errors whose text holds what the producer wrote).
  */
 export function cancelFailed(store: NoticesStore, { title, error, running, retry }: CancelFailure): void {
+  if (!running) {
+    return;
+  }
+
   console.error(`[operations] the host did not cancel "${title}"`, error);
   store.notify({
     severity: 'error',
     title: `Couldn't cancel ${title}`,
-    detail: running ? 'The work is still running.' : 'The work had already finished.',
+    detail: 'The work is still running.',
     initiator: 'user',
-    actions: running ? [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }] : [],
+    actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }],
   });
 }
 

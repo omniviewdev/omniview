@@ -76,7 +76,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createRunNotices, type RunNoticesStore } from '../../shell/activity/notice/store';
+import { createRunTeller, type RunTeller } from '../../shell/activity/notice/source';
 import { followRunNames } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
@@ -142,7 +142,7 @@ import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
 import { runOnScreen, type OnScreen } from './runOnScreen';
-import { contributorName, createHostNotices, mutedPlugins, type HostNotices } from './notices';
+import { contributorName, createHostNotices, type HostNotices } from './notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
@@ -408,7 +408,7 @@ type Host = {
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
-  readonly runs: RunNoticesStore;
+  readonly runs: RunTeller;
   /** What the host's page of the operations is given: one object for the window. */
   readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject };
   /** What the status bar reads of them, and what its rows open. */
@@ -873,7 +873,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   } });
   const deletes = createResourceDeletes(notices.store, actions);
   const onScreen: OnScreen = { dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot, told: deletes.told };
-  const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row), open: subjectOpener(opening(), 'activity') });
+  const clearFailed = (count: number, what: 'clear' | 'undo'): void => {
+    notices.store.notify({ severity: 'error', title: what === 'undo' ? 'Couldn\'t undo' : `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
+  };
+
+  const runs = createRunTeller({ operations, notices: notices.store, take: feed.takeNotices, refused: clearFailed, inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row) });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
@@ -963,9 +967,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     problemActionOwners: createProblemActionOwners(),
     operations,
     runs,
-    activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed: (count) => {
-      notices.store.notify({ severity: 'error', title: `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
-    } },
+    activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
     operationsPage: { model: operations, open: subjectOpener(opening(), 'operations') },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
@@ -3202,7 +3204,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations,
     resolve: host.resolve, extensions: authority ?? undefined, actions: host.actions, problemActionOwners: host.problemActionOwners,
   }), [plugins, host, authority]);
-  // The notice of runs follows the operations, which the effect above attached.
+  // The toasts of runs follow the operations, which the effect above attached.
   useEffect(() => host.runs.attach(), [host]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
