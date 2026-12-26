@@ -574,12 +574,13 @@ func (d *dialog) servePainted(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is on the screen
-// unseen (cover(true)) from the moment the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted
-// or renderGrace has passed. A page that has not asked for the question by then has nothing to show: cover(false) takes the window off the screen until it does,
-// and for unaskedGrace from the question at most. Then it is shown empty, so that the person can close it, except for a followed question, which its parent gives
-// up for another dialog. It reports false when the dialog ended first.
-func (d *dialog) awaitShowable(cover func(covered bool)) bool {
+// awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is put on the
+// screen unseen (cover) as soon as the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted or
+// renderGrace has passed. A page that has not asked for the question by then has nothing to show: the window stays covered, where nothing reaches it, until the
+// page asks, and for unaskedGrace from the question at most. Then it is shown empty, so that the person can close it, except for a followed question, which its
+// parent gives up for another dialog. A covered window is never taken off the screen: it is the child's only one, and AppKit ends a process whose last window
+// goes. It reports false when the dialog ended first.
+func (d *dialog) awaitShowable(cover func()) bool {
 	if !d.await(d.armed) {
 		return false
 	}
@@ -601,38 +602,45 @@ func (d *dialog) awaitShowable(cover func(covered bool)) bool {
 		}
 		return false
 	}
-	for {
-		d.setCovered(true)
-		cover(true)
-		limit := time.NewTimer(renderGrace)
-		select {
-		case <-d.painted:
-			limit.Stop()
-			return true
-		case <-limit.C:
-		case <-d.ctx.Done():
-			return false
-		case <-d.chosen:
-			return false
-		}
-		select {
-		case <-d.ready:
-			return true
-		default:
-		}
-		d.setCovered(false)
-		cover(false)
-		select {
-		case <-d.ready:
-		case <-overdue:
-			d.showUnasked()
-			return true
-		case <-d.ctx.Done():
-			return false
-		case <-d.chosen:
-			return false
-		}
+	d.setCovered(true)
+	cover()
+	limit := time.NewTimer(renderGrace)
+	defer limit.Stop()
+	select {
+	case <-d.painted:
+		return true
+	case <-limit.C:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
 	}
+	select {
+	case <-d.ready:
+		return true
+	default:
+	}
+	select {
+	case <-d.ready:
+	case <-overdue:
+		d.showUnasked()
+		return true
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	// The question was asked for late: the page has the same time to paint it.
+	limit.Reset(renderGrace)
+	select {
+	case <-d.painted:
+	case <-limit.C:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	return true
 }
 
 func (d *dialog) showUnasked() {

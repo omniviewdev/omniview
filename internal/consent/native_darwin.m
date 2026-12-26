@@ -71,10 +71,6 @@ void omniviewConsentCover(void *window) {
     [covered orderFrontRegardless];
 }
 
-void omniviewConsentOffScreen(void *window) {
-    [(NSWindow *)window orderOut:nil];
-}
-
 void omniviewConsentUncover(void *window) {
     NSWindow *covered = (NSWindow *)window;
     covered.ignoresMouseEvents = NO;

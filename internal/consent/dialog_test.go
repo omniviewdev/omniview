@@ -812,15 +812,11 @@ func TestTheHostHearsWhenThePageDraws(t *testing.T) {
 // On macOS the window is on the screen unseen from the moment the question arrives, so that WebKit draws its page, and is uncovered when the page says it painted
 // or after the limit: it is never longer over the person's work unseen.
 func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
-	type cover struct {
-		covered bool
-		after   time.Duration
-	}
-	run := func(d *dialog) (*[]cover, <-chan time.Duration) {
-		var covers []cover
+	run := func(d *dialog) (*[]time.Duration, <-chan time.Duration) {
+		var covers []time.Duration
 		started, shown := time.Now(), make(chan time.Duration, 1)
 		go func() {
-			if d.awaitShowable(func(covered bool) { covers = append(covers, cover{covered, time.Since(started)}) }) {
+			if d.awaitShowable(func() { covers = append(covers, time.Since(started)) }) {
 				shown <- time.Since(started)
 			}
 		}()
@@ -834,7 +830,7 @@ func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
 			require.Empty(t, *covers, "no question, no window")
 			d.arm(testFrame())
 			synctest.Wait()
-			require.Equal(t, []cover{{true, 0}}, *covers, "covered before the page asks, which it may do late in a window off the screen")
+			require.Equal(t, []time.Duration{0}, *covers, "covered before the page asks, which it may do late in a window off the screen")
 			issueTestPrompt(t, d)
 			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
 			synctest.Wait()
@@ -860,7 +856,7 @@ func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
 			issueTestPrompt(t, d)
 
 			require.Equal(t, renderGrace, <-shown)
-			require.Equal(t, []cover{{true, 0}}, *covers)
+			require.Equal(t, []time.Duration{0}, *covers)
 		})
 	})
 	t.Run("the page asks late", func(t *testing.T) {
@@ -870,13 +866,13 @@ func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
 			d.arm(testFrame())
 			time.Sleep(2 * time.Second)
 			synctest.Wait()
-			require.Equal(t, []cover{{true, 0}, {false, renderGrace}}, *covers, "nothing stays over the person's work unseen")
+			require.Equal(t, []time.Duration{0}, *covers, "covered once, and never taken off the screen, which would end the child")
 			require.Empty(t, shown)
 
 			issueTestPrompt(t, d)
 
 			require.Equal(t, 2*time.Second+renderGrace, <-shown)
-			require.Equal(t, []cover{{true, 0}, {false, renderGrace}, {true, 2 * time.Second}}, *covers)
+			require.Equal(t, []time.Duration{0}, *covers)
 		})
 	})
 }
@@ -884,7 +880,7 @@ func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
 // A page that hangs before it asks for the question would leave it unseen until its time ends, and nobody could say no: the window is shown, empty, and closing it
 // denies.
 func TestAWindowWhosePageNeverAsksIsShownToBeRefused(t *testing.T) {
-	for name, cover := range map[string]func(bool){"covered": func(bool) {}, "off the screen": nil} {
+	for name, cover := range map[string]func(){"covered": func() {}, "off the screen": nil} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				d := newWarmTestDialog(t.Context())
@@ -909,7 +905,7 @@ func TestAFollowedQuestionIsNotShownEmpty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newWarmTestDialog(t.Context())
 		shown := make(chan bool, 1)
-		go func() { shown <- d.awaitShowable(func(bool) {}) }()
+		go func() { shown <- d.awaitShowable(func() {}) }()
 		frame := testFrame()
 		frame.Followed, frame.Deadline = true, time.Now().Add(time.Hour)
 		d.arm(frame)

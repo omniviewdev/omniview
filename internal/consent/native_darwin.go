@@ -13,7 +13,6 @@ bool omniviewSystemDialogShown(void);
 void omniviewRaiseSystemDialog(void);
 void omniviewConsentEscapeCloses(bool closes);
 void omniviewConsentCover(void *window);
-void omniviewConsentOffScreen(void *window);
 void omniviewConsentUncover(void *window);
 */
 import "C"
@@ -71,15 +70,8 @@ func offerClose(view *application.WebviewWindow, offered bool) {
 // coversWindow says that a window can be on the screen unseen, where its page is drawn and painted as one that is seen.
 const coversWindow = true
 
-// coverWindow puts the window on the screen unseen, or takes it off again. Unseen, it is fully transparent, takes no key and no click, and is hidden from
-// assistive technologies.
-func coverWindow(view *application.WebviewWindow, covered bool) {
-	if covered {
-		C.omniviewConsentCover(view.NativeWindow())
-		return
-	}
-	C.omniviewConsentOffScreen(view.NativeWindow())
-}
+// coverWindow puts the window on the screen unseen: fully transparent, taking no key and no click, and hidden from assistive technologies.
+func coverWindow(view *application.WebviewWindow) { C.omniviewConsentCover(view.NativeWindow()) }
 
 func uncoverWindow(view *application.WebviewWindow) { C.omniviewConsentUncover(view.NativeWindow()) }
 

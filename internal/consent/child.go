@@ -277,14 +277,14 @@ func consentWindowsOptions() application.WindowsWindow {
 // has drawn it, or painted it where the window can wait unseen on the screen, so
 // that nothing blank or half-styled ever flashes.
 func showConsentWhenReady(app *application.App, view *application.WebviewWindow, d *dialog) {
-	var cover func(bool)
+	var cover func()
 	if coversWindow {
-		cover = func(covered bool) {
+		cover = func() {
 			application.InvokeAsync(func() {
 				// The window that was uncovered meanwhile stays as it is.
-				if d.isCovered() == covered {
+				if d.isCovered() {
 					view.SetTitle(d.title())
-					coverWindow(view, covered)
+					coverWindow(view)
 				}
 			})
 		}
