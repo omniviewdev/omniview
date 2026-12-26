@@ -293,7 +293,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     notLookedAt: offers.notLookedAt,
     takeFound: (each: Found) => {
       const { draft } = store.getSnapshot();
-      if (draft === undefined || draft.tried === undefined && draft.filled === typedIn(draft)) {
+      if (draft === undefined || draft.filled === typedIn(draft)) {
         fill(each);
       } else {
         setReplacing(each);

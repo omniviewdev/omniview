@@ -304,4 +304,36 @@ describe('what was found in the connections', () => {
     expect(found()).toEqual(before);
     expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
   });
+
+  it('asks before replacing a form that was tested, also when what was typed since is taken back', async () => {
+    await open();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Test');
+    await click('Back');
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
+    const was = name.value;
+    fireEvent.change(name, { target: { value: `${was} 2` } });
+    fireEvent.change(name, { target: { value: was } });
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeTruthy();
+  });
+
+  it('keeps "Hidden" for what the host could not bring back, and tries all of that again', async () => {
+    const made = await open();
+    const before = found();
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    made.client.showFound.mockRejectedValueOnce(new Error('not now'));
+
+    await click('Hidden 2', within(strip()!));
+
+    expect(found()).toEqual(before);
+    await click('Hidden 2', within(strip()!));
+    expect(made.client.showFound.mock.calls.slice(1).map(([target]) => target.connection)).toEqual(['east', 'west']);
+    expect(found()).toEqual(before);
+    expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
 });

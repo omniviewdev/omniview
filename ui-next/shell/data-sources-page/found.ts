@@ -55,18 +55,24 @@ function restored(held: Said): Said {
     }
 
     const sources = [...answer.sources];
-    let back = 0;
     for (const { at, row } of gone.toReversed()) {
       if (!sources.some((each) => each.type === row.type && each.where === row.where)) {
         sources.splice(at, 0, row);
-        back += 1;
       }
     }
 
-    answers.set(stamp, { ...answer, sources, hidden: Math.max(0, answer.hidden - back) });
+    answers.set(stamp, { ...answer, sources });
   }
 
-  return { ...held, answers, gone: new Map() };
+  return { ...held, answers };
+}
+
+/** `held` once the host brought back all that one connection had hidden. */
+function shown(held: Said, stamp: string): Said {
+  const answer = held.answers.get(stamp);
+  const gone = new Map(held.gone);
+  gone.delete(stamp);
+  return { ...held, answers: answer === undefined ? held.answers : new Map(held.answers).set(stamp, { ...answer, hidden: 0 }), gone };
 }
 
 /**
@@ -122,10 +128,16 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
     kept.set((held) => {
       const answer = held.answers.get(stamp);
       const at = answer?.sources.findIndex((each) => each.type === found.type && each.where === found.where) ?? -1;
-      return answer === undefined || at < 0 ? held : {
+      if (answer === undefined || at < 0) {
+        return held;
+      }
+
+      // One that the host would not bring back is on screen again, and still among what is counted and kept.
+      const again = held.gone.get(stamp)?.some(({ row }) => row.type === found.type && row.where === found.where) === true;
+      return {
         ...held,
-        answers: new Map(held.answers).set(stamp, { ...answer, hidden: answer.hidden + 1, sources: answer.sources.toSpliced(at, 1) }),
-        gone: new Map(held.gone).set(stamp, [...held.gone.get(stamp) ?? [], { at, row: answer.sources[at] }]),
+        answers: new Map(held.answers).set(stamp, { ...answer, hidden: answer.hidden + (again ? 0 : 1), sources: answer.sources.toSpliced(at, 1) }),
+        gone: again ? held.gone : new Map(held.gone).set(stamp, [...held.gone.get(stamp) ?? [], { at, row: answer.sources[at] }]),
       };
     });
   };
@@ -134,8 +146,10 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
   const show = async (): Promise<void> => {
     const behind = connected(readers).filter((each) => (kept.get().answers.get(stampOf(each))?.hidden ?? 0) > 0);
     kept.set(restored);
+    // Each is counted as hidden until the host has brought it back: what it could not, or was not asked, is tried by the next press.
     for (const about of behind) {
       await client.showFound(targetOf(about));
+      kept.set((held) => shown(held, stampOf(about)));
     }
 
     setAgain((count) => count + 1);

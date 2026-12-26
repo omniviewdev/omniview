@@ -24,7 +24,7 @@ export type Draft = {
   readonly signIn: SignInChoice;
   /** What the form was filled from, for a draft of something that was found. */
   readonly from?: string | undefined;
-  /** What it held when it was filled ([typedIn]): the same still, and no test made of it, it holds nothing of a person's. */
+  /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
   readonly filled?: string | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
