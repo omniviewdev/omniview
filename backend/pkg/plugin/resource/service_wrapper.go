@@ -147,7 +147,7 @@ func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, c
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	return s.startFresh(ctx, pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, false)
 }
 
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {

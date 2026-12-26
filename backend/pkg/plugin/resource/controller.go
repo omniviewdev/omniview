@@ -111,6 +111,12 @@ type Controller interface {
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionStopped tells of each connection that was disconnected.
 	OnConnectionStopped(stopped func(pluginID, connectionID string))
+	// CancelStart ends the start of a connection that runs now.
+	CancelStart(pluginID, connectionID string)
+	// StartRuns says that a start of the connection runs now.
+	StartRuns(pluginID, connectionID string) bool
+	// LoginPending says that a connection waits for its login.
+	LoginPending(pluginID, connectionID string) bool
 	// LoginRefused is why a connection needs a person to sign in. Nil: it does not.
 	LoginRefused(pluginID, connectionID string) *apperror.AppError
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
@@ -325,7 +331,9 @@ type controller struct {
 	calls connectionCalls
 
 	// held are the connections a person disconnected (connection_held.go).
-	held                sync.Map
+	held sync.Map
+	// starting holds the cancel of each start that runs, by its connectionCallKey (CancelStart).
+	starting            sync.Map
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
@@ -906,6 +914,10 @@ func (c *controller) startConnection(
 		return types.ConnectionStatus{}, err
 	}
 	defer call.end()
+	// It is not cancelled when the start ends: what the provider made of it can live on.
+	ctx, cancel := context.WithCancel(ctx)
+	c.starting.Store(call.key, cancel)
+	defer c.starting.Delete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
 		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
 		// again, and the caller is told so.
@@ -1199,7 +1211,11 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 	}
 
 	asked := c.healthEntryOf(pluginID, connectionID)
-	status, err := provider.CheckConnection(ctx, connectionID)
+	// As long as the host's own check. A login that waits for a person is told by then, and one that waited longer would count as a server that does not answer.
+	probing, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	status, err := provider.CheckConnection(probing, connectionID)
+	cancel()
+	status, err = c.duringLogin(healthKey{pluginID, connectionID}, status, err)
 	c.healthObserveCheck(pluginID, connectionID, asked, status, err)
 	// "Not found" of a started connection is a lookup that failed (healthFindingOf): a window that was told so would drop what it read.
 	if asked != nil && status.Status == types.ConnectionStatusNotFound {

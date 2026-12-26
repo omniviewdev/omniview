@@ -62,6 +62,8 @@ type Entry = {
   heardAt?: number;
   /** When the host found the connection's server no longer answering: kept until it answers again or is disconnected, since a check does not say it. */
   silentSince?: number;
+  /** Set while a check that was not done keeps the entry waiting: the host says with its list when that is over. */
+  pending?: () => void;
   /** Event transport continuity in which the snapshot was confirmed. Only callAction uses it. */
   actionEventsEpoch?: number;
 };
@@ -111,6 +113,10 @@ function publish(entry: Entry, found: Snapshot) {
   }
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
   if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
+  if (snapshot.phase !== 'connecting') {
+    entry.pending?.();
+    entry.pending = undefined;
+  }
   entry.snapshot = snapshot;
   for (const listener of entry.listeners) listener();
 }
@@ -120,6 +126,13 @@ function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false)
   entry.version++;
   if (!preserveOperation) entry.operation = undefined;
   publish(entry, snapshot);
+}
+
+/** Asks again whenever the host tells the list of the plugin, until the entry waits no more. */
+function awaitPending(entry: Entry) {
+  entry.pending ??= Events.On(`${entry.pluginID}/connection/sync`, ({ sender }) => {
+    if (fromHost(sender) && entry.users && !unavailablePlugins.has(entry.pluginID)) void run(entry, 'check', 'resume').catch(() => {});
+  });
 }
 
 function phaseForStatus(status: string): ConnectionReadinessPhase {
@@ -352,7 +365,12 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
       if (entry.version === version) {
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
-        publish(entry, unanswered(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status));
+        // A check that waits, such as for a login, says nothing against what is connected: the pages keep what they show.
+        const isPending = kind === 'check' && status.status === 'PENDING';
+        if (!isPending || entry.snapshot.phase !== 'connected') {
+          publish(entry, unanswered(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status));
+          if (isPending) awaitPending(entry);
+        }
       }
       return status;
     }, (error: unknown) => {
@@ -629,6 +647,7 @@ export function resetConnectionReadinessForTests() {
   resets++;
   for (const entry of entries.values()) {
     clearTimeout(entry.idle);
+    entry.pending?.();
     // An answer to an operation started before the reset is not published.
     entry.version++;
   }

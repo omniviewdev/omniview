@@ -338,7 +338,7 @@ describe('ListPage: the states of the body', () => {
   it('offers the sign-in in the place of Retry where the login of its connection is refused', () => {
     const retry = vi.fn();
     const signIn = vi.fn();
-    render(<SignInContext value={signIn}>{page({ rows: [], complete: false, state: { kind: 'failed', message: 'The connection needs you to sign in.', retry } })}</SignInContext>);
+    render(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page({ rows: [], complete: false, state: { kind: 'failed', message: 'The connection needs you to sign in.', retry } })}</SignInContext>);
     const alert = within(screen.getByRole('alert'));
     expect(alert.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(alert.getByRole('button', { name: 'Sign in' }));
@@ -346,11 +346,38 @@ describe('ListPage: the states of the body', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('reads once more what failed during a login, when the login is done', () => {
+    const retry = vi.fn();
+    const shown = (title: string | undefined, over: Parameters<typeof page>[0]) => <SignInContext value={title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }}>{page({ rows: [], complete: false, ...over })}</SignInContext>;
+    const failed = { state: { kind: 'failed' as const, message: 'The operation could not be completed.', retry } };
+    const { rerender } = render(shown('Logging in', { state: { kind: 'loading' } }));
+    rerender(shown('Logging in', failed));
+    expect(retry).not.toHaveBeenCalled();
+    rerender(shown(undefined, failed));
+    expect(retry).toHaveBeenCalledOnce();
+    rerender(shown(undefined, { state: { kind: 'loading' } }));
+    rerender(shown(undefined, failed));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('says that its connection logs in, in the place of rows that do not come', () => {
+    const startOver = vi.fn();
+    const shown = (over: Parameters<typeof page>[0]) => <SignInContext value={{ label: 'Start over', onSelect: startOver, title: 'Logging in' }}>{page(over)}</SignInContext>;
+    const { rerender } = render(shown({ rows: [], complete: false, state: { kind: 'loading' } }));
+    expect(screen.getByText('Logging in')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(startOver).toHaveBeenCalledOnce();
+    rerender(shown({}));
+    expect(rowNames()).toHaveLength(5);
+    expect(screen.getByText('Logging in')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+  });
+
   it('offers the sign-in beside rows that are kept, where the login of their connection is refused since', () => {
     const signIn = vi.fn();
     const { container, rerender } = render(<SignInContext value={undefined}>{page()}</SignInContext>);
     const names = rowNames();
-    rerender(<SignInContext value={signIn}>{page({ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry: vi.fn() } })}</SignInContext>);
+    rerender(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page({ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry: vi.fn() } })}</SignInContext>);
     expect(rowNames()).toEqual(names);
     act(() => {
       vi.advanceTimersByTime(STALE_GRACE_MS);
