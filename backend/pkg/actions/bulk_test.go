@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -351,6 +352,14 @@ func TestBulkStopsAfterLossAndReportsKnownFailure(t *testing.T) {
 	require.Contains(t, parent.Presentation.Message, "1 failed")
 	require.Contains(t, parent.Presentation.Message, "1 unknown")
 	require.Contains(t, parent.Presentation.Message, "1 skipped")
+	require.Equal(t, "Restart deployments 4 objects", parent.Presentation.Title)
+	// Why the first of them failed comes before the tally: a place that has room for a part of the message shows the reason.
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent.ID && record.Source.Resource.Reference.Address.ID == "deployment-1" {
+			require.NotEmpty(t, record.Presentation.Details)
+			require.True(t, strings.HasPrefix(parent.Presentation.Message, record.Presentation.Details+" 1 succeeded"), parent.Presentation.Message)
+		}
+	}
 	require.Equal(t, map[string]string{
 		"deployment-0": "succeeded", "deployment-1": "failed", "deployment-2": "unknown", "deployment-3": "cancelled",
 	}, f.childStates(parent.ID))
@@ -790,6 +799,206 @@ func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {
 	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "unknown", "deployment-2": "cancelled"}, f.childStates(parent.ID))
 }
 
+// stallsFirst is a provider whose first member stalls until it recovers.
+func stallsFirst(recovered <-chan struct{}) func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error {
+	return func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		if request.Reference.Address.ID == "deployment-0" {
+			out <- actionStreamEvent{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Restart", Run: &resourcev2.ActivityRun{
+				Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: resourcev2.ActivityBlocked, Reason: "Stalled"}},
+			}}}
+			select {
+			case <-recovered:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		out <- actionStreamEvent{Type: sdkaction.EventComplete}
+		return nil
+	}
+}
+
+// A batch does not wait for a member that stalls. The member goes on, ends on its own, and can be stopped like any other run.
+func TestABatchGoesOnWithoutAStalledMember(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stopped %t", stopped), func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, true, nil)
+			for i := range f.input.Requests {
+				f.input.Requests[i].ExpectedDescriptor.Cancellation = sdkaction.CancellationDetach
+			}
+			f.catalog.list[0].Cancellation = sdkaction.CancellationDetach
+			f.approve()
+			recovered := make(chan struct{})
+			f.provider.stream = stallsFirst(recovered)
+			windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+			owner, _ := commandWindow(t, windows, 1)
+			frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+			result := receiveConsentTest(t, f.start(owner))
+			require.NoError(t, result.err)
+			parent := f.terminal(t, result.record)
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State)
+			require.Contains(t, parent.Presentation.Message, "2 succeeded")
+			require.Contains(t, parent.Presentation.Message, "1 still running when the batch ended")
+			states := f.childStates(parent.ID)
+			require.Contains(t, []string{"starting", "running"}, states["deployment-0"], "its progress is committed a moment later")
+			require.Equal(t, []string{"succeeded", "succeeded"}, []string{states["deployment-1"], states["deployment-2"]})
+
+			want := string(sdkaction.OutcomeSucceeded)
+			if stopped {
+				want = string(sdkaction.OutcomeCancelled)
+				records := f.activity.Snapshot().Records
+				member := slices.IndexFunc(records, func(record hostactivity.Record) bool { return record.ParentID == parent.ID && record.FinishedAt == "" })
+				_, err := frontend.RequestCancellation(owner, records[member].ID)
+				require.NoError(t, err)
+			} else {
+				close(recovered)
+			}
+			f.awaitState(t, func(record hostactivity.Record) bool {
+				return record.ParentID == parent.ID && record.Task.State == want && f.childStates(parent.ID)["deployment-0"] == want
+			})
+		})
+	}
+}
+
+// followsUntilLeft is a provider whose members say how they stand, and end when they are left.
+func followsUntilLeft(sent *atomic.Int32, state resourcev2.ActivityState, reason string) func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error {
+	return func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		sent.Add(1)
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		out <- actionStreamEvent{Type: sdkaction.EventProgress, Activity: &resourcev2.ActivityPresentation{Title: "Restart", Run: &resourcev2.ActivityRun{
+			Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: state, Reason: reason}},
+		}}}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+func detachedBulkFixture(t *testing.T, count int) bulkTestFixture {
+	t.Helper()
+	f := newBulkTestFixture(t, count, true, nil)
+	for i := range f.input.Requests {
+		f.input.Requests[i].ExpectedDescriptor.Cancellation = sdkaction.CancellationDetach
+	}
+	f.catalog.list[0].Cancellation = sdkaction.CancellationDetach
+	f.approve()
+	return f
+}
+
+// Of a member that goes on without its batch and of one that was never sent, the result says each on its own.
+func TestABatchSaysWhatGoesOnBesideWhatWasNotSent(t *testing.T) {
+	f := detachedBulkFixture(t, 3)
+	recovered := make(chan struct{})
+	defer close(recovered)
+	stalls := stallsFirst(recovered)
+	f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		if request.Reference.Address.ID == "deployment-1" {
+			return resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent.")
+		}
+		return stalls(ctx, request, out)
+	}
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.Equal(t, "No answer. Nothing was sent. 1 succeeded, 1 failed, 0 denied, 0 cancelled, 0 unknown, 0 skipped. 1 still running when the batch ended.", parent.Presentation.Message)
+	record := hostactivity.Record{Record: parent}
+	question := (&Stops{hub: f.hub}).confirmation(stopTarget(&record), &record)
+	require.Equal(t, "Stop “Restart deployments 3 objects”?", question.Title, "one question mark")
+}
+
+// However many members stall, the rest of the batch is sent.
+func TestStalledMembersTakeNoPlaceOfTheirWindow(t *testing.T) {
+	f := detachedBulkFixture(t, maxBulkTargets)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, maxBulkTargets, sent.Load())
+	require.Contains(t, parent.Presentation.Message, "0 failed")
+}
+
+// A paused member stands still until somebody resumes it.
+func TestABatchGoesOnWithoutAPausedMember(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityWaiting, "Paused")
+	f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, 2, sent.Load())
+}
+
+// A member that says nothing of how it stands holds the batch for memberWait, but only where a stop would leave its work going anyway.
+func TestABatchWaitsOnlySoLongForWorkThatGoesOnByItself(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	waited := make(chan time.Duration, 2)
+	f.hub.Runs().SetTimerFactory(func(d time.Duration, fn func()) *time.Timer {
+		waited <- d
+		return time.AfterFunc(0, fn)
+	})
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityRunning, "")
+	f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.EqualValues(t, 2, sent.Load())
+	require.Equal(t, 5*time.Minute, <-waited)
+}
+
+// A batch whose member finds no place goes on as soon as another one ends.
+func TestAWaitingBatchGoesOnWhenAPlaceIsFree(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	runs := f.hub.Runs()
+	runs.mu.Lock()
+	for i := range outlivedQuota {
+		id := "other-" + strconv.Itoa(i)
+		runs.entries[id] = &actionHandle{id: id, outlived: true, cancel: func() {}, observationDone: make(chan struct{})}
+	}
+	last := runs.entries["other-0"]
+	runs.mu.Unlock()
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
+	batch := receiveConsentTest(t, f.start(f.ctx)).record
+	stalled := func(record hostactivity.Record) bool {
+		return record.ParentID == batch.ID && record.Run != nil && record.Run.Stalled
+	}
+	f.awaitState(t, stalled)
+	time.Sleep(50 * time.Millisecond)
+	require.EqualValues(t, 1, sent.Load(), "it waits")
+	runs.update(last, ActionEventDTO{Type: sdkaction.EventComplete}, true)
+	f.awaitState(t, func(record hostactivity.Record) bool { return stalled(record) && sent.Load() == 2 })
+}
+
+// Whoever ends one member from outside did not stop the batch.
+func TestABatchGoesOnAfterAMemberThatWasReplaced(t *testing.T) {
+	f := detachedBulkFixture(t, 3)
+	f.provider.stream = func(_ context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		if request.Reference.Address.ID == "deployment-0" {
+			out <- actionStreamEvent{Type: sdkaction.EventCancelled, Activity: &resourcev2.ActivityPresentation{Title: "Restart", Message: "Replaced by a newer rollout."}}
+			return nil
+		}
+		out <- actionStreamEvent{Type: sdkaction.EventComplete}
+		return nil
+	}
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "succeeded", "deployment-2": "succeeded"}, f.childStates(parent.ID))
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State, "nothing failed, and nobody stopped it")
+	require.Contains(t, parent.Presentation.Message, "1 cancelled")
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent.ID && record.Task.State == "cancelled" {
+			require.Equal(t, "Replaced by a newer rollout.", record.Presentation.Message)
+		}
+	}
+}
+
+func TestMembersThatOutliveTheirBatchAreBounded(t *testing.T) {
+	runs := newRuns(nil)
+	letGo := func(id int) bool { gone, _ := runs.letGo(strconv.Itoa(id)); return gone }
+	for i := range outlivedQuota + 1 {
+		runs.entries[strconv.Itoa(i)] = &actionHandle{}
+	}
+	for i := range outlivedQuota {
+		require.True(t, letGo(i))
+	}
+	require.False(t, letGo(outlivedQuota), "its batch waits for it")
+	delete(runs.entries, "0")
+	require.True(t, letGo(outlivedQuota))
+	require.False(t, letGo(0), "it has ended")
+}
+
 func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -798,7 +1007,6 @@ func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 		outcome  sdkaction.Outcome
 	}{
 		{"unknown terminal", actionStreamEvent{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeUnknown},
-		{"cancelled terminal", actionStreamEvent{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeCancelled},
 		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeFailed},
 		{"missing terminal", actionStreamEvent{}, nil, sdkaction.OutcomeUnknown},
 		{"transport interrupted", actionStreamEvent{}, status.Error(codes.Unavailable, "Stream interrupted."), sdkaction.OutcomeUnknown},

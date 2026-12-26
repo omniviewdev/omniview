@@ -116,6 +116,13 @@ func (s *Stops) confirmation(target invocation.Target, record *hostactivity.Reco
 	c.Kind, c.Stage, c.Effect = string(invocation.KindWindow), exactStage, string(sdkaction.EffectWrite)
 	c.Title, c.Message, c.Label = "Stop “"+name+"”?", "What is done stays.", "Stop"
 	c.TitleParts = []access.TitlePart{{Text: "Stop ", Value: false, Name: ""}, {Text: name, Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}}
+	if task := record.Task; task != nil && task.CancelEffect == string(sdkaction.CancellationDetach) {
+		c.Message = "What has begun goes on."
+		if record.BatchSize == 0 {
+			c.Title, c.Message, c.Label = "Stop following “"+name+"”?", hostactivity.WorkGoesOn, "Stop following"
+			c.TitleParts[0].Text = "Stop following "
+		}
+	}
 	c.Subject = &access.Subject{Name: name, Kind: "", Meta: "", Scope: nil, ScopeUnknown: false}
 	if resource := record.Source.Resource; resource != nil {
 		address := resource.Reference.Address

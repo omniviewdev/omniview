@@ -6,7 +6,7 @@ import { ProblemPanel } from './ProblemPanel';
 export function notRunning(page: Page): { readonly title: string; readonly hint: string } | undefined {
   const { idle } = page.snapshot;
   return idle.length === 0 ? undefined : {
-    title: `${idle.join(' and ')} ${idle.length === 1 ? 'is' : 'are'} not running`,
+    title: `${idle.map(({ name }) => name).join(' and ')} ${idle.length === 1 ? 'is' : 'are'} not running`,
     hint: `Any sources ${idle.length === 1 ? 'it keeps come back when it runs' : 'they keep come back when they run'}.`,
   };
 }

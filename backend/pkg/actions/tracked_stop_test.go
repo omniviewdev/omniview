@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -102,6 +103,54 @@ func TestTrackedStreamFalseStopAcknowledgementLeavesOutcomeToProvider(t *testing
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), terminal.Task.State)
 }
 
+// The work of a run that can only be left goes on: a stop ends the following of it, and asks the plugin nothing.
+func TestAStopOfARunThatCanOnlyBeLeftEndsItsFollowing(t *testing.T) {
+	for _, negotiated := range []bool{true, false} {
+		f := newTrackedStopFixture(t, sdkaction.CancellationDetach, negotiated)
+		started := f.start(f.owner)
+		dispatch := receiveConsentTest(t, f.dispatched)
+		close(f.ready)
+		result := receiveConsentTest(t, started)
+		require.NoError(t, result.err)
+		running := f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.State == "running" })
+		require.Equal(t, "available", running.Task.Cancellation)
+		require.EqualValues(t, sdkaction.CancellationDetach, running.Task.CancelEffect)
+		_, err := f.frontend.RequestCancellation(f.owner, running.ID)
+		require.NoError(t, err)
+		ended := f.awaitChange(t, func(record hostactivity.Record) bool { return record.FinishedAt != "" })
+		require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State)
+		require.True(t, ended.Unfollowed)
+		require.Equal(t, "What it started goes on.", ended.Presentation.Message)
+		receiveConsentTest(t, dispatch.ctx.Done())
+		require.Empty(t, f.stopped)
+	}
+}
+
+func TestAStopOfABatchSaysThatWhatHasBegunGoesOn(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityRunning, "")
+	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+	owner, _ := commandWindow(t, windows, 1)
+	frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+	batch := receiveConsentTest(t, f.start(owner)).record
+	f.awaitState(t, func(record hostactivity.Record) bool {
+		return record.ParentID == batch.ID && record.Task.State == "running"
+	})
+	asked, err := frontend.RequestCancellation(owner, batch.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, sdkaction.CancellationDetach, asked.Task.CancelEffect)
+	parent := f.terminal(t, batch)
+	require.Contains(t, parent.Presentation.Message, "Stopped by you.")
+	unfollowed := 0
+	for _, record := range f.activity.Snapshot().Records {
+		if record.Unfollowed {
+			unfollowed++
+		}
+	}
+	require.Equal(t, 1, unfollowed, "the one under way, and neither the batch nor the one that was not sent")
+}
+
 func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const operationID = "tracked-attempt"
@@ -175,7 +224,6 @@ func TestTrackedStreamStopRequiresNegotiatedNativeUserStop(t *testing.T) {
 	}{
 		{name: "no stop offer", mode: "", negotiated: true, host: false},
 		{name: "no negotiated cancellation", mode: sdkaction.CancellationStop, negotiated: false, host: false},
-		{name: "detach only", mode: sdkaction.CancellationDetach, negotiated: true, host: false},
 		{name: "host initiated", mode: sdkaction.CancellationStop, negotiated: true, host: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

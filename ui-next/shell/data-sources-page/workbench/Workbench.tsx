@@ -1,5 +1,5 @@
 import { Button, RovingGroup, SearchField, Stack, Text } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Native, nativeOf } from '../cards/Overview';
 import { SourceView } from '../cards/SourceView';
 import { unsaved } from '../edits';
@@ -8,6 +8,7 @@ import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { Notices } from '../parts/Notices';
 import { Scroller } from '../parts/Scroller';
+import { useNarrow } from '../parts/narrow';
 import { SourceMark } from '../parts/SourceMark';
 import type { UsedByActions } from '../parts/UsedBy';
 import { forgetSecrets } from '../state';
@@ -17,34 +18,6 @@ import styles from './Workbench.module.css';
 
 /** The sources from which a search is offered. */
 const SEARCH_FROM = 10;
-/** Under this width the list and what was chosen take the page in turn. */
-const ONE_COLUMN_UNDER = 700;
-
-/** Whether an element is narrow: `undefined` until it is measured, which is before it is first painted. Nothing is drawn in it until then, so that no scroll offset is put back into a column of another width. */
-function useNarrow() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState<boolean>();
-  useLayoutEffect(() => {
-    const element = ref.current!;
-    const measure = () => {
-      const { width } = element.getBoundingClientRect();
-      setNarrow(width > 0 && width < ONE_COLUMN_UNDER);
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const watch = new ResizeObserver(measure);
-    watch.observe(element);
-    return () => {
-      watch.disconnect();
-    };
-  }, []);
-  return { ref, narrow };
-}
-
 type Props = {
   readonly page: Page;
   readonly actionsFor: (provider: Target, datasource: string) => UsedByActions;

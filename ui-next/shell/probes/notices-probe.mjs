@@ -32,7 +32,7 @@
 //               Chromium's layout-shift observer reads 0: WebKit has none, which the report says); development build (React's Profiler): the burst costs at most one commit for each time the model told the view (two at most); an empty stack
 //               holds nothing: no listener, observer or timer more than before the first toast, whether the stack was emptied by the user or its toasts closed by themselves (the model's own pending timers are counted on the clock
 //               the probe drives), and nothing runs while it is empty.
-//   placement   (P7, S79) on the real shell at both sizes, with the panel closed and open, and with the palette open, and with probe-only controls where the stack stands (a button 2 px from home, a column of row buttons, a button
+//   placement   first, in Node: the port against the mock's rule on 10,000 seeded layouts (placementOracle.ts). Then (P7, S79) on the real shell at both sizes, with the panel closed and open, and with the palette open, and with probe-only controls where the stack stands (a button 2 px from home, a column of row buttons, a button
 //               over the whole window), and with the window made smaller and restored under a moved stack (at once it is inside and keeps its right and bottom distances): `data-place`, the stack's box and the nearest control to it are recorded in a table; no toast is ever over the centre of a control (every control's centre is hit-tested), at home no control is
 //               nearer than 4 px and moved none is nearer than 8, the palette takes the stack away and it comes back, and a stack with no room is hidden, inert, no F6 stop, told once, and comes home when room is made. With the focus in the
 //               stack when it yields (F6 into the first toast, then the button over the window) the focus goes back to the control it came from, or, when that was removed, to a control before the stack in the document (here the status
@@ -2425,6 +2425,13 @@ const development = (wants('perf') || wants('centre')) && (CONTROL === '' || PER
 const axe = readFileSync(AXE, 'utf8');
 const only = CONTROL === '' ? {} : { scenes: PERTURBATIONS[CONTROL].scenes, parts: PERTURBATIONS[CONTROL].parts };
 const started = Date.now();
+
+// The placement's rule against the mock's own on 10,000 layouts, in Node, once: the unit test runs a sample of it.
+if (CONTROL === '' && wants('placement')) {
+  const [{ decide, HOME }, { againstTheMock }] = await Promise.all([import('../notices/placement.ts'), import('../notices/placementOracle.ts')]);
+  const { wrong } = againstTheMock(10_000, decide, HOME);
+  if (wrong.length > 0) fail('placement oracle', `${String(wrong.length)} of 10000 layouts differ from the mock's answer, the first: ${wrong[0]}`);
+}
 
 for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES === undefined ? 'chromium' : engineNames[0]]) {
   const browser = await launch(engineName);

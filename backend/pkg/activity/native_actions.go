@@ -198,10 +198,24 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 	return slices.Equal(*a.Values, *b.Values)
 }
 
+// StopLeavesWork says that what a task started goes on when the task is stopped, for as long as this host has its record.
+func (s *Service) StopLeavesWork(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.state.Records[id]; !ok {
+		return
+	}
+	if s.leaves == nil {
+		s.leaves = make(map[string]bool)
+	}
+	s.leaves[id] = true
+}
+
 // RegisterUserActionStop binds a negotiated stop to the initiating window after
 // the native stream commits and before its readiness is published. The grant
 // and its request state are projected from memory, never from durable history.
 // A window that closed in the meantime leaves the stop to the host's others.
+// A member of a batch gets one once its batch goes on without it.
 func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Request, stop func() error) error {
 	principal := caller.Principal()
 	lifetime := principal.WindowLifetime()
@@ -215,13 +229,21 @@ func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Req
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
 	_, tracked := s.cancellations[id]
-	if err != nil || s.stopping || lifetime.Err() != nil && s.hostWindows == nil || !active(v.Record) || !v.isNativeStreamingAttempt() ||
-		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID ||
-		target.Action != v.Record.Action.ID || tracked {
+	if err != nil || s.stopping || lifetime.Err() != nil && s.hostWindows == nil || !active(v.Record) || tracked ||
+		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID {
+		return errCancellationUnavailable
+	}
+	member := v.NativeAction != nil && v.NativeAction.BatchChild
+	if !member && (!v.isNativeStreamingAttempt() || target.Action != v.Record.Action.ID) {
 		return errCancellationUnavailable
 	}
 	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable}
-	return nil
+	if member { // Its readiness was published long ago.
+		if _, err = s.persistAndPublishLocked(v); err != nil {
+			delete(s.cancellations, id)
+		}
+	}
+	return err
 }
 
 func (v *storedRecord) isNativeStreamingAttempt() bool {

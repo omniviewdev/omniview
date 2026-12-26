@@ -1,5 +1,5 @@
 import type { Operation } from '../../panel/operations/types';
-import { faceOf, isOpenFailure, middle, nameOf, workedSince } from '../model';
+import { faceOf, isOpenFailure, middle, nameOf, troubleOf, workedSince } from '../model';
 
 // Which runs are worth a notice while a person looks elsewhere, and what the one notice of a window says. Facts in, a decision out.
 
@@ -8,6 +8,8 @@ export const NOTICE_TIMES = {
   failure: 5000,
   /** A question has a window of its own: the notice is for the one that was left. */
   asks: 30_000,
+  /** Work that stalls may go on by itself soon. */
+  stalled: 30_000,
   /** A success is told by the bar alone, unless it took so long that the person went on to something else. */
   success: 3 * 60_000,
   /** How long a success stays. */
@@ -23,15 +25,15 @@ export const NOTICE_TIMES = {
 /** How many of several runs are named. */
 const NAMED = 5;
 
-export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'ended';
-const WORST_FIRST = ['failed', 'unknown', 'asks', 'ended'] as const satisfies readonly NoticeClass[];
+export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'look' | 'ended';
+const WORST_FIRST = ['failed', 'unknown', 'asks', 'look', 'ended'] as const satisfies readonly NoticeClass[];
 
 const isPerson = ({ actorLabel }: Operation): boolean => actorLabel === 'You';
 const isAgent = ({ actorLabel }: Operation): boolean => actorLabel?.startsWith('Agent') === true;
 
-/** What a run is told as, or `undefined` for one that only the bar tells of. A member of a batch is told by its batch. */
+/** What a run is told as, or `undefined` for one that only the bar tells of. A member of a batch is told by its batch, unless it went on after it. */
 export function classOf(row: Operation): NoticeClass | undefined {
-  if (row.batch?.kind === 'child') {
+  if (row.batch?.kind === 'child' && !row.batch.outlived) {
     return undefined;
   }
 
@@ -39,12 +41,19 @@ export function classOf(row: Operation): NoticeClass | undefined {
     return 'asks';
   }
 
-  if (row.active || isAgent(row)) {
+  if (isAgent(row)) {
     return undefined;
   }
 
+  if (row.active) {
+    return troubleOf(row) === 'stalled' ? 'look' : undefined;
+  }
+
   const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
-  if (isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
+  // A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened.
+  const states = row.batch?.kind === 'parent' ? row.batch.states : undefined;
+  const ran = states === undefined || states.failed + states.denied + states.unknown > 0;
+  if (ran && isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
     return took >= NOTICE_TIMES.failure || (isPerson(row) && row.ofAction) ? row.state : undefined;
   }
 
@@ -71,7 +80,7 @@ export type RunNotice = {
   readonly stays: boolean;
 };
 
-const COUNT_WORDS = { failed: 'failed', unknown: 'unknown', asks: 'need an answer', ended: 'succeeded' } as const;
+const COUNT_WORDS = { failed: 'failed', unknown: 'unknown', asks: 'need an answer', look: 'stalled', ended: 'succeeded' } as const;
 
 function stateOf(row: Operation): string {
   const { batch } = row;
@@ -103,8 +112,11 @@ export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
   });
   // One plugin's own work names it once.
   const plugin = shown.every(({ row }) => row.own && row.source.id === first.row.source.id) ? first.row.source.name : undefined;
-  const names = shown.slice(0, NAMED).map(({ row }) => (row.own && plugin === undefined ? `${nameOf(row)} (${row.source.name})` : nameOf(row))).join(', ');
-  return { ...base, title: counts.join(', '), plugin, cause: shown.length > NAMED ? `${names} and ${String(shown.length - NAMED)} more` : names };
+  const all = [...new Set(shown.map(({ row }) => (row.own && plugin === undefined ? `${nameOf(row)} (${row.source.name})` : nameOf(row))))];
+  const names = `${all.slice(0, NAMED).join(', ')}${all.length > NAMED ? ` and ${String(all.length - NAMED)} more` : ''}`;
+  // A reason that all of them share is said once, before the names.
+  const reason = first.kind !== 'asks' && first.kind !== 'ended' && shown.every(({ row }) => row.message === first.row.message) ? first.row.message : undefined;
+  return { ...base, title: counts.join(', '), plugin, cause: reason === undefined ? names : `${reason.replace(/[\s.]+$/u, '')} · ${names}` };
 }
 
 const placeOf = (plugin = '', place = ''): string => [plugin, place].filter((part) => part !== '').join(' · ');

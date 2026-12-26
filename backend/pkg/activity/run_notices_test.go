@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // How a window that asks is had by the person.
@@ -99,6 +100,44 @@ func TestAQuestionAndAnEndAreToldEachOnce(t *testing.T) {
 	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
 	require.NoError(t, err)
 	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), window))
+}
+
+// A run that stalls and goes on again and again is told of once, and its end on its own.
+func TestAStallIsToldOnce(t *testing.T) {
+	s, _ := testService(t)
+	window := aWindow()
+	id := beginRunTask(t, s)
+	stands := func(state resourcev2.ActivityState, reason string) {
+		reportRun(t, s, id, &resourcev2.ActivityRun{Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: state, Reason: reason}}})
+	}
+	stands(resourcev2.ActivityBlocked, "DisruptionBudget")
+	require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), window), "it waits for something")
+	stands(resourcev2.ActivityBlocked, reasonStalled)
+	require.Equal(t, none(), s.takeNotices([]string{id}, true, focused(), window), "it asks nothing")
+	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), window))
+	stands(resourcev2.ActivityRunning, "")
+	stands(resourcev2.ActivityBlocked, reasonStalled)
+	require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), window))
+	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
+	require.NoError(t, err)
+	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), window))
+}
+
+// The host that stops while a run is stalled does not know how it ends, which is no failure.
+func TestARunThatWasStalledAtARestartIsUnknown(t *testing.T) {
+	s, root := testService(t)
+	require.NoError(t, s.ActivateProducer(checkpointOwner))
+	id := beginRunTask(t, s)
+	reportRun(t, s, id, &resourcev2.ActivityRun{Groups: []resourcev2.ActivityGroup{{ID: "g", Title: "G", State: resourcev2.ActivityBlocked, Reason: reasonStalled}}})
+	s.writeRuns()
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	record := reopened.state.Records[id].Record
+	require.Equal(t, stateUnknown, record.Task.State)
+	got, ok := reopened.Run(id)
+	require.True(t, ok)
+	require.Equal(t, resourcev2.ActivityBlocked, got.Run.Groups[0].State)
 }
 
 // The window of a run is in nothing that is told or written, and is forgotten with the record.

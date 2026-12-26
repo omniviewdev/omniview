@@ -110,7 +110,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly providerDeclared: boolean;
   /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
   readonly label?: string;
-  /** The word a person types before a deletion can be approved: how many, or the name of one that takes its contents with it. The host sets it. */
+  /** The word a person types before a deletion, or a destructive action on many, can be approved: how many, or the name of one that takes its contents with it. The host sets it. */
   readonly typedName?: string;
   readonly target: Target;
   /** Only the host's own questions have one: the relay's and the settings' do not. */
@@ -344,7 +344,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
     || (data.label !== undefined && typeof data.label !== 'string')
-    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete' && stage !== 'exact'))
+    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete' && stage !== 'exact' && stage !== 'action-batch'))
     || !requestFields.every(field => typeof data[field] === 'string')
     || !data.id || !data.sessionID || !data.effect
     || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {

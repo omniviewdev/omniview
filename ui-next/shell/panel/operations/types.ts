@@ -20,13 +20,15 @@ export type BatchParent = {
   readonly total: number;
   readonly observed: number;
   readonly states: Readonly<Record<OperationState | 'skipped', number>>;
+  /** How many of its members are stalled, where any is. The batch does not wait for them. */
+  readonly stalled?: number;
 };
 
 export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
-  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
+  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean; /** It went on after its batch had ended, so it is an operation of its own. */ readonly outlived?: boolean };
   /** The id of the one object the work is on: an action's title alone does not say of what. */
   readonly object?: string;
   /** Where that object is within its connection: the values of its scope, without what each is called. */
@@ -35,8 +37,14 @@ export type Operation = {
   readonly unanswered?: boolean;
   /** The person who started it said no to its question. */
   readonly declined?: boolean;
-  /** A run of an action that a page or a menu offered: what started it is gone by the time it ends. */
+  /** A run of an action that a page or a menu offered, on one object or on many: what started it is gone by the time it ends. */
   readonly ofAction?: boolean;
+  /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
+  readonly note?: string;
+  /** A person stopped following it, and its work goes on. */
+  readonly unfollowed?: boolean;
+  /** A stop ends only the following of its work, which goes on. */
+  readonly leavesWork?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */

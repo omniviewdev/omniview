@@ -1,5 +1,5 @@
 import { isIconName } from '@omniviewdev/kit';
-import { addressKey, parseAppError, type ActionDescriptor, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, type ActionDescriptor, type AppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
@@ -66,6 +66,8 @@ export type ResourceDeletes = {
   readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
   /** What of the plugin's is on its way: another set each time that it changes. */
   readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
+  /** Whether the run of this record was told of in the delete's own notice. */
+  readonly told: (id: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
 };
@@ -257,6 +259,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   // An acknowledgement belongs to a plugin load, connection and incarnation, never to a name or displayed row key.
   const requested = new WeakMap<Owner, Set<string>>();
   const sending = new WeakMap<Owner, ReadonlySet<string>>();
+  const toldOf = new Set<string>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
   const running = (owner: Owner) => sending.get(owner);
   const isRunning = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
@@ -279,6 +282,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     sending.set(owner, next);
     changed();
   }
+
+  /** A delete that was not sent and ran out of time was not answered in time, whichever limit it met. */
+  const unanswered = ({ notDispatched, code }: AppError) => (notDispatched && code === 'TIMEOUT' ? 'No answer. Nothing was sent.' : undefined);
 
   function refuse(detail: string, requestId?: string) {
     const id = line(requestId, 256);
@@ -310,7 +316,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
             if (LOST.has(error.title)) {
               refuse(targets.length === 1 ? `${targets[0].name}: ${error.detail}` : error.detail);
             } else {
-              refuse(error.detail, error.requestId);
+              refuse(unanswered(error) ?? error.detail, error.requestId);
             }
           }
         } else {
@@ -329,6 +335,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         return;
       }
 
+      // Its notice below says how the run ended, so the run's own notice does not.
+      toldOf.add(result.record.id);
+
       const selection = origin.selection;
       let accepted = 0;
       let uncertain = 0;
@@ -345,7 +354,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 
           const changed = outcome.error.status === 404 || outcome.error.status === 409;
           if (outcome.status !== 'uncertain') {
-            const why = LOST.get(outcome.error.title) ?? outcome.error.detail;
+            const why = unanswered(outcome.error) ?? LOST.get(outcome.error.title) ?? outcome.error.detail;
             left.set(why, [...left.get(why) ?? [], targets[index].name]);
           }
 
@@ -397,11 +406,14 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           said.unshift('Verify unconfirmed outcomes before trying again.');
         }
 
-        const detail = `${accepted} of ${total} deletion requests accepted. ${said.join(' ')}`;
+        // Where nothing was deleted the title says so, and the sentence has its room for the reason.
+        const nothing = accepted === 0 && uncertain === 0 && said.length > 0;
+        const detail = nothing ? said.join(' ') : `${accepted} of ${total} deletion requests accepted. ${said.join(' ')}`;
+        const long = detail.length > LIMITS.detail;
         notices.notify({
-          title: uncertain > 0 ? 'Deletion outcome unverified' : 'Deletion incomplete',
-          severity: 'warning', initiator: 'user', source: origin.owner.id,
-          detail: line(detail, LIMITS.detail), details: detail.length > LIMITS.detail ? line(detail, 4096) : undefined,
+          title: uncertain > 0 ? 'Deletion outcome unverified' : nothing ? 'Couldn’t delete resources' : 'Deletion incomplete',
+          severity: nothing ? 'error' : 'warning', initiator: 'user', source: origin.owner.id,
+          detail: long ? `${detail.slice(0, detail.lastIndexOf(' ', LIMITS.detail - 1))}…` : line(detail, LIMITS.detail), details: long ? line(detail, 4096) : undefined,
         });
       }
     } finally {
@@ -471,6 +483,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     wasRequested,
     isRunning,
     running,
+    told: (id) => toldOf.has(id),
     ask,
     unavailable: (detail = UNAVAILABLE) => {
       refuse(detail);

@@ -1,0 +1,45 @@
+{
+  "id": "question",
+  "mcpName": "",
+  "pluginID": "p1",
+  "pluginName": "",
+  "connectionID": "conn-1",
+  "connectionName": "",
+  "showConnectionID": true,
+  "argumentsJSON": "{\"route\":{\"connection\":\"conn-1\"},\"input\":{\"kind\":\"map\",\"value\":{\"name\":{\"kind\":\"string\",\"value\":\"example\"}}},\"targets\":[{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-1\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-2\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-3\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-4\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-5\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-6\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-7\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-8\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-9\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-10\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-11\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-12\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-13\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-14\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-15\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-16\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-17\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-18\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-19\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}},{\"reference\":{\"address\":{\"provider\":\"provider\",\"authority\":\"host-authority\",\"type\":\"type-0000\",\"scope\":[{\"dimension\":\"namespace\",\"value\":\"default\"}],\"id\":\"deployment-20\"}},\"dependentCounts\":{\"reason\":\"notCounted\"}}]}",
+  "requestedAt": "0001-01-01T00:00:00Z",
+  "kind": "window",
+  "credentialID": "",
+  "sessionID": "window",
+  "invocationID": "call",
+  "target": {
+    "Provider": "p1",
+    "Connection": "conn-1",
+    "ResourceType": "type-0000",
+    "Object": "",
+    "Action": "action-0000",
+    "Scope": null
+  },
+  "policyRevision": 0,
+  "catalogRevision": 1,
+  "stage": "action-batch",
+  "title": "Confirm action",
+  "message": "Check the selected scope.",
+  "label": "Continue",
+  "effect": "destructive",
+  "providerDeclared": true,
+  "descriptorDigest": "ec71ec897e6dae8a0ad9f821a959cad4987a62002160a1317caba6c96087a418",
+  "generation": "",
+  "incarnation": "",
+  "subject": {
+    "name": "20 resources",
+    "kind": "type-0000",
+    "meta": "conn-1"
+  },
+  "parameters": [
+    {
+      "name": "name",
+      "value": "example"
+    }
+  ]
+}

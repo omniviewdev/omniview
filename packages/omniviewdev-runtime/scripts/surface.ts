@@ -579,6 +579,13 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
     revision: 6,
   },
+  {
+    surface: 'host/kit@0',
+    exports: ['PageHeaderProps.layout'],
+    pr: 2132,
+    reason: 'The owner approved removing the header\'s layout slot: the Data sources page, its only user, has the switch in its tabs\' row.',
+    revision: 39,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

@@ -53,7 +53,7 @@ function latestTasks(records: readonly ActivityRecordLike[]): ReadonlyMap<string
 }
 
 function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<string, BatchParent> | undefined {
-  let counts: Map<string, { kind: 'parent'; total: number; observed: number; states: Record<keyof BatchParent['states'], number> }> | undefined;
+  let counts: Map<string, { kind: 'parent'; total: number; observed: number; stalled?: number; states: Record<keyof BatchParent['states'], number> }> | undefined;
   for (const record of tasks.values()) {
     if (record.batchSize !== undefined) {
       (counts ??= new Map()).set(record.id, { kind: 'parent', total: record.batchSize, observed: 0, states: { ...ZERO_STATES } });
@@ -73,10 +73,19 @@ function countBatches(tasks: ReadonlyMap<string, TaskRecord>): ReadonlyMap<strin
     if (batch !== undefined) {
       batch.observed += 1;
       batch.states[record.batchSkipped ? 'skipped' : record.task.state] += 1;
+      if (ACTIVE[record.task.state] && record.run?.stalled) {
+        batch.stalled = (batch.stalled ?? 0) + 1;
+      }
     }
   }
 
   return counts;
+}
+
+/** Whether a member of a batch goes on, or went on, after the batch had ended. */
+function hasOutlived(record: TaskRecord, tasks: ReadonlyMap<string, TaskRecord>): boolean {
+  const parent = record.batchChild === true && record.parentId !== undefined ? tasks.get(record.parentId) : undefined;
+  return parent !== undefined && !ACTIVE[parent.task.state] && (ACTIVE[record.task.state] || Date.parse(record.finishedAt ?? '') > Date.parse(parent.finishedAt ?? ''));
 }
 
 /** What a task is about: its object, or for a report with none what it does. An action on no single object has none, because its record does not say on which. */
@@ -173,10 +182,13 @@ function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | und
   return values.length === 0 ? undefined : values.join(' / ');
 }
 
-function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
+/** What the host writes of where a yes came from (`saidYes`). Records that were kept before the cause took its place hold it as the message of a failure. */
+const YES_NOTES: ReadonlySet<string | undefined> = new Set(['Confirmed in the window', 'Started from a form', 'Confirmed on the page\'s sheet', 'Started from the page']);
+
+function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operation['retry'], parent: BatchParent | undefined, outlived: boolean, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
-    ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
+    ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true, ...(outlived ? { outlived } : {}) } : parent;
   const address = record.source.resource?.reference.address;
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
@@ -184,7 +196,11 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
   // Nothing was run, so nothing failed.
   const state = record.unanswered ? 'denied' : task.state;
   const active = ACTIVE[state];
-  const { title, message, details } = record.presentation;
+  const { title } = record.presentation;
+  const failed = !active && state !== 'succeeded';
+  const note = failed ? [record.presentation.message, record.presentation.details].find((text) => YES_NOTES.has(text) && text !== undefined) : undefined;
+  const message = note !== undefined && record.presentation.message === note ? undefined : record.presentation.message;
+  const details = note !== undefined && record.presentation.details === note ? undefined : record.presentation.details;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
   // What it said last, where it did not say itself how it ended.
@@ -202,7 +218,10 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
     ...(record.declined ? { declined: true } : {}),
-    ...(record.action === undefined ? {} : { ofAction: true }),
+    ...(record.action === undefined && record.batchSize === undefined ? {} : { ofAction: true }),
+    ...(note === undefined ? {} : { note }),
+    ...(record.unfollowed ? { unfollowed: true } : {}),
+    ...(active && task.cancelEffect === 'detach' ? { leavesWork: true } : {}),
     ...(active && record.asking ? { asks: true } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
@@ -219,7 +238,7 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     ...(record.answeredAt === undefined ? {} : { answeredAt: Date.parse(record.answeredAt) }),
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
     dealt,
-    cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, pending),
+    cancel: batch?.kind === 'child' && !outlived ? 'none' : cancelOf(task, active, pending),
     unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve, record.presentation.actions),
     message: cause?.text,
@@ -314,7 +333,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     let errors = 0;
     let warnings = 0;
     for (const row of rows) {
-      active += Number(row.active && parentOf(row, entries) === undefined);
+      active += Number(row.active && ((row.batch?.kind === 'child' && row.batch.outlived === true) || parentOf(row, entries) === undefined));
       if (row.unread !== undefined) {
         ids.push(row.attempt?.id ?? row.id);
         errors += Number(row.unread === 'error');
@@ -344,15 +363,16 @@ export function createOperations(deps: OperationsDeps): Operations {
       const pending = inflight.get(record.id)?.says;
       const parent = batches?.get(id);
       const dealt = isDealt(record, tasks, repairs);
+      const outlived = hasOutlived(record, tasks);
       const canRetry = retryAction !== undefined && failure === undefined && retryableActivity(record) &&
         (!refreshActions && old?.record === record ? old.row.retry !== undefined : retryAction.available(record));
       const retryState = canRetry ? (openingRetry.has(record.id) ? 'requested' : 'available') : undefined;
       let entry: Entry;
       if (!refreshNames && old?.record === record && old.pending === pending && old.row.retry === retryState && old.row.dealt === dealt &&
-          (parent === undefined || same(old.row.batch, parent))) {
+          outlived === (old.row.batch?.kind === 'child' && old.row.batch.outlived === true) && (parent === undefined || same(old.row.batch, parent))) {
         entry = old;
       } else {
-        const row = rowOf(id, record, pending, retryState, parent, dealt, resolve);
+        const row = rowOf(id, record, pending, retryState, parent, outlived, dealt, resolve);
         entry = { record, pending, row: old !== undefined && same(old.row, row) ? old.row : row };
       }
 

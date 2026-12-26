@@ -23,8 +23,13 @@ export type RunNoticesStore = RunNotices & {
   readonly tells: (plugin: string, since: number) => Promise<boolean>;
 };
 
-/** A run whose notice is not settled: it ended, or its question is open. */
-type Pending = { readonly question: boolean; /** By the clock that nobody can set. */ due: number; tries: number; /** The host is being asked. */ out: boolean };
+/** What a run is told of: its end, its open question, or that it stalled. */
+const MATTERS = ['end', 'question', 'stall'] as const;
+type Matter = (typeof MATTERS)[number];
+const matterOf = (row: Operation): Matter => (row.asks === true ? 'question' : row.active ? 'stall' : 'end');
+
+/** A run whose notice is not settled. */
+type Pending = { readonly of: Matter; /** By the clock that nobody can set. */ due: number; tries: number; /** The host is being asked. */ out: boolean };
 
 const keyOf = (row: Operation): string => row.attempt?.id ?? row.id;
 const NOBODY: ReadonlySet<string> = new Set();
@@ -45,8 +50,10 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
   const pending = new Map<string, Pending>();
   /** The runs whose question was open when they were last seen. */
   const asked = new Set<string>();
-  /** What the notice is of, and whether it is of its question. */
-  const standing = new Map<string, boolean>();
+  /** The runs that have stalled, whether they go on or not: a run is told of as stalled once. */
+  const stalled = new Set<string>();
+  /** What the notice is of. */
+  const standing = new Map<string, Matter>();
   /** The ends that this window told of, on screen or by its notice. */
   const mine = new Set<string>();
   /** Told when `mine` may have more. */
@@ -87,9 +94,9 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
 
   function publish(): void {
     const rows = rowsByKey();
-    for (const [key, isQuestion] of standing) {
+    for (const [key, matter] of standing) {
       const row = rows.get(key);
-      if (row === undefined || isSeen(row) || isSilent(row) || isQuestion !== (row.asks === true)) {
+      if (row === undefined || isSeen(row) || isSilent(row) || matter !== matterOf(row)) {
         standing.delete(key);
       }
     }
@@ -103,9 +110,9 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
     }
 
     const names = new Set(next?.rows.map((row) => row.id));
-    for (const [key, { question, tries }] of pending) {
+    for (const [key, { of, tries }] of pending) {
       const row = rows.get(key);
-      if (!question && tries <= 1 && row !== undefined) {
+      if (of === 'end' && tries <= 1 && row !== undefined) {
         names.add(row.id);
       }
     }
@@ -175,11 +182,11 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
     const now = performance.now();
     sweep();
 
-    const isDue = [...pending.values()].some((one) => !one.question && one.due <= now);
+    const isDue = [...pending.values()].some((one) => one.of === 'end' && one.due <= now);
     const inView = isVisible();
-    await Promise.all([false, true].map(async (question) => {
+    await Promise.all(MATTERS.map(async (matter) => {
       // What ended since the first of them is told with it.
-      const ids = [...pending].filter(([, one]) => one.question === question && (one.due <= now || (!question && isDue && !one.out && one.tries === 0))).map(([key]) => key);
+      const ids = [...pending].filter(([, one]) => one.of === matter && (one.due <= now || (matter === 'end' && isDue && !one.out && one.tries === 0))).map(([key]) => key);
       if (ids.length === 0) {
         return;
       }
@@ -192,13 +199,13 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
         }
       }
 
-      const turns = await turnsOf(ids, question, inView);
+      const turns = await turnsOf(ids, matter === 'question', inView);
       const later = new Set(turns.later);
       const own = new Set(turns.mine);
       const rows = rowsByKey();
       for (const key of ids) {
         const one = pending.get(key);
-        if (one?.question !== question) {
+        if (one?.of !== matter) {
           continue;
         }
 
@@ -214,12 +221,12 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
 
         pending.delete(key);
         if (own.has(key) && row !== undefined) {
-          if (!question) {
+          if (matter === 'end') {
             mine.add(key);
           }
 
           if (!inSight(row)) {
-            standing.set(key, question);
+            standing.set(key, matter);
           }
         }
       }
@@ -239,7 +246,7 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
     const next = new Map<string, boolean>();
     const now = performance.now();
     for (const row of operations.getSnapshot().rows) {
-      if (row.batch?.kind === 'child') {
+      if (row.batch?.kind === 'child' && !row.batch.outlived) {
         continue;
       }
 
@@ -250,7 +257,7 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
         if (!asked.has(key)) {
           asked.add(key);
           if (!isSilent(row)) {
-            pending.set(key, { question: true, due: now + NOTICE_TIMES.asks, tries: 0, out: false });
+            pending.set(key, { of: 'question', due: now + NOTICE_TIMES.asks, tries: 0, out: false });
           }
         }
 
@@ -258,19 +265,33 @@ export function createRunNotices({ operations, take, muted, inSight, open }: Run
       }
 
       asked.delete(key);
-      if (waits?.question === true) {
+      if (waits?.of === 'question') {
         pending.delete(key);
+      }
+
+      if (classOf(row) === 'look') {
+        if (!stalled.has(key)) {
+          stalled.add(key);
+          if (!isSilent(row)) {
+            pending.set(key, { of: 'stall', due: now + NOTICE_TIMES.stalled, tries: 0, out: false });
+          }
+        }
+      } else if (waits?.of === 'stall') {
+        // It went on before anybody was told.
+        pending.delete(key);
+        stalled.delete(key);
       }
 
       if (active.get(key) === true && !row.active && classOf(row) !== undefined && !isSilent(row)) {
-        pending.set(key, { question: false, due: now + NOTICE_TIMES.gather, tries: 0, out: false });
+        pending.set(key, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
       }
     }
 
-    for (const key of [...pending.keys(), ...asked, ...mine]) {
+    for (const key of [...pending.keys(), ...asked, ...stalled, ...mine]) {
       if (!next.has(key)) {
         pending.delete(key);
         asked.delete(key);
+        stalled.delete(key);
         mine.delete(key);
       }
     }

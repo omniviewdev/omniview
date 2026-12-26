@@ -3967,6 +3967,7 @@ export type PageHeaderCommand = {
     readonly onSelect: () => void;
     readonly icon?: IconName | undefined;
     readonly disabledReason?: string | undefined;
+    readonly tipReason?: boolean | undefined;
     readonly busy?: boolean | undefined;
     readonly gone?: boolean | undefined;
     readonly menu?: readonly MenuItem[] | undefined;
@@ -4020,7 +4021,6 @@ export type PageHeaderProps = {
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
-    readonly layout?: ReactNode;
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;

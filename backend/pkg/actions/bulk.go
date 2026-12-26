@@ -2,13 +2,16 @@ package actions
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -21,6 +24,7 @@ import (
 const (
 	maxBulkTargets        = 50
 	batchTerminalSequence = 2
+	memberWait            = 5 * time.Minute
 	actionForbiddenCode   = "FORBIDDEN"
 	actionDeclinedCode    = apperror.CodeDeclined
 	actionCancelledCode   = "CANCELLED"
@@ -243,6 +247,10 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName 
 	subject.Object = first.Reference.Address.ID
 	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
 	confirmation.ProviderDeclared = true
+	// Many at once take their count, as the host's own deletes do. Declared by a plugin or not, nobody means that many by a slip.
+	if descriptor.Effect == sdkaction.EffectDestructive && len(requests) > manyTargets {
+		confirmation.TypedName = strconv.Itoa(len(requests))
+	}
 	if confirmation.Parameters, err = QuestionParameters(descriptor, first.Input); err != nil {
 		return access.Confirmation{}, err
 	}
@@ -453,6 +461,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 			continue
 		}
 		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
+		if snapshot.Event.Type == sdkaction.EventProgress {
+			tally.goesOn++
+			continue
+		}
 		outcome := snapshotOutcome(snapshot)
 		var code string
 		if err := snapshot.Event.Error; err != nil {
@@ -466,11 +478,17 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		} else {
 			tally.add(outcome)
 		}
+		if tally.reason == "" && (outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied) {
+			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
+			said := child.Current().Presentation
+			tally.reason = cmp.Or(said.Message, said.Details)
+		}
 		// A lost reply may still represent running work, and cancellation
 		// after dispatch does not roll back any effects. Skip the rest.
-		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired ||
-			sent && (outcome == sdkaction.OutcomeCancelled || code == actionCancelledCode)
+		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
+		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
 	}
+	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
@@ -545,7 +563,7 @@ func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming 
 
 func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recording Recording, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool, error) {
 	settled := make(chan struct{})
-	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled}
+	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled, held: make(chan struct{})}
 	ctx := action.Context
 	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, streamPrivate, batch)
 	if err != nil {
@@ -562,9 +580,43 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 		}
 	})
 	defer stopCancel()
-	snapshot := <-terminal
-	<-settled // Allow the next reservation only after the private handle is gone.
-	return snapshot, proof.dispatched(), nil
+	leaves := action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationDetach
+	if h.awaitMember(id, batch.held, settled, leaves) {
+		request, _ := invocation.FromContext(ctx)
+		h.registerTrackedStreamStop(ctx, request, recording, id, leaves)
+		return ActionSnapshot{
+			Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Data: nil, Error: nil, Activity: nil, Run: nil},
+			Terminal: false, ResultUnavailable: false,
+		}, true, nil
+	}
+	// The private handle is gone, which the next reservation needs.
+	return <-terminal, proof.dispatched(), nil
+}
+
+// awaitMember waits for the end of a member, and says true when the batch goes on without it instead: it stalled or is paused, or it only follows work
+// that goes on by itself and took memberWait. While too many go on without their batch it waits until one of them ends.
+func (h *Hub) awaitMember(id string, held, ended <-chan struct{}, leaves bool) bool {
+	late := make(chan struct{})
+	if leaves {
+		timer := h.runs.after(memberWait, func() { close(late) })
+		defer timer.Stop()
+	}
+	var changed <-chan struct{}
+	for {
+		select {
+		case <-ended:
+			return false
+		case <-held:
+			held = nil
+		case <-late:
+			late = nil
+		case <-changed:
+		}
+		var gone bool
+		if gone, changed = h.runs.letGo(id); gone {
+			return true
+		}
+	}
 }
 
 func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording Recording, request invocation.Request, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool) {
@@ -641,6 +693,8 @@ type batchTally struct {
 	cancelled int
 	unknown   int
 	skipped   int
+	goesOn    int // Without the batch.
+	stopped   bool
 	// reason is why the first of them that failed did, where the run's record says it.
 	reason string
 }
@@ -663,9 +717,15 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.", t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped)
+	goesOn := ""
+	if t.goesOn > 0 {
+		goesOn = fmt.Sprintf(" %d still running when the batch ended.", t.goesOn)
+	}
+	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.%s",
+		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, goesOn)
+	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
-		message += " " + t.reason
+		message = t.reason + " " + message
 	}
 	return resourcev2.ActivityPresentation{
 		Title: title, Message: message,
@@ -676,11 +736,11 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
 	switch {
-	case t.unknown > 0 && t.succeeded+t.failed+t.denied == 0:
+	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.goesOn == 0:
 		event = sdkaction.EventUnknown
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded > 0 && t.cancelled+t.skipped > 0:
+	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
-	case t.cancelled+t.skipped > 0:
+	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
 	default:
 		event = sdkaction.EventComplete
@@ -703,7 +763,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

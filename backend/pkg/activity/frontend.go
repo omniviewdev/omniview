@@ -37,6 +37,9 @@ const QuestionDeclined = "The request was not approved."
 // StoppedByPerson is why a run ended that a person stopped.
 const StoppedByPerson = "Stopped by you."
 
+// WorkGoesOn is what a run says at its end that a person only stopped following.
+const WorkGoesOn = "What it started goes on."
+
 // Why nobody can say how a run ended.
 const (
 	PluginStopped = "The plugin stopped."
@@ -96,8 +99,10 @@ type Record struct {
 	// Unanswered says that the run never began, because nobody answered its question in time. Its saved state is "failed".
 	Unanswered bool `json:"unanswered,omitempty"`
 	// Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
-	Declined bool        `json:"declined,omitempty"`
-	Run      *RunSummary `json:"run,omitempty"`
+	Declined bool `json:"declined,omitempty"`
+	// Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
+	Unfollowed bool        `json:"unfollowed,omitempty"`
+	Run        *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
 	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.

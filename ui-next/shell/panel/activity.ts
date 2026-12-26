@@ -56,12 +56,14 @@ export type ActivityRecordLike = {
   readonly unanswered?: boolean | undefined;
   /** The run never began: the person who started it said no to its question. */
   readonly declined?: boolean | undefined;
+  /** A person stopped following it, and its work goes on. */
+  readonly unfollowed?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
   /** RFC 3339: when that question was answered. The work began then. */
   readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
-  readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
+  readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly stalled?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
@@ -74,6 +76,8 @@ export type ActivityRecordLike = {
     readonly state: TaskState;
     /** The host's offer for this window, not a grant inferred from the actor or task state. */
     readonly cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged';
+    /** `detach`: a stop ends only the following of the work. */
+    readonly cancelEffect?: 'stop' | 'detach' | undefined;
     readonly unknownReason?: string | undefined;
   } | undefined;
   readonly alert?: { readonly key: string; readonly state: 'firing' | 'resolved' | 'unknown'; readonly occurrences: number } | undefined;
@@ -118,7 +122,7 @@ export type ActivityFeed = {
   readonly restore: (id: string) => Promise<unknown>;
   /** Brings the question a run waits for to the front. False: there is none to bring. */
   readonly showQuestion: (id: string) => Promise<QuestionShown>;
-  /** Asks which of these runs this window tells of (`TakeNotices`): that they ended, or that they wait for an answer. Absent: the window tells of none. */
+  /** Asks which of these runs this window tells of (`TakeNotices`): that they ended or stalled, or that they wait for an answer. Absent: the window tells of none. */
   readonly takeNotices?: ((ids: readonly string[], question: boolean, isVisible: boolean, isFocused: boolean) => Promise<NoticeTurns>) | undefined;
   /** How a run stands, for this window only. Absent: the window reads none. */
   readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
