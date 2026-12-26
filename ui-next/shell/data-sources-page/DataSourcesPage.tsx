@@ -62,9 +62,6 @@ function startFor(store: PageStore, about: Target): void {
 }
 
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
-const NO_PLUGINS: readonly never[] = [];
-const noPlugins = () => NO_PLUGINS;
-const unheard = () => () => undefined;
 const NO_CONNECTIONS_STATE = { loaded: true, failed: false, connections: [] } as const;
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NO_CONNECTIONS_STATE, refresh: async () => undefined };
 
@@ -125,15 +122,10 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
-  // Another window deletes and shares and says so to nobody here, so the page looks again when the person does; and a plugin that is switched off or back on is heard of the window's plugins.
-  const phases = useSyncExternalStore(plugins?.subscribe ?? unheard, plugins?.getSnapshot ?? noPlugins).map(({ id, phase }) => `${id}\n${phase}`).join('\n');
-  const heard = useRef(phases);
-  useEffect(() => {
-    if (heard.current !== phases) {
-      heard.current = phases;
-      void reader.load(source.getSnapshot().connections, true);
-    }
-  }, [phases, reader, source]);
+  // A plugin that stops or starts is told to every window. Another window's deleting and sharing is told to none, so the page looks again when the person does.
+  useEffect(() => client.onPlugins(() => {
+    void reader.load(source.getSnapshot().connections, true);
+  }), [client, reader, source]);
   useEffect(() => {
     const look = (): void => {
       // A question of the host takes the focus and gives it back: what is under way reads for itself.
@@ -347,6 +339,12 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     }));
   };
 
+  const loadConnections = async (plugin: string): Promise<boolean> => {
+    await connections?.store.reload(plugin);
+    // It never rejects: the list says that the load failed.
+    return connections?.store.getSnapshot().failed !== true;
+  };
+
   const waited = loading && late === turn;
   const opened = view.kind === 'source' ? sources.find((each) => each.key === view.key) : undefined;
   const onSaved = (made: Datasource, product: Product): void => {
@@ -381,7 +379,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   } else if (layout === undefined || loading && !waited && !adding) {
     body = document_('loading', <LoadingBody label="Loading data sources" columns={1} />);
   } else if (covering) {
-    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} />;
+    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} loadConnections={loadConnections} />;
   } else if (beside) {
     body = <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />;
   } else if (adding) {

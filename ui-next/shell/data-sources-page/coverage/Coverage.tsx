@@ -5,12 +5,13 @@ import type { Page } from '../page';
 import { takeFocus } from '../parts/focus';
 import { useNarrow } from '../parts/narrow';
 import { Notices, notRunning } from '../parts/Notices';
+import { ProblemPanel } from '../parts/ProblemPanel';
 import { Scroller } from '../parts/Scroller';
 import { SourceMark } from '../parts/SourceMark';
 import type { UsedByActions } from '../parts/UsedBy';
 import type { Target } from '../types';
 import styles from './Coverage.module.css';
-import { cellOf, groupsOf, kindsOf, settled, type Cell, type Kind, type Row } from './model';
+import { cellOf, groupsOf, KINDS, kindsOf, settled, type Cell, type Group, type Kind, type Row } from './model';
 
 // The Coverage tab: a row for each connection, a column for each kind of data. It answers another question than the list of sources does, so it is a tab and not a layout.
 
@@ -68,9 +69,18 @@ type Props = {
   /** Adds a source that this connection will read. */
   readonly onAdd: (about: Target) => void;
   readonly late: boolean;
+  /** Asks the window to load one plugin's connections; answers whether it could. */
+  readonly loadConnections: (plugin: string) => Promise<boolean>;
 };
 
-type PanelProps = Omit<Props, 'late'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void; readonly onUse: (source: string) => void };
+/** What the table showed: kept while a plugin is away. */
+type Drawn = { readonly groups: readonly Group[]; readonly kinds: readonly Kind[] };
+
+const NOTHING_DRAWN: Drawn = { groups: [], kinds: [] };
+
+const markOf = ({ groups, kinds }: Drawn): string => JSON.stringify([kinds.map(({ label }) => label), groups.map(({ plugin, name, away, answer, rows }) => [plugin, name, away, answer, rows.map((row) => [row.key, row.name, row.why])])]);
+
+type PanelProps = Omit<Props, 'late' | 'loadConnections'> & { readonly cell: Cell; readonly row: Row; readonly kind: Kind; readonly plugin: string; readonly onClose: () => void; readonly onUse: (source: string) => void };
 
 function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, onClose }: PanelProps) {
   const title = `${kind.label} for ${row.name}`;
@@ -139,11 +149,43 @@ function CellPanel({ page, actionsFor, onAdd, onUse, cell, row, kind, plugin, on
   );
 }
 
-export function Coverage({ page, actionsFor, onAdd, late }: Props) {
+export function Coverage({ page, actionsFor, onAdd, late, loadConnections }: Props) {
   const { state, store, snapshot, products } = page;
   const { ref, narrow } = useNarrow();
-  const groups = groupsOf(snapshot, page.connections);
-  const kinds = kindsOf(snapshot, groups, products);
+  const [drawn, setDrawn] = useState(NOTHING_DRAWN);
+  const groups = groupsOf(snapshot, page.connections, drawn.groups);
+  // A column that only an absent plugin's connections have stays with their rows.
+  const now = kindsOf(snapshot, groups, products);
+  const kinds = groups.some(({ away }) => away) ? KINDS.filter((each) => now.includes(each) || drawn.kinds.includes(each)) : now;
+  const next = { groups, kinds };
+  if (markOf(next) !== markOf(drawn)) {
+    setDrawn(next);
+  }
+
+  const answered = (plugin: string, answer: Group['answer']) => {
+    setDrawn((last) => ({ ...last, groups: last.groups.map((group) => (group.plugin === plugin && group.away ? { ...group, answer } : group)) }));
+  };
+
+  // A plugin that runs and lists none of those drawn is asked once to load its connections: a list that answers with none is an answer.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    const back = new Set(groups.filter((group) => group.away && group.rows[0]?.why === 'checking').map((group) => group.plugin));
+    for (const plugin of asked.current) {
+      if (!back.has(plugin)) {
+        asked.current.delete(plugin);
+      }
+    }
+
+    for (const plugin of back) {
+      if (!asked.current.has(plugin)) {
+        asked.current.add(plugin);
+        void loadConnections(plugin).then((read) => {
+          answered(plugin, read ? 'read' : 'failed');
+        });
+      }
+    }
+  });
+
   const count = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const needle = count < SEARCH_FROM ? '' : state.find.trim().toLocaleLowerCase();
   const shown = needle === '' ? groups : groups.flatMap((group) => {
@@ -200,6 +242,11 @@ export function Coverage({ page, actionsFor, onAdd, late }: Props) {
     body = (
       <Stack gap={12}>
         <Notices page={page} late={late} />
+        {groups.filter((each) => each.answer === 'failed').map((each) => (
+          <ProblemPanel key={each.plugin} name={each.name} title="connections could not be read" actions={<Button onClick={() => {
+            answered(each.plugin, undefined);
+          }}>Try again</Button>} />
+        ))}
         {count < SEARCH_FROM ? null : <div className={styles.search}>
           <SearchField label="Search connections" value={state.find} count={needle === '' ? undefined : `${String(found)} of ${String(count)}`} onValueChange={(find) => {
             store.set(() => ({ find }));

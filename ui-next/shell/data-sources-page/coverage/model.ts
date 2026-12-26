@@ -12,23 +12,45 @@ export type Row = {
   readonly key: string;
   readonly target: Target;
   readonly name: string;
-  /** Why nothing can be asked of the connection now. */
-  readonly why: 'disconnected' | 'unready' | undefined;
+  /** Why nothing can be asked of the connection now. `checking`: the window has not listed it again since its plugin came back; `unread`: it was asked to and could not. */
+  readonly why: 'disconnected' | 'unready' | 'checking' | 'unread' | undefined;
 };
-export type Group = { readonly plugin: string; readonly name: string; readonly rows: readonly Row[] };
+/** `away`: the plugin does not run, or its connections are not listed. `answer`: what the window said when a plugin that runs and lists none was asked to load them. */
+export type Group = { readonly plugin: string; readonly name: string; readonly rows: readonly Row[]; readonly away: boolean; readonly answer?: 'read' | 'failed' | undefined };
 
-/** Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. */
-export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[]): readonly Group[] {
+/**
+ * Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. The window drops the connections of a plugin that stops before the host need have said so, and lists them a moment after it
+ * is back. So an empty list on its own says nothing: those that were drawn `before` stay until the window, asked to load them, says there are none.
+ */
+export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[], before: readonly Group[] = []): readonly Group[] {
   const plugins = [
     ...snapshot.providers.map((provider) => ({ plugin: provider.pluginId, name: nameOf(provider.name), runs: true })),
     ...snapshot.idle.map(({ plugin, name }) => ({ plugin, name, runs: false })),
   ];
-  return plugins.flatMap(({ plugin, name, runs }) => {
+  // Between the two answers of the host one that is coming back may be in neither.
+  const between = before.filter((group) => !plugins.some(({ plugin }) => plugin === group.plugin)).map(({ plugin, name }) => ({ plugin, name, runs: true }));
+  return [...plugins, ...between].flatMap(({ plugin, name, runs }): Group[] => {
     const rows = connections.filter((each) => each.plugin === plugin).map((each): Row => {
       const target = { plugin, connection: each.key };
       return { key: keyOf(target), target, name: nameOf(each.name), why: runs ? (each.state === 'connected' ? undefined : 'disconnected') : 'unready' };
     });
-    return rows.length === 0 ? [] : [{ plugin, name, rows }];
+    if (rows.length > 0) {
+      return [{ plugin, name, rows, away: !runs }];
+    }
+
+    const drawn = before.find((group) => group.plugin === plugin);
+    if (drawn === undefined) {
+      return [];
+    }
+
+    const answer = runs ? drawn.answer : undefined;
+    // Nothing is said of a failure to load what is not among the plugins that serve signals: it may well be gone.
+    if (answer === 'read' || answer === 'failed' && !snapshot.providers.some((provider) => provider.pluginId === plugin)) {
+      return [];
+    }
+
+    const why = !runs ? 'unready' : answer === 'failed' ? 'unread' : 'checking';
+    return [{ plugin, name, rows: drawn.rows.map((row): Row => ({ ...row, why })), away: true, answer }];
   });
 }
 
@@ -123,9 +145,9 @@ export function cellOf(snapshot: Snapshot, products: readonly Product[], row: Ro
     return { ...cell, level: 'unknown', why: row.why ?? (routes?.read === true || routes?.unread !== undefined ? 'unread' : 'checking') };
   }
 
-  // What the connection gives itself is known whatever else is not; that it lacks history is not, while something shared cannot be looked at.
+  // What the connection gives itself is known whatever else is not, and so is that no history comes with it: nothing shared gives one now.
   if (own !== undefined) {
-    return { ...cell, level: own === 'current' && offers && !unseen ? 'current' : 'own' };
+    return { ...cell, level: own === 'current' ? 'current' : 'own' };
   }
 
   if (unseen) {

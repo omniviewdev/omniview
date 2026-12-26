@@ -56,7 +56,8 @@ describe('a place of Coverage', () => {
 
   it('says what the connection gives itself, and that it has no history where a source would add it', () => {
     expect(cell(routes({ signals: [claim('numeric')], fills: ['series'] }))).toMatchObject({ level: 'current', offers: true });
-    expect(cell(routes({ signals: [claim('numeric')] }))).toMatchObject({ level: 'own', offers: false });
+    // The history is lacking whether or not something installed could give it.
+    expect(cell(routes({ signals: [claim('numeric')] }))).toMatchObject({ level: 'current', offers: false });
     expect(cell(routes({ signals: [claim('series')], fills: ['series'] }))).toMatchObject({ level: 'own' });
   });
 
@@ -72,10 +73,10 @@ describe('a place of Coverage', () => {
     expect(cell(routes({ fills: ['logs'] }), LOGS, 'connected', { kept: new Map([['x', { keeper: KEEPER, kind: 'loading', sources: [], droppedValues: 0 }]]) })).toMatchObject({ level: 'unknown', why: 'checking' });
   });
 
-  it('says what the connection gives itself though something shared with it cannot be looked at, and claims no lack of history then', () => {
+  it('says what the connection gives itself though something shared with it cannot be looked at, and still that it lacks history', () => {
     const shared = { ...BOUND, provider: { pluginId: 'gamma', connection: 'g' } };
     expect(cell(routes({ bindings: [shared], signals: [claim('series')], fills: ['series'] }))).toMatchObject({ level: 'own' });
-    expect(cell(routes({ bindings: [shared], signals: [claim('numeric')], fills: ['series'] }))).toMatchObject({ level: 'own' });
+    expect(cell(routes({ bindings: [shared], signals: [claim('numeric')], fills: ['series'] }))).toMatchObject({ level: 'current' });
   });
 
   it('keeps what is shared of a connection that is not connected', () => {
