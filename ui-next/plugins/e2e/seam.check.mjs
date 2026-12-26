@@ -3754,7 +3754,7 @@ async function checkPluginsPage(browser, engine, binary, work) {
         const mine = (await rowsOf(page)).find((entry) => entry.id === OK);
         assert.deepEqual({ state: mine.state, chip: mine.chip, sentence: mine.sentence, busy: mine.busy }, { state: 'running', chip: '', sentence: '', busy: false }, `${engine}: ${says} (the row)`);
         assert.equal(await page.locator('[data-pl-part="head-chip"]').innerText(), 'Running', `${engine}: ${says} (the header's chip says Running: the header always says the state, the list says nothing of a plugin that runs)`);
-        assert.equal(await lane(page), 'Seam Fixture is running The plugin is running. Its pages open as usual.', `${engine}: ${says} (the lane)`);
+        assert.equal(await lane(page), 'Seam Fixture is running', `${engine}: ${says} (the lane)`);
         assert.equal(await primary('Retry').count(), 0, `${engine}: ${says} (no Retry)`);
         assert.equal(await page.getByRole('button', { name: 'Reload', exact: true }).count(), 1, `${engine}: ${says} (Reload is there again)`);
       },
@@ -7596,6 +7596,8 @@ async function settingsPopups(c) {
   let hidden;
   let inside;
   const paint = async (covered) => {
+    // In the middle of its page: a row at the foot draws its tooltip mostly past the sheet, where there is nothing of the sheet to be painted over.
+    await reset.evaluate((button) => button.scrollIntoView({ block: 'center' }));
     await reset.hover();
     await page.waitForFunction((selector) => document.querySelector(selector)?.matches(':popover-open') === true, tipSelector, { timeout: 10_000 });
     facts = await tip.evaluate((element) => {
@@ -17070,7 +17072,7 @@ async function checkRename(browser, engine, binary, work) {
       connectionRow.undo,
       async () => says(`${engine}: the palette's row of the connection says the name the person gave it, with the plugin and the state it is in`, async () => rowOf(page, NORTH_KEY).getAttribute('aria-label'), `Connection: ${PERSON}, Seam Connections · Connected`),
     );
-    assert.deepEqual(said, [`Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
+    assert.deepEqual(said, [`Connection: Disconnect ${PERSON}, Seam Connections · Connected`, `Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection, of its disconnect and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
     await closePalette(page);
     assert.deepEqual(await hostSays(), hostNames(PERSON, 'CONNECTED', 'DISCONNECTED'), `${engine}: the host's own list says the name, and a rename of a connection that is connected leaves it connected`);
 
