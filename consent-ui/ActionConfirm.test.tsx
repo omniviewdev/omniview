@@ -1145,6 +1145,29 @@ describe('next consent window', () => {
     expectDecision(fetch, true);
   });
 
+  it('begins that moment anew when a line comes without a press, since the buttons move', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+    const { fetch, prompt } = await show({ kind: 'agent', requestedAt: new Date(Date.now() - 115_000).toISOString() });
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' }), waits = (time: number) => {
+      act(() => {
+        vi.advanceTimersByTime(time);
+      });
+    };
+
+    waits(9999);
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    waits(1);
+    expect(prompt.getByText('2 min ago')).toBeVisible();
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(allow);
+    waits(ARMING_MS - 1);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(exchange(fetch)).toHaveLength(1);
+    waits(1);
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
   it('counts that moment only while the window is seen and has the focus', async () => {
     fakeClock();
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);

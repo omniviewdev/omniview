@@ -117,6 +117,10 @@ it('keeps the question, and what changed of it, when the host takes no answer ye
   });
   expect(screen.getByRole('heading', { name: 'Quit and stop 3 running activities?' })).toBeVisible();
   expect(screen.getByText('Drain node')).toBeVisible();
+  expect(stop, 'one more: the wait begins anew').toHaveAttribute('aria-disabled', 'true');
+  await waitFor(() => {
+    expect(stop).not.toHaveAttribute('aria-disabled');
+  }, { timeout: 3000 });
   fireEvent.click(stop);
   await waitFor(() => {
     expect(taken).toHaveLength(2);
