@@ -524,6 +524,9 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 			o.listed.Store(sdktypes.Connection{Target: "sha256:same", SignIn: signIn("two")})
 			restart(t, h, o)
 		}},
+		{name: "another system stands behind its connection", want: errConsentChanged, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) {
+			catalog(o, func(source *generatedNativeSource) { source.revision, source.system = "two", "other" })
+		}},
 		{name: "nobody can read it", want: errConsentUnread, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { o.unread.Store(true) }},
 	} {
 		for _, operation := range []string{"delete", "update"} {
@@ -569,6 +572,7 @@ func TestAYesToAnActionOnATypeHoldsForItsOwnDefinition(t *testing.T) {
 			anew.Description = "Cleans more."
 			source.actionDescriptors = []sdkaction.Descriptor{anew}
 		}},
+		"another system stands behind its connection": {want: errConsentChanged, change: func(source *generatedNativeSource) { source.system = "other" }},
 		"it is gone": {want: errConsentChanged, change: func(source *generatedNativeSource) { source.actionDescriptors = nil }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -661,4 +665,37 @@ func TestADisconnectEndsTheQuestionsAboutTheConnection(t *testing.T) {
 	shown.decide <- true
 	require.Equal(t, errConsentDisconnected.message(), refused(t, object, receiveRelay(t, done)))
 	require.Equal(t, "Disconnected", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+}
+
+// An action of a connection names no type: what it was asked under is held whole.
+func TestAYesToAnActionOfAConnectionIsForTheSystemBehindIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*generatedNativeSource)
+		runs   int
+	}{
+		"nothing changed": {runs: 1, change: func(*generatedNativeSource) {}},
+		"another system stands behind its connection": {change: func(source *generatedNativeSource) { source.system = "other" }},
+		"its revision says so too":                    {change: func(source *generatedNativeSource) { source.revision, source.system = "two", "other" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := 0
+			clean := actionDescriptor("sweep", sdkaction.ScopeConnection, sdkaction.EffectWrite, new(true), "")
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, connectionActions: []sdkaction.Descriptor{clean}}, nil)
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error { ran++; return nil }
+			_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+			require.NoError(t, err)
+			rediscover(h.relay)
+			enableTools(t, h, "alpha_sweep")
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), &mcp.CallToolParams{Name: "alpha_sweep", Arguments: map[string]any{"connection_id": "route-a", "name": "x"}})
+			shown := h.presenter.nextForCall(t.Context(), t, done)
+			provider.catalogMu.Lock()
+			tc.change(provider.generatedNativeSource)
+			provider.catalogMu.Unlock()
+			shown.decide <- true
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.Equal(t, tc.runs, ran, said)
+			require.Equal(t, tc.runs == 0, failed, said)
+		})
+	}
 }
