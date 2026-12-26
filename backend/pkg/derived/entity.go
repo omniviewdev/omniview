@@ -471,12 +471,17 @@ func (e *Engine) layerFor(r *entity, link *Link) *releaseLayer {
 	if supply.identity == "" {
 		supply.identity = chart
 	}
-	if art := e.artwork(icon); art != nil && yields(supply.iconRule) {
-		supply.glyph, supply.asset, supply.iconRule = "", art, nil
+	// Nothing is asked for while something else is shown.
+	if yields(supply.iconRule) {
+		if art := e.artwork(icon, false); art != nil {
+			supply.glyph, supply.asset, supply.iconRule = "", art, nil
+		}
 	}
 	root := fromPicks(directOf(r.user), directOf(r.pack))
-	if art := e.artwork(textOr(r, chartIconFact)); art != nil && yields(root.iconRule) {
-		root.glyph, root.asset, root.iconRule = "", art, nil
+	if supply.glyph == "" && supply.asset == nil && yields(root.iconRule) {
+		if art := e.artwork(textOr(r, chartIconFact), false); art != nil {
+			root.glyph, root.asset, root.iconRule = "", art, nil
+		}
 	}
 	iconSide, toneSide := root, root
 	if supply.glyph != "" || supply.asset != nil {
@@ -552,7 +557,7 @@ func (e *Engine) resolve(n *entity) {
 			}
 		}
 	}
-	value := resolveEntity(n.user, n.pack, e.logoOf(n, n.user, n.pack, parent), release, parent, e.defaultFor(n.provider, n.typ))
+	value := resolveEntity(n.user, n.pack, e.artwork(e.logoOf(n, n.user, n.pack, parent), n.described), release, parent, e.defaultFor(n.provider, n.typ))
 	self := e.styles.swap(&n.style, value, value.above)
 	if self {
 		e.emit(n, n.visualKey, n.style)

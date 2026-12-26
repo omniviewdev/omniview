@@ -84,6 +84,9 @@ func (e *Engine) describe(key string) {
 	}
 	e.byType[of][n] = struct{}{}
 	e.followLogo(n)
+	if url, named := text(n, chartIconFact); named {
+		e.borrowed[url]++
+	}
 	n.flags = flagUser | flagPack
 	sink := e.sink
 	e.sink = nil
@@ -100,18 +103,33 @@ func (e *Engine) followLogo(n *entity) {
 	}
 }
 
-// logoOf is the logo that n's own chart brings, when it is what n shows: neither a rule of the person nor one of a pack
+// logoOf is the address of the logo that n's own chart brings, when it is what n shows: neither a rule of the person nor one of a pack
 // gives n its icon, but for a pack's rule that goes by nothing but the name of the chart. Anybody can give a chart any
 // name, so what the chart itself brings says more. Nothing is asked for while something else is shown.
-func (e *Engine) logoOf(n *entity, user, pack *classified, parent *inherited) *assetRef {
+func (e *Engine) logoOf(n *entity, user, pack *classified, parent *inherited) string {
 	url, named := text(n, chartIconFact)
 	if !named || (n.described && !e.brought(n.provider)) {
-		return nil
+		return ""
 	}
 	if icon := iconOf(user, pack, parent); icon.set() && !icon.rule.byChartName {
-		return nil
+		return ""
 	}
-	return e.artwork(url)
+	return url
+}
+
+// giveBack tells the artwork when the last described thing with a logo is gone.
+func (e *Engine) giveBack(n *entity) {
+	url, named := text(n, chartIconFact)
+	if !named {
+		return
+	}
+	if e.borrowed[url]--; e.borrowed[url] > 0 {
+		return
+	}
+	delete(e.borrowed, url)
+	if e.opts.Artwork != nil {
+		e.opts.Artwork.Return(url)
+	}
 }
 
 // brought reports whether a plugin of this host brought the provider: a catalog or a visual pack of one names it.

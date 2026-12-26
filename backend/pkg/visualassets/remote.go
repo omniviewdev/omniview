@@ -22,6 +22,8 @@ const (
 	// A failing address is asked again after 1, 2, 4, 8 and then every 16 hours.
 	remoteMissDoublings = 4
 	remoteEntries       = 2048
+	// Borrowed URLs have at most this many of the places.
+	remoteBorrowed = remoteEntries / 2
 	// A few at a time, and fewer of one host. A host that lets a request run out of time is left alone for a while, so
 	// it takes the place of no other.
 	remoteWorkers  = 6
@@ -54,6 +56,11 @@ type RemoteArtwork interface {
 	// image to each Subscribe callback. Everything answers false while remote artwork is off.
 	Resolve(ctx context.Context, url string) (Asset, bool)
 	Subscribe(func(url string, a Asset)) (cancel func())
+	// Borrow is Resolve for what is only looked at, as a chart that nobody installed. All of these together have a part of
+	// the table alone, so that they never take the places of what is there to stay.
+	Borrow(ctx context.Context, url string) (Asset, bool)
+	// Return says that nothing looks at a borrowed URL now: it is not asked for, or not again, until something does.
+	Return(url string)
 }
 
 // fetchArtwork returns the bounded body of an approved URL; the store decodes it.
@@ -140,8 +147,11 @@ type remoteEntry struct {
 	// Failures counts the fetches that failed since the last that did not.
 	Failures int `json:"failures,omitempty"`
 	// Away counts the fetches since then that ended for no fault of the URL: without a network, or with a disk that takes nothing.
-	Away int    `json:"away,omitempty"`
-	host string // the canonical one of the URL
+	Away int `json:"away,omitempty"`
+	// Borrowed: nothing but Borrow asked for it.
+	Borrowed bool   `json:"borrowed,omitempty"`
+	returned bool   // nothing looks at a borrowed one now
+	host     string // the canonical one of the URL
 }
 
 // Remote is the RemoteArtwork backed by Store and a disk index of URL → asset.
@@ -243,6 +253,32 @@ func (r *Remote) assetIDsLocked() []string {
 
 // Resolve implements RemoteArtwork.
 func (r *Remote) Resolve(_ context.Context, raw string) (Asset, bool) {
+	return r.resolve(raw, false)
+}
+
+// Borrow implements RemoteArtwork.
+func (r *Remote) Borrow(_ context.Context, raw string) (Asset, bool) {
+	return r.resolve(raw, true)
+}
+
+// Return implements RemoteArtwork. What was asked for keeps its place and its failures, so that a list that is scrolled up
+// and down asks once.
+func (r *Remote) Return(raw string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, known := r.entries[raw]
+	if !known || !entry.Borrowed {
+		return
+	}
+	if entry.Checked.IsZero() && !r.inflight[raw] {
+		delete(r.entries, raw)
+		return
+	}
+	entry.returned = true
+	r.entries[raw] = entry
+}
+
+func (r *Remote) resolve(raw string, borrow bool) (Asset, bool) {
 	enabled := r.enabled()
 	if enabled && !approvedArtworkURL(raw) {
 		var none Asset
@@ -261,12 +297,13 @@ func (r *Remote) Resolve(_ context.Context, raw string) (Asset, bool) {
 	}
 	entry, known := r.entries[raw]
 	now := r.now()
-	if !known && !r.roomLocked(now) {
+	if !known && !r.roomLocked(now, borrow) {
 		r.mu.Unlock()
 		var none Asset
 		return none, false
 	}
-	entry.Used = now
+	entry.Used, entry.returned = now, false
+	entry.Borrowed = borrow && (entry.Borrowed || !known)
 	if !known {
 		entry.host = hostOf(raw)
 	}
@@ -386,7 +423,7 @@ func (r *Remote) due() (string, time.Duration) {
 			forgot = true
 			continue
 		}
-		if entry.Used.Before(r.started) {
+		if entry.returned || entry.Used.Before(r.started) {
 			continue
 		}
 		left, place := r.placeLocked(entry, now)
@@ -485,7 +522,8 @@ func (r *Remote) fetch(ctx context.Context, raw string) {
 		return // forgotten or evicted meanwhile, or nothing was asked
 	}
 	before, hadBefore := r.store.Lookup(previous.Asset)
-	entry := remoteEntry{Asset: asset.ID, Checked: r.now(), Used: previous.Used, Failures: 0, Away: 0, host: previous.host}
+	entry := remoteEntry{Asset: asset.ID, Checked: r.now(), Used: previous.Used, Failures: 0, Away: 0,
+		Borrowed: previous.Borrowed, returned: previous.returned, host: previous.host}
 	if err != nil {
 		entry.Asset, entry.Failures, entry.Away = "", previous.Failures, previous.Away+1
 		if !away {
@@ -533,8 +571,22 @@ func (r *Remote) save() {
 // roomLocked makes room for one more URL. It lets go only of those that nobody
 // looked at for a while: a full table refuses a new URL, because one that is
 // forgotten too early would be asked again although it just failed.
-func (r *Remote) roomLocked(now time.Time) bool {
-	if len(r.entries) < remoteEntries {
+func (r *Remote) roomLocked(now time.Time, borrow bool) bool {
+	room := func() bool {
+		if len(r.entries) >= remoteEntries {
+			return false
+		}
+		borrowed := 0
+		if borrow {
+			for _, entry := range r.entries {
+				if entry.Borrowed {
+					borrowed++
+				}
+			}
+		}
+		return borrowed < remoteBorrowed
+	}
+	if room() {
 		return true
 	}
 	for raw, entry := range r.entries {
@@ -542,7 +594,7 @@ func (r *Remote) roomLocked(now time.Time) bool {
 			delete(r.entries, raw)
 		}
 	}
-	return len(r.entries) < remoteEntries
+	return room()
 }
 
 // Close stops the scheduler and fetchers.

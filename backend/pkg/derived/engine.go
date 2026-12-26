@@ -128,7 +128,9 @@ type Engine struct {
 	typeKeys   map[string]*typeInfo
 	named      map[string]*namedEntity
 	art        map[string]*assetRef
-	catalogs   map[catalogRoute]string
+	// borrowed counts the described things that name a logo, by its address.
+	borrowed map[string]int
+	catalogs map[catalogRoute]string
 	// folderSource reads a plugin's folders; folderReads orders its reads.
 	folderSource func(plugin string) []NamedInput
 	folderReads  map[string]uint64
@@ -166,7 +168,7 @@ func NewEngine(opts Options) *Engine {
 		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
-		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
+		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
 		local: nil, queue: nil, head: 0, graph: nil, path: nil, watches: nil, told: nil,
@@ -492,6 +494,9 @@ func (e *Engine) deleteEntity(n *entity) {
 	n.deleted = true
 	delete(e.entities, n.key)
 	delete(e.logos, n)
+	if n.described {
+		e.giveBack(n)
+	}
 	e.changedAt(n.key)
 	key := n.typeOf()
 	if members := e.byType[key]; members != nil {
@@ -624,12 +629,17 @@ func (e *Engine) artworkArrived(url string, asset visualassets.Asset) {
 	e.unlockAndWake()
 }
 
-// artwork is the stored chart icon for url, when artwork is enabled and cached.
-func (e *Engine) artwork(url string) *assetRef {
+// artwork is the stored chart icon for url, when artwork is enabled and cached;
+// borrow is for a described thing.
+func (e *Engine) artwork(url string, borrow bool) *assetRef {
 	if url == "" || e.opts.Artwork == nil {
 		return nil
 	}
-	asset, ok := e.opts.Artwork.Resolve(context.Background(), url)
+	find := e.opts.Artwork.Resolve
+	if borrow {
+		find = e.opts.Artwork.Borrow
+	}
+	asset, ok := find(context.Background(), url)
 	if !ok {
 		return nil
 	}

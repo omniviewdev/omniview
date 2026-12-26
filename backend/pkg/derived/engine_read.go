@@ -401,7 +401,7 @@ func (p *previewer) entity(n *entity, category string) {
 		}
 		rules := e.rulesFor(n.typeOf())
 		user := p.classify(rules.user, n, n)
-		value := resolveEntity(user, n.pack, e.logoOf(n, user, n.pack, n.parentInherited()), e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
+		value := resolveEntity(user, n.pack, e.art[e.logoOf(n, user, n.pack, n.parentInherited())], e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
 		p.matched(n.visualKey, entityLabel(n), value)
 		return
 	}

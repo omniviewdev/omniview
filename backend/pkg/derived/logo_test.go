@@ -1,8 +1,12 @@
 package derived
 
 import (
+	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -94,12 +98,82 @@ func TestNothingIsAskedForWhatIsNotShown(t *testing.T) {
 	h := started(t, visuals.Rule{ID: "proven", Target: target("release"), When: []visuals.Selector{{Field: "chartSources", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "verified"}})
 	facts := chartFacts("redis", logoURL)
 	facts["chartSources"] = resourcev2.StringsFact([]string{"https://github.com/redis/redis"})
-	h.upsert(nil, item{typ: "release", id: "cache", facts: facts})
+	h.upsert(nil, item{typ: "deployment", id: "pods"}, item{typ: "release", id: "cache", facts: facts, links: []resourcev2.DerivedLink{member("deployment", "pods", facts)}})
 	h.engine.Pin([]string{likeKey(t, "release", facts)})
+	h.settle()
 	if h.art.asked != 0 {
 		t.Fatalf("asked for %d logos that no one sees", h.art.asked)
 	}
 }
+
+// Nor for the person's own icon, and nor for the preview of a rule that would show a logo.
+func TestNothingIsAskedForByARuleOfThePersonOrItsPreview(t *testing.T) {
+	h := started(t)
+	mine := visuals.Rule{ID: "user/mine", Target: target("release"), Style: visuals.Style{Icon: "mine"}}
+	h.userRules(mine)
+	facts := chartFacts("redis", logoURL)
+	h.upsert(nil, item{typ: "deployment", id: "pods"}, item{typ: "release", id: "cache", facts: facts, links: []resourcev2.DerivedLink{member("deployment", "pods", facts)}})
+	h.settle()
+	h.engine.Preview(visuals.Rule{ID: "user/mine", Target: target("release"), Style: visuals.Style{Tone: "red"}})
+	if h.art.asked != 0 {
+		t.Fatalf("asked for %d logos", h.art.asked)
+	}
+}
+
+// A long scroll through a catalog leaves places for the logos of releases, and asks for nothing that is gone.
+func TestAScrollThroughACatalogLeavesPlacesForReleases(t *testing.T) {
+	store, err := visualassets.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var mu sync.Mutex
+	asked := map[string]int{}
+	client := &http.Client{Transport: answerWith(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		asked[r.URL.Host]++
+		mu.Unlock()
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: r}, nil
+	})}
+	remote, err := visualassets.NewRemote(visualassets.RemoteOptions{Store: store, Dir: t.TempDir(), Enabled: func() bool { return true }, Client: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	h := started(t)
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("release"), Style: visuals.Style{Icon: "box"}}}})
+	h.engine.opts.Artwork = remote
+	const page = 40
+	for from := 0; from < 20000; from += page {
+		keys := make([]string, page)
+		for i := range keys {
+			keys[i] = likeKey(t, "release", chartFacts("redis", fmt.Sprintf("https://host%d.dev/a.svg", from+i)))
+		}
+		h.engine.Pin(keys)
+		h.engine.Unpin(keys)
+	}
+	h.upsert(nil, item{typ: "release", id: "cache", facts: chartFacts("redis", "https://mine.dev/a.svg")})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		mine, others := asked["mine.dev"], len(asked)
+		mu.Unlock()
+		if mine == 1 {
+			if others < 2 || others > 1025 {
+				t.Fatalf("asked %d hosts", others)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the logo of the release was not asked for, %d others were", others)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+type answerWith func(*http.Request) (*http.Response, error)
+
+func (a answerWith) RoundTrip(r *http.Request) (*http.Response, error) { return a(r) }
 
 func likeKey(t *testing.T, typ string, facts map[string]resourcev2.FactValue) string {
 	t.Helper()
