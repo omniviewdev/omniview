@@ -416,6 +416,17 @@ func TestHealthASampleFromAnOlderEntryIsIgnored(t *testing.T) {
 
 // What a check answers says the class of a loss. Only no answer and a refused connection, which a plugin says by TIMEOUT and UNAVAILABLE, are a silent server;
 // a server that answers with an error is a failing one, and a certificate that no longer verifies is said at once, without the wait a silent server gets.
+// A window's own check of a started connection says the same of a lookup that failed: "not found" would take the rows it has read away.
+func TestHealthAWindowsCheckOfAStartedConnectionDoesNotSayThatItIsNotFound(t *testing.T) {
+	h := newHealthHarness(t)
+	h.answers(types.ConnectionStatusNotFound, nil)
+
+	status, err := h.ctrl.CheckConnection(newWindow().Context(t.Context()), failurePlugin, "c1")
+
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusUnavailable, status.Status)
+}
+
 func TestHealthALossKeepsTheClassOfItsFault(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status types.ConnectionStatusCode
@@ -426,7 +437,9 @@ func TestHealthALossKeepsTheClassOfItsFault(t *testing.T) {
 		"no answer":                     {status: types.ConnectionStatusTimeout, code: "UNAVAILABLE", checks: 3},
 		"refused":                       {status: types.ConnectionStatusUnavailable, code: "UNAVAILABLE", checks: 3},
 		"the server answered an error":  {status: types.ConnectionStatusError, code: "PROVIDER_ERROR", checks: 3},
-		"the host is not found":         {status: types.ConnectionStatusNotFound, code: "PROVIDER_ERROR", checks: 3},
+		// A check is asked only of a connection that was started, so its server was found: what says "not found" then is a lookup that failed, as with Wi-Fi or a VPN off
+		// (a plugin from before 0.37 answers it so). A server that answers with an error of its own is an error.
+		"the host is not found": {status: types.ConnectionStatusNotFound, code: "UNAVAILABLE", checks: 3},
 		"a certificate is not verified": {err: resource.NewError("CERTIFICATE_ERROR", ""), code: "CERTIFICATE_ERROR", checks: 2},
 	} {
 		t.Run(name, func(t *testing.T) {

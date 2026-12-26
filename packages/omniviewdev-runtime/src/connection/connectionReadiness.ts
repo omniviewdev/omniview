@@ -10,7 +10,7 @@ import { ErrorTypes, type AppError } from '../errors/types';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
-import { isSilent, silentSentence } from './silentSentence';
+import { isSilent, noAnswer, silentSentence } from './silentSentence';
 
 /**
  * How long a connection's readiness outlives its last observer: its snapshot and generation, with the lifecycle events still followed,
@@ -93,10 +93,15 @@ function getEntry(pluginID: string, connectionID: string): Entry {
  * What an entry holds for what was found. A server that stops answering ends nothing of a connected entry: the host still holds the connection and tries it again, and the rows its pages
  * read are the last known. The sentence says what was found.
  */
-const published = (entry: Entry, snapshot: Snapshot): Snapshot => snapshot.silent && entry.snapshot.phase === 'connected' ? { ...snapshot, phase: 'connected' } : snapshot;
+const published = (entry: Entry, found: Snapshot): Snapshot => !found.silent ? found
+  : entry.snapshot.phase === 'connected' ? { ...found, phase: 'connected' }
+    : { phase: found.phase, message: found.message, connection: found.connection };
 
 /** Whether the connection that pages read is another from here: not for a server that goes silent, or answers again, under a connected entry. */
-const replaces = (entry: Entry, snapshot: Snapshot): boolean => !(published(entry, snapshot).phase === 'connected' && (snapshot.silent || entry.snapshot.silent));
+const replaces = (entry: Entry, found: Snapshot): boolean => {
+  const next = published(entry, found);
+  return !(entry.snapshot.phase === 'connected' && next.phase === 'connected' && (next.silent || entry.snapshot.silent));
+};
 
 function publish(entry: Entry, found: Snapshot) {
   const snapshot = published(entry, found);
@@ -140,7 +145,6 @@ function statusSnapshot(status: Pick<ConnectionStatus, 'status' | 'error' | 'det
   return {
     phase,
     connection,
-    ...(phase === 'error' && silentSince !== undefined && isSilent(status.status, silentSince) && { silent: true }),
     message: phase === 'error' && connection && silentSince !== undefined && isSilent(status.status, silentSince)
       ? silentSentence(connection.name, silentSince, safeMessage(status.error))
       : safeMessage(status.error || status.details) || (phase === 'error' ? 'The connection is not ready.' : undefined),
@@ -156,8 +160,11 @@ function failureSnapshot(error: unknown, connection?: Connection, silentSince?: 
   const message = phase === 'error' && connection && isSilent(parsed.code, silentSince)
     ? silentSentence(connection.name, silentSince, safeMessage(parsed.detail))
     : safeMessage(parsed.detail || parsed.title);
-  return { phase, connection, message, ...(phase === 'error' && silentSince !== undefined && isSilent(parsed.code, silentSince) && { silent: true }) };
+  return { phase, connection, message };
 }
+
+/** What was found of a started connection, by this window's own call or by the host's check of it: a class that says that nothing answered is a silent server. A start that failed is not. */
+const unanswered = (found: Snapshot, code: string | undefined): Snapshot => found.phase === 'error' && noAnswer(code) ? { ...found, silent: true } : found;
 
 function readinessProblem(phase: ConnectionReadinessPhase, message: string, failure: unknown): AppError {
   if (failure !== undefined) {
@@ -242,7 +249,8 @@ function listen() {
       // Events outrank responses from checks/starts that began before this event.
       entry.heardAt = Date.now();
       entry.actionEventsEpoch = actionEventsEpoch;
-      invalidate(entry, snapshot, data.status === 'CONNECTED');
+      // Only the host's word of a connection it had started says since when: a start that failed carries no time.
+      invalidate(entry, data.since != null && data.error != null ? unanswered(snapshot, parseAppError(data.error).code) : snapshot, data.status === 'CONNECTED');
     }),
     // What the host says of why is its log's: a page is told in words of the window's.
     Events.On('plugin/crash', ({ data, sender }) => {
@@ -340,13 +348,13 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
       if (entry.version === version) {
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
-        publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince));
+        publish(entry, unanswered(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status));
       }
       return status;
     }, (error: unknown) => {
       if (entry.version === version) {
         entry.heardAt = Date.now();
-        publish(entry, failureSnapshot(error, entry.snapshot.connection, entry.silentSince));
+        publish(entry, unanswered(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code));
       }
       throw error;
     })
@@ -450,7 +458,7 @@ function resetBeforeStart(connectionID: string): Error {
 }
 
 function readyGeneration(entry: Entry, generation: number, eventsEpoch: number | undefined): boolean {
-  return entry.generation === generation && entry.snapshot.phase === 'connected' && !entry.snapshot.silent
+  return entry.generation === generation && entry.snapshot.phase === 'connected'
     && (eventsEpoch === undefined || eventsEpoch === actionEventsEpoch);
 }
 
@@ -471,7 +479,7 @@ export function watchActionConnectionReadiness(pluginID: string, connectionID: s
     release();
   };
   const check = () => {
-    if (readyGeneration(entry, generation, epoch)) return;
+    if (readyGeneration(entry, generation, epoch) && !entry.snapshot.silent) return;
     stop();
     invalidated();
   };
@@ -537,10 +545,11 @@ async function withReadyConnection<T>(
     const startedEventsEpoch = reuseFreshSnapshot ? actionEventsEpoch : undefined;
     if (beforeDispatch) {
       await beforeDispatch();
-      if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
+      if (!readyGeneration(entry, startedGeneration, startedEventsEpoch) || entry.snapshot.silent) {
         throw resetBeforeStart(connectionID);
       }
     }
+    // A server that goes silent after the operation was sent changes nothing of what it answered, and the person is not told to send it again.
     const result = await operation();
     if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
       throw new Error(`Connection ${connectionID} changed while the operation was in progress. Retry after connecting.`);
@@ -565,7 +574,7 @@ export function captureConnectionReadiness(pluginID: string, connectionID: strin
   const entry = entries.get(key);
   if (entry) {
     const generation = entry.generation;
-    return { generation, current: () => entries.get(key) === entry && readyGeneration(entry, generation, undefined) };
+    return { generation, current: () => entries.get(key) === entry && readyGeneration(entry, generation, undefined) && !entry.snapshot.silent };
   }
 }
 

@@ -26,6 +26,7 @@ type retryRig struct {
 	mu     sync.Mutex
 	server types.ConnectionStatusCode
 	hangs  bool
+	takes  time.Duration
 	checks int
 }
 
@@ -63,12 +64,13 @@ func manyListedTypes(n int) func(context.Context, resourcev2.CatalogRequest) (re
 
 func newRetryRigOf(t *testing.T, catalog func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error)) *retryRig {
 	t.Helper()
-	r := &retryRig{audienceRig: newAudienceRig(t, catalog), mu: sync.Mutex{}, server: types.ConnectionStatusConnected, hangs: false, checks: 0}
+	r := &retryRig{audienceRig: newAudienceRig(t, catalog), mu: sync.Mutex{}, server: types.ConnectionStatusConnected, hangs: false, takes: 0, checks: 0}
 	r.provider.CheckConnectionFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
 		r.mu.Lock()
 		r.checks++
-		server, hangs := r.server, r.hangs
+		server, hangs, takes := r.server, r.hangs, r.takes
 		r.mu.Unlock()
+		time.Sleep(takes)
 		if hangs {
 			<-ctx.Done()
 			return types.ConnectionStatus{}, context.DeadlineExceeded
@@ -255,6 +257,74 @@ func TestAnOutageCostsOneCheckAtATimeAndEveryPageComesBackOnce(t *testing.T) {
 			told := r.told(t, view, 0)
 			require.Equal(t, "ready live complete", told[len(told)-1])
 		}
+	})
+}
+
+// slow makes every check take so long to answer from now on.
+func (r *retryRig) slow(takes time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.takes = takes
+}
+
+// A server that was as slow to answer the last good check is slow, and not silent: its pages do not blink with every check.
+func TestAServerThatIsAlwaysSlowIsNotCalledSilentEachTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRetryRig(t, 1)
+		_, ctx := r.window(t)
+		view, _ := r.page(ctx, t, 0)
+		r.slow(healthRetryFirst + 2*time.Second)
+		time.Sleep(time.Minute) // The first slow answer may be taken for silence: nothing says yet how slow the server is.
+		synctest.Wait()
+		seen := r.eventCount(view)
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		require.Empty(t, r.told(t, view, seen))
+		r.slow(0)
+		time.Sleep(time.Minute)
+	})
+}
+
+func TestAServerWhoseRowsChangeWhileACheckWaitsIsNotCalledSilent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRetryRig(t, 1)
+		_, ctx := r.window(t)
+		view, open := r.page(ctx, t, 0)
+		time.Sleep(time.Minute)
+		r.untilChecked()
+		seen := r.eventCount(view)
+		r.slow(healthRetryFirst + 2*time.Second)
+		r.untilChecked()
+		upserted(open, observationsOf(open.request.Target, "row")[0])
+		time.Sleep(healthRetryFirst + 3*time.Second)
+		synctest.Wait()
+		for _, word := range r.told(t, view, seen) {
+			require.Contains(t, word, "ready live")
+		}
+		r.slow(0)
+		time.Sleep(time.Minute)
+	})
+}
+
+// One answer between silences says little: the rows are current again when a second check says so too.
+func TestRowsAreCurrentAgainAfterTwoGoodChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRetryRig(t, 1)
+		_, ctx := r.window(t)
+		view, _ := r.page(ctx, t, 0)
+		time.Sleep(time.Minute)
+		seen := r.eventCount(view)
+		r.becomes(types.ConnectionStatusError, false)
+		time.Sleep(healthIntervalRead + healthRetryFirst + time.Second)
+		synctest.Wait()
+		require.Equal(t, []string{"unavailable stale complete"}, r.told(t, view, seen))
+
+		r.becomes(types.ConnectionStatusConnected, false)
+		r.untilChecked()
+		require.Equal(t, []string{"unavailable stale complete"}, r.told(t, view, seen), "one good check")
+		time.Sleep(healthRetryFirst + time.Second)
+		synctest.Wait()
+		require.Equal(t, []string{"unavailable stale complete", "ready live complete"}, r.told(t, view, seen))
 	})
 }
 
