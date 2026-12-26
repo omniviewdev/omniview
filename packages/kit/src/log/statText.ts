@@ -97,7 +97,7 @@ export type SourcesRead = { readonly none: boolean; readonly sentence: string | 
 
 /**
  * Which of the sources a session follows are read. One that is only available (in the catalog and not selected) or was removed is not followed; one the feed says nothing of the state of is taken to be read.
- * Undefined when the feed lists no source; when it lists some and follows none of them, none is read, and the sentence says why. While none is read the sentence is what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
+ * Undefined when the feed lists no source; when it lists some and follows none of them, none is read, and the sentence says why. While none is read the sentence is what they wait for, where each of them says that it waits to start (the label `waiting`), and else what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
  */
 export function sourcesRead(sources: readonly LogFeedSource[] | undefined): SourcesRead | undefined {
   let followed = 0;
@@ -107,7 +107,10 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
   let reconnecting = false;
   let connecting = false;
   let waiting = false;
-  for (const { state } of sources ?? []) {
+  /** How many of the unread say what they wait for before they start, and the words for it. */
+  let notStarted = 0;
+  const reasons = new Set<string>();
+  for (const { state, labels } of sources ?? []) {
     if (state === 'available' || state === 'removed') {
       available ||= state === 'available';
       continue;
@@ -121,6 +124,11 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
       reconnecting ||= state === 'reconnecting';
       connecting ||= state === 'connecting';
       waiting ||= state === 'waiting' || state === 'pending';
+      const reason = state === 'failed' ? undefined : labels?.waiting;
+      if (reason !== undefined && reason !== '') {
+        notStarted += 1;
+        reasons.add(reason);
+      }
     }
   }
 
@@ -130,6 +138,11 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
 
   if (ended + unread < followed) {
     return { none: false, sentence: unread === 0 ? undefined : `${NUMBER.format(unread)} of ${plural(followed, 'source')} ${unread === 1 ? 'is' : 'are'} not read` };
+  }
+
+  // A container between two runs is tried again and again, and reconnects to nothing: it waits to be started.
+  if (unread > 0 && notStarted === unread) {
+    return { none: true, sentence: `Waiting to start: ${[...reasons].join(', ')}` };
   }
 
   const sentence = reconnecting ? 'Reconnecting…' : connecting ? 'Connecting…' : waiting ? 'Waiting…' : unread === 0 ? 'Every source has ended' : ended === 0 ? 'Every source has failed' : 'Every source has ended or failed';
