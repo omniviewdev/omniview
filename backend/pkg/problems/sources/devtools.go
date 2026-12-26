@@ -85,18 +85,20 @@ func toolLabel(tool string, warning bool) string {
 }
 
 func (d *Devtools) read(context.Context) {
-	// linked are the plugins whose problems may have been fixed: one that was stopped or unlinked fixed nothing.
+	// linked are the plugins whose problems may have been fixed: one that was stopped or unlinked fixed nothing. One is
+	// true where that was seen: the plugin is ready, and every problem of it that is left is a row.
 	linked := map[string]bool{}
 	var records []problems.Record
 	for _, plugin := range d.config.Plugins() {
 		if plugin.Phase != devtools.PhaseStopped {
-			linked[plugin.ID] = true
+			linked[plugin.ID] = plugin.Phase == devtools.PhaseReady && len(plugin.Problems) <= maxProblems
 		}
 		records = append(records, rows(&plugin)...)
 	}
-	d.run.publish(d.config.Registry, sourceOf(DevtoolsSource), records, func(key string) bool {
+	d.run.publish(d.config.Registry, sourceOf(DevtoolsSource), records, func(key string) (bool, bool) {
 		id, _, _ := strings.Cut(strings.TrimPrefix(key, DevtoolsSource+":"), "\x00")
-		return linked[id]
+		ready, cools := linked[id]
+		return cools, ready
 	})
 }
 

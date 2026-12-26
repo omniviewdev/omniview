@@ -1,0 +1,242 @@
+package problems
+
+import (
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func resolved(r *Registry) []*Resolved {
+	entries, _ := r.Resolved(time.Time{})
+	return entries
+}
+
+func resolvedKeys(r *Registry) []string {
+	out := []string{}
+	for _, entry := range resolved(r) {
+		out = append(out, entry.Record.Key)
+	}
+	return out
+}
+
+// cool waits until whatever cools down has left.
+func cool() {
+	time.Sleep(maxCooldown)
+	synctest.Wait()
+}
+
+func TestWhatCoolsOutIsResolvedAndWhatIsGoneIsNot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		started := time.Now()
+		r.Publish(checks, []Record{record("healed"), record("withdrawn"), record("deleted")}, nil)
+		time.Sleep(time.Hour)
+		r.Publish(checks, nil, []string{"withdrawn", "deleted"})
+		assert.Empty(t, resolved(r), "one that cools down is still in the list")
+		told := []uint64{}
+		defer r.Subscribe(func(revision uint64) { told = append(told, revision) })()
+
+		cool()
+		entries, revision := r.Resolved(time.Time{})
+		require.Len(t, entries, 1)
+		got := entries[0]
+		assert.Equal(t, "healed", got.Record.Key)
+		assert.Equal(t, "It stopped.", got.Record.Title)
+		assert.True(t, got.FirstSeen.Equal(started))
+		assert.True(t, got.At.Equal(started.Add(time.Hour)), "when it stopped being said")
+		assert.Equal(t, 1, got.Times)
+		assert.Equal(t, time.Hour, got.Open)
+		assert.Equal(t, r.Snapshot().Revision, revision)
+		assert.Equal(t, []uint64{revision}, told)
+
+		later, _ := r.Resolved(got.At.Add(time.Nanosecond))
+		assert.Empty(t, later)
+		at, _ := r.Resolved(got.At)
+		assert.Len(t, at, 1)
+	})
+}
+
+func TestADisconnectDuringTheCooldownResolvesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		r.Publish(checks, []Record{record("a")}, nil)
+		r.Publish(checks, nil, nil)
+		time.Sleep(cooldown / 2)
+		r.Publish(checks, nil, []string{"a"})
+		cool()
+		assert.Empty(t, resolved(r))
+	})
+}
+
+func TestCloseDuringTheCooldownResolvesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := small(nil)
+		r.Publish(checks, []Record{record("a")}, nil)
+		r.Publish(checks, nil, nil)
+		r.Close()
+		cool()
+		assert.Empty(t, resolved(r))
+	})
+}
+
+func TestASleepAcrossTheCooldownKeepsWhenTheSourceSaidSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		// The wall clock moves and no timer fires, as when the machine sleeps.
+		var slept time.Duration
+		r.now = func() time.Time { return time.Now().Add(slept) }
+		r.Publish(checks, []Record{record("a")}, nil)
+		said := r.now()
+		r.Publish(checks, nil, nil)
+		slept = 8 * time.Hour
+		// The first thing heard after the sleep is that the connection is lost: the clear was observed before it.
+		r.Publish(checks, nil, []string{"a"})
+		got := resolved(r)
+		require.Len(t, got, 1)
+		assert.True(t, got[0].At.Equal(said))
+		assert.Zero(t, got[0].Open)
+	})
+}
+
+func TestFlappingIsOneEntryWhenItAtLastStays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		for range 4 {
+			r.Publish(checks, []Record{record("a")}, nil)
+			time.Sleep(10 * time.Second)
+			r.Publish(checks, nil, nil)
+			time.Sleep(10 * time.Second)
+			assert.Empty(t, resolved(r))
+		}
+		cool()
+		got := resolved(r)
+		require.Len(t, got, 1)
+		assert.Equal(t, 4, got[0].Times)
+		assert.Equal(t, 40*time.Second, got[0].Open)
+	})
+}
+
+func TestOpenAgainIsNotResolvedAndItsCountGoesOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		started := time.Now()
+		episode := func() {
+			r.Publish(checks, []Record{record("a")}, nil)
+			time.Sleep(time.Minute)
+			r.Publish(checks, nil, nil)
+			cool()
+		}
+		episode()
+		r.Publish(checks, []Record{record("a")}, nil)
+		assert.Empty(t, resolved(r))
+		assert.Equal(t, 1, only(t, r).Count, "the open list is as it was")
+		// It leaves as gone: what had resolved before still did.
+		r.Publish(checks, nil, []string{"a"})
+		require.Len(t, resolved(r), 1)
+		assert.Equal(t, 1, resolved(r)[0].Times)
+
+		episode()
+		got := resolved(r)
+		require.Len(t, got, 1)
+		assert.Equal(t, 2, got[0].Times)
+		assert.Equal(t, 2*time.Minute, got[0].Open)
+		assert.True(t, got[0].FirstSeen.Equal(started))
+
+		// A source that counts for itself is not counted twice.
+		counted := record("a")
+		counted.Count = 7
+		r.Publish(checks, []Record{counted}, nil)
+		r.Publish(checks, nil, nil)
+		cool()
+		assert.Equal(t, 7, resolved(r)[0].Times)
+	})
+}
+
+func TestResolvedAreNewestFirstAndForSevenDays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		r.Publish(checks, []Record{record("old"), record("new")}, nil)
+		r.Publish(checks, []Record{record("new")}, nil)
+		time.Sleep(time.Hour)
+		r.Publish(checks, nil, nil)
+		cool()
+		assert.Equal(t, []string{"new", "old"}, resolvedKeys(r))
+		var told atomic.Int32
+		defer r.Subscribe(func(uint64) { told.Add(1) })()
+		time.Sleep(resolvedKept - time.Hour)
+		synctest.Wait()
+		assert.Equal(t, []string{"new"}, resolvedKeys(r))
+		assert.Equal(t, int32(1), told.Load())
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Empty(t, resolved(r))
+		assert.False(t, r.waits())
+	})
+}
+
+func TestOverTheBoundTheRoomIsSharedAmongOwners(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		r.past = 4
+		quiet := Source{Name: "checks", Plugin: "quiet", Connection: "c1"}
+		r.Publish(quiet, []Record{record("q")}, nil)
+		r.Publish(quiet, nil, nil)
+		cool()
+		for _, key := range []string{"1", "2", "3", "4", "5"} {
+			r.Publish(checks, []Record{record(key)}, nil)
+			r.Publish(checks, nil, nil)
+			time.Sleep(time.Second)
+		}
+		cool()
+		assert.Equal(t, []string{"5", "4", "3", "q"}, resolvedKeys(r), "the oldest of the noisy one go")
+	})
+}
+
+func TestARemovalDropsWhatHadResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		second := Source{Name: "checks", Plugin: "fixture-plugin", Connection: "c2"}
+		other := Source{Name: "checks", Plugin: "other", Connection: "c1"}
+		for _, source := range []Source{checks, second, other} {
+			r.Publish(source, []Record{record(source.Plugin + source.Connection), record("late")}, nil)
+			r.Publish(source, []Record{record("late")}, nil)
+		}
+		cool()
+		// One that cools down as its connection is removed does not come back.
+		for _, source := range []Source{checks, second, other} {
+			r.Publish(source, nil, nil)
+		}
+		revision := r.Snapshot().Revision
+		require.NoError(t, r.Forget("fixture-plugin", "c1"))
+		assert.Greater(t, r.Snapshot().Revision, revision)
+		cool()
+		for _, entry := range resolved(r) {
+			assert.NotEqual(t, checks, entry.Record.Source)
+		}
+		assert.Len(t, resolved(r), 4)
+		require.NoError(t, r.ForgetPlugin("fixture-plugin"))
+		for _, entry := range resolved(r) {
+			assert.Equal(t, other, entry.Record.Source)
+		}
+		assert.Len(t, resolved(r), 2)
+	})
+}
+
+func TestWhatCoolsWithoutProofIsNotResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		r.Publish(checks, []Record{record("never"), record("proved")}, nil)
+		r.Publish(checks, nil, nil)
+		r.Unproven(checks, []string{"never", "proved"})
+		assert.Len(t, r.Snapshot().Records, 2, "the list is as it was")
+		r.Unproven(checks, []string{"never"})
+		// A proof that was had stays.
+		r.Unproven(checks, []string{"never", "proved"})
+		cool()
+		assert.Equal(t, []string{"proved"}, resolvedKeys(r))
+	})
+}

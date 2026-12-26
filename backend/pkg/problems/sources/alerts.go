@@ -64,7 +64,7 @@ func (a *Alerts) read(context.Context) {
 		}
 		records = append(records, a.row(key, record))
 	}
-	a.run.publish(a.config.Registry, sourceOf(AlertsSource), records, func(key string) bool { return cooling[key] })
+	a.run.publish(a.config.Registry, sourceOf(AlertsSource), records, func(key string) (bool, bool) { return cooling[key], true })
 }
 
 // row is a firing alert in the alert's own words, or one that nothing confirms any more, as a warning that says so.

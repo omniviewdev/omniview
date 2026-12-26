@@ -1,0 +1,132 @@
+package problems
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// The bounds of what has resolved.
+const (
+	maxResolved  = 2000
+	resolvedKept = 7 * 24 * time.Hour
+)
+
+// Resolved is one problem that cooled out of the list, however often it did. It is kept in memory alone, and is never
+// changed once listed.
+type Resolved struct {
+	// Record is the record as the list last showed it.
+	Record *Record
+	// FirstSeen is the earliest it was seen, and At when its source last stopped saying it.
+	FirstSeen, At time.Time
+	// Times is how often it opened, and Open how long it was in the list and said, all times together.
+	Times int
+	Open  time.Duration
+}
+
+// proof says whether anyone saw that a record which cools down is no longer true.
+type proof uint8
+
+const (
+	// presumed is of a source that stops saying a record only where it saw that: it says nothing more.
+	presumed proof = iota
+	unproven
+	proven
+)
+
+// Unproven tells which of the records of source that cool down nobody has seen to be well: they leave the list as the
+// others do, and are not listed as resolved. The others of source that cool down are proved, and stay so. A source says
+// this after each publication, where it can stop saying a record without having seen it to be well.
+func (r *Registry) Unproven(source Source, keys []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	doubted := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		doubted[key] = true
+	}
+	for key, it := range r.sources[source] {
+		switch {
+		case it.coolUntil.IsZero() || it.proof == proven:
+		case doubted[key]:
+			it.proof = unproven
+		default:
+			it.proof = proven
+		}
+	}
+}
+
+// Resolved are what has resolved at since or later, the latest first, and the revision of the list that they are of.
+// A record that is in the list again is not among them. A change of them is a change of the list: subscribers hear of
+// it.
+func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
+	r.settleDue()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*Resolved
+	for id, entry := range r.resolved {
+		if r.sources[id.source][id.key] == nil && !entry.At.Before(since) {
+			out = append(out, entry)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Resolved) int {
+		return cmp.Or(b.At.Compare(a.At), compareSources(a.Record.Source, b.Record.Source), cmp.Compare(a.Record.Key, b.Record.Key))
+	})
+	return out, r.revision
+}
+
+// resolve keeps that one record has cooled out. It is called for nothing that leaves otherwise. mu is held.
+func (r *Registry) resolve(id identity) {
+	it := r.sources[id.source][id.key]
+	// Not one that nobody saw well, that the list never showed, or whose connection or plugin was removed since.
+	if it.proof == unproven || it.shown == nil || it.removals != r.removed(it.shown) {
+		return
+	}
+	entry := &Resolved{Record: it.shown, FirstSeen: it.first, At: it.clearedAt, Times: max(it.opens, it.shown.Count), Open: it.open}
+	if before := r.resolved[id]; before != nil {
+		entry.Times = max(before.Times+it.opens, it.shown.Count)
+		entry.Open += before.Open
+		if before.FirstSeen.Before(entry.FirstSeen) {
+			entry.FirstSeen = before.FirstSeen
+		}
+	}
+	r.resolved[id] = entry
+}
+
+// trimResolved drops what is too old, and what there is no room for: the room is shared as that of the list is, and of
+// a source over its share the oldest go. mu is held.
+func (r *Registry) trimResolved(now time.Time) {
+	for id, entry := range r.resolved {
+		if !entry.At.Add(resolvedKept).After(now) {
+			delete(r.resolved, id)
+			r.changed = true
+		}
+	}
+	if len(r.resolved) <= r.past {
+		return
+	}
+	of := map[Source][]*Resolved{}
+	for id, entry := range r.resolved {
+		of[id.source] = append(of[id.source], entry)
+	}
+	for source, share := range divided(of, r.past) {
+		entries := of[source]
+		slices.SortFunc(entries, func(a, b *Resolved) int {
+			return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.Record.Key, b.Record.Key))
+		})
+		for _, entry := range entries[share:] {
+			delete(r.resolved, identity{source, entry.Record.Key})
+			r.changed = true
+		}
+	}
+}
+
+// forgetResolved drops what had resolved of a connection that was removed, or with no connection of a plugin. mu is held.
+func (r *Registry) forgetResolved(of removal) {
+	for id, entry := range r.resolved {
+		plugin, connection := ownerOf(entry.Record, id.source)
+		if plugin == of.plugin && (of.connection == "" || connection == of.connection) {
+			delete(r.resolved, id)
+			r.changed = true
+		}
+	}
+}

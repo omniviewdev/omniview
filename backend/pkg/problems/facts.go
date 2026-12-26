@@ -34,6 +34,14 @@ type item struct {
 	count int
 	// coolUntil is when a record that is no longer said leaves. It is zero for one that is said.
 	coolUntil time.Time
+	// opens is how often it has opened since it came into the list, openedAt when it last did, clearedAt when its source
+	// last stopped saying it, and open how long it was said before that, all times together.
+	opens               int
+	openedAt, clearedAt time.Time
+	open                time.Duration
+	// proof is of a record that cools down, and removals counts those of what it is about as it was last said.
+	proof    proof
+	removals uint64
 	// marks are what a snooze holds of the record, of what was published and not of what is kept of it, and raw tells a
 	// change of what is not kept.
 	marks marks

@@ -145,6 +145,7 @@ type readPlugin struct {
 	retry    *time.Timer
 
 	records []problems.Record
+	// cooling are those that are well again or on their way, true for the ones that are well.
 	cooling map[string]bool
 	names   map[string]string
 }
@@ -326,7 +327,7 @@ func (p *readPlugin) take(pluginName, plugin string, states []resource.Connectio
 		// One that is well again or on its way cools down; one that was stopped is gone.
 		switch state.Readiness { //nolint:exhaustive // Every other word is as a connection that is not connected.
 		case types.ConnectionStatusConnected, types.ConnectionStatusPending:
-			p.cooling[key] = true
+			p.cooling[key] = state.Readiness == types.ConnectionStatusConnected
 			continue
 		case types.ConnectionStatusFailed:
 		default:
@@ -365,7 +366,10 @@ func (c *Connections) publish() {
 		}
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
-	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) bool { return cooling[key] })
+	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) (bool, bool) {
+		connected, cools := cooling[key]
+		return cools, connected
+	})
 }
 
 // unread is the row of a plugin whose connections could not be read: what is not checked is said, and never reads as
