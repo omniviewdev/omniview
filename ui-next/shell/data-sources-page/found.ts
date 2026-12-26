@@ -27,10 +27,12 @@ const ROWS = 256;
 
 /** `next` with what `before` said of the kinds of object that were not read for `next`: what was not read is not gone, nor is what was hidden or left out of it. */
 function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer {
-  const read = next.readKinds ?? [];
-  if (before === undefined || read.length === 0) {
+  if (before === undefined) {
     return next;
   }
+
+  // An answer that names none has read no kind whole: what was said of a kind stays. Where none was ever named, no source says one and `next` is all.
+  const read = next.readKinds ?? [];
 
   // The counts are of no kind, so what was counted of a kind that is missing now is kept whole, and the kind with it for the next answer.
   const missed = (before.readKinds ?? []).filter((kind) => !read.includes(kind));
