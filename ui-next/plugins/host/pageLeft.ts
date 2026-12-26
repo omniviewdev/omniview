@@ -1,5 +1,6 @@
 import { ForgetPageReads } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/actions/service';
 import type { TabsStore } from '../../shell/core/tabs/store';
+import { objectReads } from '../loader/objectReads';
 
 /**
  * A yes to a read of one object stands while the page that has it does (the host's `read_yes.go`). A tab that closes, moves elsewhere or draws its page again ends
@@ -17,7 +18,8 @@ export function forgetReadsOfPagesLeft(tabs: Pick<TabsStore, 'getSnapshot' | 'su
     const places = new Set(Object.values(now).map(placeOf));
     const left = Object.values(seen).some(tab => !places.has(placeOf(tab)));
     seen = now;
-    if (left) {
+    if (left && objectReads.asked) {
+      objectReads.asked = false;
       // A call that fails leaves the yes to its ten minutes.
       void forget().catch(() => undefined);
     }

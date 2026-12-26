@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { objectReads } from '../loader/objectReads';
 import { forgetReadsOfPagesLeft } from './pageLeft';
 
 const tab = (id: string, key: string, generation = 0) => ({ id, location: { key, generation } });
@@ -21,11 +22,18 @@ describe('a page that was left', () => {
     set({ ...tabs, c: tab('c', 'p:c:other') });
     expect(forget).not.toHaveBeenCalled();
 
+    // With no read of an object asked there is nothing to end.
+    set({ ...tabs, c: tab('c', 'p:c:elsewhere') });
+    expect(forget).not.toHaveBeenCalled();
+
+    objectReads.asked = true;
     set({ a: tab('a', 'p:c:list'), b: tab('b', 'p:c:list'), c: tab('c', 'p:c:other') });
     expect(forget).toHaveBeenCalledTimes(1);
+    objectReads.asked = true;
 
     set({ b: tab('b', 'p:c:list'), c: tab('c', 'p:c:other') });
     expect(forget).toHaveBeenCalledTimes(2);
+    objectReads.asked = true;
 
     set({ b: tab('b', 'p:c:list', 1), c: tab('c', 'p:c:other') });
     expect(forget).toHaveBeenCalledTimes(3);
