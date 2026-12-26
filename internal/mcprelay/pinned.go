@@ -25,7 +25,7 @@ func (r *Relay) observeTarget(ctx context.Context, tool ToolInfo, exact *resourc
 	}
 	now, err := r.readTarget(ctx, tool, exact)
 	switch code := resourcev2.ErrorCode(err); {
-	case code == "NOT_FOUND":
+	case code == codeNotFound:
 		return errConsentNotThere
 	case code == codeForbidden || code == codeUnsupported:
 		return r.authority.pin(ctx, "", nil) // A credential may delete what it may not read.
@@ -52,7 +52,7 @@ func (r *Relay) checkTarget(ctx context.Context, tool ToolInfo, exact *resourceI
 		return nil
 	}
 	now, err := r.readTarget(ctx, tool, exact)
-	if resourcev2.ErrorCode(err) == "NOT_FOUND" {
+	if resourcev2.ErrorCode(err) == codeNotFound {
 		return errConsentReplaced
 	}
 	if err != nil {
@@ -62,6 +62,9 @@ func (r *Relay) checkTarget(ctx context.Context, tool ToolInfo, exact *resourceI
 		return errConsentReplaced
 	}
 	if tool.Resource.Operation == opResourceMutate && tool.Resource.Verb == verbUpdate {
+		if exact.held && now.SourceRevision == nil {
+			return errConsentReplaced // Nothing would hold the next try.
+		}
 		if input := exact.args.Input; undoes(input, withoutKept(exact.observed.Body, input), withoutKept(now.Body, input)) {
 			return errConsentReplaced
 		}
@@ -86,6 +89,8 @@ func (r *Relay) dispatchHeld(ctx context.Context, tool ToolInfo, exact *resource
 	for try := 1; ; try++ {
 		value, err := dispatchBoundResource(ctx, r.connections, tool, exact)
 		switch {
+		case exact.observed != nil && tool.Resource.Operation == opResourceMutate && resourcev2.ErrorCode(err) == codeNotFound:
+			return nil, errConsentReplaced // It went between the look and the write.
 		case !exact.held || resourcev2.ErrorCode(err) != "CONFLICT":
 			return value, err
 		case try == busyTries || time.Since(since) > busyFor:

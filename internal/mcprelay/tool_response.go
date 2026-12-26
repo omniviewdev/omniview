@@ -18,6 +18,7 @@ const (
 	codeResetRequired    = "RESET_REQUIRED"
 	codeUnsupported      = "UNSUPPORTED"
 	codeForbidden        = "FORBIDDEN"
+	codeNotFound         = "NOT_FOUND"
 	codeUnavailable      = "UNAVAILABLE"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."

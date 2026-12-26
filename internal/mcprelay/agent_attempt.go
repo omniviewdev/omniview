@@ -1,10 +1,12 @@
 package mcprelay
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +45,8 @@ type agentAttempt struct {
 	hostOutcome sdkaction.Outcome
 	unresolved  bool
 	dispatched  bool
+	// title is what the run does, as a person reads it.
+	title string
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
 }
@@ -69,7 +73,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, title: runTitle(tool, nil), written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -153,6 +157,9 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 		outcome = agentOperationOutcome(err, attempt.dispatched || attempt.begun && errors.As(err, new(stoppedWriteError)) && !attestedNotDispatched(err))
 	}
 	if attempt.run != nil {
+		if said := new(consentError); err != nil && outcome != sdkaction.OutcomeCancelled && !errors.As(err, said) && !errors.As(err, new(stoppedWriteError)) {
+			attempt.run.Failed(agentReplyCode(err))
+		}
 		finishErr := attempt.run.Finish(outcome)
 		// A precise native terminal may already have won. Audit it rather than
 		// reconstructing an outcome from a transport error or record write.
@@ -186,6 +193,9 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	// A write group's row may already exist. Only this resolution can add
 	// resource evidence, even when policy does not require another question.
 	if exact != nil && attempt.run != nil && !tool.ReadOnly {
+		if err := attempt.run.Retitle(attempt.title); err != nil {
+			r.log.Warnw(ctx, "MCP operation keeps the title of its group", errorLogFields(err)...)
+		}
 		if request, ok := tool.Resource.runEvidence(exact); ok {
 			attempt.run.BindEvidence(ctx, tool.PluginID, request)
 		}
@@ -250,8 +260,54 @@ func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error)
 	return err
 }
 
+// maxTitleRunes is the most that a title has of one word of a plugin.
+const maxTitleRunes = 100
+
+// titleWord is a word of a plugin as a title has it, or "" for one that is left out: it may hold a secret, or reads as a tool of the host.
+func titleWord(said string) string {
+	word, _ := apperror.PublicText(said, maxTitleRunes)
+	if strings.HasPrefix(strings.ToLower(word), "omniview_") {
+		return ""
+	}
+	return word
+}
+
+// runTitle says what a call does: "Restart Deployment api". The words are the plugin's declared ones, and the name is of the object that the
+// host read. Without that, the title has no word of the agent's: "Restart a Deployment". A group says its own title until it knows more.
+func runTitle(tool ToolInfo, exact *resourceInvocation) string {
+	if tool.Resource == nil || exact == nil {
+		return titleWord(tool.Title)
+	}
+	does := titleWord(tool.Title)
+	switch {
+	case tool.isResourceAction():
+		does = titleWord(tool.Resource.ActionDescriptor.Label)
+	case tool.Resource.Operation == opResourceMutate:
+		does = strings.ToUpper(tool.Resource.Verb[:1]) + tool.Resource.Verb[1:]
+	}
+	kind := titleWord(tool.Resource.declared(exact.args).DisplayName)
+	switch {
+	case kind == "":
+		return cmp.Or(does, "Run an action")
+	case does == "":
+		does = "Run an action on"
+	}
+	if exact.observed != nil {
+		if name := titleWord(exact.observed.Reference.Address.ID); name != "" {
+			return does + " " + kind + " " + name
+		}
+	}
+	switch {
+	case exact.args.Reference == nil:
+		return does + " " + kind
+	case strings.ContainsRune("AEIOUaeiou", []rune(kind)[0]):
+		return does + " an " + kind
+	}
+	return does + " a " + kind
+}
+
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {
-	recordCtx, run, err := r.recorder.Begin(ctx, req)
+	recordCtx, run, err := r.recorder.Begin(actions.WithRecordedTitle(ctx, attempt.title), req)
 	if err != nil {
 		r.authority.Record(ctx, "activity-begin-failed")
 		r.log.Warnw(context.WithoutCancel(ctx), "MCP operation record could not be started", errorLogFields(err)...)
