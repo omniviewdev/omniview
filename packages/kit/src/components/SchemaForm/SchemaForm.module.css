@@ -2,7 +2,6 @@
    legend, a list is a group of elements each with its remove command and an add command after them. It is as wide as its place, never as its contents, and lays itself out by the room it has, not by the window's. */
 @layer ov.components {
   .form {
-    container: ov-form / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
@@ -17,6 +16,30 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+  }
+
+  .body {
+    container: ov-form / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  /* The fields are containers, which give a box that is as wide as what it holds no width. This asks such a box for 280 px, two halves side by side, and is content with 140 where there are no more. It takes no line. */
+  .floor {
+    display: flex;
+    flex-wrap: wrap;
+    block-size: 0;
+    margin-block-start: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* A width, not a flex basis: Chromium measures what a box holds by the widths of its items. */
+  .floor::before,
+  .floor::after {
+    flex: none;
+    inline-size: 140px;
+    content: '';
   }
 
   .group {
@@ -38,7 +61,8 @@
     line-height: var(--ov-lh-24);
   }
 
-  .legend > button {
+  .legend > button,
+  .removes {
     margin-inline-start: var(--ov-spacing-4);
     vertical-align: middle;
   }
@@ -230,22 +254,13 @@
     }
   }
 
-  /* In a narrow form a level of nesting takes a rule at its start and no more, and the Remove of an element that is a group stands under it, not beside it. */
+  /* In a narrow form a level of nesting takes a rule at its start and no more. */
   @container ov-form (width < 400px) {
     .form .group {
       padding-inline: var(--ov-spacing-8) 0;
       border-block: 0;
       border-inline-end: 0;
       border-radius: 0;
-    }
-
-    .form .element:has(> .elementBody > .group) {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .form .element:has(> .elementBody > .group) > button {
-      align-self: flex-end;
     }
   }
 }

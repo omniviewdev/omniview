@@ -1,7 +1,7 @@
 // The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) and ChoiceCards on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, judged by their own rules. Thirteen sections:
 //
-//   narrow     every SchemaForm example 224, 320 and 480 px wide: each control has 120 px at least from its start to the end of its field, nested ones too, and none is cut or runs out of its form.
+//   narrow     every SchemaForm example 224, 320 and 480 px wide: each control has 120 px at least from its start to the end of its field, nested ones too, none is cut or runs out of its form; a box as wide as its contents gives a form 240 px at least, a box under 224 px around the box of a form, no more than it has; and the Remove of a list element that is a group is on the line of its name.
 //   states     every example in every state of the field model, read from the page: labelled, invalid, unavailable for a reason (focusable,
 //              aria-disabled, described by the reason), read-only, the words of a secret, the stepper buttons out of the tab order.
 //   secret     a secret typed with real key presses is in the live input's value and nowhere else in the page (no attribute, no text, no markup, no
@@ -115,6 +115,13 @@ const example = (name, inner = '') => `[data-example="${name}"] ${inner}`.trim()
 const NARROW = [224, 320, 480];
 /** The least room a control has, from its start to the end of its field. */
 const CONTROL_ROOM = 120;
+/** The least a form is wide where the box around it is as wide as what it holds. */
+const FORM_FLOOR = 240;
+/** Boxes that are as wide as their contents, as styles of the box around a form. */
+const BY_CONTENTS = [
+  { width: 'max-content' }, { width: 'fit-content' }, { width: 'auto', float: 'left' }, { width: 'auto', position: 'absolute' },
+  { width: 'auto', display: 'inline-flex' }, { width: '520px', alignItems: 'flex-start' },
+];
 
 /** Gives the form of every SchemaForm example that width, or the page's own back. */
 async function formWidth(page, width) {
@@ -153,7 +160,63 @@ function readNarrow(room) {
   return found;
 }
 
+/** Page side: with each example across the page, gives the box around its form those styles and says the form's width, then puts the styles back. */
+function formsIn(styles) {
+  const widths = [];
+  for (const form of document.querySelectorAll('[data-example^="SchemaForm/"] form')) {
+    const box = form.parentElement;
+    const figure = form.closest('[data-example]');
+    const before = box.getAttribute('style');
+    figure.style.gridColumn = '1 / -1';
+    Object.assign(box.style, styles);
+    widths.push([figure.getAttribute('data-example'), Math.round(form.getBoundingClientRect().width)]);
+    figure.style.gridColumn = '';
+    if (before === null) box.removeAttribute('style');
+    else box.setAttribute('style', before);
+  }
+
+  return widths;
+}
+
+/** Page side: the Remove of each list element that is a group, where it is not on the line of that group's name. */
+function readRemoves() {
+  const found = { removes: 0, away: [] };
+  for (const element of document.querySelectorAll('[data-example^="SchemaForm/"] [data-ov-part="element"]')) {
+    const group = element.querySelector(':scope > * > [data-ov-part="group"]');
+    if (group === null) continue;
+    const name = group.getAttribute('aria-label');
+    const remove = element.querySelector(`button[aria-label="Remove ${name}"]`);
+    found.removes += 1;
+    const line = group.querySelector(':scope > legend').getBoundingClientRect();
+    const box = remove?.getBoundingClientRect();
+    if (box === undefined || box.top + box.height / 2 < line.top || box.top + box.height / 2 > line.bottom) found.away.push(`the Remove of ${name} is not on the line of its name`);
+  }
+
+  return found;
+}
+
 async function narrow(page, where) {
+  for (const styles of BY_CONTENTS) {
+    for (const [name, width] of await page.evaluate(formsIn, styles)) {
+      check(width >= FORM_FLOOR, where, 'narrow/floor', `${name} is ${width} px wide in a box ${JSON.stringify(styles)}, under ${FORM_FLOOR}`);
+    }
+  }
+
+  // As the page stands, an example's box is a row that holds a box which holds the form, and is under 224 px wide: a form that asks for more than there is runs out of it.
+  for (const [name, width, room] of await page.evaluate(() => [...document.querySelectorAll('[data-example^="SchemaForm/"] form')].map((form) => [
+    form.closest('[data-example]').getAttribute('data-example'), Math.round(form.getBoundingClientRect().width), Math.round(form.parentElement.parentElement.getBoundingClientRect().width),
+  ]))) {
+    check(width <= room, where, 'narrow/overflow', `${name} is ${width} px wide in a box of ${room}`);
+  }
+
+  for (const width of [0, ...NARROW]) {
+    await formWidth(page, width);
+    const found = await page.evaluate(readRemoves);
+    check(found.removes > 0, where, `narrow/remove ${width}`, 'no Remove of a group was measured');
+    for (const text of found.away) fail(where, `narrow/remove ${width}`, text);
+    checks += found.removes;
+  }
+
   for (const width of NARROW) {
     await formWidth(page, width);
     const found = await page.evaluate(readNarrow, CONTROL_ROOM);

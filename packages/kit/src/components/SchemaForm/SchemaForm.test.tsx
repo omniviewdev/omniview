@@ -1097,3 +1097,24 @@ describe('Enter in a form', () => {
     expect(field.rows).toBeGreaterThan(1);
   });
 });
+
+describe('the Remove of a list element', () => {
+  const ROUTES: readonly SchemaFormField[] = [
+    { name: 'rules', label: 'Rule', types: ['array'], items: { types: ['object'], children: [{ name: 'paths', label: 'Path', types: ['array'], items: { types: ['object'], children: [{ name: 'prefix', types: ['string'] }] } }] } },
+    { name: 'ports', label: 'Port', types: ['array'], items: { types: ['integer'] } },
+  ];
+
+  it('stands on the heading line of an element that is a group, each on its own', () => {
+    render(<Draft fields={ROUTES} initial={{ rules: [{ paths: [{ prefix: 'a' }] }], ports: [80] }} />);
+    for (const name of ['Rule 1', 'Path 1']) {
+      const heading = screen.getByRole('group', { name }).querySelector<HTMLElement>(':scope > legend')!;
+      expect(within(heading).getByRole('button', { name: `Remove ${name}` })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: `Remove ${name}` })).toHaveLength(1);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Path 1' }));
+    expect(screen.queryByRole('group', { name: 'Path 1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Rule 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Port 1' }).closest('legend')).toBeNull();
+  });
+});
