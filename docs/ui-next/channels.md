@@ -11,7 +11,7 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 - **State root.** `~/.omniview` for stable, `~/.omniview-<channel>` otherwise: `~/.omniview-feature-ui-next` [internal/releasechannel/channel.go:43–48]. A feature root may not overlap the stable, nightly or `.omniview-dev/profiles` roots [internal/instance/profile.go:137–171,206–231].
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
-- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.35.2`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
+- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.37.0`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
 - **Frontend.** `feature-ui-next` builds with `OMNIVIEW_UI=next`; every other channel builds `current` [.github/workflows/feature-channel.yaml:45; .github/workflows/desktop-build.yml:24–27,40].
 
 ## 2. From a branch to a channel build
@@ -52,7 +52,7 @@ A promoted stream can be empty. For the new interface, look for a version contai
 - After plugin initialization, feature hosts with update mode Automatic (`general.update_mode`) check and update installed, enabled, unpinned plugins in the background on each launch. In the other modes nothing is downloaded, and newer releases are only listed as available. They skip built-ins, development links and local archives. Stable, nightly and local hosts do not run this check. A legacy `plugin-channel-sync.json` does not prevent a check; leave it alone.
 - The check uses the plugin's own registry. An active channel and a newer, compatible release on that exact channel are required. A stable fallback, equal or older version, or an unrecognized installed version leaves the plugin alone. The host keeps the user's channel choice and verifies the signed archive and the selected package checksum before replacement.
 - Discovery runs once per launch, sequentially, with a shared 30-second budget. A download already started uses the normal installation limits. An offline registry, a busy installation or a release published after the check can be picked up at the next launch. There is no background polling. Use **Plugins** to check manually without restarting.
-- A feature host currently checks compatibility against `0.35.2`, not the version in its title [internal/version/version.go]. Publish with compatible IDE bounds.
+- A feature host currently checks compatibility against `0.37.0`, not the version in its title [internal/version/version.go]. Publish with compatible IDE bounds.
 
 ### What a plugin repo must publish for the host channel `feature-ui-next`
 
@@ -62,7 +62,7 @@ A promoted stream can be empty. For the new interface, look for a version contai
 4. `min-ide-version` at or below the baseline (above).
 5. `archive-smoke` must pass: `publish` needs it [K8S .github/workflows/feature-channel.yaml:83–91]. The reusable workflow checks out the host at `host-ref: main`. The harness reads which UI the package was built for from its `contract.json` and tries it in that shell; from `feature/ui-next` an old-UI package fails. See [Production plugin archive acceptance](../../bench/app/README.md#production-plugin-archive-acceptance) to reproduce it locally.
 
-For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/kubernetes/channels) and the [compatible release](https://mkt.omniview.dev/v1/plugins/kubernetes/latest-version?channel=feature-ui-next&ide_version=0.35.2). A response with an empty `channel` is a stable fallback, not a `feature-ui-next` release.
+For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/kubernetes/channels) and the [compatible release](https://mkt.omniview.dev/v1/plugins/kubernetes/latest-version?channel=feature-ui-next&ide_version=0.37.0). A response with an empty `channel` is a stable fallback, not a `feature-ui-next` release.
 
 ## 5. Install and switch
 
@@ -109,8 +109,8 @@ Plugin stream (per plugin):
 
 - [ ] `feature/ui-next` exists in the plugin repository, and the repository is public.
 - [ ] The marketplace lists it as active: `curl -s https://mkt.omniview.dev/v1/plugins/<id>/channels`.
-- [ ] The plugin's channel workflow published `X.Y.(Z+1)-feature-ui-next.N.M` with `min-ide-version` at or below `0.35.2`, and `archive-smoke` passed.
-- [ ] The version is `compatible` for a feature host: `curl -s 'https://mkt.omniview.dev/v1/plugins/<id>/versions?channel=feature-ui-next&ide_version=0.35.2&include_incompatible=true'`.
+- [ ] The plugin's channel workflow published `X.Y.(Z+1)-feature-ui-next.N.M` with `min-ide-version` at or below `0.37.0`, and `archive-smoke` passed.
+- [ ] The version is `compatible` for a feature host: `curl -s 'https://mkt.omniview.dev/v1/plugins/<id>/versions?channel=feature-ui-next&ide_version=0.37.0&include_incompatible=true'`.
 - [ ] Confirm a matching release in **Plugins → Registry** on a fresh feature host. On a profile with an older, enabled, unpinned registry installation, restart and check **Installed** for the newer build. If it does not arrive, check `<state root>/logs/omniview.log` for `failed to sync plugin release channel`.
 
 ## 8. Not verified
