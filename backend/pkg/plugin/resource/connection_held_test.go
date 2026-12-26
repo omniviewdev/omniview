@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -457,4 +458,40 @@ func TestAnAgentGoesOnWhenTheLoginIsGoodAgain(t *testing.T) {
 	require.Equal(t, 2, starts)
 	_, moved := ctrl.move("p1", "p1-native")
 	require.True(t, moved, "nobody is asked about the cluster that was replaced")
+}
+
+// Every window starts a connection that it finds stopped, and the starts wait for each other. One login that is refused answers them all.
+func TestStartsThatWaitedForARefusedLoginMakeNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider := lifecycleCallFixture(t)
+		var starts atomic.Int32
+		goOn := make(chan struct{})
+		provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+			starts.Add(1)
+			<-goOn
+			return types.ConnectionStatus{}, sdkresource.NewError("UNAUTHORIZED", "")
+		}
+		provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected, Connection: &types.Connection{ID: id}}, nil
+		}
+		wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+		said := make(chan error, 5)
+		start := func() {
+			_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			said <- err
+		}
+		for range 5 {
+			go start()
+		}
+		synctest.Wait()
+		close(goOn)
+		for range 5 {
+			require.Equal(t, "UNAUTHORIZED", sdkresource.ErrorCode(<-said))
+		}
+		require.EqualValues(t, 1, starts.Load())
+
+		// A press afterwards is a new one.
+		start()
+		require.EqualValues(t, 2, starts.Load())
+	})
 }

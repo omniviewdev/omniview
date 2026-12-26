@@ -900,6 +900,7 @@ func (c *controller) startConnection(
 	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
 	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).
 	bindingsErr := c.loadCredentialBindings(ctx, pluginID, connectionID)
+	known := c.LoginRefused(pluginID, connectionID)
 	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
 	if err != nil {
 		return types.ConnectionStatus{}, err
@@ -910,6 +911,10 @@ func (c *controller) startConnection(
 		// again, and the caller is told so.
 		restart.declined = true
 		return _result, nil
+	}
+	if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known && restart == nil {
+		// A start that this one waited for was refused its login. Every window asks for one, and one answer is for all of them.
+		return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
 	}
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
