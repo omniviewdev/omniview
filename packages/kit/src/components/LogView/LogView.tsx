@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
 import { wrapCapNote } from '../../log/statText';
+import { structuredOf } from '../../log/structured';
 import type { LogFeed, LogTimestamps } from '../../log/types';
 import { emptyText, failureWords } from '../../log/words';
 import { Button } from '../Button';
@@ -154,6 +155,13 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   // The strip's note of the rows a long line shows is one too: a log that grows while it is too tall lowers the cap a row at a time, and the words that say it come once, and change at most once a second.
   const wrapNote = useThrottled(wrapCapNote(snapshot.wrap?.cap), OPENING_SAID_MS);
   const [options, setOptions] = useState<SearchOptions>({ query: whole ? defaultQuery : '', regex: false, caseSensitive: false });
+  // Lines that are JSON are drawn as their message and fields. The choice to see them as written is offered once the list has drawn such a line, and stays offered: what scrolls by does not take the control away.
+  const [asWritten, setAsWritten] = useState(false);
+  const [json, setJson] = useState(false);
+  if (!json && whole && snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry, undefined) !== undefined)) {
+    setJson(true);
+  }
+
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -244,6 +252,19 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
             listRef={listRef}
           />
           <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
+          {json && !wrap ? (
+            <div className={styles.seg}>
+              <button
+                type="button"
+                aria-pressed={asWritten}
+                onClick={() => {
+                  setAsWritten(!asWritten);
+                }}
+              >
+                Raw JSON
+              </button>
+            </div>
+          ) : null}
           {readOptions === undefined ? null : (
             <div className={styles.readOptions} data-ov-part="read-options">
               {readOptions}
@@ -253,7 +274,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         </div>
       ) : null}
       <div className={styles.main}>
-        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
+        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} jsonAsWritten={asWritten} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
         {empty === undefined ? null : (
           <div className={styles.overlay}>
             {failureIsBody ? (

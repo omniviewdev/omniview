@@ -24,6 +24,7 @@ type LogListProps = {
   readonly listRef: RefObject<HTMLDivElement | null>;
   /** The clock the rows show, and a copy carries. */
   readonly timestamps: LogTimestamps;
+  readonly jsonAsWritten: boolean;
   /** The rows have a cell for the clock. */
   readonly timeColumn: boolean;
   /** The rows have a cell for the level. */
@@ -38,7 +39,7 @@ type LogListProps = {
  * of event, on the scroller, whatever the rows (T-07). Follow pins to the end after every commit that the model asked it to (HLT-9); nothing here decides
  * what follows: the model does, and the list reports what it measures and where it scrolls.
  */
-export function LogList({ model, snapshot, label, listRef, timestamps, timeColumn, levelColumn, grows }: LogListProps) {
+export function LogList({ model, snapshot, label, listRef, timestamps, jsonAsWritten, timeColumn, levelColumn, grows }: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -307,6 +308,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps, timeColum
           levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
+          jsonAsWritten={jsonAsWritten}
         />
       ),
     );

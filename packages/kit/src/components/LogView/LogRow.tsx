@@ -3,6 +3,7 @@ import { LEVEL_SEVERITY } from '../../log/level';
 import { formatStamp, lineInstant, timeText } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
+import { structuredOf } from '../../log/structured';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { Icon, type IconName } from '../Icon';
@@ -46,6 +47,8 @@ export type LogRowProps = {
   readonly source: SourceTag | undefined;
   /** The clock the row shows: the viewer's own, or UTC with a Z after it. A choice of the view, the same for every row, so a change draws the rows that are mounted and no other work. */
   readonly timestamps: LogTimestamps;
+  /** A line that is JSON is drawn as it was written, and not as its message and fields. */
+  readonly jsonAsWritten: boolean;
 };
 
 /** One piece of a row's text: bare text when it has no paint and no mark, one span when it has. */
@@ -80,7 +83,7 @@ export function Text({ text, runs, current, pattern }: { readonly text: string; 
  * otherwise the tip only while the name is cut. The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
-export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps }: LogRowProps) {
+export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, jsonAsWritten }: LogRowProps) {
   if (entry.kind !== 'line') {
     return (
       <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
@@ -94,6 +97,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
 
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(lineInstant(entry), timestamps);
+  const structured = jsonAsWritten ? undefined : structuredOf(entry, pattern);
   return (
     <div
       role="row"
@@ -132,7 +136,19 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
         </span>
       ) : null}
       <span role="gridcell" className={styles.text} data-ov-selectable>
-        <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
+        {structured === undefined ? (
+          <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
+        ) : (
+          <>
+            <Text text={structured.message} runs={undefined} current={current} pattern={pattern} />
+            {structured.fields === '' ? null : (
+              <span className={styles.fields}>
+                {' '}
+                <Text text={structured.fields} runs={undefined} current={current} pattern={pattern} />
+              </span>
+            )}
+          </>
+        )}
       </span>
     </div>
   );
