@@ -848,3 +848,37 @@ func TestTheEndOfALongCatalogHasItsLogosToo(t *testing.T) {
 	require.False(t, r.roomLocked(now, true))
 	require.True(t, r.roomLocked(now, false), "a release has its own places")
 }
+
+func TestWhatIsOnThisComputerIsShownWhileNothingMayBeAsked(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var asks, shows atomic.Bool
+	var calls atomic.Int32
+	asks.Store(true)
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(svgOf(`<rect width="9" height="9"/>`))))}, nil
+	})
+	remote, err := newRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: asks.Load, Shown: func() bool { return asks.Load() || shows.Load() }, Client: client}, time.Millisecond, time.Millisecond)
+	require.NoError(t, err)
+	defer remote.Close()
+	const held, other = "https://icons.dev/a.svg", "https://icons.dev/b.svg"
+	require.Eventually(t, func() bool { _, ok := remote.Resolve(t.Context(), held); return ok }, 5*time.Second, time.Millisecond)
+
+	asks.Store(false)
+	_, ok := remote.Resolve(t.Context(), held)
+	require.False(t, ok, "off is off")
+	shows.Store(true)
+	time.Sleep(20 * time.Millisecond)
+	before := calls.Load()
+	_, ok = remote.Resolve(t.Context(), held)
+	require.True(t, ok)
+	_, ok = remote.Resolve(t.Context(), other)
+	require.False(t, ok)
+	time.Sleep(30 * time.Millisecond)
+	require.Equal(t, before, calls.Load())
+	asks.Store(true)
+	require.Eventually(t, func() bool { _, ok = remote.Resolve(t.Context(), other); return ok }, 5*time.Second, time.Millisecond)
+}
