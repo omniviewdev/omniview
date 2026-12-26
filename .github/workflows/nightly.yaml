@@ -230,3 +230,52 @@ jobs:
         run: |
           echo "::error::the tests that only run on a Mac failed: see the step 'Test what only a Mac runs' of the macOS build. The nightly is published."
           exit 1
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Race detector — the packages whose work is concurrent. Nothing needs this job: it never holds a publication back, and a
+  # red one turns the run red, which opens the alarm.
+  # ─────────────────────────────────────────────────────────────────────────────
+  race:
+    name: Go race detector
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
+      options: --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The runner creates this mount as UID 1001; Git must see the same owner as the container user.
+      - name: Match checkout directory ownership to container user
+        run: chown "$(id -u):$(id -g)" "$PWD"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup native pnpm for the dev server tests
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+
+      - uses: ./.github/actions/host-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Test with the race detector
+        run: |
+          modfile="$(task --silent host:prepare)"
+          go test -race -count=1 -timeout 30m -modfile="$modfile" ./backend/pkg/plugin/... ./internal/mcprelay ./internal/consent ./backend/pkg/actions
