@@ -198,3 +198,10 @@ describe('ConfirmDialog: a question of a title and a verb', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
+
+it('shows a verb that is at work with a spinner in it, at once', () => {
+  render(<ConfirmDialog title="Delete web?" confirmLabel="Delete" busy onConfirm={() => undefined} onCancel={() => undefined} />);
+  const button = screen.getByRole('button', { name: 'Delete' });
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  expect(button.querySelector('svg')).not.toBeNull();
+});

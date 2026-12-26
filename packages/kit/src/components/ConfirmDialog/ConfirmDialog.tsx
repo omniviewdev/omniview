@@ -107,7 +107,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
             )
           }
           cancel={awaiting ? undefined : { label: finished ? 'Done' : 'Cancel', onSelect: onCancel }}
-          primary={finished ? undefined : { label: confirmLabel, onSelect: onConfirm, busy: awaiting || busy, disabledReason }}
+          primary={finished ? undefined : { label: confirmLabel, onSelect: onConfirm, icon: isBusy ? 'loader' : undefined, busy: awaiting || busy, disabledReason }}
           tone={tone}
           autoFocus={finished ? 'cancel' : awaiting ? 'primary' : phrase === undefined ? safeAnswer : undefined}
         />
