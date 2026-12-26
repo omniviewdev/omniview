@@ -162,6 +162,7 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
   const readiness = new AbortController();
   let withdraw: (() => void) | undefined;
   let invalidated = false;
+  let lost = false;
   let submitted = false;
   let observed: DeleteBatchResult | undefined;
   const retire = () => {
@@ -177,7 +178,10 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
   const offOrigin = watch?.(checkCurrent);
   try {
     return await withConnectionReady(pluginID, route.connection, async () => {
-      const offReadiness = watchActionConnectionReadiness(pluginID, route.connection, retire);
+      const offReadiness = watchActionConnectionReadiness(pluginID, route.connection, () => {
+        lost = true;
+        retire();
+      });
       let stopAuxiliary: (() => void) | undefined;
       try {
         if (!checkCurrent()) rejectBatch(STALE);
@@ -203,7 +207,10 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
     // Once observed, receipts survive a post-flight readiness change. A lost reply does not prove no write happened.
     if (observed !== undefined) return observed;
     const error = parseAppError(cause);
-    if (invalidated && error.code === 'CANCELLED' && (error.notDispatched === true || !submitted)) rejectBatch(CLOSED);
+    const unsent = error.notDispatched === true || !submitted;
+    // A connection that went under the delete is why nothing was sent, whatever the error under it speaks of.
+    if (lost && unsent && error.code !== 'DECLINED') rejectBatch({ ...CLOSED, title: 'Connection lost', detail: 'Connection lost. Nothing was sent.' });
+    if (invalidated && error.code === 'CANCELLED' && unsent) rejectBatch(CLOSED);
     return rejectBatch(submitted ? error : { ...error, notDispatched: true });
   } finally {
     offOrigin?.();

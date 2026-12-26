@@ -35,6 +35,7 @@ describe('which runs are told', () => {
   it.each<[string, Run, boolean]>([
     ['a failure', { state: 'failed' }, true],
     ['a failure at once', { state: 'failed', took: 4 }, false],
+    ['a failure at once of an action that a person ran, whose form is gone', { state: 'failed', took: 1, more: { action: { id: 'drain', label: 'Drain', scope: 'instance', effect: 'write', digest: 'd' } } }, true],
     ['an outcome that nobody knows', { state: 'unknown' }, true],
     ['a success', { state: 'succeeded', took: 179 }, false],
     ['a success that took minutes', { state: 'succeeded', took: 180 }, true],

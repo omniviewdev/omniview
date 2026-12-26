@@ -35,6 +35,8 @@ export type Operation = {
   readonly unanswered?: boolean;
   /** The person who started it said no to its question. */
   readonly declined?: boolean;
+  /** A run of an action that a page or a menu offered: what started it is gone by the time it ends. */
+  readonly ofAction?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */

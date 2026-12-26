@@ -1449,7 +1449,7 @@ describe('what the host asks is asked in the window', () => {
 
   it.each([
     ['the page is left', 'This page changed.'],
-    ['the connection is lost', 'The connection was lost. Nothing was sent.'],
+    ['the connection is lost', 'Connection lost. Nothing was sent.'],
   ] as const)('keeps the question with its button off where %s', async (name, said) => {
     const ran = host();
     let lost = (): void => undefined;
@@ -1523,7 +1523,7 @@ describe('what the host asks is asked in the window', () => {
     // The delete's own connection is followed while it is asked.
     const lost = native.watchHostActionReadiness.mock.lastCall?.[2] as () => void;
     lost();
-    expect(runner.getSnapshot()).toMatchObject({ blocked: 'The connection was lost. Nothing was sent.' });
+    expect(runner.getSnapshot()).toMatchObject({ blocked: 'Connection lost. Nothing was sent.' });
     // Every target of the batch is what it is about: its names and its places.
     expect(dialog.about.items.map(({ ref }) => ref.target.reference)).toEqual([reference, other]);
     open(runner).dismiss();
@@ -1759,10 +1759,10 @@ describe('the delete dialog of the app, open before the host has read what goes 
     const { runner, run, read, yes, open, shown, lose } = started();
     (await shown()).answer(true);
     lose();
-    expect(open()).toMatchObject({ pressed: false, blocked: 'The connection was lost. Nothing was sent.' });
+    expect(open()).toMatchObject({ pressed: false, blocked: 'Connection lost. Nothing was sent.' });
     read.resolve(question);
     await vi.waitFor(() => {
-      expect(open()).toMatchObject({ question, blocked: 'The connection was lost. Nothing was sent.' });
+      expect(open()).toMatchObject({ question, blocked: 'Connection lost. Nothing was sent.' });
     });
     open().answer(true);
     expect(yes).not.toHaveBeenCalled();
@@ -1802,10 +1802,37 @@ describe('the delete dialog of the app, open before the host has read what goes 
     runner.dispose();
   });
 
-  it('says what the receipt says when a yes given elsewhere crossed the cancel', async () => {
+  it('takes another delete once a yes is given, though the first still waits for its receipt', async () => {
     const { runner } = setup(true);
-    const ends = Promise.withResolvers<DeleteBatchResult>();
-    const run = runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => ends.promise });
+    const first = Promise.withResolvers<DeleteBatchResult>();
+    const slow = runner.runDelete(deletion, {
+      request: { route, targets: [{ reference }] }, current: () => true,
+      execute: async ({ approval }) => {
+        await approval.ask(question);
+        return first.promise;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'question', question });
+    });
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind === 'question') {
+      dialog.answer(true);
+    }
+
+    await vi.waitFor(() => {
+      expect(runner.busy()).toBe(false);
+    });
+    await expect(runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => receipt })).resolves.toBe(receipt);
+    first.resolve(receipt);
+    await expect(slow).resolves.toBe(receipt);
+    runner.dispose();
+  });
+
+  it('is over as soon as the person cancels, though the host never answers', async () => {
+    const { runner } = setup(true);
+    const run = runner.runDelete(deletion, { request: { route, targets: [{ reference }] }, current: () => true, execute: async () => new Promise<DeleteBatchResult>(() => undefined) });
+    const ended = expect(run).rejects.toMatchObject({ code: 'DECLINED', notDispatched: true });
     await vi.waitFor(() => {
       expect(runner.getSnapshot()).toMatchObject({ kind: 'question' });
     });
@@ -1814,8 +1841,8 @@ describe('the delete dialog of the app, open before the host has read what goes 
       dialog.dismiss();
     }
 
-    ends.resolve(receipt);
-    await expect(run).resolves.toBe(receipt);
+    await ended;
+    expect(runner.busy()).toBe(false);
     runner.dispose();
   });
 

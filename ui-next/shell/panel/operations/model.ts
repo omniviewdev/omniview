@@ -199,6 +199,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(scope === undefined ? {} : { scope }),
     ...(record.unanswered ? { unanswered: true } : {}),
     ...(record.declined ? { declined: true } : {}),
+    ...(record.action === undefined ? {} : { ofAction: true }),
     ...(active && record.asking ? { asks: true } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),

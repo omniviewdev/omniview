@@ -194,10 +194,7 @@ class BusyIssue extends RunIssue {
   }
 }
 
-/**
- * What the dialog of the app's own window withdraws a delete for: the person left it, or the host did not ask in time.
- * It is said only where the delete's receipt says that nothing was sent; what the receipt says otherwise stands.
- */
+/** What the dialog of the app's own window withdraws a delete for, before the host has asked: the person left it, or the host did not ask in time. */
 export const WITHDRAWN = {
   left: {
     type: ErrorTypes.ACTION_DECLINED, code: 'DECLINED', status: 499, title: 'Declined',
@@ -739,6 +736,8 @@ type Intent = {
   readonly approval: (ask: Asked) => Approval;
   /** `approval` whose dialog is drawn at once, before the host asks; `close` takes it off where the host never did. */
   readonly early: (ask: Asked) => Approval & { readonly close: () => Promise<void> };
+  /** Lets another run begin while this one only waits for the host. */
+  readonly free: () => void;
 };
 /** How the host's question of a run is put to the person. */
 export type Asked = {
@@ -765,6 +764,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
   let active: Active | undefined;
+  /** Runs that gave the window up and still wait for the host. */
+  const away = new Set<AbortController>();
+  /** Who waits for the window to be free. */
+  const waiting: Array<() => void> = [];
+  const freed = () => {
+    for (const resolve of waiting.splice(0)) {
+      resolve();
+    }
+  };
+
   let pending: ReadonlySet<string> | undefined;
   let disposed = false;
   let nextID = 0;
@@ -868,6 +877,37 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
     const abort = new AbortController();
     const { signal } = abort;
+    const run: Active = {
+      abort,
+      changed: () => {
+        if (showErrors) {
+          changed();
+        } else {
+          recheck?.();
+        }
+      },
+    };
+    /** Gives the window up while the run only waits for the host: the next one is taken at once. */
+    const free = () => {
+      if (active === run) {
+        active = undefined;
+        away.add(abort);
+        freed();
+      }
+    };
+
+    /** Takes the window back for a further question, once no other run has it. */
+    const take = async () => {
+      while (active !== undefined && active !== run) {
+        await new Promise<void>(resolve => {
+          waiting.push(resolve);
+        });
+      }
+
+      active = run;
+      away.delete(abort);
+    };
+
     const isLive = options?.current;
     let ready = true;
     let preflight = currentBeforeSend;
@@ -967,6 +1007,11 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           const sentAs = written;
           // Nothing runs while the person is asked.
           written = undefined;
+          // A question the host puts itself takes no place here.
+          if (!question.apart) {
+            await take();
+          }
+
           const yes = await put.ask(question);
           written = yes && sentAs !== undefined ? { asked: false } : undefined;
           return yes;
@@ -981,7 +1026,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     const early = (asked: Asked) => questions(asked, true);
 
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
-    active = { abort, changed: showErrors ? changed : () => recheck?.() };
+    active = run;
     let unwatch: (() => void) | undefined;
     try {
       if (demand?.aborted) {
@@ -995,7 +1040,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -1017,8 +1062,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
       throw issue;
     } finally {
-      active = undefined;
-      setPending(undefined);
+      away.delete(abort);
+      if (active === run) {
+        active = undefined;
+        setPending(undefined);
+        freed();
+      }
+
       const clean = () => {
         demand?.removeEventListener('abort', retire);
         unwatch?.();
@@ -1419,7 +1469,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
-    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early }) => {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
@@ -1443,9 +1493,22 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         down = true;
       })();
       const question = native && !down ? early(asked) : undefined;
+      const held = question ?? approval(asked);
+      // Without a dialog of its own here, the run only waits; with one, from its answer on.
+      if (question === undefined) {
+        free();
+      }
+
       const work = execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
-        approval: question ?? approval(asked),
+        approval: {
+          ...held,
+          ask: async (one: ActionQuestion) => {
+            const yes = await held.ask(one);
+            free();
+            return yes;
+          },
+        },
         watch: changed => {
           const both = () => {
             changed();
@@ -1466,10 +1529,16 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         return work;
       }
 
-      return work.catch((error: unknown) => {
-        const why: unknown = signal.reason;
-        throw (why === WITHDRAWN.left || why === WITHDRAWN.unanswered) && parseAppError(error).notDispatched ? why : error;
-      }).finally(question.close);
+      // Left before the host asked, or not asked in time: nothing was approved, so the run is over at once, whenever the host answers.
+      const over = new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => {
+          const why = Object.values(WITHDRAWN).find(one => one === signal.reason);
+          if (why !== undefined) {
+            reject(Object.assign(new Error(why.detail), why));
+          }
+        }, { once: true });
+      });
+      return Promise.race([over, work]).finally(question.close);
     }, { showErrors: false }).catch((error: unknown) => {
       if (delegated) {
         throw error;
@@ -1515,7 +1584,10 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
       disposed = true;
       stopWatchingStore();
-      active?.abort.abort(new RunIssue(cancelled, false));
+      for (const abort of [...away, active?.abort]) {
+        abort?.abort(new RunIssue(cancelled, false));
+      }
+
       show(null);
       listeners.clear();
     },

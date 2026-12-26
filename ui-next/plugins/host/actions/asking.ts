@@ -7,7 +7,7 @@ import type { ActionItemV1 } from './types';
 // The part of the runner that stands while the host's question is with the person. It is asked for where actions are offered, with the dialog that draws it (`preloadDialogPart`).
 
 /** What is said of a question whose connection went away, or was made again, under it. */
-const lost = 'The connection was lost. Nothing was sent.';
+const lost = 'Connection lost. Nothing was sent.';
 
 /** How long the host holds a question: a yes given before it waits no longer for it. */
 const QUESTION_LIFE_MS = 120_000;

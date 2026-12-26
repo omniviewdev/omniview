@@ -23,6 +23,7 @@ const idle = () => () => undefined;
 const DELETE_PENDING: PageOperation = {
   title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
 };
+const DELETE_RUNNING: PageOperation = { ...DELETE_PENDING, text: 'Deleting' };
 
 /** The host's own delete, as its catalog lists it now: what Delete is called and looks like, and whether any page offers one. */
 export function useHostDeleteEntry(actions: Pick<WindowActionHost, 'subscribe' | 'store'>) {
@@ -64,6 +65,9 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
   const requested = useSyncExternalStore(identity === undefined ? idle : deletes.subscribeReceipts, () => (
     connection !== undefined && identity !== undefined && deletes.wasRequested(entry, connection, identity)
   ));
+  const running = useSyncExternalStore(identity === undefined ? idle : deletes.subscribeReceipts, () => (
+    connection !== undefined && identity !== undefined && deletes.isRunning(entry, connection, identity)
+  ));
   const { refresh, state, view } = source;
   const { header, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection, selection, chosen }, evidence);
   useLayoutEffect(() => {
@@ -84,7 +88,7 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
     onMenuNotice,
     source: gone ? { ...source, state: { ...state, title: 'Resource no longer exists' } } : source,
     gone,
-    operationFallback: requested && !gone && view !== undefined ? DELETE_PENDING : undefined,
+    operationFallback: requested && !gone && view !== undefined ? DELETE_PENDING : running && view !== undefined ? DELETE_RUNNING : undefined,
   };
 }
 
