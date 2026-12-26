@@ -444,7 +444,7 @@ export function useHeardSignalQuery(options: SignalQueryOptions, heard?: (snapsh
   const readable = asked !== undefined && asked.subjects.length > 0 && asked.signals.length > 0;
   // A read that repeats follows the person's choice of how live values are: none at all when it is off.
   const repeats = readable && asked?.intervalMs !== undefined;
-  const { cadence, asked: askings } = useLiveSignals(repeats);
+  const { cadence, asked: askings } = useLiveSignals(repeats ? asked?.intervalMs : undefined);
   const off = repeats && cadence === 'off';
   // Off, a read is made once for each time a person asks: of the current values asked then, never of a range. A reader that comes later, or asks for other rows, reads nothing, also when it asks for the first rows again.
   const base = off && asked?.window === undefined ? JSON.stringify(asked) : undefined;

@@ -389,6 +389,11 @@ export type OpenOptions = NavigationGuard & {
   readonly source?: string | undefined;
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
+  /**
+   * Where a link was pressed: the tab and the key of the place it showed. While that is still on screen, `smart` navigates a page that is read in no scope into the destination's scope, as a browser follows a link. Where it is
+   * no longer, the person has moved on: `smart` brings nothing to the front, opening behind what is on screen, or leaving the tab that already shows the destination as it is.
+   */
+  readonly follow?: { readonly tab: TabId; readonly key: string } | undefined;
 };
 
 /** A point in a window's own pixels (the client space of its page). */

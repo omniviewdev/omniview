@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -22,6 +23,9 @@ const (
 	errConsentTimedOut    consentError = "timeout"
 	errConsentUnavailable consentError = "unavailable"
 	errConsentMoved       consentError = "moved"
+	errConsentBusy        consentError = "busy"
+	errConsentUnseen      consentError = "unseen"
+	errConsentChanged     consentError = "changed"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -36,13 +40,20 @@ func (failure consentError) message() string {
 		return "confirmation window is unavailable"
 	case errConsentMoved:
 		return "the connection now points at another cluster, so a yes can no longer work"
+	case errConsentBusy:
+		return "too many confirmations are waiting; nobody was asked"
+	case errConsentUnseen:
+		return "the confirmation was not shown in time; nobody was asked"
+	case errConsentChanged:
+		return "what the confirmation was about has changed; ask again"
 	default:
 		return "the user denied this call"
 	}
 }
 
 func (failure consentError) outcome() sdkaction.Outcome {
-	if failure == errConsentCancelled || failure == errConsentMoved {
+	// Nobody said no: the call was withdrawn, or no person was asked.
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied

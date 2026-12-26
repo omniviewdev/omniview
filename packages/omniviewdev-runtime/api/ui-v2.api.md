@@ -2316,6 +2316,12 @@ export interface LogSessionOrigin {
 }
 
 // @public
+export interface LogSessionRetrying {
+    readonly failureClass: string;
+    readonly message: string;
+}
+
+// @public
 export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
@@ -2323,6 +2329,7 @@ export interface LogSessionSnapshot {
     readonly id: string;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
+    readonly retrying?: LogSessionRetrying | undefined;
     readonly revoked?: boolean | undefined;
     readonly sources: readonly LogSessionSource[];
     readonly stalled?: LogSessionStalled | undefined;

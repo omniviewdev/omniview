@@ -355,6 +355,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2909799537: '_resource_servicewrapper.RetryConnectionSources',
   2911710662: '_omniview_appservice.GetSharing',
   2912056327: '_mcprelay_servicewrapper.SetPort',
+  2925213429: '_networker_servicewrapper.RestartPortForwardSession',
   2925635001: '_metric_servicewrapper.DiscoverMetricLabels',
   2934919867: '_desktop_service.Explain',
   2940999236: '_exec_servicewrapper.GetNativeTerminalApplications',

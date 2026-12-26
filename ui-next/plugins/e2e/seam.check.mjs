@@ -496,7 +496,7 @@ const PORTS_CONTROLS = {
   'tool-revealed-again': /the Ports tool is revealed again by a forward started while the panel is hidden/,
   'calls-again': /the tool reads the host's list once when a forward brings it back on screen/,
   'pid-own': /the process the host names is the ports plugin's own/,
-  'killed-row': /a forward whose plugin stopped says Stopped and why/,
+  'killed-row': /a forward whose plugin stopped says Ended and why/,
   'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
   'killed-others': /Open in browser and Copy address of a forward whose plugin stopped are disabled/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
@@ -14937,7 +14937,7 @@ async function checkPorts(browser, engine, binary, work) {
       async () => {
         const rows = await rowsNow();
         const said = [rows.length, rows[0]?.id, rows[0]?.state, rows[0]?.statuses, rows[0]?.reasons, rows[0]?.mappings, rows[0]?.connections, rows[0]?.resources];
-        assert.deepEqual(said, [1, id3, 'stopped', ['Stopped'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Stopped and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
+        assert.deepEqual(said, [1, id3, 'stopped', ['Ended'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
       },
     );
     const stopEnabled = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', null);

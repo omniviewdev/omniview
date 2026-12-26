@@ -1,13 +1,18 @@
 // The person's choice of how live metrics are (`general.live_metrics`), as the window applies it: everything it draws reads under the choice, and the header of a page that reads live values offers it.
 import { PageLiveProvider, type PageLiveChoice } from '@omniviewdev/kit';
 import { LiveSignalsScope, type LiveCadence } from '@omniviewdev/runtime';
+import { paced } from '../../../packages/omniviewdev-runtime/src/signals/live';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createHostValue } from '../settings/hostValue';
 import { HOST_SCOPE, type HostCategory, type SettingsClient } from '../settings/model/types';
 
-const OPTIONS: PageLiveChoice['options'] = [
-  { id: 'normal', label: 'Normal', face: 'Live' },
-  { id: 'slower', label: 'Slower', face: 'Slower' },
+/** `Every 15 s`, `Every minute`, `Every 5 min`. */
+const every = (ms: number): string => (ms % 60_000 !== 0 ? `Every ${Math.round(ms / 1000)} s` : ms === 60_000 ? 'Every minute' : `Every ${ms / 60_000} min`);
+
+/** The choices, each said by how often the page's fastest reader asks under it. */
+const optionsOf = (fastestMs: number): PageLiveChoice['options'] => [
+  { id: 'normal', label: every(fastestMs), face: 'Live' },
+  { id: 'slower', label: every(paced(fastestMs, 'slower')), face: 'Slower' },
   { id: 'off', label: 'Off', face: 'Off' },
 ];
 
@@ -83,20 +88,21 @@ export function WindowLiveMetrics({ setting = windowSetting, children }: { reado
 /** One tab's page: its header offers the choice while the page reads live values. */
 export function PageLiveMetrics({ setting = windowSetting, children }: { readonly setting?: LiveSetting; readonly children?: ReactNode }) {
   const cadence = useSyncExternalStore(setting.subscribe, setting.get);
-  const [readers, setReaders] = useState(0);
-  const onReading = useCallback(() => {
-    setReaders((count) => count + 1);
+  const [readers, setReaders] = useState<ReadonlyArray<{ readonly intervalMs: number }>>([]);
+  const onReading = useCallback((intervalMs: number) => {
+    const reader = { intervalMs };
+    setReaders((held) => [...held, reader]);
     return () => {
-      setReaders((count) => count - 1);
+      setReaders((held) => held.filter((one) => one !== reader));
     };
   }, []);
-  const reads = readers > 0;
+  const fastest = readers.length === 0 ? undefined : Math.min(...readers.map(({ intervalMs }) => intervalMs));
   const [asked, setAsked] = useState(0);
-  const choice = useMemo((): PageLiveChoice | undefined => (reads ? { label: 'Live metrics', value: cadence, options: OPTIONS, onChange: (id) => {
+  const choice = useMemo((): PageLiveChoice | undefined => (fastest === undefined ? undefined : { label: 'Live metrics', value: cadence, options: optionsOf(fastest), onChange: (id) => {
     setting.set(id as LiveCadence);
   }, onRefresh: () => {
     setAsked((count) => count + 1);
-  } } : undefined), [reads, cadence, setting]);
+  } }), [fastest, cadence, setting]);
   return (
     <LiveSignalsScope cadence={cadence} asked={asked} onReading={onReading}>
       <PageLiveProvider choice={choice}>{children}</PageLiveProvider>

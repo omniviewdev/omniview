@@ -56,6 +56,8 @@ export type Operation = {
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
   /** Its question is open: a person has to answer before it begins. */
   readonly asks?: boolean;
+  /** Its question is the one on the screen: the others that ask wait for their turn. */
+  readonly front?: boolean;
   /** Its producer says how it stands (`Operations.readRun`): the phase it is in, and what is wrong in it. */
   readonly run?: ActivityRecordLike['run'];
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */

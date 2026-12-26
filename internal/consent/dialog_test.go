@@ -694,6 +694,13 @@ func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
 		answer := alive()
 		require.Equal(t, http.StatusOK, answer.Code)
 		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
+
+		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 3 running operations?", Operations: nil})
+		require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "a yes to a list that the page has not heard is another one")
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		callContext(gone, d, http.MethodPost, alivePath, allowedWindowStamp, "")
+		require.Contains(t, alive().Body.String(), "3 running", "a request that the page gave up takes no change with it")
 		d.invalidate()
 		var output bytes.Buffer
 		d.report(&output)
@@ -706,4 +713,32 @@ func TestAPageThatIsNotFollowedHasNoSignsOfLife(t *testing.T) {
 	issueTestPrompt(t, d)
 	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
 	require.Equal(t, http.StatusGone, call(d, http.MethodPost, alivePath, allowedWindowStamp, "").Code)
+}
+
+// A raise puts the window under whatever the person was pressing: what they press then was not meant for it.
+func TestARaiseHoldsBackEveryAnswerForTheGuard(t *testing.T) {
+	const guard = 700 * time.Millisecond
+	for _, answer := range []string{validAnswer, `{"challenge":"private-nonce","approved":false}`} {
+		synctest.Test(t, func(t *testing.T) {
+			input, parent := io.Pipe()
+			defer func() { _ = input.Close() }()
+			d := newWarmTestDialog(t.Context())
+			d.onRaise = func() {}
+			go d.receive(input)
+			body, err := encodePayload(testFrame(), maxPromptBytes)
+			require.NoError(t, err)
+			require.NoError(t, writePacket(parent, body))
+			synctest.Wait()
+			issueTestPrompt(t, d)
+			time.Sleep(time.Second)
+			_, err = parent.Write(raiseOf(testFrame().Request.ID))
+			require.NoError(t, err)
+			synctest.Wait()
+
+			time.Sleep(guard - time.Millisecond)
+			require.NotEqual(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code)
+			time.Sleep(time.Millisecond)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, answer).Code, "the question still stands")
+		})
+	}
 }

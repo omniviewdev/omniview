@@ -241,7 +241,7 @@ describe('what the ledger listens to', () => {
     let failing = true;
     const ledger = createForwardLedger(
       {
-        tunnels: world.deps.tunnels,
+        ends: world.deps.ends,
         onClosed: (listener) => {
           if (failing) {
             throw new Error('the events are not there');
@@ -266,7 +266,7 @@ describe('what the ledger listens to', () => {
     const world = ledgerWorld();
     const ledger = createForwardLedger(
       {
-        tunnels: world.deps.tunnels,
+        ends: world.deps.ends,
         onClosed: world.deps.onClosed,
         plugins: {
           running: world.deps.plugins.running,

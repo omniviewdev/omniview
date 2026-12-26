@@ -1620,8 +1620,7 @@ export type PortForwardSessionV1 = {
    */
   readonly stop: () => Promise<void>;
   /**
-   * Settles once, when the forward has ended, and never rejects. For a forward that has ended already it settles at once. Read it only to wait: while a page waits, the host's list is read every 5 seconds (not while the window is hidden), because a
-   * tunnel that fails is told by no event. An end by `stop()`, by the Ports tool or with the plugin is known without that. It is the page's: when the page goes away, what
+   * Settles once, when the forward has ended, and never rejects. For a forward that has ended already it settles at once. It is the page's: when the page goes away, what
    * waits goes with it and is not called. A page of a tab that is only hidden still hears. Absent on a host that predates it: a plugin tests for it.
    */
   readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
@@ -1637,7 +1636,7 @@ export type PortForwardEndReasonV1 =
   | 'connection'
   /** Its plugin stopped, crashed or was unloaded. */
   | 'plugin'
-  /** It no longer runs and nothing says why, or the host could not be asked several times in a row. */
+  /** It no longer runs, and nothing says why. */
   | 'unknown';
 
 /**

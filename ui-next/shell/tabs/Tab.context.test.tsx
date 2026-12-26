@@ -79,7 +79,7 @@ describe('the title of a tab about a resource', () => {
     const tab = screen.getByRole('tab');
     expect(tab.textContent).toBe(`${name} · Worker`);
     const [ofName, ofKind] = tab.querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 
@@ -87,7 +87,7 @@ describe('the title of a tab about a resource', () => {
   it('splits a title that says its kind where the tab names no resource', () => {
     render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: 'orders-worker-7d9f8b6c5-x2kqp · Worker', icon: 'box', path: ['Acme', 'orders'] }])} />);
     const [ofName, ofKind] = screen.getByRole('tab').querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5', '-x2kqp']);
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 

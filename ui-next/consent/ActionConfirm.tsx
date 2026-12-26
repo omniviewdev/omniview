@@ -492,13 +492,16 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
+  const isArmed = useArmed();
   useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        onDecision(false);
+        if (isArmed) {
+          onDecision(false);
+        }
       }
     };
 
@@ -506,9 +509,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [onDecision]);
-
-  const isArmed = useArmed();
+  }, [isArmed, onDecision]);
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
   // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
@@ -657,7 +658,9 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         )}
         <FormActions
           cancel={{ label: 'Cancel', onSelect: () => {
-            onDecision(false); 
+            if (isArmed) {
+              onDecision(false);
+            }
           } }}
           primary={{
             label: confirmLabel,

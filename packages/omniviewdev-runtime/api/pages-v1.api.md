@@ -660,12 +660,19 @@ export type LogFeedOptionsV1 = {
 };
 
 // @public
+export type LogFeedRetryingV1 = {
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+};
+
+// @public
 export type LogFeedSnapshotV1 = LogFeedSnapshot & {
     readonly sources?: readonly LogFeedSourceV1[] | undefined;
     readonly dimensions?: readonly LogFeedDimensionV1[] | undefined;
     readonly summary?: LogFeedSummaryV1 | undefined;
     readonly options?: LogFeedOptionsV1 | undefined;
     readonly stalled?: LogFeedStalledV1 | undefined;
+    readonly retrying?: LogFeedRetryingV1 | undefined;
     readonly revoked?: boolean | undefined;
     readonly endMessage?: string | undefined;
 };
@@ -1049,7 +1056,7 @@ export type PortForwardEndReasonV1 =
 | 'connection'
 /** Its plugin stopped, crashed or was unloaded. */
 | 'plugin'
-/** It no longer runs and nothing says why, or the host could not be asked several times in a row. */
+/** It no longer runs, and nothing says why. */
 | 'unknown';
 
 // @public

@@ -10,6 +10,8 @@ import { copyToClipboard } from '../logs/clipboard';
 /** The host's two events on forwards (`backend/pkg/plugin/networker/controller.go`: `PortForwardSessionCreated`, `PortForwardSessionClosed`): the payload of each is the session. */
 export const CREATED_EVENT = 'core/networker/portforward/created';
 export const CLOSED_EVENT = 'core/networker/portforward/closed';
+/** The host's event of a forward that ended and was not closed: the same that a page's `ended` hears. */
+export { ENDED_EVENT } from '../../../plugins/host/portEnds';
 /** The host's event that the status of a connection changed (`backend/pkg/plugin/resource/controller.go`: `EventConnectionStatus`). A connection that is retired ends its forwards with no event of their own, so a change of status is a reason to read the list again. */
 export const CONNECTION_EVENT = 'connection/status';
 /** The plugin lifecycle events the window already hears (`plugins/host/lifecycle.ts`): a plugin that stopped, and one that runs again. */
@@ -19,13 +21,17 @@ export { STATE_CHANGE_EVENT, UNLOADED_EVENT };
 export type PortsClient = {
   /** Every forward the host holds, whatever started it and in whichever window: the list is global (docs/ui-next/status/PF1.md, W-PF1). An entry may be null. */
   readonly ListAllPortForwardSessions: () => PromiseLike<readonly unknown[] | null | undefined>;
-  /** Closes a forward: the host ends the tunnel, forgets the session and tells every window that it is closed. */
-  readonly ClosePortForwardSession: (sessionId: string) => PromiseLike<unknown>;
+  /** Closes the forward of the id that was created at `created` (Unix milliseconds; 0 where nothing says when): the host refuses a later one that has the id now. It ends the tunnel, forgets the session and tells every window that it is closed. */
+  readonly ClosePortForwardSession: (sessionId: string, created: number) => PromiseLike<unknown>;
+  /** Starts a forward that ended again, on the port it had, and takes the ended one off the list. */
+  readonly RestartPortForwardSession: (sessionId: string, created: number) => PromiseLike<unknown>;
 };
 
 /** The name a window knows for a connection of a plugin, and when one of them changes. */
 export type PortNames = {
   readonly of: (plugin: string, connection: string) => string | undefined;
+  /** Whether it is connected; `undefined` for one the window does not list. */
+  readonly connected: (plugin: string, connection: string) => boolean | undefined;
   readonly subscribe: (listener: () => void) => () => void;
 };
 

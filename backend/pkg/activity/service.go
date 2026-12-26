@@ -1012,12 +1012,14 @@ func (s *Service) questionOf(id string) string {
 	return s.asking[id]
 }
 
-// askingTask is the task whose question is open, or none. The person is asked one question at a time.
+// askingTask is the task whose question is in front, or none. The others wait in line.
 func (s *Service) askingTask() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id := range s.asking {
-		return id
+	for id, question := range s.asking {
+		if question != QuestionInLine {
+			return id
+		}
 	}
 	return ""
 }

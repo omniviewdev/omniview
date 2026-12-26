@@ -60,6 +60,7 @@ export type ActivityRecordLike = {
   readonly unfollowed?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
+  readonly front?: boolean | undefined;
   /** RFC 3339: when that question was answered. The work began then. */
   readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */

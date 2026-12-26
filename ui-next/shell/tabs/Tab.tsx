@@ -31,15 +31,15 @@ export function TabGlyph({ item }: { readonly item: { readonly icon: string; rea
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 
-/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. */
-function TitleParts({ head, tail }: { readonly head: string; readonly tail: string }) {
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. The tail of a resource's name (`named`) is its last few characters and is never cut. */
+function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
   return (
     <>
       <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
         <Text>{head}</Text>
       </span>
       {tail === '' ? null : (
-        <span className={styles.tail}>
+        <span className={styles.tail} data-named={named ? '' : undefined}>
           <span>
             <Text>{tail}</Text>
           </span>
@@ -75,7 +75,8 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   // A twin's short name is one part and comes whole, before its qualifier: its kind, the same on every twin, is left to the glyph.
   const whole = identity.qualifier !== '' && splitTitle(name)[1] === '';
   // A resource's own name, which the short label is, keeps the same end.
-  const [head, tail] = whole ? [name, ''] : kind !== '' || title !== identity.title ? splitName(name) : splitTitle(name);
+  const named = !whole && (kind !== '' || title !== identity.title);
+  const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
   const closeLabel = `Close ${identity.title}`;
   return (
     <div
@@ -144,10 +145,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
-              {whole || kind === '' ? <TitleParts head={head} tail={tail} /> : (
+              {whole || kind === '' ? <TitleParts head={head} tail={tail} named={named} /> : (
                 <>
                   <span className={styles.name}>
-                    <TitleParts head={head} tail={tail} />
+                    <TitleParts head={head} tail={tail} named={named} />
                   </span>
                   <span className={styles.kind}>
                     <Text>{kind}</Text>

@@ -89,6 +89,22 @@ describe('open and the verbs', () => {
     ]);
   });
 
+  it('reads the keys held on the press that asked, as every link of the app does: a page hands on no event', async () => {
+    const { handle, host } = mount();
+    const button = document.body.appendChild(document.createElement('button'));
+    button.addEventListener('click', () => {
+      void handle.open('north-1');
+    });
+
+    for (const held of [{}, { ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { altKey: true }]) {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, ...held }));
+    }
+
+    button.remove();
+    await Promise.resolve();
+    expect(host.go.mock.calls.map(([, , options]) => options.how)).toEqual(['smart', 'background', 'new', 'here']);
+  });
+
   it('opens a connection in a window of its own when asked, and the window wins over the tab: the open model\'s `window` is asked for, and `newTab` alone is still a new tab', async () => {
     const { handle, host } = mount();
 

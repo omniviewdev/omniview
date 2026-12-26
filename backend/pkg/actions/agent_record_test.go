@@ -304,7 +304,7 @@ type askedRecording struct {
 
 func (r *askedRecording) setAsking(string) { r.asked++ }
 
-// Only the question that the person has before them can be answered: a run whose question waits in the line asks nothing yet, and one that was held back never does.
+// A run asks from its place in the line on, and one whose question was held back never does.
 func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
 	service := newRecorderTestService(t)
 	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
@@ -342,7 +342,7 @@ func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
 	require.Equal(t, []string{first.ID()}, asking())
 	go ask(askingAbout(ctx, second))
 	require.Eventually(t, func() bool { return len(broker.person.admitted) == 2 }, time.Minute, time.Millisecond)
-	require.Equal(t, []string{first.ID()}, asking(), "the second waits for its turn")
+	require.ElementsMatch(t, []string{first.ID(), second.ID()}, asking(), "the second asks from its place in the line")
 	answer <- true
 	require.Equal(t, confirmationApproved, <-reasons)
 	<-put

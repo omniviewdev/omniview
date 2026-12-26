@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 51,
+  "revision": 52,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:62d0819b242822ddc3aaafb106b6a345b08953e9111b42fe7c9d6f9bace8a9ed",
+  "digest": "sha256:8d0d3f4020547dfdbd0de8a84f03e55adffc99e6fb92ffc98e05569af2097ff2",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -752,6 +752,10 @@
     {
       "key": "export:LogSessionOrigin",
       "since": 0
+    },
+    {
+      "key": "export:LogSessionRetrying",
+      "since": 52
     },
     {
       "key": "export:LogSessionSnapshot",
@@ -6274,6 +6278,14 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionRetrying.failureClass",
+      "since": 52
+    },
+    {
+      "key": "member:LogSessionRetrying.message",
+      "since": 52
+    },
+    {
       "key": "member:LogSessionSnapshot.cause",
       "since": 0
     },
@@ -6296,6 +6308,10 @@
     {
       "key": "member:LogSessionSnapshot.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSnapshot.retrying",
+      "since": 52
     },
     {
       "key": "member:LogSessionSnapshot.revoked",

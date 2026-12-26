@@ -79,6 +79,49 @@ describe('smart open (ch16 S64: Enter)', () => {
     sound(h);
   });
 
+  it('follows a link from a page that is read in no scope into a scope: that tab becomes the destination', () => {
+    const h = boot({ home: false });
+    // A list of regions is read in none of them.
+    const list = h.open(cloudPage('buckets'));
+    expect(tab(h, list).face.scope).toBeUndefined();
+    const on = () => ({ tab: h.active()!, key: tab(h, h.active()!).location.key });
+
+    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() })).toMatchObject({ status: 'done', id: list, change: 'navigated' });
+    expect(h.ids()).toEqual([list]);
+
+    // A page that IS read in a scope keeps its tab, as before.
+    const other = h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: on() });
+    expect(other).toMatchObject({ status: 'done', change: 'created', focused: true });
+    expect(h.ids()).toHaveLength(2);
+
+    // The tab that shows the place is shown.
+    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: on() })).toMatchObject({ status: 'done', id: list, change: 'activated', focused: true });
+    expect(h.ids()).toHaveLength(2);
+    sound(h);
+  });
+
+  it('brings nothing to the front for a link whose page the person has left, closed or taken elsewhere by the time it opens, and opens no place twice', () => {
+    const h = boot({ home: false });
+    const list = h.open(cloudPage('buckets'));
+    const pressed = { tab: list, key: tab(h, list).location.key };
+    const elsewhere = h.open(stackPage('services'));
+
+    const behind = h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: pressed });
+    expect(behind).toMatchObject({ status: 'done', change: 'created', focused: false });
+    expect(h.active()).toBe(elsewhere);
+    expect(tab(h, list).location.key).toBe(pressed.key);
+
+    // The same place again, as a second press of a slow one: nothing moves and nothing is added.
+    expect(h.store.open(cloudPage('instances', { region: 'us-east-1' }), { follow: pressed })).toMatchObject({ status: 'done', id: doneId(behind), focused: false });
+    expect(h.ids()).toHaveLength(3);
+    expect(h.active()).toBe(elsewhere);
+
+    h.store.close(list);
+    expect(h.store.open(cloudPage('instances', { region: 'eu-west-1' }), { follow: pressed })).toMatchObject({ status: 'done', change: 'created', focused: false });
+    expect(h.active()).toBe(elsewhere);
+    sound(h);
+  });
+
   it('opens a fresh view (identity none) as a new tab every time, and still lets Here replace the page', () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances'));

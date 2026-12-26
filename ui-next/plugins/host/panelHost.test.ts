@@ -33,7 +33,7 @@ const forwarding = () => {
     userActivation: () => true,
     onClosed: world.deps.onClosed,
     plugins: world.deps.plugins,
-    tunnels: world.deps.tunnels,
+    ends: world.deps.ends,
     world,
   } satisfies PortForwarding & { readonly world: unknown };
 };
@@ -239,7 +239,7 @@ describe('the ports member of the handle (PF1)', () => {
     expect(forward.stop).not.toHaveBeenCalled();
     await answer.stop();
     expect(forward.stop).toHaveBeenCalledTimes(1);
-    expect(forward.stop).toHaveBeenCalledWith('forward-1');
+    expect(forward.stop).toHaveBeenCalledWith('forward-1', 0);
   });
 });
 
