@@ -60,7 +60,7 @@ var ResourceVisuals = settings.Category{
 			Description: "Show the icon that a Helm chart declares. Omniview then asks the web server that the chart names, " +
 				"which sees your network address and the icons requested.",
 			Type:    settings.Toggle,
-			Default: false,
+			Default: true,
 		},
 	}, resourceVisualsRows()...),
 }
