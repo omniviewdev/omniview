@@ -936,6 +936,25 @@ describe('state', () => {
     void session.close();
   });
 
+  it('says why nothing streams yet while every source that holds a slot is opened again after a failure, keeps saying it through a retry, and takes it back when one streams', async () => {
+    vi.useFakeTimers();
+    const { session, created } = open();
+    await created({ status: 'pending', sources: [info('a', 'connecting'), info('b', 'connecting')] });
+    const said = (): unknown => { vi.advanceTimersByTime(50); return session.getSnapshot().retrying; };
+    sourceState(session, info('a', 'reconnecting'));
+    sourceState(session, info('b', 'reconnecting'));
+    event(session, { type: 'summary', summary: summary({ selected: 2, streaming: 2, failure_class: 'unavailable' }) });
+    expect(said()).toEqual({ failureClass: 'unavailable', message: 'The source could not be reached' });
+    const first = session.getSnapshot().retrying;
+    // The retry: a source connects again, and the counts name no class while one does.
+    sourceState(session, info('a', 'connecting'));
+    event(session, { type: 'summary', summary: summary({ selected: 2, streaming: 2, revision: 2 }) });
+    expect(said()).toBe(first);
+    sourceState(session, info('a', 'streaming'));
+    expect(said()).toBeUndefined();
+    void session.close();
+  });
+
   it.each([
     ['one source failed and the others ended: nothing streams, and one failed', [info('a', 'failed', { failure_code: 'FORBIDDEN', failure_message: 'forbidden' }), info('b', 'ended')], undefined,
       { failureClass: 'FORBIDDEN', failed: 1, message: 'forbidden' }],

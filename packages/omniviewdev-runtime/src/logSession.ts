@@ -45,7 +45,7 @@ import { parseAppError } from './errors/parseAppError';
 import { ErrorTypes } from './errors/types';
 import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from './logBuffer';
 import { createCatalog } from './logSessionCatalog';
-import { createVisuals, isOpening, stalledOf } from './logSources';
+import { createVisuals, isOpening, retryingOf, stalledOf } from './logSources';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
 import type {
@@ -58,6 +58,7 @@ import type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
@@ -203,6 +204,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let sourceList: readonly LogSessionSource[] = [];
   let listStale = false;
   let stalled: LogSessionStalled | undefined;
+  let retrying: LogSessionRetrying | undefined;
   /** The list of sources or the counts changed since the stall was read. */
   let stalledStale = false;
   let summary: LogSessionSummary | undefined;
@@ -247,7 +249,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     refused = reject;
   });
   ready.catch(() => undefined);
-  let snapshot: LogSessionSnapshot = { id, state: 'starting', paused: false, cause: undefined, endMessage, stalled, sources: sourceList, dimensions, summary, options: supportedOptions };
+  let snapshot: LogSessionSnapshot = { id, state: 'starting', paused: false, cause: undefined, endMessage, stalled, retrying, sources: sourceList, dimensions, summary, options: supportedOptions };
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -330,6 +332,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (stalledStale) {
       stalledStale = false;
       stalled = stalledOf(sources.values(), summary, stalled);
+      retrying = retryingOf(sources.values(), summary, retrying);
     }
     snapshot = {
       id,
@@ -338,6 +341,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       cause: failure,
       endMessage,
       stalled,
+      retrying,
       sources: sourceList,
       dimensions,
       summary,

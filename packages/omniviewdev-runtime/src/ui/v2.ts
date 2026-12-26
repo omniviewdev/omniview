@@ -433,6 +433,7 @@ export type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
