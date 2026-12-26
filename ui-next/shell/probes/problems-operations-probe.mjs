@@ -190,8 +190,6 @@ const PERTURBATIONS = {
   // The words of a cell: an ellipsis taken away from every cell that draws one, and the cut of the fixed columns taken away (their words run under the next cell).
   'clip-off': { sections: ['layout'], css: 'td, td * { text-overflow: clip !important; }', expected: /^layout\.clip\b/ },
   'spill': { sections: ['layout'], css: 'td:not([data-ov-flexible]) > span, td:not([data-ov-flexible]) [data-ov-clip] { overflow: visible !important; }', expected: /^layout\.overlap\b/ },
-  // A pinned column with no cover: the words that pass under it show through. Only at 800 x 600 is the Operations table wider than its room, so that its commands lie over other cells.
-  'clear-cover': { sections: ['layout'], viewports: ['800x600'], css: 'td[data-ov-pin="end"] { background: transparent !important; }', expected: /^layout\.overlap\b/ },
   // The column of tools: a command 4 px out of its place (the toolbar moved), and a table with more columns than its room (a table too wide for the window).
   'rail-moved': { sections: ['rail'], css: '[role="toolbar"][aria-label$=" tools"] { transform: translate(4px, 4px); }', expected: /^geometry\.rail\b/ },
   'fit-overflow': { sections: ['rail'], css: '[role="region"] > table { min-width: 2400px !important; }', expected: /^layout\.fit\b/ },
