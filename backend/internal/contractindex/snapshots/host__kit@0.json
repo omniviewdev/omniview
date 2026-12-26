@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 38,
+  "revision": 39,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:8e260aa70870aa57ef20d3a71945518af8246318aa90346c05e1066d0e201f3f",
+  "digest": "sha256:bdb49dadcacd9ded926ba8c0ad3665797ba6c30182ead1b9fcd98940a110aec4",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10446,6 +10446,10 @@
       "since": 0
     },
     {
+      "key": "member:Matrix.supportsColumnGroups",
+      "since": 39
+    },
+    {
       "key": "member:Matrix.supportsFillViewport",
       "since": 0
     },
@@ -10596,6 +10600,10 @@
     {
       "key": "member:MatrixProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:MatrixProps.markAlign",
+      "since": 39
     },
     {
       "key": "member:MatrixProps.pending",
