@@ -166,7 +166,7 @@ func (sc *sourceCoordinator) connectionHeard(pluginID, connectionID string, answ
 		}
 	}
 	sc.mu.Unlock()
-	slices.SortFunc(sessions, func(a, b *sourceSession) int { return boolInt(b.hasRowReader()) - boolInt(a.hasRowReader()) })
+	slices.SortFunc(sessions, func(a, b *sourceSession) int { return boolOf(b.hasRowReader()) - boolOf(a.hasRowReader()) })
 	var wait time.Duration
 	for _, s := range sessions {
 		s.mu.Lock()

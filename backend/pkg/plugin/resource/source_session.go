@@ -1788,9 +1788,3 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	}
 	return false, nil
 }
-func boolInt(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
-}

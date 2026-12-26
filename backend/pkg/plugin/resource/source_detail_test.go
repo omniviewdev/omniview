@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -469,5 +470,44 @@ func TestTheSearchOfAListEndsWithTheListAndNotWithAPageInIt(t *testing.T) {
 		synctest.Wait()
 		require.False(t, searches())
 		require.True(t, rig.hasView(detail))
+	})
+}
+
+// A read that follows a record reads the list that the page of the record reads: it opens nothing, and hears of its record alone.
+func TestAFollowOfARecordReadsTheListThatIsHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+		_, ctx := windowScope(t, ctrl)
+		binding := resourcesBindingOf(target)
+		binding.Type = pointWidgetType
+		openBinding(ctx, t, ctrl, binding)
+		open := sourceNextOpen(t, provider)
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: pointWidgetObservations(open.request.Target, "1", "w1", "w2")}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+
+		var heard atomic.Int32
+		var ended atomic.Pointer[error]
+		reference := pointWidgetObservations(open.request.Target, "1", "w1")[0].Record.Reference
+		stop, err := (&readHost{c: ctrl}).FollowRecord(ctx, viewdata.FollowRecord{Plugin: "p1", Route: target.Target.Route, Reference: reference}, func(err error) {
+			if err != nil {
+				ended.Store(&err)
+			}
+			heard.Add(1)
+		})
+		require.NoError(t, err)
+		noOpens(t, provider, "a follow of a record of the list")
+
+		upserted(open, pointWidgetObservations(open.request.Target, "2", "w2")[0])
+		synctest.Wait()
+		require.Zero(t, heard.Load(), "a change of its neighbour tells it nothing")
+		upserted(open, pointWidgetObservations(open.request.Target, "2", "w1")[0])
+		synctest.Wait()
+		require.EqualValues(t, 1, heard.Load())
+		sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &reference}}}})
+		synctest.Wait()
+		require.EqualValues(t, 2, heard.Load())
+		require.Nil(t, ended.Load())
+		stop()
 	})
 }

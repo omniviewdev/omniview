@@ -605,3 +605,9 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 		require.True(t, found, "missing admitted identity %s", id)
 	}
 }
+
+// sourceFramePreflight accounts for the whole frame before tracker admission.
+func sourceFramePreflight(frame resourcev2.SourceFrame) error {
+	_, err := sourceFrameTransientEstimate(frame, maxSourceSessionBytes)
+	return err
+}
