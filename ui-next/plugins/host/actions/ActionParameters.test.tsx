@@ -804,7 +804,7 @@ it('knows a press that began before the first answer, shows that answer after th
   try {
     const { asked } = counting();
     fireEvent.pointerDown(document.body, { pointerId: 1 });
-    await asked[0]!.answer('60 items');
+    await asked[0].answer('60 items');
     expect(countedLine()).toBe('…');
     await passes(FACTS_AGAIN_MS * 3);
     expect(asked).toHaveLength(1);
@@ -821,11 +821,11 @@ it('keeps an answer that comes during a press for after it, and takes a released
   vi.useFakeTimers();
   try {
     const { asked } = counting();
-    await asked[0]!.answer('60 items');
+    await asked[0].answer('60 items');
     await passes();
     fireEvent.keyDown(document.body, { code: 'ShiftLeft', key: 'Shift' });
     fireEvent.pointerDown(document.body, { pointerId: 1 });
-    await asked[1]!.answer('200 items');
+    await asked[1].answer('200 items');
     fireEvent.keyUp(document.body, { code: 'ShiftLeft', key: 'Shift' });
     expect(countedLine()).toBe('60 items');
     await passes(FACTS_AGAIN_MS * 2);
@@ -848,21 +848,21 @@ it('arms the next read after the one under way has settled, and ends none by its
   vi.useFakeTimers();
   try {
     const { asked, form, view } = counting();
-    await asked[0]!.answer('60 items');
+    await asked[0].answer('60 items');
     await passes(FACTS_AGAIN_MS - 1000);
     view.rerender(form('2'));
     await passes(FACTS_AGAIN_MS * 2);
     expect(asked).toHaveLength(2);
-    expect(asked[1]!.signal.aborted).toBe(false);
-    await asked[1]!.answer('90 items');
+    expect(asked[1].signal.aborted).toBe(false);
+    await asked[1].answer('90 items');
     expect(countedLine()).toBe('90 items');
 
     // A version that moves on while a read by the clock is under way waits for it too.
     await passes();
     view.rerender(form('3'));
     expect(asked).toHaveLength(3);
-    expect(asked[2]!.signal.aborted).toBe(false);
-    await asked[2]!.answer('91 items');
+    expect(asked[2].signal.aborted).toBe(false);
+    await asked[2].answer('91 items');
     expect(asked).toHaveLength(4);
   } finally {
     vi.useRealTimers();
