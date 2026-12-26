@@ -411,6 +411,50 @@ func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved fun
 	}
 }
 
+// ConfirmAlsoEnds asks before a connection is stopped with nothing running on it that ends something else, such as its terminals. What runs there has the
+// question of PrepareConnection, which names the rest too. True: the person said yes, or there was nothing to ask about.
+func (e *Endings) ConfirmAlsoEnds(ctx context.Context, pluginID, connectionID, verb, do string) (bool, error) {
+	ending := Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}
+	var place *waitingEnd
+	defer func() { e.leaveLine(place) }()
+	for {
+		var also string
+		if e.AlsoEnds != nil && len(e.Running(ending.Scope)) == 0 {
+			also = e.AlsoEnds(pluginID, connectionID)
+		}
+		if also == "" {
+			return true, nil
+		}
+		if e.ask == nil {
+			return false, apperror.ConfirmationUnavailable()
+		}
+		now, waits, err := e.next(ending, place)
+		place = waits
+		switch {
+		case err != nil:
+			return false, apperror.ForResource(err, uuid.NewString())
+		case now.joined != nil:
+			join(ctx, now.joined) // It was asked again. The one that asked first goes on with the answer.
+			return false, nil
+		case now.over != nil:
+			if place.wait(ctx, now.over) != nil {
+				return false, nil
+			}
+			continue
+		}
+		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
+		answer := e.present(asked, now.open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+			c.Title, c.Label, c.AlsoEnds = verb+"?", "End and "+do, also
+		})
+		cancel()
+		e.rise(now.open, endDeclined())
+		if answer == endUnasked {
+			return false, apperror.ConfirmationUnavailable()
+		}
+		return answer == endApproved, nil
+	}
+}
+
 // askToClose asks about the drafts of one window until the attempt is free to close it, or ends with no yes.
 func (e *Endings) askToClose(ctx context.Context, open *openEnd, unsaved func() []Draft) (bool, error) {
 	var attempt discarding

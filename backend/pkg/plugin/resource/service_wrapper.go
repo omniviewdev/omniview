@@ -30,6 +30,8 @@ type ServiceWrapper struct {
 	PrepareEnd func(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error)
 	// AlsoEnds words what else the end of a connection ends, empty where that is nothing. Nil: nothing is said.
 	AlsoEnds func(pluginID, connectionID string) string
+	// ConfirmAlsoEnds asks about that where no operation runs. False: the person said no. Nil asks nothing.
+	ConfirmAlsoEnds func(ctx context.Context, pluginID, connectionID, verb, do string) (bool, error)
 }
 
 func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
@@ -145,15 +147,36 @@ func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, c
 }
 
 // startFresh starts a connection. A start joins the client that a started connection has, and that one keeps the login it was made with. So where the
-// server refuses that login the connection is stopped first, with the question about what runs on it that every stop asks.
+// server refuses that login the connection is stopped first. The person is asked about what that ends, once, and a no leaves it all as it is.
 func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	// A connection that is not started says so without asking its server.
-	if status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID); err == nil && status.Status == types.ConnectionStatusUnauthorized {
-		if _, err = s.StopConnection(ctx, pluginID, connectionID); err != nil {
-			return types.ConnectionStatus{}, err
+	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	if err == nil && status.Status == types.ConnectionStatusUnauthorized {
+		if stopped, stopErr := s.stopToSignIn(ctx, pluginID, connectionID); stopErr != nil || !stopped {
+			return status, stopErr
 		}
 	}
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
+}
+
+// stopToSignIn stops a connection, unless the person keeps what that ends.
+func (s *ServiceWrapper) stopToSignIn(ctx context.Context, pluginID string, connectionID string) (bool, error) {
+	const verb, do = "Sign in again", "sign in"
+	if s.ConfirmAlsoEnds != nil {
+		if yes, err := s.ConfirmAlsoEnds(ctx, pluginID, connectionID, verb, do); err != nil || !yes {
+			return false, err
+		}
+	}
+	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, verb, do)
+	if err != nil {
+		if apperror.ForResource(err, "").Code == apperror.CodeDeclined {
+			err = nil
+		}
+		return false, err
+	}
+	defer release()
+	_, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID)
+	return err == nil, err
 }
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
 	release, _, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")

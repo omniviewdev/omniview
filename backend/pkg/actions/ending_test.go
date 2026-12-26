@@ -377,6 +377,43 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	release()
 }
 
+// A stop with nothing running asks only where it ends something else, and says in the question what.
+func TestWhatElseAConnectionEndsIsAskedAboutWithNothingRunning(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	var also string
+	endings.AlsoEnds = func(string, string) string { return also }
+	ask := func() <-chan bool {
+		said := make(chan bool, 1)
+		go func() {
+			yes, err := endings.ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
+			said <- yes && err == nil
+		}()
+		return said
+	}
+	require.True(t, receiveConsentTest(t, ask()), "nothing else ends, so nobody is asked")
+	also = "2 terminals, 1 port forward"
+	for _, answer := range []bool{false, true} {
+		said := ask()
+		question := receiveConsentTest(t, window.shown)
+		require.Equal(t, "Sign in again?", question.Title)
+		require.Equal(t, "End and sign in", question.Label)
+		require.Equal(t, also, question.AlsoEnds)
+		require.Empty(t, question.Operations)
+		window.reply(t, answer)
+		require.Equal(t, answer, receiveConsentTest(t, said))
+	}
+
+	_, err := NewEndings(f.hub, nil).ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
+	require.NoError(t, err)
+	unasked := NewEndings(f.hub, nil)
+	unasked.AlsoEnds = endings.AlsoEnds
+	yes, err := unasked.ConfirmAlsoEnds(t.Context(), pipelineGuardPlugin, "prod", "Sign in again", "sign in")
+	require.False(t, yes)
+	require.Error(t, err, "without a window nothing ends")
+}
+
 // endOf is the end of the fixture's connection, or without one of its whole plugin.
 func (f *trackedStopFixture) endOf(connection bool, verb, do string) Ending {
 	ending := Ending{Scope: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}

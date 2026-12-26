@@ -178,5 +178,16 @@ func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 		}
 		require.ErrorContains(t, start(wrapper), "no")
 		require.Equal(t, "new", held)
+
+		// So is what else it ends, before that. After a no the login is refused as before, and nothing failed.
+		did = nil
+		answer := false
+		wrapper.PrepareEnd = nil
+		wrapper.ConfirmAlsoEnds = func(context.Context, string, string, string, string) (bool, error) { return answer, nil }
+		require.NoError(t, start(wrapper))
+		require.Empty(t, did)
+		answer = true
+		require.NoError(t, start(wrapper))
+		require.Equal(t, []string{"stop", "start"}, did)
 	}
 }

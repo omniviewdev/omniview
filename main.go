@@ -1757,6 +1757,7 @@ func main() {
 			MutationWindows: authenticatedWindows,
 			PrepareEnd:      endings.PrepareConnection,
 			AlsoEnds:        endsWithConnection(execController, networkerController),
+			ConfirmAlsoEnds: endings.ConfirmAlsoEnds,
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),

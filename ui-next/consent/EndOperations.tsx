@@ -56,7 +56,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
           return { id: String(index), title: <bdi>{name}</bdi>, detail: <bdi>{source}</bdi>, tip: `${name}, ${source}`, meta: <Status role="progress">{operation.state}</Status> };
         })} />}
         {discards.length > 0 && <ListRows label="Unsaved changes" rows={discards.map((tab, index) => ({ id: String(index), title: <bdi>{visibleText(tab)}</bdi>, tip: visibleText(tab) }))} />}
-        {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">Also ends: {alsoEnds}</Text></div>}
+        {alsoEnds !== '' && <div className={styles.also}><Text as="p" tone="muted">{operations.length + discards.length > 0 ? 'Also ends' : 'Ends'}: {alsoEnds}</Text></div>}
       </div>
       <footer className={styles.footer}>
         <FormActions
