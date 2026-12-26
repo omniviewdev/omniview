@@ -686,7 +686,7 @@ const READ_TABS = () => {
       name: tab.getAttribute('aria-label') ?? tab.textContent,
       tab: rect(tab),
       label: label === null ? null : rect(label),
-      badge: badge === null ? null : { kind: badge.getAttribute('data-kind'), tone: badge.getAttribute('data-tone'), rect: rect(badge), color: style.color, background: style.backgroundColor, radius: style.borderRadius, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight },
+      badge: badge === null ? null : { kind: badge.getAttribute('data-kind'), tone: badge.getAttribute('data-tone'), rect: rect(badge), color: style.color, background: getComputedStyle(badge).backgroundColor, radius: style.borderRadius, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight },
     };
   }
 
@@ -897,12 +897,9 @@ async function tabs(page, where) {
   const aside = await page.evaluate(READ_TABS);
   await page.locator('[data-shell-part="panelTools"] [data-tab-id="problems"]').click();
   await settle();
-  // On the chosen tab the tab's own ink is mixed in, for the contrast with its fill; on any other the count has the role alone.
-  for (const [which, tone, tab, ink] of [
-    ['chosen', 'error', counted.problems, 'color-mix(in srgb, var(--ov-error-fg) 70%, var(--ov-fg))'],
-    ['chosen', 'warning', warned.problems, 'color-mix(in srgb, var(--ov-warning-fg) 70%, var(--ov-fg))'],
-    ['other', 'warning', aside.problems, 'var(--ov-warning-fg)'],
-  ]) {
+  // The count has the role of its tone on any tab; on the chosen one it stands on the ground of the panel, for the contrast.
+  for (const [which, tone, tab] of [['chosen', 'error', counted.problems], ['chosen', 'warning', warned.problems], ['other', 'warning', aside.problems]]) {
+    const ink = `var(--ov-${tone}-fg)`;
     // A token that is empty or no colour has no paint: an element that is given it would answer with the inherited ink, which is this one.
     const wanted = await page.evaluate((color) => {
       const element = document.createElement('span');
@@ -915,6 +912,8 @@ async function tabs(page, where) {
       return painted;
     }, ink);
     check('geometry.tab', where, wanted !== 'rgb(1, 2, 3)' && tab.badge?.kind === 'count' && tab.badge.color === wanted && tab.name === `Problems 2 problems, worst: ${tone}`, () => `the count on the ${which} tab of Problems with the worst "${tone}" is named ${JSON.stringify(tab.name)}, in ${String(tab.badge?.color)}, wanted ${ink}, which is ${wanted}`);
+    const ground = which === 'chosen' ? await resolveColor(page, '--ov-surface-content-cover') : 'rgba(0, 0, 0, 0)';
+    check('geometry.tab', where, tab.badge?.background === ground, () => `the count on the ${which} tab of Problems stands on ${String(tab.badge?.background)}, wanted ${ground}`);
   }
 
   check('geometry.tab', where, counted.problems.badge?.color !== warned.problems.badge?.color, () => `the count has one colour for an error and for a warning: ${String(counted.problems.badge?.color)}`);
