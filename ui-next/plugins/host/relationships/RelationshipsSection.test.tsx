@@ -248,7 +248,7 @@ describe('the one-step relationship graph', () => {
     showList().focus();
     await user.keyboard('{ArrowLeft}');
     expect(showGraph()).toBeChecked();
-    expect(graph()).toHaveAccessibleName(/Ownership.*alpha.*8 resources.*8 relationships/);
+    expect(graph()).toHaveAccessibleName(/centred on alpha.*8 resources.*8 relationships/);
     expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     expect(section()).not.toHaveTextContent(/withheld|second step/);
     expect(screen.getByRole('img', { name: /Not permitted/ })).toBeInTheDocument();
@@ -273,6 +273,53 @@ describe('the one-step relationship graph', () => {
     expect(binding.refreshed()).toBe(0);
     expect(bound).toHaveLength(1);
     expect(named()).toBe(1);
+  });
+
+  it('draws what is related by no ownership in a column before the object, with lines of right angles between the two', async () => {
+    const { user } = await open(neighbourhood([alpha, ...gadgets(3)], [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses')]));
+    await user.click(showGraph());
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      // Without the relationships in the ranks the four cards share a column, and each line is a curve out of it and back.
+      expect(line).not.toContain('C');
+      const xs = [...line.matchAll(/[MLQ ](-?[\d.]+),/g)].map(([, x]) => Number(x));
+      expect(xs).toEqual(xs.toSorted((a, b) => a - b));
+    }
+  });
+
+  it('draws the relationships of the object, and none between two of its neighbours, so that no line goes round the outside', async () => {
+    // A class that eight volumes and eight claims use, each claim using a volume.
+    const pairs = Array.from({ length: 8 }, (_, index) => index);
+    const answer = neighbourhood([alpha, ...gadgets(16)], [
+      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 9, 0, 'uses')]),
+      ...pairs.map((index) => link(index + 9, index + 1, 'uses')),
+    ]);
+    const { user } = await open(answer);
+    await user.click(showGraph());
+    expect(graph()).toHaveAccessibleName(/17 resources and 16 relationships/);
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    expect(lines).toHaveLength(16);
+    const ys = lines.flatMap((line) => [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)));
+    // The first card begins at 0, and a line keeps 8 from a card.
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
+  });
+
+  it('stacks the resources of one kind that a neighbour owns, once there are enough of them', async () => {
+    // An owner and what it owns all use the object.
+    const owned = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
+      link(1, 0, 'uses'), ...Array.from({ length: count }, (_, index) => link(index + 2, 0, 'uses')), ...Array.from({ length: count }, (_, index) => link(1, index + 2, 'owns')),
+    ]);
+    const { user, binding } = await open(owned(20));
+    await user.click(showGraph());
+    const cards = () => graph().querySelectorAll('[data-ov-form][data-ov-id]').length;
+    expect(cards()).toBe(3);
+
+    act(() => {
+      binding.say(owned(3));
+    });
+    expect(cards()).toBe(5);
+    expect(graph()).toHaveAccessibleName(/5 resources and 4 relationships/);
   });
 
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
