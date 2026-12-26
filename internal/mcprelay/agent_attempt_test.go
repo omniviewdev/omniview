@@ -170,7 +170,11 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
 			require.Equal(t, tc.calls, provider.completedActions())
 			record := requireAgentActivity(t, h, tc.outcome)
-			require.Equal(t, groupActionName, record.Presentation.Title)
+			want := descriptor.Label + " Items"
+			if tc.stage == "group" {
+				want = "alpha resource action"
+			}
+			require.Equal(t, want, record.Presentation.Title)
 			if tc.stage != "group" {
 				require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
 			}
@@ -238,7 +242,7 @@ func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *te
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
 			exact := h.presenter.nextForCall(t.Context(), t, done)
 			require.Equal(t, "exact", exact.request.Stage)
-			require.Equal(t, tc.uid, exact.request.Incarnation)
+			require.Empty(t, exact.request.Incarnation, "the type cannot be read, so the host does not know it")
 			var approved struct {
 				Reference resourcev2.ResourceReference `json:"reference"`
 			}

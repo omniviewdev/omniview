@@ -302,6 +302,8 @@ type Confirmation struct {
 	DescriptorDigest string `json:"descriptorDigest"`
 	Generation       string `json:"generation"`
 	Incarnation      string `json:"incarnation"`
+	// CreatedAt is when the object of an agent's change was made, where the host read that before it asked.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
 	GrantID string   `json:"grantID,omitempty"`

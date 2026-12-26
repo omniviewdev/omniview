@@ -15,6 +15,17 @@ export type FieldState = {
 };
 export type FormState = Readonly<Record<string, FieldState>>;
 
+/**
+ * A line about what the action would hit, beside the fields. The read declares its lines (`outputSchema.properties.facts`: the `required` members, in order, each with a `title`), so that the form has them
+ * before the answer and nothing moves when it comes; the answer says each under the same key, under `facts` beside `fields` (a host that does not know the member ignores it).
+ */
+export type DeclaredFact = { readonly key: string; readonly label: string };
+export type Fact = { readonly value: string; readonly detail?: string | undefined; readonly tone?: 'error' | 'warning' | undefined };
+
+const MOST_FACTS = 8;
+const MOST_VALUE = 64;
+const MOST_DETAIL = 253;
+
 const MOST_FIELDS = 256;
 const MOST_CURRENT = 4096;
 const MOST_UNIT = 32;
@@ -122,6 +133,43 @@ export function parseFormState(result: Value, schema: Schema): FormState | undef
   }
 
   return Object.fromEntries(state);
+}
+
+/** The lines a form-state read declares; none for one that declares none. */
+export function declaredFacts(output: Schema | undefined): readonly DeclaredFact[] {
+  const facts = output?.properties?.facts;
+  if (facts?.type !== 'object') {
+    return [];
+  }
+
+  const rows: DeclaredFact[] = [];
+  for (const key of (facts.required ?? []).slice(0, MOST_FACTS)) {
+    const label = facts.properties !== undefined && Object.hasOwn(facts.properties, key) ? facts.properties[key]?.title : undefined;
+    if (label !== undefined) {
+      rows.push({ key, label });
+    }
+  }
+
+  return rows;
+}
+
+/** What the answer says of the declared lines. A line it leaves out, or says in more than a line of plain words, is not known. */
+export function parseFormFacts(result: Value, declared: readonly DeclaredFact[]): Readonly<Record<string, Fact>> {
+  const facts = mapOf(mapOf(result)?.facts);
+  const read: Array<[string, Fact]> = [];
+  for (const { key } of declared) {
+    const members = facts !== undefined && Object.hasOwn(facts, key) ? mapOf(facts[key]) : undefined;
+    const value = members?.value === undefined ? undefined : lineOf(members.value, MOST_VALUE);
+    if (members === undefined || value === undefined) {
+      continue;
+    }
+
+    const detail = members.detail === undefined ? undefined : lineOf(members.detail, MOST_DETAIL);
+    const tone = members.tone?.kind === 'string' && (members.tone.value === 'error' || members.tone.value === 'warning') ? members.tone.value : undefined;
+    read.push([key, { value, detail, tone }]);
+  }
+
+  return Object.fromEntries(read);
 }
 
 /** A bound or a start as the form's steppers take it, where a JavaScript number holds it exactly. */

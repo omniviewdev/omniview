@@ -2,4 +2,19 @@
   .body {
     overflow-wrap: anywhere;
   }
+
+  /* A line about what the action would hit: the value and, muted beside it, what it is of. */
+  .fact {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .factDetail {
+    flex: 1;
+    min-width: 0;
+    color: var(--ov-fg-muted);
+  }
 }

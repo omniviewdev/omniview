@@ -1,6 +1,6 @@
-import { Field, FormActions, Notice, SchemaForm, Stack, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
+import { Field, FormActions, KeyValue, MiddleEllipsis, Notice, SchemaForm, Stack, Status, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
 import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
@@ -8,7 +8,7 @@ import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
-import { fillOf, liveOf, parseFormState, type FormState } from './formState';
+import { fillOf, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
 import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
@@ -108,6 +108,21 @@ function problemText(problem: SubmissionProblem): string {
 
 const UNDRAWN = 'The parameters cannot be shown.';
 
+/** One line about what the action would hit. Until the read answers the line stands, and one the answer did not say is not known. */
+function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
+  if (fact === undefined) {
+    return <Text tone="muted">{answered ? 'Not known' : '…'}</Text>;
+  }
+
+  // One line, so that the answer makes no line higher: a detail too long for it is cut in the middle.
+  return (
+    <span className={styles.fact}>
+      {fact.tone === undefined ? <span>{fact.value}</span> : <Status role={fact.tone === 'error' ? 'error' : 'attention'}>{fact.value}</Status>}
+      {fact.detail === undefined ? null : <span className={styles.factDetail}><MiddleEllipsis>{fact.detail}</MiddleEllipsis></span>}
+    </span>
+  );
+}
+
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
@@ -155,7 +170,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const read = state?.read;
   const version = state?.version;
   // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
-  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly of: string | undefined; readonly old: boolean }>();
+  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly old: boolean }>();
+  const declared = state?.facts;
   const [fresh, setFresh] = useState<FormState>();
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
   // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
@@ -180,13 +196,13 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     }
 
     const abort = new AbortController();
-    const answered = (stands: FormState) => {
+    const answered = (stands: FormState, facts: Readonly<Record<string, Fact>>) => {
       if (abort.signal.aborted) {
         return;
       }
 
       const old = newest.current !== asked;
-      setAnswer({ stands, of: asked, old });
+      setAnswer({ stands, facts, of: asked, old });
       if (!old) {
         setFresh(stands);
       }
@@ -194,7 +210,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
     const nothingNew = () => {
       if (!abort.signal.aborted) {
-        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, of: asked, old: true }));
+        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: last?.facts ?? {}, of: asked, old: true }));
       }
     };
 
@@ -204,7 +220,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         if (stands === undefined) {
           nothingNew();
         } else {
-          answered(stands);
+          answered(stands, parseFormFacts(value, declared ?? []));
         }
       },
       nothingNew,
@@ -212,7 +228,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     return () => {
       abort.abort();
     };
-  }, [read, asked, schema]);
+  }, [read, asked, schema, declared]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
@@ -485,6 +501,11 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             >
               <TextArea rows={1} mono readOnly value={revision} onValueChange={() => undefined} />
             </Field>
+          )}
+          {declared === undefined || declared.length === 0 ? null : (
+            <KeyValue
+              rows={declared.map(({ key, label }) => ({ id: key, label, value: factValue(blocked === undefined ? answer?.facts[key] : undefined, blocked !== undefined || answer !== undefined) }))}
+            />
           )}
           {editable
             ? (

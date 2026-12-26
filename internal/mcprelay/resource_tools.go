@@ -952,6 +952,10 @@ func (binding *ResourceBinding) invocationTarget(args resourceArguments, target 
 type resourceInvocation struct {
 	args   resourceArguments
 	target resourcev2.ReadTarget
+	// observed is the object as it was when a person was asked about its change, nil where nobody was asked or it has no identity.
+	observed *resourcev2.Record
+	// held says that the host set the revision that an update is held to.
+	held bool
 }
 
 func (binding *ResourceBinding) runEvidence(exact *resourceInvocation) (resourcev2.ActionRequest, bool) {
@@ -980,7 +984,7 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 		return nil, actions.MCPPreflightError(err)
 	}
 	ctx = resource.WithObservation(ctx, binding.Observation)
-	return dispatchBoundResource(ctx, service, tool, &resourceInvocation{args: args, target: target})
+	return dispatchBoundResource(ctx, service, tool, &resourceInvocation{args: args, target: target, observed: nil, held: false})
 }
 
 func dispatchBoundResource(ctx context.Context, service resource.Service, tool ToolInfo, exact *resourceInvocation) (any, error) {

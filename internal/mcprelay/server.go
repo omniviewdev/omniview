@@ -1469,6 +1469,16 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if err = r.preflightProviderAccess(ctx, tool, exact); err != nil {
 		return nil, err
 	}
+	if confirm {
+		if err = r.observeTarget(ctx, tool, &exact); err != nil {
+			attempt.title = runTitle(tool, &exact)
+			if attempt.run == nil {
+				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
+			}
+			return nil, r.explained(ctx, attempt, err)
+		}
+	}
+	attempt.title = runTitle(tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err
@@ -1477,11 +1487,11 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, err
 	}
 
-	value, err := dispatchBoundResource(ctx, r.connections, tool, &exact)
+	value, err := r.dispatchHeld(ctx, tool, &exact)
 	// Keep native admission evidence even if retirement fences the reply.
 	attempt.dispatched = err == nil || !attestedNotDispatched(err)
 	if err != nil {
-		return nil, err
+		return nil, r.explained(ctx, attempt, err)
 	}
 	return resourceReply(ctx, tool, value)
 }

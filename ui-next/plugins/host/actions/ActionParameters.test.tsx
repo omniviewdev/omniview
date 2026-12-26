@@ -6,6 +6,7 @@ import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
+import { declaredFacts } from './formState';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionItemV1 } from './types';
 
@@ -688,4 +689,41 @@ it('submits a form whose run destroys from no field and no switch, only by its b
   writes.onSubmit.mockClear();
   fireEvent.keyDown(typed(/^Grace/), { key: 'Enter' });
   expect(writes.onSubmit).toHaveBeenCalledOnce();
+});
+
+it('draws the lines a form-state read declares before its answer, fills them with it and says Not known of what it left out', async () => {
+  const answer = Promise.withResolvers<Value>();
+  const read = vi.fn(async () => answer.promise);
+  const facts = declaredFacts({ type: 'object', properties: { facts: { type: 'object', required: ['evicted', 'budgets', 'localData', 'unowned'], properties: {
+    unowned: { type: 'object', title: 'No owner' }, evicted: { type: 'object', title: 'Moved' }, budgets: { type: 'object', title: 'Blocked' }, localData: { type: 'object', title: 'Local data' },
+    unsaid: { type: 'object', title: 'Not required, so no line' },
+  } } } });
+  render(<ActionParameters item={item({ type: 'object', properties: { force: { type: 'boolean', default: 'false' } } })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  const rows = () => [...document.querySelectorAll('[data-ov-part="key-value"] [data-ov-part="row"]')].map((row) => [...row.children].map((cell) => cell.textContent).join(': '));
+  expect(rows()).toEqual(['Moved: …', 'Blocked: …', 'Local data: …', 'No owner: …']);
+
+  const text = (value: string): Value => ({ kind: 'string', value });
+  const fact = (value: string, detail?: string, tone?: string): Value => ({ kind: 'map', value: { value: text(value), ...(detail === undefined ? {} : { detail: text(detail) }), ...(tone === undefined ? {} : { tone: text(tone) }) } });
+  await act(async () => {
+    answer.resolve({ kind: 'map', value: {
+      fields: { kind: 'map', value: {} },
+      facts: { kind: 'map', value: {
+        evicted: fact('9 items'), budgets: fact('2 items', 'guard allows 0', 'error'), localData: fact('<b>1</b>'), undeclared: fact('5'),
+      } },
+    } });
+  });
+  expect(rows()).toEqual(['Moved: 9 items', 'Blocked: 2 itemsguard allows 0', 'Local data: Not known', 'No owner: Not known']);
+  expect(document.querySelector('[data-ov-part="key-value"] [data-ov-role]')?.getAttribute('data-ov-role')).toBe('error');
+});
+
+it('says Not known on every declared line when the read fails, and draws no lines for an action that declares none', async () => {
+  const read = vi.fn(async () => Promise.reject(new Error('forbidden')));
+  const facts = [{ key: 'evicted', label: 'Moved' }];
+  const view = render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  await act(async () => undefined);
+  expect(screen.getByText('Not known')).toBeTruthy();
+  view.unmount();
+  render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  await act(async () => undefined);
+  expect(document.querySelector('[data-ov-part="key-value"]')).toBeNull();
 });
