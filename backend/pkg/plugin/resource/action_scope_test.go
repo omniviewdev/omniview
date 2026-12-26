@@ -149,8 +149,8 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 					return service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), "")
 				},
 			} {
-				out, err := call()
-				require.NoError(t, err)
+				out, runErr := call()
+				require.NoError(t, runErr)
 				require.Equal(t, actions.RunResult{Value: &result}, out)
 				require.Equal(t, run+1, dispatches)
 				<-presented
