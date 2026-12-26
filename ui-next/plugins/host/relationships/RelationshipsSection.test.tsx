@@ -321,6 +321,16 @@ describe('the one-step relationship graph', () => {
     expect(drawn()).toEqual({ cards: 5, lines: 4 });
   });
 
+  it('gives what the object refers to a card with its whole name, after the object, and docks nothing on it', async () => {
+    const { user } = await open(neighbourhood([alpha, node('gadgets', 'orders-config', 1), node('gadgets', 'orders-secret', 1), node('widgets', 'orders', 1)], [link(0, 1, 'uses'), link(0, 2, 'uses'), link(0, 3, 'uses')]));
+    await user.click(showGraph());
+    expect(graph().querySelectorAll('[data-ov-docked]')).toHaveLength(0);
+    expect(graph().querySelectorAll('[data-ov-part="line"]')).toHaveLength(3);
+    for (const name of ['orders-config', 'orders-secret', 'orders']) {
+      expect(within(graph()).getByText(name, { exact: true })).toBeInTheDocument();
+    }
+  });
+
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
