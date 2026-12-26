@@ -349,11 +349,30 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
   return { frames, bands, width: frames[0]!.width, length: cursor - RANK_GAP };
 }
 
+/** Two cards of a rank stand abreast in any pane. Folded, they would stand in line with the next rank, and the lines of the first would have to go round the second. */
+const ABREAST = 2;
+
+function isNarrow(frames: readonly Frame[]): boolean {
+  const counts = new Map<number, number>();
+  for (const { members } of frames) {
+    for (const { rank } of members) {
+      const count = (counts.get(rank) ?? 0) + 1;
+      if (count > ABREAST) {
+        return false;
+      }
+
+      counts.set(rank, count);
+    }
+  }
+
+  return true;
+}
+
 /** Give a wide run the same share of the width after wrapping as before. The target preserves area at the viewport's aspect. */
 function measureIsland(frames: readonly Frame[], down: boolean, aspect: number): Island {
   const flat = measure(frames, down, 1);
   const target = aspect * flat.length;
-  return flat.width > 3 * target ? measure(frames, down, Math.sqrt(target / flat.width)) : flat;
+  return flat.width > 3 * target && !isNarrow(frames) ? measure(frames, down, Math.sqrt(target / flat.width)) : flat;
 }
 
 /** `truncateMiddle` keeps at least a one-character head, an ellipsis and a four-character tail. A narrower budget keeps only the head. */

@@ -201,6 +201,23 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
     expectDisjoint(wrapped.nodes);
   });
 
+  it('keeps two cards of a rank abreast in a pane of any shape: folded, they would stand in line with the next rank', () => {
+    // The relationships of a Pod: its Service has an EndpointSlice, and its ReplicaSet has the Pod.
+    const inShop = (id: string) => node(id, { groupId: 'shop' });
+    const graph = {
+      nodes: [inShop('pod'), inShop('service'), inShop('slice'), inShop('set'), node('host')],
+      edges: [line('service', 'slice'), line('set', 'pod'), line('service', 'pod', 'reference'), line('slice', 'pod', 'reference'), line('host', 'pod', 'reference')],
+      groups: [{ id: 'shop', label: 'shop' }],
+    };
+    const { main } = axes(direction);
+    for (const aspect of [0.1, 1, 1.6, 4.4, 10]) {
+      const at = (id: string) => flow(graph, direction, aspect).byId.get(id)![main];
+      expect(at('set')).toBe(at('service'));
+      expect(at('pod')).toBe(at('slice'));
+      expect(at('pod')).toBeGreaterThan(at('service'));
+    }
+  });
+
   it('shares rank coordinates in aligned frames and sizes packed frames independently', () => {
     const nodes = [
       ...['a', 'b'].map((id) => node(id, { groupId: 'small', form: 'dot' })),
