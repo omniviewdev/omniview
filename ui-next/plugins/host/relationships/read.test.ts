@@ -187,6 +187,60 @@ describe('what the section says', () => {
       expect(drawn.view.result.current.live).toBe(false);
     });
 
+    it('leaves the answer that is drawn while the view of another authority is read, and until the host says how that ended', async () => {
+      vi.useFakeTimers();
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      // Another authority is another binding: its view begins with no answer.
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(RESET_WAIT_MS * 2);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'ready', graph: { answer: TWO } });
+      expect(drawn.view.result.current.live).toBe(false);
+
+      await act(async () => {
+        drawn.binding.say(undefined, RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'RESET_REQUIRED' } });
+    });
+
+    it.each(['denied', 'not-found', 'replaced'] as const)('draws nothing of the answer before once the host says %s, nor while the next view is read', async (phase) => {
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase }));
+      });
+      expect(drawn.state().kind).not.toBe('ready');
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      expect(drawn.state()).toEqual({ kind: 'loading' });
+    });
+
+    it('does not put a failed ask for the authority in the place of what the binding says, and asks for no names', async () => {
+      const drawn = await read(TWO);
+      const names = drawn.named();
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+      vi.spyOn(drawn.port, 'binding').mockImplementationOnce(() => Object.assign(Promise.reject(new Error('gone')), { cancel: () => undefined }));
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      expect(drawn.state().kind).toBe('ready');
+      await act(async () => {
+        drawn.binding.say(TWO, stateOf());
+      });
+      expect(drawn.state().kind).toBe('ready');
+      expect(drawn.view.result.current.live).toBe(true);
+      expect(drawn.named()).toBe(names);
+    });
+
     it('is said as a failure with a Retry when the wait ends, though the host tells the same failure to nobody, and is not asked for in a loop', async () => {
       vi.useFakeTimers();
       const stuck = await read(undefined, RESET);

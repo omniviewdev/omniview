@@ -28,8 +28,8 @@ import { FAILED } from './words';
 // WHEN IT ASKS AGAIN. When the page's Refresh is asked, and when the person asks again after a failure: the host reads again, and the section makes the binding again with the authority that is current. A watch that the hub could not give does not make
 // the read fail: the host says by the state that the answer is not live, and the person's Refresh asks the hub for a watch again.
 //
-// It asks once by itself where the host says that what the read stood on changed (the class `retrying`, a `RESET_REQUIRED`): the authority may be another one, and the runtime asks again only for a busy host. What is drawn stands meanwhile. The host tells nothing when a read
-// fails as the last one did, so the wait has an end: after it, the failure is said. The next answer allows another ask.
+// It asks once by itself where the host says that what the read stood on changed (the class `retrying`, a `RESET_REQUIRED`), since the runtime asks again only for a busy host: the host reads again, and the binding is made again, because the authority may be another one. What is
+// drawn stands meanwhile, also while the view of another authority is read. The host tells nothing when a read fails as the last one did, so that wait has an end, and the failure is said then. The next answer allows another ask.
 //
 // WHAT IT SAYS OF A FAILURE. The host's sentence, and whether asking again can change the answer: a refusal of the request itself, of what the connection supports, or of the caller's reach is the same each time, so it offers no Retry. An object that is not
 // found is hidden when its reference names an incarnation, because the hub holds the read to it and another object has taken the address: the section stays hidden until the page supplies a new identity. One that names none may be found by asking again.
@@ -131,6 +131,15 @@ export type Relationship = {
   readonly relisting: Relisting;
 };
 
+/** What the section's own ask after a reset came to: none was made since the last answer, one is waited for, or the wait is over. `drawn` is the answer that was there, read with the probable links or without (`weak`). */
+type Reset = {
+  readonly ask: 'none' | 'asked' | 'over';
+  readonly drawn: { readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined } | undefined;
+  readonly weak: boolean;
+};
+
+const NO_RESET: Reset = { ask: 'none', drawn: undefined, weak: false };
+
 /** What the hub says of the connection: the one read whose change says that what the host records of it changed. */
 type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
 
@@ -138,6 +147,9 @@ type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
 export function useRelationships(port: RelationshipsPort, request: RelationshipsRequest, refreshes: Refreshes): Relationship {
   const [held] = useState(request);
   const [attempt, setAttempt] = useState(0);
+  // The section's own asks for the authority, after a reset. They ask for the binding alone, not for the names of the kinds.
+  const [renewal, setRenewal] = useState(0);
+  const renewed = useRef(renewal);
   const [recorded, setRecorded] = useState(0);
   const [binding, setBinding] = useState<NeighbourhoodBinding>();
   const [names, setNames] = useState<KindNames>();
@@ -152,6 +164,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   // The binding of the object, with the authority that is current for its kind: asked once for as long as the section is drawn, and again with a Refresh and when the person turns the probable links on or off.
   useEffect(() => {
     const call = port.binding(held, weak);
+    const own = renewed.current !== renewal;
+    renewed.current = renewal;
     let active = true;
     Promise.resolve(call).then((made) => {
       if (active) {
@@ -159,7 +173,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
         setBinding(made);
       }
     }, () => {
-      if (active) {
+      // The binding that there is still says how it stands: the person asked for nothing that failed.
+      if (active && !own) {
         setFailure(AUTHORITY_FAILURE);
         setBusy(false);
       }
@@ -168,7 +183,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
       active = false;
       call.cancel();
     };
-  }, [port, held, attempt, weak]);
+  }, [port, held, attempt, renewal, weak]);
 
   // What the hub says of the connection: its answer changes when what the host records of the connection does.
   const infoBinding = useMemo<InfoBinding>(() => ({ source: 'graph', read: 'info', request: { pluginID: held.plugin, route: { connection: held.connection } } }), [held]);
@@ -224,30 +239,6 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     });
   }, [refreshBinding]);
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
-
-  // A reset is asked again once, and said when that does not answer in time.
-  const isReset = state.phase === 'failed' && state.error?.class === 'retrying';
-  const [reset, setReset] = useState<'none' | 'asked' | 'said'>('none');
-  if (isReset && reset === 'none') {
-    setReset('asked');
-    setAttempt((count) => count + 1);
-  } else if (state.phase === 'ready' && reset !== 'none') {
-    setReset('none');
-  }
-
-  useEffect(() => {
-    if (reset !== 'asked') {
-      return;
-    }
-
-    void refreshBinding().catch(() => undefined);
-    const timer = setTimeout(() => {
-      setReset('said');
-    }, RESET_WAIT_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [reset, refreshBinding]);
 
   // The names of the kinds of the other connections that the answer reaches, each from its own catalog: asked once for each plugin and connection, and again when the page's names are. The section draws at once, with the types as their names, and each catalog names its
   // rows as it arrives, so that a slow one hides nothing. A catalog that cannot be read names nothing: its rows keep the types, and take no name from another connection.
@@ -369,8 +360,35 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
       : { request: held, answer: data, centre, groups: relationships.groups, names };
     return { relationships, graph };
   }, [data, names, held, others]);
+
+  // A reset is asked again once until the next answer. A read under another authority is another view, which begins with nothing: what was drawn stands until it has said something.
+  const isReset = state.phase === 'failed' && state.error?.class === 'retrying';
+  const [reset, setReset] = useState<Reset>(NO_RESET);
+  if (isReset && reset.ask === 'none') {
+    setReset({ ask: 'asked', drawn: ready, weak });
+    setRenewal((count) => count + 1);
+  } else if (!isReset && reset.ask !== 'none' && state.phase !== 'loading' && state.phase !== 'idle') {
+    setReset(NO_RESET);
+  }
+
+  useEffect(() => {
+    if (reset.ask !== 'asked') {
+      return;
+    }
+
+    void refreshBinding().catch(() => undefined);
+    const timer = setTimeout(() => {
+      setReset((before) => before.ask === 'asked' ? { ...before, ask: 'over' } : before);
+    }, RESET_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [reset.ask, refreshBinding]);
+  const drawnBefore = state.phase === 'loading' && reset.weak === weak ? reset.drawn : undefined;
+  const shown = ready ?? drawnBefore;
+
   // What the connections said of the asks, of the connections that this answer holds and of this answer only.
-  const present = ready?.relationships.relistable;
+  const present = shown?.relationships.relistable;
   const relisting = useMemo<Relisting>(() => {
     const here = new Set((present ?? []).map(listedOf));
     const heard = spoken.at === generation ? [...spoken.byConnection].filter(([key]) => here.has(key)).map(([, feedback]) => feedback) : [];
@@ -385,8 +403,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [present, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
   // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
-  const asking = isReset && reset !== 'said';
-  const superseded = ready !== undefined && (asking || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
+  const asking = isReset && reset.ask !== 'over';
+  const superseded = shown !== undefined && (asking || drawnBefore !== undefined || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
     said = { kind: 'failed', problem: failure, busy };
@@ -397,8 +415,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   } else if (!superseded && !asking && (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied')) {
     const problem = problemOf(state);
     said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
-  } else if (ready !== undefined) {
-    said = { kind: 'ready', relationships: ready.relationships, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? ready.graph : undefined };
+  } else if (shown !== undefined) {
+    said = { kind: 'ready', relationships: shown.relationships, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? shown.graph : undefined };
   }
 
   const { address } = held.reference;
