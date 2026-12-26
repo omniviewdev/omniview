@@ -24,7 +24,7 @@ var tracer = otel.Tracer("omniview.mcprelay")
 //nolint:gochecknoglobals // This immutable allowlist bounds telemetry cardinality.
 var relaySpanNames = map[string]string{
 	"initialize":               "mcp.relay.initialize",
-	"ping":                     "mcp.relay.ping",
+	methodPing:                 "mcp.relay.ping",
 	"tools/list":               "mcp.relay.tools.list",
 	"tools/call":               "mcp.relay.tools.call",
 	"resources/list":           "mcp.relay.resources.list",
@@ -88,7 +88,7 @@ func (r *Relay) observeMiddleware() mcp.Middleware {
 				span.SetStatus(codes.Error, class)
 			}
 			span.End()
-			if method != "ping" {
+			if method != methodPing {
 				r.log.Debugw(ctx, "mcp relay request",
 					"method", name, "tool", tool, "outcome", outcome, "errorClass", class,
 					"durationMs", elapsed.Milliseconds())
