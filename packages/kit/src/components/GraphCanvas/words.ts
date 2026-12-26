@@ -230,10 +230,11 @@ export function nodeStatusLabel({ label, role }: NonNullable<CanvasNode['status'
   return source.toLowerCase() === meaning.toLowerCase() ? label : `${label} (${meaning})`;
 }
 
-/** The words of a fold's members. Without a role it claims no health: not all of them have that verdict. */
+/** The words of a fold's members. Without a role it says only how many were observed: of the others nothing is known, so "0 with problems" would vouch for them. */
 export function statusRollupLabel({ role, affected, total, observed }: NonNullable<GraphSceneNode['rollup']>): string {
-  const problems = `${String(affected)} of ${String(total)} ${role === undefined ? 'with problems' : 'not healthy'}`;
-  return observed < total ? `${problems}, ${String(observed)} of ${String(total)} observed` : problems;
+  const problems = `${String(affected)} of ${String(total)} not healthy`;
+  const seen = `${String(observed)} of ${String(total)} observed`;
+  return role === undefined ? seen : observed < total ? `${problems}, ${seen}` : problems;
 }
 
 export function statusRollupDescription(rollup: NonNullable<GraphSceneNode['rollup']>): string {

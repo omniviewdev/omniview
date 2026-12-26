@@ -176,9 +176,9 @@ describe('what a card says at a glance', () => {
   });
 
   it('claims no health for a stack whose members do not all have that verdict', () => {
-    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 5, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
-    const stack = screen.getByRole('img', { name: /0 of 5 with problems/ });
-    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|observed/i);
+    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 3, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
+    const stack = screen.getByRole('img', { name: /3 of 5 observed/ });
+    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|problem/i);
     expect(stack.querySelector('[data-ov-part="status-rollup"]')!.textContent).toBe('5');
     expect(stack.querySelector('[data-ov-glyph="status-success"]')).toBeNull();
   });
@@ -199,6 +199,20 @@ describe('what a card says at a glance', () => {
     expect(count().textContent).toBe('3 of 12');
     expect(count().querySelector('[data-ov-glyph="status-error"]')).not.toBeNull();
     expect(screen.getByRole('img', { name: /3 of 12 not healthy/ })).toBeTruthy();
+  });
+
+  it('says the kind and the place beside a status word only where they fit whole, and a reason also where it is cut', () => {
+    const line = (label: string, more: Partial<GraphSceneNode> = {}) => {
+      const { container, unmount } = render(<FlowCard node={{ ...card, reason: undefined, status: { role: 'attention', label }, ...more }} zoom="full" onImageError={vi.fn()} />);
+      const text = container.querySelector('[data-ov-line="true"]')?.textContent;
+      unmount();
+      return text;
+    };
+
+    expect(line('Paused')).toBe('Worker · East');
+    expect(line('Restarting')).toBe('Worker');
+    expect(line('Needs attention')).toBeUndefined();
+    expect(line('Needs attention', { reason: 'Store unreachable' })).toBe('Store unreachable · Worker · East');
   });
 
   it('leaves the second line without a tip of its own when the card has a hover card', () => {

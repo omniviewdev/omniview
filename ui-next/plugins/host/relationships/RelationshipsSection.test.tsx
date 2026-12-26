@@ -331,6 +331,92 @@ describe('the one-step relationship graph', () => {
     }
   });
 
+  describe('the state of the resources', () => {
+    const stated = (id: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(statusRole === undefined ? {} : { attributes: { status: 'an older word', statusRole } }) });
+    const around = (held: ReadonlyArray<ReturnType<typeof stated>>, edge: Parameters<typeof link>[3] = {}) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses', edge)));
+    const named = (name: RegExp) => within(graph()).getByRole('img', { name });
+    const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) => binding.asked.filter(({ attributes }) => attributes !== undefined);
+    /** The graph of a connection that the host records. */
+    const recorded = async (answer: ReturnType<typeof around>) => {
+      const double = await open(answer);
+      act(() => {
+        double.binding.sayInfo(info({ recording: recording() }));
+      });
+      await double.user.click(showGraph());
+      return double;
+    };
+
+    it('is said in the words of its meaning by a card that the read has it of, and by no other', async () => {
+      await recorded(around([stated('bad', 'error'), stated('odd', 'no such role'), stated('mute')]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^odd\b/)).toHaveAccessibleName('odd, Gadget, Exists');
+      expect(named(/^mute\b/)).toHaveAccessibleName('mute, Gadget, Exists');
+      expect(graph()).not.toHaveTextContent('an older word');
+    });
+
+    it('is read apart from the relationships, for the graph alone and where the host records the kind alone', async () => {
+      const list = await open(around([stated('bad', 'error')]));
+      act(() => {
+        list.binding.sayInfo(info({ recording: recording() }));
+      });
+      expect(askedStates(list)).toEqual([]);
+      await list.user.click(showGraph());
+      expect(askedStates(list)).toMatchObject([{ attributes: ['statusRole'] }]);
+      expect(list.binding.asked).toHaveLength(2);
+      list.view.unmount();
+
+      // Not recorded, and recorded but answered by a walk of the connection: naming a fact would make the host list whole kinds.
+      for (const [recordingNow, edge] of [[undefined, {}], [recording({ connected: false }), {}], [recording(), { origin: 'live' as const }]] as const) {
+        const double = await open(around([stated('bad', 'error')], edge));
+        act(() => {
+          double.binding.sayInfo(info({ recording: recordingNow }));
+        });
+        await double.user.click(showGraph());
+        expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
+        expect(askedStates(double)).toEqual([]);
+        double.view.unmount();
+      }
+    });
+
+    it('is the worst of its members on a stack, with how many, and changes without moving a card or opening the stack', async () => {
+      const five = (role: string) => around([...['a', 'b', 'c', 'd'].map((id) => stated(id, 'healthy')), stated('e', role)]);
+      const { binding } = await recorded(five('healthy'));
+      const places = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')].map(({ dataset, style }) => [dataset.ovId, style.cssText]);
+      const before = places();
+      expect(before).toHaveLength(2);
+      expect(graph()).not.toHaveTextContent(/1 of 5/);
+
+      act(() => {
+        binding.say(five('error'));
+      });
+      expect(graph()).toHaveTextContent(/1 of 5/);
+      expect(places()).toEqual(before);
+    });
+
+    it('stays while an answer that lost to a newer one is read again, and is asked for again with the page\'s Refresh', async () => {
+      const { binding, refreshes } = await recorded(around([stated('bad', 'error')]));
+      act(() => {
+        binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+      });
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      const before = binding.refreshed();
+      act(() => {
+        refreshes.ask();
+      });
+      expect(binding.refreshed() - before).toBe(2);
+    });
+
+    it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
+      const { binding } = await recorded(around([stated('bad', 'error'), { ...stated('gone', 'healthy'), state: 'removed' as const }]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^gone\b/)).not.toHaveAccessibleName(/Healthy/);
+      act(() => {
+        binding.sayState(stateOf({ freshness: 'stale' }));
+      });
+      expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
+    });
+  });
+
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };

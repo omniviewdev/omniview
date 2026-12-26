@@ -52,7 +52,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said port={port} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -161,14 +161,14 @@ function LinkMarks({ row }: { readonly row: Row }) {
   );
 }
 
-type SaidProps = Pick<Props, 'openInGraph' | 'port'> & {
+type SaidProps = Pick<Props, 'openInGraph' | 'port' | 'refreshes'> & {
   readonly relationships: Relationships;
   readonly graph: RelationshipGraphData | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
 };
 
-function Said({ port, relationships, live, graph, relisting, openInGraph }: SaidProps) {
+function Said({ port, refreshes, relationships, live, graph, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
   // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
@@ -204,6 +204,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
           )) : (
             <RelationshipGraph
               data={graph}
+              refreshes={refreshes}
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {
