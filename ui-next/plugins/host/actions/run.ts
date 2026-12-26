@@ -155,8 +155,8 @@ const changedObject: Withdrawal = { asked: 'This resource changed and may have b
  * the answer before the host's reply: an approval given just before is said. One that the host asks nothing about may already be on its way.
  */
 function withdrawnCall(why: Withdrawal, asked: boolean): string {
-  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.`
-    : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
+  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.`
+    : `${why.unasked} after the action was sent. Check Activity to see whether it ran.`;
 }
 
 /** Whether a form of the action has something to fill: only then is its button the person's yes, as the host holds it too. */

@@ -166,7 +166,7 @@ const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement
 /** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
-    id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
+    id: 'operation', header: 'Activity', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
@@ -281,7 +281,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
   const search = useMemo(() => (
     <span className={styles.search}>
-      <SearchField label={`Search ${OPERATIONS_WORDS.many}`} placeholder="Search" value={filters.words} onValueChange={(next) => {
+      <SearchField label="Search activity" placeholder="Search" value={filters.words} onValueChange={(next) => {
         setFilters((before) => ({ ...before, words: next }));
       }} />
     </span>

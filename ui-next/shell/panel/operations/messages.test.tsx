@@ -155,7 +155,7 @@ describe('in the list', () => {
     return { ...made, open };
   };
 
-  const region = () => within(screen.getByRole('region', { name: 'Operations' }));
+  const region = () => within(screen.getByRole('region', { name: 'Activity' }));
   const rowOf = (title: string) => region().getByText(title).closest('tr')!;
 
   it('stands with the runs, with its plugin, its state, its text, how often and when', () => {
@@ -212,7 +212,7 @@ describe('a plugin that tells much', () => {
   const list = (records: readonly ActivityRecordLike[]) => {
     const made = setup(records);
     render(<OperationsBody operations={made.operations} open={vi.fn()} />);
-    const region = within(screen.getByRole('region', { name: 'Operations' }));
+    const region = within(screen.getByRole('region', { name: 'Activity' }));
     const names = () => [...document.querySelectorAll<HTMLElement>('[data-run]')].map((name) => name.dataset.run);
     return { ...made, region, names };
   };

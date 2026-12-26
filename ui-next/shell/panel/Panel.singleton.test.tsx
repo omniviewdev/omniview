@@ -14,7 +14,7 @@ import { staticPanel, type StaticPanelOptions } from './testing';
 const registration: ShellRegistration = { plugin: { name: 'Acme' } };
 const TERMINAL: ToolInput = { id: 'terminal', label: 'Terminal', icon: 'terminal', order: 10 };
 const PROBLEMS: ToolInput = { id: 'problems', label: 'Problems', icon: 'status-warning', order: 30 };
-const OPERATIONS: ToolInput = { id: 'operations', label: 'Operations', icon: 'activity', order: 40 };
+const OPERATIONS: ToolInput = { id: 'operations', label: 'Activity', icon: 'activity', order: 40 };
 
 /** A badge source a test drives: the one the host builds from its models, in a few lines. */
 function badges(initial: Readonly<Record<string, ToolBadge | undefined>> = {}) {
@@ -122,13 +122,13 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
     mount({ badges: source.source });
     const found = tab('Problems 2 errors');
     expect(within(found).getByText('2')).toBeInTheDocument();
-    expect(tab('Operations')).toBeInTheDocument();
+    expect(tab('Activity')).toBeInTheDocument();
   });
 
   it('is a dot with its words in the tab name: "Operations, 1 unread failure"; the dot says its tone and draws no number', () => {
     const source = badges({ operations: { kind: 'dot', tone: 'error', label: '1 unread failure' } });
     mount({ badges: source.source });
-    const found = tab('Operations, 1 unread failure');
+    const found = tab('Activity, 1 unread failure');
     expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'error');
     expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-kind', 'dot');
     expect(within(found).queryByText(/\d/)).toBeNull();

@@ -859,7 +859,7 @@ describe('bound action joins', () => {
     await nativeStarted;
     current.mockReturnValue(false);
     changed();
-    await expect(run).rejects.toThrow('The page, connection or selection changed after the action was sent. Check Operations to see whether it ran.');
+    await expect(run).rejects.toThrow('The page, connection or selection changed after the action was sent. Check Activity to see whether it ran.');
     expect(cancel).toHaveBeenCalledTimes(1);
     nativeReceipt.resolve({ task: { state: 'running' } });
     runner.dispose();
@@ -1282,9 +1282,9 @@ describe('a form belongs to the object, not to one version of it', () => {
   });
 
   it.each([
-    ['replaced', 'replaced', taint, 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
-    ['gone', 'gone', taint, 'This resource is no longer here, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
-    ['replaced, with no question asked', 'replaced', { effect: 'write' }, 'The resource was replaced after the action was sent. Check Operations to see whether it ran.'],
+    ['replaced', 'replaced', taint, 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.'],
+    ['gone', 'gone', taint, 'This resource is no longer here, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.'],
+    ['replaced, with no question asked', 'replaced', { effect: 'write' }, 'The resource was replaced after the action was sent. Check Activity to see whether it ran.'],
   ] as const)('withdraws an unanswered call when the object is %s, and says what became of it', async (_name, seen, overrides, message) => {
     const action = item(overrides);
     const { runner, follow, see } = followed(action);
@@ -1311,7 +1311,7 @@ describe('a form belongs to the object, not to one version of it', () => {
     await sent;
     here = false;
     changed();
-    await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
+    await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.');
   });
 
   it('says the same of a write on a borrowed connection, which the host asks about whatever it declares', async () => {

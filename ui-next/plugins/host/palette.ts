@@ -517,6 +517,8 @@ type HostCommand = {
   readonly title: string;
   readonly context: string;
   readonly icon: string;
+  /** Words it is found by besides its title. */
+  readonly keywords?: string | undefined;
   /** The chord the host binds to it, written for the platform. Absent: none is bound, and none is invented. */
   readonly shortcut?: string;
   /** Why it cannot run now. Absent: it can. */
@@ -858,6 +860,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: page.title,
       context: 'Window',
       icon: page.icon,
+      keywords: page.keywords,
       run: () => {
         const opened = openHostPage(tabs, page, 'command', WINDOW_PAGES.includes(page.id) ? 'new' : undefined);
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
@@ -1185,7 +1188,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: (_query, scope) => {
-        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable, keywords }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: keywords === undefined ? title.toLowerCase() : `${title.toLowerCase()} ${keywords}`, command: { id } }));
         if (actions === undefined) {
           return rows;
         }

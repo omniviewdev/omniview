@@ -78,7 +78,7 @@ const DEV_SECTIONS = ['commits', 'hidden', 'subscribers'];
 /** The sections whose numbers do not depend on the size of the window: they run at the first viewport of the run (the counts of commits are the same at every viewport). */
 const FIRST_VIEWPORT_ONLY = ['commits', 'hidden', 'subscribers', 'keyboard', 'bar'];
 const KINDS = ['problems', 'operations'];
-const LABEL = { problems: 'Problems', operations: 'Operations' };
+const LABEL = { problems: 'Problems', operations: 'Activity' };
 const OTHER = { problems: 'operations', operations: 'problems' };
 /** The longest a wait for a condition may take: a bound against a page that never gets there. Nothing is judged by how long a wait took. */
 const WAIT = 30_000;
@@ -735,7 +735,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           for (const by of [35, 61, 100]) {
             await page.mouse.wheel(0, by);
-            await quiet(page, () => document.querySelector('[role="region"][aria-label="Operations"]').scrollTop, 500);
+            await quiet(page, () => document.querySelector('[role="region"][aria-label="Activity"]').scrollTop, 500);
             const cut = await page.evaluate(() => {
               const table = document.querySelector('[data-shell-part="panelDeck"] table');
               const under = table.querySelector('th').getBoundingClientRect().bottom;
@@ -896,7 +896,7 @@ async function tabs(page, where) {
   await page.evaluate(() => window.__po.fail('failure'));
   await settle();
   const failed = await page.evaluate(READ_TABS);
-  dots.push(['the error dot of Operations', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Operations, 1 unread failure']);
+  dots.push(['the error dot of Activity', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Activity, 1 unread failure']);
   const fills = new Set();
   for (const [what, tab, token, paint, name] of dots) {
     const dot = tab.badge;
@@ -1081,7 +1081,7 @@ async function layoutSection({ browser, engine, vpName, viewport, production }) 
         report.layout[`${where} ${kind}`] = { rows: read.rows, texts: read.texts, heads: read.heads, long: read.long, cut: read.cut, widths: read.widths, region: read.region, cutNoEllipsis: read.cutNoEllipsis.length, spills: read.spills.length, overlaps: read.overlaps.length };
         // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Connection,
         // Plugin and Progress of Operations, where the width has room for them. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
-        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Connection', 'Plugin', 'Progress'].filter((column) => read.heads.includes(column));
+        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Activity', 'Connection', 'Plugin', 'Progress'].filter((column) => read.heads.includes(column));
         const longIn = (column) => read.long[read.heads.indexOf(column)] ?? 0;
         const lacking = named.filter((column) => longIn(column) === 0);
         check('layout.premise', where, lacking.length === 0 && read.rows >= 5, () => `${kind}: the cells of the body with a word longer than their cell, by column: ${named.map((column) => `${column} ${String(longIn(column))}`).join(', ')} (in ${String(read.rows)} rows), wanted at least one in each${lacking.length === 0 ? '' : ` (none in ${lacking.join(', ')})`} and 5 rows: the long words are not in each of those columns, so a clipping defect there would not be seen`);
@@ -1174,7 +1174,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           if (stop.inBody) stops.push(stop);
         }
 
-        const want = [...(kind === 'problems' ? ['Search problems'] : ['All', 'Search operations', 'Plugin', 'Connection']), 'region', buttons[0]?.name];
+        const want = [...(kind === 'problems' ? ['Search problems'] : ['All', 'Search activity', 'Plugin', 'Connection']), 'region', buttons[0]?.name];
         const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
         check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row), () => `${kind}: the Tab stops of the body are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and one stop for the controls of its rows: ${JSON.stringify(want)}`);
@@ -1277,7 +1277,7 @@ async function barSection({ browser, engine, vpName, viewport, production }) {
   const act = async (page, tasks, aim, change, press) => {
     await tell(page, tasks);
     await page.locator('button[data-shell-part="activity"]').click();
-    const target = page.getByRole('dialog', { name: /^Operations/ }).getByRole('button', { name: aim });
+    const target = page.getByRole('dialog', { name: /^Activity/ }).getByRole('button', { name: aim });
     await target.waitFor({ timeout: WAIT });
     const box = await target.boundingBox();
     const at = [box.x + box.width / 2, box.y + box.height / 2];
@@ -1334,7 +1334,7 @@ async function barSection({ browser, engine, vpName, viewport, production }) {
     const inside = await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null);
     check('bar.focus', where, inside, () => 'the focus left the popover when the record of the focused row was dropped');
     await page.keyboard.press('Escape');
-    check('bar.focus', where, (await page.getByRole('dialog', { name: /^Operations/ }).count()) === 0, () => 'Escape did not close the popover');
+    check('bar.focus', where, (await page.getByRole('dialog', { name: /^Activity/ }).count()) === 0, () => 'Escape did not close the popover');
   });
 
   await run('five classes', 'bar.words', async (page) => {

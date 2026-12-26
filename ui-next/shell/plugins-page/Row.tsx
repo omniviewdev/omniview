@@ -84,7 +84,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
       <Toggle
         label={`Enable ${plugin.name}`}
         checked={plugin.enabled}
-        disabledReason={releaseBusy === true ? 'Wait for the current plugin operation to finish.' : toggle.available ? undefined : toggle.reason}
+        disabledReason={releaseBusy === true ? 'Wait for the current plugin activity to finish.' : toggle.available ? undefined : toggle.reason}
         onCheckedChange={(enabled) => {
           if (enabled) {
             model.enable(id);

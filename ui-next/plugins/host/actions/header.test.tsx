@@ -245,8 +245,8 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent when
 
   const failure = await screen.findByRole('dialog', { name: / failed$/ });
   expect(within(failure).getByRole('alert')).toHaveTextContent(kind === 'publication'
-    ? 'The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'
-    : 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
+    ? 'The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.'
+    : 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.');
   expect(cancel).toHaveBeenCalledOnce();
   act(mounted.dispose);
 });

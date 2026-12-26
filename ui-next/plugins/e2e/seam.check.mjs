@@ -1509,7 +1509,7 @@ async function checkPanel(page, base, engine) {
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true', `${engine}: the toggle is pressed once it is open`);
   // The host's own tools come first: Terminal, which the panel opens on, then Logs, Ports, Problems and Operations (PF1: the Ports tool, order 25; PT1: the host's singleton tools Problems and Operations, orders 30 and 40); then one tool for each plugin that contributes, in the order of the rail and in the plugin's own words.
   const tools = page.getByRole('tablist', { name: 'Panel tools' }).getByRole('tab');
-  assert.deepEqual((await tools.allTextContents()).map((text) => text.trim()), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Operations', 'Streams', 'Streams copy'], `${engine}: the strip draws the host's Terminal, Logs, Ports, Problems (with the count of its two errors: this host's plugins that cannot load, by design) and Operations tools, then the tool of each plugin that contributes, in the order of the rail (the first plugin's, then the copy's)`);
+  assert.deepEqual((await tools.allTextContents()).map((text) => text.trim()), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Activity', 'Streams', 'Streams copy'], `${engine}: the strip draws the host's Terminal, Logs, Ports, Problems (with the count of its two errors: this host's plugins that cannot load, by design) and Operations tools, then the tool of each plugin that contributes, in the order of the rail (the first plugin's, then the copy's)`);
   assert.equal(await tools.first().getAttribute('aria-selected'), 'true', `${engine}: the Terminal tool is on screen`);
   await page.getByText('No terminals', { exact: true }).waitFor();
   await tools.nth(1).click();
@@ -1578,7 +1578,7 @@ async function checkPanelLate(page, base, engine) {
   const tools = page.getByRole('tablist', { name: 'Panel tools' }).getByRole('tab');
   const names = async () => (await tools.allTextContents()).map((text) => text.trim());
   // The copy is ready and the first plugin is not: the strip has the host's tools and the copy's.
-  await page.waitForFunction(() => [...document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]')].map((tab) => tab.textContent.trim()).join('|') === 'Terminal|Logs|Ports|Problems 2|Operations|Streams copy', null, { timeout: 30_000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]')].map((tab) => tab.textContent.trim()).join('|') === 'Terminal|Logs|Ports|Problems 2|Activity|Streams copy', null, { timeout: 30_000 });
   assert.equal(held.length > 0, true, `${engine}: the first plugin's bundle was asked for and is held`);
   // The person is on the copy's tool, with a stream open in it.
   await tools.nth(5).click();
@@ -1595,7 +1595,7 @@ async function checkPanelLate(page, base, engine) {
   released = true;
   for (const route of held.splice(0)) await route.continue();
   await page.waitForFunction(() => document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]').length === 7, null, { timeout: 30_000 });
-  assert.deepEqual(await names(), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Operations', 'Streams', 'Streams copy'], `${engine}: the first plugin took its place in the strip, in the order of the rail, though it finished after the copy`);
+  assert.deepEqual(await names(), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Activity', 'Streams', 'Streams copy'], `${engine}: the first plugin took its place in the strip, in the order of the rail, though it finished after the copy`);
   assert.equal(await tools.nth(6).getAttribute('aria-selected'), 'true', `${engine}: the copy's tool is still the one on screen`);
   assert.equal(await tools.nth(5).getAttribute('aria-selected'), 'false', `${engine}: and the tool that arrived did not take the panel`);
   assert.equal(await page.getByRole('tab', { name: 'stream-alpha', selected: true }).count(), 1, `${engine}: the stream is still the session on screen`);
@@ -1842,7 +1842,7 @@ async function checkPalette(page, base, engine) {
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
       'Command: Dev plugins, Window', // #1011
-      'Command: Operations, Window', // #2045
+      'Command: Activity, Window', // #2045
       'Command: Relationships: show as Graph, Layout', 'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
     `${engine}: the other commands are the host's, and only those`,
@@ -5630,7 +5630,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   /** The runs of the list, its headings left out. */
   const operationRows = async () =>
-    regionOf('Operations')
+    regionOf('Activity')
       .locator('tbody tr[data-ov-index]:has([data-run])')
       .evaluateAll((rows) =>
         rows.map((row) => {
@@ -5649,7 +5649,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         }),
       );
   /** The headings of the list with their counts. */
-  const operationParts = async () => regionOf('Operations').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
+  const operationParts = async () => regionOf('Activity').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
   const footerOf = async () => (await page.locator('[data-shell-part="panelDeck"] [role="status"]').allInnerTexts()).join(' ').replace(/\s+/g, ' ').trim();
   const emptyWords = async () => (await page.locator('[data-shell-part="panelDeck"]').innerText()).split('\n').map((line) => line.trim()).filter((line) => line !== '');
   /** The row of Problems that says `label`: the person chooses it by its first cell, as a click on the row does. */
@@ -5707,14 +5707,14 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
 
     return trail;
   };
-  const reached = (trail, table) => trail.filter((stop) => stop === `tool: ${table.toLowerCase()}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
+  const reached = (trail, table, tool = table.toLowerCase()) => trail.filter((stop) => stop === `tool: ${tool}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
   // What each row says. The words are the producers' own (the plugin's title for an alert, the host's for a connection and for a plugin that stopped) and the host's for what it no longer knows.
   const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The source is unavailable.', source: 'Seam Connections', target: 'south', open: 'Open south' };
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '', state, role, progress, bar, open: 'Open Seam Fixture' });
-  const nothing = { name: 'Operations', text: 'Operations', badge: 'none' };
+  const nothing = { name: 'Activity', text: 'Activity', badge: 'none' };
   const noProblems = { name: 'Problems', text: 'Problems', badge: 'none' };
   const stoppedNotice = page.getByRole('alert').filter({ hasText: "Couldn't load Seam Fixture" });
   /** The toasts of the window, which its notices layer draws as `toast` parts: the refusal of a choice is told in one, and the person closes it. */
@@ -5743,15 +5743,15 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await toggle.click();
     await page.locator('[data-shell-region="panel"]').waitFor({ state: 'visible' });
     await strip.getByRole('tab', { name: 'Streams', exact: true }).waitFor({ timeout: 30_000 });
-    assert.deepEqual((await toolsSay()).map((tool) => tool.name), ['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'Streams'], `${engine}: the strip draws the host's five tools and the plugin's, none of them with a count or a dot in its name`);
+    assert.deepEqual((await toolsSay()).map((tool) => tool.name), ['Terminal', 'Logs', 'Ports', 'Problems', 'Activity', 'Streams'], `${engine}: the strip draws the host's five tools and the plugin's, none of them with a count or a dot in its name`);
     assert.deepEqual((await toolsSay()).map((tool) => tool.badge), ['none', 'none', 'none', 'none', 'none', 'none'], `${engine}: and no tab draws a badge`);
     assert.deepEqual(await records(), [], `${engine}: the host holds no activity record before a plugin reports anything`);
     await select('problems');
     await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems found', 10_000);
     assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
     await select('operations');
-    await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No operations', 10_000);
-    assert.deepEqual(await emptyWords(), ['No operations'], `${engine}: and the Operations tool has no operation`);
+    await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No activity', 10_000);
+    assert.deepEqual(await emptyWords(), ['No activity'], `${engine}: and the Operations tool has no operation`);
 
     // 2. A LONG OPERATION. A task of a plugin's process begins, is reported at 1 of 4 and at 3 of 4 items, and finishes. The Operations tool is on screen and its row follows each report of the plugin, in the plugin's own count and never one the window worked out;
     // a task that finished with no failure is Succeeded, has no progress left and leaves the tab with no dot (a success is not unread).
@@ -5805,12 +5805,12 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await afterwards(
       async () => {
         await say(OK, 'task finish t2 failed The rollout stopped');
-        await waitUntil('the Operations tab to carry the dot of an unread failure', async () => (await tabSays('operations')).name === 'Operations, 1 unread failure', 15_000);
+        await waitUntil('the Operations tab to carry the dot of an unread failure', async () => (await tabSays('operations')).name === 'Activity, 1 unread failure', 15_000);
       },
       [
         'ops-dot',
         async () => {
-          assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread failure', text: 'Operations', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
+          assert.deepEqual(await tabSays('operations'), { name: 'Activity, 1 unread failure', text: 'Activity', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
           assert.equal((await recordOf('Rolling out the release'))?.visibility.read, false, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the host holds the record unread)`);
           assert.equal(called('MarkRead').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
         },
@@ -5871,7 +5871,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     // row (a Tab stop: a row is not), where Enter opens the row's subject, the page of its plugin. First the Operations tool, then the Problems tool, each reached from the other.
     await toolTab('problems').focus();
     const operationsTrail = await keysTo('operations', 'ArrowRight');
-    assert.deepEqual(reached(operationsTrail, 'Operations'), ['tool: operations', 'region: Operations', 'button: Open Seam Fixture'], `${engine}: the Operations tool is reached with the keys: an arrow and Enter choose it, and the control key reaches its table and the open button of its first row (${JSON.stringify(operationsTrail)})`);
+    assert.deepEqual(reached(operationsTrail, 'Activity', 'operations'), ['tool: operations', 'region: Activity', 'button: Open Seam Fixture'], `${engine}: the Operations tool is reached with the keys: an arrow and Enter choose it, and the control key reaches its table and the open button of its first row (${JSON.stringify(operationsTrail)})`);
     await page.keyboard.press('Enter');
     await waitUntil('the page of the plugin to open in a tab', async () => (await openTabs()).length === 1, 15_000);
     assert.deepEqual(await openTabs(), [{ title: 'Items', name: 'Items', selected: true }], `${engine}: Enter on the open button of an Operations row opens the page of its plugin in a tab`);
@@ -5943,7 +5943,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await page.getByRole('radio', { name: 'All' }).focus();
       const forward = ['All', ...(await walk(nextControl))];
       assert.equal(new Set(forward).size, forward.length, `${engine}: the control key goes through the Operations tool once and out of it (${JSON.stringify(forward)})`);
-      assert.deepEqual(forward.filter((stop) => ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'].includes(stop)), ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'], `${engine}: and it reaches the filters, the list and each command of the operation that is shown (${JSON.stringify(forward)})`);
+      assert.deepEqual(forward.filter((stop) => ['All', 'Search activity', 'Activity', 'run', 'Stop…', 'Open orders-api', 'Close'].includes(stop)), ['All', 'Search activity', 'Activity', 'run', 'Stop…', 'Open orders-api', 'Close'], `${engine}: and it reaches the filters, the list and each command of the operation that is shown (${JSON.stringify(forward)})`);
       await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Close' }).focus();
       const back = ['Close', ...(await walk(`Shift+${nextControl}`))];
       assert.deepEqual(back.slice(0, forward.length), [...forward].reverse(), `${engine}: with Shift it goes the same way back`);
@@ -6118,7 +6118,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-unknown-dot',
         async () => {
-          assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread warning', text: 'Operations', badge: 'dot warning' }, `${engine}: a task that was running when its plugin stopped puts a warning dot on the Operations tab`);
+          assert.deepEqual(await tabSays('operations'), { name: 'Activity, 1 unread warning', text: 'Activity', badge: 'dot warning' }, `${engine}: a task that was running when its plugin stopped puts a warning dot on the Operations tab`);
         },
         ...falsify(() => toolTab('operations').locator('[data-shell-part="toolBadge"]'), 'data-tone', 'error', 'warning'),
       ],
@@ -6222,12 +6222,12 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
 
     // 10b. A MESSAGE. What the process tells is a row of the Operations tool under the plugin's name, in its own words and nothing drawn of its markup; the tab and the bell say the same of it, until the row was in sight.
     await say(OK, 'message tell error <b>Feed closed</b> | No answer <a href=x>in time</a>');
-    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Operations, 1 unread error', 15_000);
+    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Activity, 1 unread error', 15_000);
     const bell = page.locator('[data-notices-part="bell"]');
     assert.match(await bell.getAttribute('aria-label'), /1 error/, `${engine}: the bell counts the message that the tool counts`);
     await select('operations');
-    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Operations').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
-    const messageRow = regionOf('Operations').locator('tr', { hasText: '<b>Feed closed</b>' });
+    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Activity').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
+    const messageRow = regionOf('Activity').locator('tr', { hasText: '<b>Feed closed</b>' });
     const said = await messageRow.innerText();
     for (const part of ['Seam Fixture', 'Error', 'No answer <a href=x>in time</a>']) assert.ok(said.includes(part), `${engine}: a message is a row with its plugin, its state and its own words (${part}): ${said}`);
     // As the audit gateway asks: it learns of the message, and of none of its words.
@@ -17661,7 +17661,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
     /** The row the Operations tool lists for the check's task: its title and the state it says, or nothing. */
     const rowOfTask = async () => {
       const rows = await page
-        .getByRole('region', { name: 'Operations', exact: true })
+        .getByRole('region', { name: 'Activity', exact: true })
         .first()
         .locator('tbody tr[data-ov-index]')
         .evaluateAll((trs) =>

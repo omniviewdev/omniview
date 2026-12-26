@@ -14,7 +14,7 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
-  'end-operations': { label: 'Running operations' },
+  'end-operations': { label: 'Running activity' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
