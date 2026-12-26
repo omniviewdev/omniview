@@ -1,7 +1,8 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
-import type { PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { safeReason } from './connections/words';
+import type { TunnelFeed } from './portEnds';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
 
@@ -63,16 +64,20 @@ export type PortForwardNetwork = {
   readonly stop: PortForwardStop;
   /** Calls `listener` with the id of each forward the host says it closed, whoever closed it; answers the function that stops the calls. */
   readonly onClosed: ClosedFeed;
+  /** The host's list of a plugin's forwards in a connection. */
+  readonly list: TunnelFeed['list'];
 };
 
 /** What a handle that can forward is given: the networker's calls, the way to show the Ports tool once a forward has started, whether a user action is under way, and whether a plugin runs. */
-export type PortForwarding = PortForwardNetwork & {
+export type PortForwarding = Omit<PortForwardNetwork, 'list'> & {
   /** Shows the Ports tool: the panel opens on it. Called once for each forward that started, after the host has answered, and never for one that did not. */
   readonly revealPortsTool: () => void;
   /** Whether a user action (a click, a key press) is under way now: `true` inside the few seconds of one, `false` outside, `undefined` when the engine cannot tell. */
   readonly userActivation: () => boolean | undefined;
   /** What the window knows of whether a plugin runs: the forwards of a plugin that stopped are gone, and the host says nothing of it. */
   readonly plugins: PluginPresence;
+  /** Where the ends are looked for that the host has no event for. */
+  readonly tunnels: TunnelFeed;
 };
 
 /** What `ports.forward` and a forward's `stop` reject with. The contract says it as a type (`PortForwardErrorV1`); the class is the host's, and a page tells it by its name. */
@@ -350,7 +355,11 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
       }
 
       const { id: sessionId, local_port: localPort, local_host: stated } = started;
-      place.hold(sessionId);
+      const ended = new Promise<{ readonly reason: PortForwardEndReasonV1 }>((settle) => {
+        place.hold(sessionId, (reason) => {
+          settle(Object.freeze({ reason }));
+        });
+      });
       const stop = stopOf(forwarding.stop, sessionId, place);
       if (!isPort(localPort)) {
         // The host started a forward and did not say which port it listens on: it cannot be told to the page, and a forward nobody can address is one nobody can end, so it is ended here and the call is refused. The place is given back
@@ -367,7 +376,17 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
         console.warn('[ports] the Ports tool could not be shown', error);
       }
 
-      return Object.freeze({ sessionId, localPort, ...(typeof stated === 'string' && stated !== '' ? { localHost: stated } : {}), stop });
+      return Object.freeze({
+        sessionId,
+        localPort,
+        ...(typeof stated === 'string' && stated !== '' ? { localHost: stated } : {}),
+        stop,
+        // The host's list is read only for a page that waits.
+        get ended() {
+          place.watch();
+          return ended;
+        },
+      });
     },
   });
 }

@@ -65,6 +65,9 @@ export type ResourceLinkHandler = {
 /** Where a row that the host named by a handle goes: its address, the link's `href`, and the opening. */
 export type LinkedRowOpening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
 
+/** What became of an external link: opened, or the reason it was not. */
+export type ExternalOpening = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
   readonly hrefOf: (target: PageLinkTarget) => string;
@@ -77,6 +80,8 @@ export type LinkHandler = {
    * handed out no rows.
    */
   readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+  /** Opens an address outside the app ([ExternalLink]), or says why not. It asks for a person's press and checks the address. Absent: an external link is its text and its address, and opens nothing. */
+  readonly external?: ((address: string) => Promise<ExternalOpening>) | undefined;
   /**
    * Whether a press of a link to a row is a person's: a row opens for no other, so that code which can reach the anchor cannot press it. Absent: the platform's own word (`Event.isTrusted`). A test, which can make no trusted
    * event, gives its own.

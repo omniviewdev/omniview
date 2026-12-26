@@ -33,6 +33,7 @@ type Networker = {
   readonly start: Mock<PortForwardStart>;
   readonly stop: Mock<PortForwardStop>;
   readonly onClosed: PortForwardNetwork['onClosed'];
+  readonly list: PortForwardNetwork['list'];
   /** The host's closed events, as the test says them. */
   readonly world: LedgerWorld;
 };
@@ -40,7 +41,7 @@ type Networker = {
 /** The host's networker as the window is given it: it starts a forward on port 9090 and closes what it is asked to, unless a test says otherwise, and the host's word that a forward is closed is the test's. */
 function networking(start: PortForwardStart = async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })): Networker {
   const world = ledgerWorld();
-  return { start: vi.fn<PortForwardStart>(start), stop: vi.fn<PortForwardStop>(async () => Promise.resolve(undefined)), onClosed: world.deps.onClosed, world };
+  return { start: vi.fn<PortForwardStart>(start), stop: vi.fn<PortForwardStop>(async () => Promise.resolve(undefined)), onClosed: world.deps.onClosed, list: world.list, world };
 }
 
 /** A networker that starts a forward of its own each time it is asked. */
@@ -217,7 +218,7 @@ describe('a page that is read in a connection', () => {
     await act(async () => {
       answer = await ports.forward(request);
     });
-    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9090, stop: expect.any(Function) });
+    expect(answer).toStrictEqual({ sessionId: 'forward-1', localPort: 9090, stop: expect.any(Function), ended: expect.any(Promise) });
     expect(networker.start).toHaveBeenCalledTimes(1);
     expect(networker.start.mock.calls[0]).toStrictEqual([
       'acme',

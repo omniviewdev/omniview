@@ -170,6 +170,7 @@ import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitn
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
+import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
@@ -400,6 +401,8 @@ type Host = {
   readonly deletes: ResourceDeletes;
   readonly actions: WindowActionHost;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
+  /** Opens an address outside the app for a page (`externalOpener.ts`). */
+  readonly external: ExternalOpen;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
@@ -762,7 +765,17 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
           running: (id) => plugins.getSnapshot().some((entry) => entry.id === id && entry.phase === 'ready'),
           subscribe: plugins.subscribe,
         },
+        tunnels: {
+          list: networker.list,
+          connected: (plugin, connection) => {
+            const state = known.current?.store.getSnapshot().connections.find((entry) => entry.plugin === plugin && entry.key === connection)?.state;
+            return state === undefined ? undefined : state === 'connected';
+          },
+          onConnections: (listener) => known.current?.store.subscribe(listener) ?? (() => undefined),
+          visible: () => document.visibilityState !== 'hidden',
+        },
       };
+  const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
     const owner = ownerOf(route.plugin);
     return owner?.phase === 'ready' && sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined
@@ -943,6 +956,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     verbs,
     deletes: createResourceDeletes(notices.store, actions),
     actions,
+    external,
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
@@ -1916,6 +1930,11 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
+  const external = useContext(ExternalOpenContext);
+  const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
+    () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
+    [external, standing],
+  );
   // Settings is asked for the page of this page's plugin, which the host names: the page names none.
   const settings = useMemo<NonNullable<CustomPageContextV1['settings']>>(
     () => ({
@@ -1960,8 +1979,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const columns = useMemo(() => layouts === undefined ? undefined : columnsOf(layouts.of(entry.id)), [layouts, entry.id]);
   const graph = graphs.page(entry.id);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
-    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, settings, inspector, extensions, columns, chosen],
+    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
+    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, columns, chosen],
   );
   const { Body } = page;
   return (
@@ -2189,9 +2208,10 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
   // The page's links to a RESOURCE find the page that shows it from the plugins the page was drawn with, so the handler is another one when they change, and the links below it are drawn again.
-  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, resources: createResourceLinks({ tabs, plugins: { getSnapshot: () => entries, subscribe: source.subscribe }, platform }), intent: (key, to, source, phase) => {
+  const external = useContext(ExternalOpenContext) ?? undefined;
+  const handler = useMemo(() => createLinkHandler({ external, tabs, platform, plugin: route.plugin, connection, resources: createResourceLinks({ tabs, plugins: { getSnapshot: () => entries, subscribe: source.subscribe }, platform }), intent: (key, to, source, phase) => {
     intent(key, phase === 'on' ? to : undefined, source);
-  } }), [tabs, platform, route.plugin, connection, intent, source, entries]);
+  } }), [external, tabs, platform, route.plugin, connection, intent, source, entries]);
   // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
   const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
@@ -3309,7 +3329,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ObjectEditorHold>
+                  <ExternalOpenContext.Provider value={host.external}><ObjectEditorHold>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3341,7 +3361,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       intent={host.warmup.intent}
                       findings={host.findings}
                     />
-                  </ObjectEditorHold>
+                  </ObjectEditorHold></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}

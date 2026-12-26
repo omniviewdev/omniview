@@ -177,6 +177,7 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
+    readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
     readonly settings?: { readonly open: () => void } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
@@ -817,6 +818,31 @@ export { MenuActionItemV1 }
 export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public
+export type OpenExternalRefusalV1 =
+/** Not `http` or `https`. */
+| 'scheme'
+/** A user name or a password is in the address: it can show one host and open another. */
+| 'userinfo'
+/** A server of the host itself, in any spelling. */
+| 'own-server'
+/** Not an address, or one with a space, a control character or a character the system's opener does not take. */
+| 'malformed'
+| 'too-long'
+/** No press of a person is under way. */
+| 'no-press'
+/** The window has not the focus, or the page is not on screen. */
+| 'not-in-front'
+/** Another address is being opened. */
+| 'busy'
+/** More than 8 in a second. */
+| 'too-many'
+/** The browser could not be started. */
+| 'failed';
+
+// @public
+export type OpenExternalResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+
+// @public
 export type OpenPageOptionsV1 = {
     readonly newTab?: boolean | undefined;
 };
@@ -1014,6 +1040,19 @@ export type PanelV1 = {
 };
 
 // @public
+export type PortForwardEndReasonV1 =
+/** Closed through the host: `stop()`, the Ports tool, another window, or the host itself when the connection came to reach another system. */
+| 'stopped'
+/** The tunnel broke, as when what it reaches goes. */
+| 'failed'
+/** Its connection is no longer connected. */
+| 'connection'
+/** Its plugin stopped, crashed or was unloaded. */
+| 'plugin'
+/** It no longer runs, and nothing says why. */
+| 'unknown';
+
+// @public
 export type PortForwardErrorCodeV1 =
 /** The request is not one the host or the plugin's forwarder takes: no resource, a port that is not a whole number from 1 to 65535, a protocol that is not TCP or UDP, a text or a body over the host's bounds (the host refuses these itself, in words that name the member and the number: the request's size, a resource id of more than 1024 characters), or one the forwarder does not take (UDP, for a TCP forwarder). */
 | 'INVALID_REQUEST'
@@ -1069,6 +1108,7 @@ export type PortForwardSessionV1 = {
     readonly localPort: number;
     readonly localHost?: string | undefined;
     readonly stop: () => Promise<void>;
+    readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
 
 // @public

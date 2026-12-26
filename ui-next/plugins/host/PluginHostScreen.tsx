@@ -122,6 +122,7 @@ const networker: PortForwardNetwork = {
   stop: async (sessionId) => {
     await NetworkerClient.ClosePortForwardSession(sessionId);
   },
+  list: async (plugin, connection) => NetworkerClient.ListPortForwardSessions(plugin, connection),
   onClosed: (listener) =>
     Events.On(CLOSED_EVENT, ({ data }) => {
       const id = closedId(data);

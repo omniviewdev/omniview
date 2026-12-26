@@ -1,3 +1,6 @@
+import type { PortForwardEndReasonV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { createEndWatch, type TunnelFeed } from './portEnds';
+
 // The count a window keeps of the forwards it has started (PF2, `portForward.ts`): how many a plugin holds in a connection, and how many the window holds in all, so that neither passes its cap. The host keeps no such count: a
 // forward has no window owner (W-PF1), so the host cannot say how many this window started, and the count is the window's own, of the forwards started through the handles it gave its plugins. Another window counts its own, and so does
 // a page that was reloaded: the cap is what one window and one page's life can ask, not what the host holds.
@@ -23,6 +26,7 @@ export type ClosedFeed = (listener: (sessionId: string) => void) => () => void;
 export type LedgerDeps = {
   readonly onClosed: ClosedFeed;
   readonly plugins: PluginPresence;
+  readonly tunnels: TunnelFeed;
 };
 
 /** What a plugin may hold in one connection, and what the window may hold in all. */
@@ -30,8 +34,10 @@ export type Limits = { readonly connection: number; readonly window: number };
 
 /** A place a forward holds. */
 export type Place = {
-  /** Says which forward the place is held for, once the host has answered the start, so that the host's word that it is closed gives the place back. A place that was given back holds nothing. */
-  readonly hold: (sessionId: string) => void;
+  /** Says which forward the place is held for, once the host has answered the start, so that the host's word that it is closed gives the place back. A place that was given back holds nothing. `ended` is called once, when the window learns that the forward ended. */
+  readonly hold: (sessionId: string, ended?: (reason: PortForwardEndReasonV1) => void) => void;
+  /** Somebody waits for the end: the ends the host has no event for are looked for too (`portEnds.ts`). */
+  readonly watch: () => void;
   /** Gives the place back. Safe to call again: a place is given back once. */
   readonly release: () => void;
 };
@@ -51,9 +57,13 @@ type Held = {
   readonly key: string;
   /** The forward the place is held for, once it is known. */
   session: string | undefined;
+  /** Who is told of the forward's end, until it is told. */
+  ended: ((reason: PortForwardEndReasonV1) => void) | undefined;
+  unwatch: (() => void) | undefined;
 };
 
 export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLedger {
+  const ends = createEndWatch(deps.tunnels);
   const places = new Set<Held>();
   const perConnection = new Map<string, number>();
   const bySession = new Map<string, Held>();
@@ -69,10 +79,21 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
     }
   };
 
-  const release = (held: Held): void => {
+  /** Says the end once. A forward that ended by itself keeps its place: the host lists it until it is closed. */
+  const end = (held: Held, reason: PortForwardEndReasonV1): void => {
+    held.unwatch?.();
+    held.unwatch = undefined;
+    const { ended } = held;
+    held.ended = undefined;
+    ended?.(reason);
+  };
+
+  const release = (held: Held, reason: PortForwardEndReasonV1): void => {
     if (!places.delete(held)) {
       return;
     }
+
+    end(held, reason);
 
     const left = (perConnection.get(held.key) ?? 1) - 1;
     if (left === 0) {
@@ -95,13 +116,16 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
     }
   };
 
-  const hold = (held: Held, session: string): void => {
+  const hold = (held: Held, session: string, ended: Held['ended']): void => {
     if (!places.has(held)) {
+      // Its plugin stopped before the host answered.
+      ended?.('plugin');
       return;
     }
 
+    held.ended = ended;
     if (early.has(session)) {
-      release(held);
+      release(held, 'stopped');
       return;
     }
 
@@ -114,7 +138,7 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   const closed = (session: string): void => {
     const held = bySession.get(session);
     if (held !== undefined) {
-      release(held);
+      release(held, 'stopped');
     } else if (unassigned > 0) {
       early.add(session);
     }
@@ -123,7 +147,7 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   const changed = (): void => {
     for (const held of [...places]) {
       if (!deps.plugins.running(held.plugin)) {
-        release(held);
+        release(held, 'plugin');
       }
     }
   };
@@ -161,18 +185,25 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
         listen();
       }
 
-      const held: Held = { plugin, key, session: undefined };
+      const held: Held = { plugin, key, session: undefined, ended: undefined, unwatch: undefined };
       places.add(held);
       perConnection.set(key, (perConnection.get(key) ?? 0) + 1);
       unassigned += 1;
       return {
         kind: 'place',
         place: {
-          hold: (session) => {
-            hold(held, session);
+          hold: (session, ended) => {
+            hold(held, session, ended);
+          },
+          watch: () => {
+            if (held.session !== undefined && held.ended !== undefined && held.unwatch === undefined) {
+              held.unwatch = ends.watch(plugin, connection, held.session, (reason) => {
+                end(held, reason);
+              });
+            }
           },
           release: () => {
-            release(held);
+            release(held, 'stopped');
           },
         },
       };

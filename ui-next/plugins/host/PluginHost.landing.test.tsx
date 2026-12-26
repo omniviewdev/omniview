@@ -300,15 +300,15 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams, openPage, settings, inspector } = context;
+  const { setParams, openPage, settings, inspector, openExternal } = context;
   useEffect(() => {
-    Object.assign(given, { setParams, openPage, settings, inspector });
-  }, [setParams, openPage, settings, inspector]);
+    Object.assign(given, { setParams, openPage, settings, inspector, openExternal });
+  }, [setParams, openPage, settings, inspector, openExternal]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -837,6 +837,27 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('opens an address outside the app through the host for a press, and not from a page that has left or while no press is under way', async () => {
+    const openExternal = vi.fn(async () => undefined);
+    const front = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let acting = true;
+    mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, ports: { openExternal }, userActivation: () => acting });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.openExternal!;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: true });
+    acting = false;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'no-press' });
+    acting = true;
+    front.mockReturnValue(false);
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    front.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+    front.mockRestore();
   });
 });
 
