@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 54,
+  "revision": 55,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a24b8ac1ad01fc84a7025408c1c2ec54fe49add30f404d6632dbac62f88dab61",
+  "digest": "sha256:1173ab1af052b567d7589bd9a4e1cdc80a49e6d40ffc96a39c0f2f38f80d433d",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2576,6 +2576,10 @@
     {
       "key": "export:ScopePicker",
       "since": 0
+    },
+    {
+      "key": "export:ScopePickerAction",
+      "since": 54
     },
     {
       "key": "export:ScopePickerControl",
@@ -7071,7 +7075,7 @@
     },
     {
       "key": "member:FormCancel.disabledReason",
-      "since": 54
+      "since": 55
     },
     {
       "key": "member:FormCancel.label",
@@ -14118,6 +14122,18 @@
       "since": 0
     },
     {
+      "key": "member:ScopePickerAction.icon",
+      "since": 54
+    },
+    {
+      "key": "member:ScopePickerAction.label",
+      "since": 54
+    },
+    {
+      "key": "member:ScopePickerAction.onSelect",
+      "since": 54
+    },
+    {
       "key": "member:ScopePickerControl.popupProps",
       "since": 0
     },
@@ -14184,6 +14200,10 @@
     {
       "key": "member:ScopePickerModel.action.onSelect",
       "since": 32
+    },
+    {
+      "key": "member:ScopePickerModel.actions",
+      "since": 54
     },
     {
       "key": "member:ScopePickerModel.current",

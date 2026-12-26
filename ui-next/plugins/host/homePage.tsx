@@ -75,7 +75,10 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
   );
   const signIn = useCallback((plugin: string, key: string): void => {
     // A start never rejects: why it failed is what the row then says.
-    void connections?.store.connect(plugin, key);
+    void connections?.store.startOver(plugin, key);
+  }, [connections]);
+  const cancel = useCallback((plugin: string, key: string): void => {
+    void connections?.store.cancel(plugin, key);
   }, [connections]);
   const retry = useCallback((): void => {
     void connections?.store.refresh();
@@ -138,6 +141,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
       onSignIn={signIn}
+      onCancel={cancel}
       onRetry={retry}
     />
   );

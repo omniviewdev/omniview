@@ -4861,6 +4861,13 @@ export type SchemaFormValue = null | boolean | number | string | readonly Schema
 // @public
 export function ScopePicker(input: ScopePickerProps): JSX.Element;
 
+// @public
+export type ScopePickerAction = {
+    readonly label: string;
+    readonly icon: IconName;
+    readonly onSelect: () => void;
+};
+
 // @public (undocumented)
 export type ScopePickerControl = {
     readonly show: (anchor: HTMLButtonElement) => void;
@@ -4900,11 +4907,13 @@ export type ScopePickerModel = {
         readonly icon: IconName;
         readonly onSelect: () => void;
     } | undefined;
+    readonly actions?: readonly ScopePickerAction[] | undefined;
 } | {
     readonly many: ScopePickerMany;
     readonly current?: undefined;
     readonly onChoose?: undefined;
     readonly action?: undefined;
+    readonly actions?: undefined;
 });
 
 // @public (undocumented)

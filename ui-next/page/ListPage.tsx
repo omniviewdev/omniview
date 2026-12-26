@@ -12,7 +12,7 @@ import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
-import { failureAction, SignInContext } from './signIn';
+import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
 import { pageButtons } from './pageButtons';
@@ -659,6 +659,8 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   // The list's Refresh reads the linked columns again with the rows.
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
+  const signIn = useContext(SignInContext);
+  useReadAfterLogin(signIn, source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? refresh);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
@@ -706,7 +708,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     <ListCollection
       {...collection}
       {...menus}
-      diagnostics={source.state.kind === 'failed' && source.state.traceId !== undefined
+      diagnostics={source.state.kind === 'failed' && signIn?.title === undefined && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} message={collection.state.kind === 'error' ? undefined : source.state.message} />
         : undefined}
       definition={definition}
@@ -1078,19 +1080,20 @@ function ListCollection<TRow>({
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        // Rows that are kept beside a refused login are read again only after a sign-in.
-        status: signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: 'Sign in', onSelect: signIn } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
-          text: selectionStatus,
-          // One press drops the search and the filters that keep selected rows out of sight.
-          action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
-            // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
-            focusRows(event.currentTarget.closest('[data-ov-view]'));
-            onShowAll();
-          } },
-        }),
+        // Rows that are there stay while the login is not done, and say so quietly. Beside a refused one they are read again only after a sign-in.
+        status: signIn?.title !== undefined && state.kind === 'ready' ? { text: signIn.title, busy: true }
+          : signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: signIn.label, onSelect: signIn.onSelect } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
+            text: selectionStatus,
+            // One press drops the search and the filters that keep selected rows out of sight.
+            action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
+              // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
+              focusRows(event.currentTarget.closest('[data-ov-view]'));
+              onShowAll();
+            } },
+          }),
       }}
       hideFooter={footer === undefined}
-      state={state.kind === 'error' && state.action === undefined ? { ...state, ...failureAction(signIn, state.onRetry) } : state}
+      state={withSignIn(state, signIn)}
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>

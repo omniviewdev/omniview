@@ -64,9 +64,9 @@ type DeleteOrigin = {
 export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
-  /** Whether a delete of the object is on its way: pressed, and not yet answered. */
+  /** Whether the object is being deleted: the yes to the host's question is given, and the host has not answered. */
   readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
-  /** What of the plugin's is on its way: another set each time that it changes. */
+  /** What of the plugin's is on its way, pressed and not yet answered: another set each time that it changes. */
   readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
@@ -260,13 +260,30 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   const requested = new WeakMap<Owner, Set<string>>();
   const sending = new WeakMap<Owner, ReadonlySet<string>>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
+  // Of what is sent, what has the person's yes: nothing is deleted while the host's question is open.
+  const confirmed = new WeakMap<Owner, Set<string>>();
   const running = (owner: Owner) => sending.get(owner);
-  const isRunning = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const isSent = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const isRunning = (owner: Owner, connection: string, key: string) => confirmed.get(owner)?.has(receiptKey(connection, key)) === true;
   const changed = () => {
     for (const listener of listeners) {
       listener();
     }
   };
+
+  function confirm({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], yes: boolean) {
+    const next = confirmed.get(owner) ?? new Set<string>();
+    for (const { key } of targets) {
+      if (yes) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+      }
+    }
+
+    confirmed.set(owner, next);
+    changed();
+  }
 
   function mark({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], on: boolean) {
     const next = new Set(sending.get(owner));
@@ -275,6 +292,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         next.add(receiptKey(connection, key));
       } else {
         next.delete(receiptKey(connection, key));
+        confirmed.get(owner)?.delete(receiptKey(connection, key));
       }
     }
 
@@ -302,7 +320,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
         targets: targets.map(({ reference }) => ({ reference })),
-      }, origin.current, origin.watch, origin.many).catch(cause => {
+      }, origin.current, origin.watch, yes => {
+        confirm(origin, targets, yes);
+      }, origin.many).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
           if ((error.status === 404 || error.status === 409) && origin.current()) {
@@ -449,8 +469,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           return;
         }
 
-        if (isRunning(origin.owner, origin.connection, target.key)) {
-          refuse('A selected resource is still being deleted.');
+        if (isSent(origin.owner, origin.connection, target.key)) {
+          refuse(isRunning(origin.owner, origin.connection, target.key) ? 'A selected resource is still being deleted.' : 'Its delete is already being asked about.');
           return;
         }
 

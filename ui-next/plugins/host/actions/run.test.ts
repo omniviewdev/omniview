@@ -1400,6 +1400,29 @@ describe('what the host asks is asked in the window', () => {
     return open(runner);
   };
 
+  it('says that the run waits on the host only once the question has its yes', async () => {
+    let end: () => void = () => undefined;
+    native.startResourceAction.mockImplementation(async (_request, observe: (value: unknown) => void, approval: HostRuntime.Approval) => {
+      await asked(approval, record);
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      observe(record);
+      return record;
+    });
+    const { runner } = setup();
+    const run = runner.runAction(restart);
+    const dialog = await shown(runner);
+    expect(runner.pending(restart)).toBe(false);
+    dialog.answer(true);
+    await vi.waitFor(() => {
+      expect(runner.pending(restart)).toBe(true);
+    });
+    end();
+    await run;
+    expect(runner.getPending()).toBeUndefined();
+  });
+
   it('shows the question over what it is on, and runs once the person says yes', async () => {
     const ran = host();
     const { runner } = setup();

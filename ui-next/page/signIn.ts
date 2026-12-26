@@ -1,10 +1,37 @@
-import type { FormAction } from '@omniviewdev/kit';
-import { createContext } from 'react';
+import type { DataViewState, FormAction } from '@omniviewdev/kit';
+import { createContext, useEffect, useRef } from 'react';
 
-/** Signs in to the connection that the page is read in. Given only while its login is refused. */
-export const SignInContext = createContext<(() => void) | undefined>(undefined);
+/** What a person can do about the login of the connection that the page is read in, given only while it needs them. `title`: the login is not done yet, and that is what the page says in the place of what does not come. `hint`: why what the person asked last was not done. */
+export type PageSignIn = Pick<FormAction, 'label' | 'onSelect'> & { readonly title?: string | undefined; readonly hint?: string | undefined };
+
+export const SignInContext = createContext<PageSignIn | undefined>(undefined);
 
 /** What a read that failed is offered. Asking again with a login that was refused does nothing, so the sign-in stands in the place of Retry then. */
-export function failureAction(signIn: (() => void) | undefined, retry: (() => void) | undefined): { readonly onRetry?: (() => void) | undefined; readonly action?: FormAction | undefined } {
-  return signIn === undefined ? { onRetry: retry } : { action: { label: 'Sign in', onSelect: signIn } };
+export function failureAction(signIn: PageSignIn | undefined, retry: (() => void) | undefined): { readonly onRetry?: (() => void) | undefined; readonly action?: FormAction | undefined } {
+  return signIn === undefined ? { onRetry: retry } : { action: { label: signIn.label, onSelect: signIn.onSelect } };
+}
+
+/** The state of a list, with what a person can do about the login. Rows that are there stay. */
+export function withSignIn(state: DataViewState, signIn: PageSignIn | undefined): DataViewState {
+  if (signIn?.title !== undefined && (state.kind === 'loading' || state.kind === 'error')) {
+    return { kind: 'empty', title: signIn.title, hint: signIn.hint, action: { label: signIn.label, onSelect: signIn.onSelect } };
+  }
+
+  return state.kind === 'error' && state.action === undefined ? { ...state, ...failureAction(signIn, state.onRetry) } : state;
+}
+
+/** Reads once more what failed while the login of its connection was not done: the page said that in the place of the failure, and nobody was offered to try again. */
+export function useReadAfterLogin(signIn: PageSignIn | undefined, state: string, read: () => unknown): void {
+  const waited = useRef(false);
+  const waits = signIn?.title !== undefined;
+  useEffect(() => {
+    if (waits) {
+      waited.current = true;
+    } else if (waited.current && state !== 'loading') {
+      waited.current = false;
+      if (state === 'failed') {
+        read();
+      }
+    }
+  }, [waits, state, read]);
 }

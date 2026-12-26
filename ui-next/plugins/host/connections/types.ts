@@ -36,6 +36,8 @@ export type HostConnection = {
   readonly since?: number | undefined;
   /** The host's code for the class of the failure, when it classified one (`CREDENTIAL_AUDIENCE_MISMATCH`): what a page words in its own terms where the one line above is not enough. Absent unless the state is a failure the host classified. Never drawn as it is. */
   readonly code?: string | undefined;
+  /** It is connected, and its login is not done yet, such as one that waits for a person in a browser. Absent when it is not so. */
+  readonly loggingIn?: true | undefined;
   /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
   readonly busy?: ConnectionBusy | undefined;
   /** It now reaches another system than the one a person last had it connected to: the host starts it only once they have said so (`reconnect`). The id of that move. */
