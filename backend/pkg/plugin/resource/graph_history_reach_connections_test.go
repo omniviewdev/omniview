@@ -137,9 +137,13 @@ func (r *reachRig) reaches(connection, typ string) bool {
 func (r *reachRig) stopped(t *testing.T, connection string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		recording := r.ingest.recording("p1", connection)
-		return len(recording.Types) > 0 && !slices.ContainsFunc(recording.Types, func(recorded GraphHistoryRecordedType) bool { return recorded.State != GraphHistoryTypeStopped })
+		return allStopped(r.ingest.recording("p1", connection))
 	}, 10*time.Second, time.Millisecond, "every type of %s is stopped", connection)
+}
+
+// allStopped says that a recording names its types and every one is stopped.
+func allStopped(recording *GraphHistoryRecording) bool {
+	return len(recording.Types) > 0 && !slices.ContainsFunc(recording.Types, func(recorded GraphHistoryRecordedType) bool { return recorded.State != GraphHistoryTypeStopped })
 }
 
 func reachTarget(connection string) graphquery.Target {
@@ -223,9 +227,8 @@ func TestGraphHistoryAConnectionThatCannotListAnythingReadsNothingOfWhatAnotherR
 		})
 	}
 	assert.Equal(t, asked, rig.history.readCount(), "a read that reaches nothing is never asked of the history")
-	for _, state := range rig.ingest.recording("p1", reachRestricted).Types {
-		assert.Equal(t, GraphHistoryTypeStopped, state.State, state.Type)
-	}
+	// Also after the reads: see rig.stopped, which one more decision of the connection can end for a moment.
+	rig.stopped(t, reachRestricted)
 
 	// Nor does it write into the history that it shares: a connection the plugin refuses lists nothing, so the populations that the
 	// full connection listed are neither begun again nor reset (which would say that nobody observes them) by it.
@@ -253,8 +256,13 @@ func TestGraphHistoryInfoTellsAConnectionThatReachesNothingNothingOfTheEnvironme
 
 	full, err := rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachFull}})
 	require.NoError(t, err)
-	restricted, err := rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
-	require.NoError(t, err)
+	// The connection is decided once more right after its first time (the wake that began it is still pending), which begins
+	// the refused sources again for a moment: it is read until every type says stopped.
+	var restricted GraphQueryInfo
+	require.Eventually(t, func() bool {
+		restricted, err = rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
+		return err == nil && restricted.Recording != nil && allStopped(restricted.Recording)
+	}, 10*time.Second, time.Millisecond, "every type of the restricted connection is stopped")
 
 	assert.NotEmpty(t, full.HistoryStart, "a connection that reaches something is told since when it can read")
 	assert.Empty(t, restricted.HistoryStart, "one that reaches nothing is told nothing of the history it shares")
