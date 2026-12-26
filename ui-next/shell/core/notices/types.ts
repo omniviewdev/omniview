@@ -403,7 +403,7 @@ export const LIMITS = Object.freeze({
   detail: 120,
   /** Diagnostics (the mock keeps 64 KiB; P5 keeps 8 KiB persisted). */
   details: 8192,
-  /** What a record saves of its diagnostics. */
+  /** What a record saves of its diagnostics. The host knows this length too (`storedDetails` of backend/window/saved_notices.go): it drops the word that was cut. */
   storedDetails: 4096,
   field: 60,
   fieldLabel: 24,

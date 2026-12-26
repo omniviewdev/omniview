@@ -7,7 +7,7 @@ import { browserLifecycle, type Lifecycle, type WindowState } from '../session';
 // used, is a window that starts with none, and says so on the console); what cannot be used is put aside and never deleted; and nothing is written over a text that is neither understood nor kept, or over one that
 // could not even be read.
 
-/** The slot of a window that holds its history. */
+/** The slot of a window that holds its history. The host takes credentials out of this one, and of what is kept aside, before it keeps them (backend/window/saved_notices.go). */
 export const NOTICES_SLOT = 'notices';
 
 /** The name a text that cannot be used is kept under, with the time after it: two texts kept at different times never replace each other. */
