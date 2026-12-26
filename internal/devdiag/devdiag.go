@@ -29,7 +29,7 @@ const optionalSeparator = `[_-]?`
 // behind both the key=value pattern below, which looks for them in text, and
 // SensitiveKey, which looks for them in the name of a field. They are written as a
 // regexp alternation in lower case, with optionalSeparator where a separator may be.
-// A word added here is found by both; it also has to be added to startsCredential
+// A word added here is found by both; it also has to be added to startsKeyValueWord
 // (prefilter.go), which only tells the two when to bother looking.
 const keyWords = `token|password|passwd|secret|authorization|api` + optionalSeparator + `key|access` +
 	optionalSeparator + `key|credential|signature|private` + optionalSeparator + `key|client` +
@@ -50,8 +50,8 @@ const textWords = keyWords + `|secret` + optionalSeparator + `key`
 const nameWords = `cookie|kube` + optionalSeparator + `config`
 
 // The patterns Redact applies. Each is also described, as the least it needs in
-// order to match, in couldCarryCredential (prefilter.go): a new pattern, or a new
-// word in one of these, has to be added there too, or Redact stops running it.
+// order to match, in rules (spans.go): a new word in one of these has to be added to
+// what finds that (prefilter.go) too, or Redact stops running it.
 var (
 	// Credentials in a URL authority. The class is greedy up to the LAST '@' before
 	// the path, so a password that itself contains an unescaped '@' cannot leak the
@@ -92,13 +92,19 @@ var (
 // redacting, never before: a cut through the middle of a URL would otherwise
 // leave a credential without the scheme that identifies it.
 //
-// Text that cannot match any pattern is returned as it is, without running them
-// (see couldCarryCredential): the log sinks call Redact for every record.
+// A pattern that cannot match text does not run (see traitsOf): the log sinks call
+// Redact for every record.
 func Redact(text string) string {
-	if !couldCarryCredential(text) {
+	has := traitsOf(text)
+	if has == 0 {
 		return text
 	}
-	return redactPatterns(text)
+	for _, r := range rules() {
+		if r.canMatch(has) {
+			text = r.replace(text)
+		}
+	}
+	return text
 }
 
 // RedactLines returns text with each of its lines redacted by Redact, one at a time. Use
@@ -147,14 +153,6 @@ func lineEnd[T ~string | ~[]byte](text T, start int) int {
 		}
 	}
 	return len(text)
-}
-
-// redactPatterns applies every rule, in order, to text.
-func redactPatterns(text string) string {
-	for _, r := range rules() {
-		text = r.replace(text)
-	}
-	return text
 }
 
 // Tail returns the last limit bytes of text, marked with a leading "..." when it

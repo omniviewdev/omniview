@@ -9,6 +9,8 @@ type Span struct{ From, Secret, To int }
 // rule is a pattern of [Redact]: what it writes for a match, how many bytes of a match follow the credential, and
 // whether what follows the name can be a sentence about it.
 type rule struct {
+	// needs is what a text has to hold for the pattern to match: see traitsOf.
+	needs   traits
 	pattern *regexp.Regexp
 	with    string
 	after   int
@@ -21,22 +23,25 @@ type rule struct {
 func rules() [14]rule {
 	const kept = "${1}" + redacted
 	return [...]rule{
-		{pattern: keyBlock, with: redacted, after: 0, sentences: false},
-		{pattern: urlUserinfo, with: kept + "@", after: len("@"), sentences: false},
-		{pattern: urlQuery, with: kept, after: 0, sentences: false},
-		{pattern: bearer, with: kept, after: 0, sentences: false},
-		{pattern: keyQuotedDouble, with: kept, after: 0, sentences: false},
-		{pattern: keyQuotedSingle, with: kept, after: 0, sentences: false},
-		{pattern: keyEscaped, with: kept, after: 0, sentences: false},
-		{pattern: flagQuoted, with: kept, after: 0, sentences: false},
-		{pattern: refusedValue, with: kept, after: 0, sentences: false},
-		{pattern: cookies, with: kept, after: 0, sentences: false},
-		{pattern: loginPassword, with: kept, after: 0, sentences: false},
-		{pattern: flagValue, with: kept, after: 0, sentences: true},
-		{pattern: keyValue, with: kept, after: 0, sentences: true},
-		{pattern: tokenShape, with: redacted, after: 0, sentences: false},
+		{needs: hasPrivateKey, pattern: keyBlock, with: redacted, after: 0, sentences: false},
+		{needs: hasUserinfo, pattern: urlUserinfo, with: kept + "@", after: len("@"), sentences: false},
+		{needs: hasQuery, pattern: urlQuery, with: kept, after: 0, sentences: false},
+		{needs: hasBearer, pattern: bearer, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasSeparator | hasDoubleQuote, pattern: keyQuotedDouble, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasSeparator | hasSingleQuote, pattern: keyQuotedSingle, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasColon | hasEscapedQuote, pattern: keyEscaped, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasFlag | hasDoubleQuote, pattern: flagQuoted, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasValueWord, pattern: refusedValue, with: kept, after: 0, sentences: false},
+		{needs: hasCookie | hasColon | hasEquals, pattern: cookies, with: kept, after: 0, sentences: false},
+		{needs: hasLogin, pattern: loginPassword, with: kept, after: 0, sentences: false},
+		{needs: hasCredentialWord | hasFlag, pattern: flagValue, with: kept, after: 0, sentences: true},
+		{needs: hasCredentialWord | hasSeparator, pattern: keyValue, with: kept, after: 0, sentences: true},
+		{needs: hasTokenPrefix, pattern: tokenShape, with: redacted, after: 0, sentences: false},
 	}
 }
+
+// canMatch says whether a text with these traits can hold a match.
+func (r *rule) canMatch(has traits) bool { return r.needs&^has == 0 }
 
 // Spans returns what the patterns of [Redact] find in text, each pattern over the text as it is given and not as another
 // left it, with the matches of one pattern that begin within one another: "Bearer token: x" holds two credentials, and
@@ -45,12 +50,16 @@ func rules() [14]rule {
 // It also returns how many bytes were looked at a second time to find matches that begin within others. Past limit of them
 // it stops, and the last result is false: what is returned is not all there is.
 func Spans(text string, limit int) ([]Span, int, bool) {
-	if !couldCarryCredential(text) {
+	has := traitsOf(text)
+	if has == 0 {
 		return nil, 0, true
 	}
 	var spans []Span
 	rescanned := 0
 	for _, p := range rules() {
+		if !p.canMatch(has) {
+			continue
+		}
 		for at := 0; at < len(text); {
 			loc := p.pattern.FindStringSubmatchIndex(text[at:])
 			if loc == nil {
