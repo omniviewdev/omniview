@@ -818,7 +818,11 @@ func TestACheckThatRunsOutOfTimeDuringALoginSaysNothingOfTheServer(t *testing.T)
 		h.ctrl.withHealth("p1", &state)
 		return state
 	}
+	// The words are the plugin's own. One from before the field says it by them.
+	require.Equal(t, "connecting", check(types.ConnectionStatus{Status: types.ConnectionStatusPending, Details: "Waking up"}, nil).Pending)
 	require.Equal(t, "login", check(types.ConnectionStatus{Status: types.ConnectionStatusPending, Details: "Logging in"}, nil).Pending)
+	require.Equal(t, "connecting", check(types.ConnectionStatus{Status: types.ConnectionStatusPending}, nil).Pending)
+	require.Equal(t, "login", check(types.ConnectionStatus{Status: types.ConnectionStatusPending, Details: "Anmeldung", WaitsFor: types.ConnectionWaitsForLogin}, nil).Pending)
 	for _, late := range []struct {
 		status types.ConnectionStatus
 		err    error
@@ -836,6 +840,7 @@ func TestACheckThatRunsOutOfTimeDuringALoginSaysNothingOfTheServer(t *testing.T)
 			require.Equal(t, "login", state.Pending)
 			require.NoError(t, err, "the window that asked hears of a server that does not answer")
 			require.Equal(t, types.ConnectionStatusPending, said.Status)
+			require.Equal(t, types.ConnectionWaitsForLogin, said.WaitsFor)
 		}
 	}
 	for range 3 {
