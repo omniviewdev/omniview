@@ -18,6 +18,7 @@ const (
 	codeResetRequired    = "RESET_REQUIRED"
 	codeUnsupported      = "UNSUPPORTED"
 	codeForbidden        = "FORBIDDEN"
+	codeUnauthorized     = "UNAUTHORIZED"
 	codeUnavailable      = "UNAVAILABLE"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
@@ -25,6 +26,7 @@ const (
 	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
 	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
+	loginEnded      = "Login expired or refused. The person may have to log in again. If the call changes something, check the result before you retry."
 	writeEndedFirst = "This had succeeded before the person's stop reached it. Its result is lost: read it again."
 	writeNotBegun   = "The person stopped this before anything was sent."
 	writeStopped    = "The person stopped this after it began, so its outcome is not known. Check the result before you ask again."
@@ -127,6 +129,8 @@ func safeToolFailure(code string) string {
 		return targetChanged
 	case codeUnavailable:
 		return callUnavailable
+	case codeUnauthorized:
+		return loginEnded
 	case codeTimeout:
 		return callTimedOut
 	default:

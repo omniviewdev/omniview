@@ -311,7 +311,7 @@ func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
 	switch code {
 	case "CANCELLED":
 		return sdkaction.OutcomeCancelled
-	case codeForbidden, "GRANT_DENIED", "UNAUTHORIZED", "PERMISSION_DENIED":
+	case codeForbidden, "GRANT_DENIED", codeUnauthorized, "PERMISSION_DENIED":
 		if !dispatched {
 			return sdkaction.OutcomeDenied
 		}
