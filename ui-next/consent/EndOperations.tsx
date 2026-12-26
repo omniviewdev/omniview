@@ -3,7 +3,7 @@ import { useEffect, useId, useRef } from 'react';
 import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
-import { takesNo, useArmed } from './armed';
+import { useArmed } from './armed';
 import { useContentHeight } from './contentHeight';
 
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
@@ -15,7 +15,8 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   useContentHeight({ root, header, scroller }, `${title} ${String(operations.length)}`, onContentHeight);
-  const isArmed = useArmed();
+  const { isArmed, isHeld } = useArmed();
+  const keep = unsaved ? KEEP_EDITING : KEEP_RUNNING;
 
   // The wait has no answer that takes it back.
   useEffect(() => {
@@ -26,7 +27,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (takesNo(isArmed)) {
+        if (!isHeld) {
           onDecision(false);
         }
       }
@@ -36,7 +37,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [stopping, isArmed, onDecision]);
+  }, [stopping, isHeld, onDecision]);
 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
@@ -54,10 +55,8 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
       </div>
       <footer className={styles.footer}>
         <FormActions
-          cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
-            if (takesNo(isArmed)) {
-              onDecision(false);
-            }
+          cancel={stopping ? undefined : { label: keep, disabledReason: isHeld ? `Wait a moment to enable ${keep}` : undefined, onSelect: () => {
+            onDecision(false);
           } }}
           primary={{
             label,

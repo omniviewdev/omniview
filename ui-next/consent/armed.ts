@@ -3,43 +3,46 @@ import { useEffect, useState } from 'react';
 // No answer counts for this long after the person has the window in front: a key or a click that was already on its way when it appeared, or that only brought it to the front, answers nothing.
 const ARMING_MS = 700;
 
-const isSeen = () => document.visibilityState === 'visible' && document.hasFocus();
-
 /**
- * Whether a no counts that the person presses now. It is held back only in the moment after the page got the focus, as a yes is. A page that does not have the
- * focus gets no key and no click that was on its way elsewhere, and may never get it (a window that was not made key, a press by an assistive technology): a no
- * held back there left a person who could not say no.
+ * Whether the question takes an answer. It takes a yes when the page has been visible and had the focus for that moment without a break (`isArmed`). A no is held back only
+ * while that moment runs (`isHeld`): a page without the focus gets no key and no click that was on its way elsewhere, and may never get it (a window that was not made key,
+ * a press by an assistive technology), so a no held back there would leave a person who could not say no. Each time the page loses the focus the moment begins anew.
+ * A page may have the focus and never be told: a press that finds it so begins the moment.
  */
-export const takesNo = (isArmed: boolean) => isArmed || !isSeen();
-
-/** Whether the question takes a yes, and a no while it has the focus: when the page has been visible and had the focus for a moment without a break. Each time it loses one of the two that moment begins anew. */
-export function useArmed(): boolean {
-  const [isArmed, setArmed] = useState(false);
+export function useArmed(): { readonly isArmed: boolean; readonly isHeld: boolean } {
+  const [guard, setGuard] = useState<'away' | 'held' | 'armed'>('away');
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
-      if (!isSeen()) {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) {
         clearTimeout(timer);
         timer = undefined;
-        setArmed(false);
-      } else {
-        timer ??= setTimeout(() => {
-          setArmed(true);
+        setGuard('away');
+      } else if (timer === undefined) {
+        setGuard('held');
+        timer = setTimeout(() => {
+          setGuard('armed');
         }, ARMING_MS);
       }
     };
 
+    // A press is looked at after the question has judged it (these listeners stand outside its own), so the press that finds the focus is not held back by it.
+    const events = ['focus', 'blur', 'click', 'keyup'] as const;
     look();
-    window.addEventListener('focus', look);
-    window.addEventListener('blur', look);
+    for (const event of events) {
+      window.addEventListener(event, look);
+    }
+
     document.addEventListener('visibilitychange', look);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('focus', look);
-      window.removeEventListener('blur', look);
+      for (const event of events) {
+        window.removeEventListener(event, look);
+      }
+
       document.removeEventListener('visibilitychange', look);
     };
   }, []);
 
-  return isArmed;
+  return { isArmed: guard === 'armed', isHeld: guard === 'held' };
 }

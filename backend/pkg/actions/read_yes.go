@@ -24,29 +24,43 @@ type readYesKey struct {
 }
 
 type readYeses struct {
-	mu   sync.Mutex
-	held map[readYesKey]time.Time // when the yes was given
+	mu    sync.Mutex
+	held  map[readYesKey]readYes
+	given uint64 // how many yeses were given: each has its number
+}
+
+// readYes is when one yes was given, and its place among all of them: a later one has a greater number.
+type readYes struct {
+	at     time.Time
+	number uint64
 }
 
 func (r *readYeses) give(key readYesKey, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.held == nil {
-		r.held = make(map[readYesKey]time.Time)
+		r.held = make(map[readYesKey]readYes)
 	}
-	for held, at := range r.held {
-		if now.Sub(at) >= readYesLife {
+	for held, yes := range r.held {
+		if now.Sub(yes.at) >= readYesLife {
 			delete(r.held, held)
 		}
 	}
-	r.held[key] = now
+	r.given++
+	r.held[key] = readYes{at: now, number: r.given}
 }
 
-func (r *readYeses) stands(key readYesKey, now time.Time) bool {
+func (r *readYeses) stands(key readYesKey, now time.Time) bool { return r.number(key, now) != 0 }
+
+// number is the number of the yes that stands for the key, and 0 where none does.
+func (r *readYeses) number(key readYesKey, now time.Time) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	at, ok := r.held[key]
-	return ok && now.Sub(at) < readYesLife
+	yes, ok := r.held[key]
+	if !ok || now.Sub(yes.at) >= readYesLife {
+		return 0
+	}
+	return yes.number
 }
 
 func (r *readYeses) forget(of func(readYesKey) bool) {
@@ -106,14 +120,14 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 }
 
 // withEarlierReadYes has a read's question look, when its turn in the line comes, for a yes that was given while it waited, and keeps the yes the person gives
-// to it before the next one's turn. Only a yes that was not there when the read came counts, and no focus is asked for it: such a yes was given to the host's own
-// question for the same thing, which the person was looking at and which had the focus when the read was pressed. A yes that stood already is judged where the
-// read is admitted, with the focus.
+// to it before the next one's turn. Only a yes newer than what stood when the read came counts, and no focus is asked for it: such a yes was given to the host's
+// own question for the same thing, which the person was looking at and which had the focus when the read was pressed. A yes that stood already is judged where
+// the read is admitted, with the focus.
 func (h *Hub) withEarlierReadYes(ctx context.Context, plugin string, key readYesKey, action *preparedAction) context.Context {
-	stood := h.yeses.stands(key, h.registry.now())
+	stood := h.yeses.number(key, h.registry.now())
 	return context.WithValue(ctx, earlierYesKey{}, &earlierYes{
 		stands: func() bool {
-			return !stood && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
+			return h.yeses.number(key, h.registry.now()) > stood && h.bursts.count(key.window, h.registry.now())
 		},
 		keep: func() { h.keepReadYes(ctx, plugin, key, action) }, stood: false,
 	})

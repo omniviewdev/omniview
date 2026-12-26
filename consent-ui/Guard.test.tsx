@@ -30,6 +30,7 @@ async function show(isFocused: boolean) {
   const prompt = within(await screen.findByRole('alertdialog'));
   return {
     prompt,
+    focus,
     pass: async (ms: number) => act(async () => {
       vi.advanceTimersByTime(ms);
     }),
@@ -82,6 +83,41 @@ it.each(ways.slice(1))('takes a no by %s on a page that never got the focus', as
   press(shown);
   await shown.pass(0);
   expect(shown.answers()).toEqual([false]);
+});
+
+// The page has the focus and was never told so: no event started the guard. A press finds out, and the guard runs from then on.
+it.each(ways.slice(1))('takes a no by %s at once on a focused page that no event told of its focus', async (_, press) => {
+  const shown = await show(false);
+  shown.focus.mockReturnValue(true);
+  await shown.pass(60_000);
+  press(shown);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+});
+
+it('starts the guard at a press that finds the page focused, and takes the yes after it', async () => {
+  const shown = await show(false);
+  shown.focus.mockReturnValue(true);
+  await shown.pass(60_000);
+  const press = () => fireEvent.click(shown.prompt.getByRole('button', { name: 'Restart' }));
+  press();
+  await shown.pass(GUARD_MS - 1);
+  press();
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([]);
+  await shown.pass(1);
+  press();
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([true]);
+});
+
+it('says beside Cancel to wait, as it does beside the command, while the guard runs', async () => {
+  const shown = await show(true);
+  const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
+  expect(cancel).toHaveAttribute('aria-disabled', 'true');
+  expect(cancel).toHaveAccessibleDescription('Wait a moment to enable Cancel');
+  await shown.pass(GUARD_MS);
+  expect(cancel).not.toHaveAttribute('aria-disabled');
 });
 
 it('takes no yes on a page that never got the focus', async () => {

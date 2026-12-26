@@ -1611,13 +1611,15 @@ describe('a question with none of the new members', () => {
                     "Details"
         footer class="_footer"
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
-              "Restart Pods"
               span hidden="" id="id-5"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-6" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods"
+              span hidden="" id="id-6"
                 "Wait a moment to enable Restart Pods"
-        div class="TooltipHost-module_root" id="id-6" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-7" popover="manual" role="tooltip""
     `);
   });
 
@@ -1767,13 +1769,15 @@ describe('a question with none of the new members', () => {
                 "Type delete to confirm"
               input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-6" spellcheck="false" type="text" value=""
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
-              "Allow"
               span hidden="" id="id-8"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-9" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow"
+              span hidden="" id="id-9"
                 "Wait a moment to enable Allow"
-        div class="TooltipHost-module_root" id="id-9" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-10" popover="manual" role="tooltip""
     `);
   });
 

@@ -5,7 +5,7 @@ import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/Co
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
-import { takesNo, useArmed } from './armed';
+import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
 import { worded } from './words';
@@ -494,14 +494,14 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const isArmed = useArmed();
+  const { isArmed, isHeld } = useArmed();
   useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (takesNo(isArmed)) {
+        if (!isHeld) {
           onDecision(false);
         }
       }
@@ -511,7 +511,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isArmed, onDecision]);
+  }, [isHeld, onDecision]);
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
   // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
@@ -662,10 +662,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           </div>
         )}
         <FormActions
-          cancel={{ label: 'Cancel', onSelect: () => {
-            if (takesNo(isArmed)) {
-              onDecision(false);
-            }
+          cancel={{ label: 'Cancel', disabledReason: isHeld ? 'Wait a moment to enable Cancel' : undefined, onSelect: () => {
+            onDecision(false);
           } }}
           primary={{
             label: confirmLabel,
