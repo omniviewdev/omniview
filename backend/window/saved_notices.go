@@ -89,18 +89,53 @@ type noticeAction struct {
 	Command json.RawMessage `json:"command,omitempty"`
 }
 
-// keptRoute is a route as it is kept, or nil. A button may open a page again after a restart only where that is a page of the host that needs
-// no parameter. One that needs some is added here with the names of those that are an id.
+// routeNames are the parameters of a page that say which object it shows. A page of an object of a schema also has one "scope.<dimension>"
+// for each dimension, with a "=" before its value.
+const routeNames = ` account authority capability channel cluster connection container group id kind name namespace plugin project provider region
+	resource source type uid version zone `
+
+const (
+	scopePrefix   = "scope."
+	mostRouteName = 512
+)
+
+// keptRoute is a route as it is kept, or nil. It says which page and which object to open again, and holds nothing that is written freely,
+// such as a filter, a query or an address.
 func keptRoute(raw json.RawMessage) json.RawMessage {
 	var route struct {
-		Plugin       string                     `json:"plugin"`
-		Contribution string                     `json:"contribution"`
-		Params       map[string]json.RawMessage `json:"params"`
+		Plugin       string            `json:"plugin"`
+		Contribution string            `json:"contribution"`
+		Params       map[string]string `json:"params"`
 	}
-	if json.Unmarshal(raw, &route) != nil || route.Plugin != "host" || route.Contribution != "data-sources" || len(route.Params) != 0 {
+	if json.Unmarshal(raw, &route) != nil || !isIdentity(route.Plugin) || !isIdentity(route.Contribution) {
 		return nil
 	}
-	return json.RawMessage(`{"plugin":"host","contribution":"data-sources","params":{}}`)
+	for name, value := range route.Params {
+		if dimension, isScope := strings.CutPrefix(name, scopePrefix); isScope {
+			written, isValue := strings.CutPrefix(value, "=")
+			if !isIdentity(dimension) || !isValue || written != "" && !isIdentity(written) {
+				return nil
+			}
+		} else if !slices.Contains(strings.Fields(routeNames), name) || !isIdentity(value) {
+			return nil
+		}
+	}
+	if route.Params == nil {
+		route.Params = map[string]string{}
+	}
+	kept, err := json.Marshal(route)
+	if err != nil {
+		return nil
+	}
+	return kept
+}
+
+// isIdentity says whether text can be the name or the id of something: one word, no address, no assignment, no credential.
+func isIdentity(text string) bool {
+	return text != "" && len(text) <= mostRouteName && !strings.Contains(text, "://") &&
+		!strings.ContainsFunc(text, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("?&#=<>\"'`\\{}", r)
+		}) && agentout.Redact(text) == text
 }
 
 // keptState is the state of a slot as the host keeps it. It is false when the state cannot be cleaned.

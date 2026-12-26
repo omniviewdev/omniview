@@ -177,6 +177,7 @@ func TestASavedNoticeHasNothingOfFreeShape(t *testing.T) {
 	assert.NotContains(t, notices[0], "details")
 	assert.Equal(t, notice{"label": "web", "kind": "service"}, notices[0]["target"])
 	assert.Equal(t, []any{
+		notice{"id": "plugin page", "kind": "custom", "label": "plugin page", "route": notice{"plugin": "acme", "contribution": "service", "params": notice{"name": "web"}}},
 		notice{"id": "extra", "kind": "custom", "label": "extra", "route": notice{"plugin": "host", "contribution": "data-sources", "params": notice{}}},
 		notice{"id": "stays", "kind": "custom", "label": "stays"},
 	}, notices[0]["actions"])
@@ -264,4 +265,44 @@ func TestAnEmptySlotIsNoError(t *testing.T) {
 	states, err := h.service.GetState(t.Context(), MainWindowName)
 	require.NoError(t, err)
 	require.Equal(t, "null", states[noticesSlot])
+}
+
+// A page and the object that it shows are kept. What a person or a program can write freely is not, and its button goes with it: a page
+// without its filter is another page.
+func TestASavedLinkNamesAPageAndAnObject(t *testing.T) {
+	kept := map[string]notice{
+		"a page":                 {},
+		"an object":              {"connection": "prod-eu", "type": "core::v1::Pod", "namespace": "shop", "name": "checkout-7f9c5d-x2k"},
+		"a dashboard":            {"connection": "metrics", "uid": "k8s-views_global"},
+		"an object of a schema":  {"type": "ec2::Instance", "id": "arn:aws:ec2:eu-west-1:1234:instance/i-0abc", "scope.region": "=eu-west-1", "scope.zone": "="},
+		"a cluster with an at":   {"connection": "kubernetes-admin@prod/eu"},
+		"a role with its prefix": {"name": "system:controller:job-controller"},
+	}
+	for name, params := range kept {
+		raw, err := json.Marshal(notice{"plugin": "acme", "contribution": "service", "params": params})
+		require.NoError(t, err)
+		require.JSONEq(t, string(raw), string(keptRoute(raw)), name)
+	}
+
+	gone := map[string]any{
+		"a filter":            notice{"name": "web", "filter": "web"},
+		"a query":             notice{"q": "web"},
+		"a statement":         notice{"id": "select secret from t"},
+		"an address":          notice{"id": "https://me:pw@registry.example/a"},
+		"an address's query":  notice{"id": "a?sig=abc"},
+		"an equals sign":      notice{"name": "password=abc"},
+		"a credential":        notice{"id": "ghp_" + hiddenValue + hiddenValue},
+		"a scope that is not": notice{"scope.zone": "eu"},
+		"a number":            notice{"id": 3},
+		"an object":           notice{"id": notice{"token": "abc"}},
+		"a long one":          notice{"name": strings.Repeat("a", 600)},
+		"a list":              []any{"web"},
+	}
+	for name, params := range gone {
+		raw, err := json.Marshal(notice{"plugin": "acme", "contribution": "service", "params": params})
+		require.NoError(t, err)
+		require.Nil(t, keptRoute(raw), name)
+	}
+	require.Nil(t, keptRoute(json.RawMessage(`{"plugin":"acme","contribution":"a page?token=abc","params":{}}`)))
+	require.Nil(t, keptRoute(json.RawMessage(`{"plugin":"acme","params":{}}`)))
 }
