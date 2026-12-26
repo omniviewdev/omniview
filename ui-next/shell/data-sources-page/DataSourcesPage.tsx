@@ -347,6 +347,12 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     }));
   };
 
+  const loadConnections = async (plugin: string): Promise<boolean> => {
+    await connections?.store.reload(plugin);
+    // It never rejects: the list says that the load failed.
+    return connections?.store.getSnapshot().failed !== true;
+  };
+
   const waited = loading && late === turn;
   const opened = view.kind === 'source' ? sources.find((each) => each.key === view.key) : undefined;
   const onSaved = (made: Datasource, product: Product): void => {
@@ -381,7 +387,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
   } else if (layout === undefined || loading && !waited && !adding) {
     body = document_('loading', <LoadingBody label="Loading data sources" columns={1} />);
   } else if (covering) {
-    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} turn={turn} />;
+    body = <Coverage page={page} actionsFor={actionsFor} onAdd={addFor} late={waited} loadConnections={loadConnections} />;
   } else if (beside) {
     body = <Workbench page={page} actionsFor={actionsFor} onAdd={add} onSaved={onSaved} late={waited} />;
   } else if (adding) {

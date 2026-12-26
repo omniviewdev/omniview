@@ -35,9 +35,25 @@ async function open(over: World = {}, listed = [EAST, WEST], plugins?: unknown) 
   const made = world(Object.assign(over, { saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over }));
   const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
   const connections = fakeConnections(listed);
+  // The window can be asked to load one plugin's connections. A test answers it, and may say that the load failed.
+  const loads: Array<{ readonly plugin: string; readonly answer: (failed?: boolean) => Promise<void> }> = [];
+  const read = connections.source.getSnapshot;
+  let broken: ReturnType<typeof read> | undefined;
+  Object.assign(connections.source, {
+    getSnapshot: () => broken ?? read(),
+    reload: async (plugin: string) => new Promise<void>((done) => {
+      loads.push({ plugin, answer: async (failed = false) => {
+        broken = failed ? { ...read(), failed: true } : undefined;
+        await act(async () => {
+          done();
+        });
+        await flush();
+      } });
+    }),
+  });
   render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs, plugins } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
-  return { ...made, connections };
+  return { ...made, connections, loads };
 }
 
 const press = async (element: HTMLElement) => {
@@ -266,19 +282,58 @@ describe('the Coverage tab', () => {
     expect(said()).toEqual(['Metrics for East: Main']);
   });
 
-  it('drops what it kept of a plugin\'s connections when the person asks for everything again', async () => {
+  /** Beta goes, its connections with it, and runs again with none listed yet. */
+  const returned = async () => {
+    let entries = [{ id: 'beta', phase: 'ready' }];
+    const listening = new Set<() => void>();
+    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
+      listening.add(listener);
+      return () => {
+        listening.delete(listener);
+      };
+    } };
     const over: World = {};
-    const { connections } = await open(over, [EAST]);
+    const made = await open(over, [EAST], plugins);
     await toCoverage();
-    Object.assign(over, { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
-    await act(async () => {
-      connections.set([]);
-    });
-    await flush();
-    expect(said()).toHaveLength(1);
-    await press(screen.getByRole('button', { name: 'Refresh' }));
+    const turns = async (next: typeof entries, answer: World) => {
+      Object.assign(over, answer);
+      await act(async () => {
+        entries = next;
+        for (const listener of listening) {
+          listener();
+        }
+
+        made.connections.set([]);
+      });
+      await flush();
+    };
+
+    await turns([], { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
+    await turns([{ id: 'beta', phase: 'ready' }], { providers: undefined, notRunning: [] });
+    expect(said()).toEqual(['Metrics for East: Checking']);
+    expect(made.loads.map(({ plugin }) => plugin)).toEqual(['beta']);
+    return made;
+  };
+
+  it('asks a plugin that is back for its connections once, and drops the kept rows when it answers that it has none', async () => {
+    const { loads } = await returned();
+    await loads[0].answer();
     expect(screen.queryAllByRole('button', { name: /^Metrics for / })).toHaveLength(0);
-    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    expect(screen.getByText('No connections')).toBeTruthy();
+    expect(loads).toHaveLength(1);
+  });
+
+  it('says that the connections of a plugin that is back could not be read, and asks again when told to', async () => {
+    const { loads } = await returned();
+    await loads[0].answer(true);
+    expect(screen.getByText('connections could not be read')).toBeTruthy();
+    expect(said()).toEqual(['Metrics for East: Not known']);
+    expect(screen.queryByText('No connections')).toBeNull();
+    await press(screen.getByRole('button', { name: 'Try again' }));
+    expect(loads).toHaveLength(2);
+    expect(said()).toEqual(['Metrics for East: Checking']);
+    await loads[1].answer();
+    expect(screen.getByText('No connections')).toBeTruthy();
   });
 
   it('asks nothing again of a connection that is not connected, or that takes no source, when the window is looked at', async () => {
