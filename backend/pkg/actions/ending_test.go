@@ -97,7 +97,15 @@ func startEndRun(t *testing.T, mode sdkaction.Cancellation) *trackedStopFixture 
 func TestOnlyARunThatAStopReachesIsAskedAbout(t *testing.T) {
 	for mode, want := range map[sdkaction.Cancellation]int{sdkaction.CancellationStop: 1, sdkaction.CancellationDetach: 0, "": 0} {
 		f := startEndRun(t, mode)
-		require.Len(t, NewEndings(f.hub, nil).Running(EndScope{PluginID: "", ConnectionID: ""}), want, "cancellation %q", mode)
+		endings := NewEndings(f.hub, nil)
+		require.Len(t, endings.Running(EndScope{PluginID: "", ConnectionID: ""}), want, "cancellation %q", mode)
+		// What goes on without the app is counted for the question of a disconnect.
+		goesOn := 0
+		if mode == sdkaction.CancellationDetach {
+			goesOn = 1
+		}
+		require.Equal(t, goesOn, endings.GoesOn(pipelineGuardPlugin, "conn-1"), "cancellation %q", mode)
+		require.Zero(t, endings.GoesOn(pipelineGuardPlugin, "another"))
 	}
 	for effect, want := range map[sdkaction.Effect]bool{
 		sdkaction.EffectRead: false, sdkaction.EffectOpenUI: false, sdkaction.EffectWrite: true, sdkaction.EffectDestructive: true,

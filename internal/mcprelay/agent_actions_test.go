@@ -983,16 +983,16 @@ func TestADelegationRefusalReachesAnAgentAsTheClosedSentence(t *testing.T) {
 	} {
 		// With the plugin's proof a write keeps the same sentence, which says what to do, and reads that nothing was written; a read does not.
 		proven := resourcev2.WriteRefused(resourcev2.NewError(code, "private words of the owner plugin"))
-		written, err := toolResponse(t.Context(), ToolInfo{}, nil, proven)
+		written, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, proven)
 		require.NoError(t, err)
 		said, _ := toolText(t, written, nil)
 		require.Equal(t, sentence+" Nothing was written.", said)
-		read, err := toolResponse(t.Context(), ToolInfo{ReadOnly: true}, nil, proven)
+		read, err := toolResponse(t.Context(), ToolInfo{ReadOnly: true}, nil, nil, proven)
 		require.NoError(t, err)
 		said, _ = toolText(t, read, nil)
 		require.Equal(t, sentence, said)
 
-		result, err := toolResponse(t.Context(), ToolInfo{}, nil, resourcev2.NewError(code, "private words of the owner plugin"))
+		result, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, resourcev2.NewError(code, "private words of the owner plugin"))
 		require.NoError(t, err)
 		text, failed := toolText(t, result, nil)
 		require.True(t, failed)

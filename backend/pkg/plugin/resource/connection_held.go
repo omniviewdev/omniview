@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -36,6 +37,25 @@ func (c *controller) ReleaseConnection(pluginID, connectionID string) {
 	c.held.Delete(heldConnection{pluginID, connectionID})
 }
 
+// CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
+func (c *controller) CancelStart(pluginID, connectionID string) {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	if cancel, runs := running.(context.CancelFunc); runs {
+		cancel()
+	}
+}
+
+// StartRuns says that a start of the connection runs now.
+func (c *controller) StartRuns(pluginID, connectionID string) bool {
+	_, runs := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return runs
+}
+
+// FirstStartRuns says that a start runs of a connection that is not up.
+func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
+	return c.StartRuns(pluginID, connectionID) && !c.connectionStarted(pluginID, connectionID)
+}
+
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
 	_, held := c.held.Load(heldConnection{pluginID, connectionID})
 	return held
@@ -61,19 +81,53 @@ func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID stri
 	if inUseOnly && !ran {
 		return false, nil
 	}
-	// Held before it is stopped, so that no start gets between the two.
+	return true, s.holdAndStop(ctx, pluginID, connectionID)
+}
+
+// holdAndStop holds the connection before it is stopped, so that no start gets between the two.
+func (s *ServiceWrapper) holdAndStop(ctx context.Context, pluginID, connectionID string) error {
 	undo := s.Ctrl.HoldConnection(pluginID, connectionID)
-	if _, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
+	s.Ctrl.CancelStart(pluginID, connectionID)
+	if _, err := s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
 		undo()
-		return false, err
+		return err
 	}
-	return true, nil
+	return nil
+}
+
+// CancelConnection is a person's Cancel of a start. One that did not begin, such as while the question about it stands, is taken back and nothing else
+// ends. One that runs is ended as Disconnect ends it, and the person is asked where more than the start ends.
+func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, connectionID string) error {
+	if !s.Ctrl.StartRuns(pluginID, connectionID) {
+		took, agreed := s.signIns.takeBack(connectionKey{pluginID, connectionID})
+		if agreed {
+			return s.holdAndStop(ctx, pluginID, connectionID) // Between its stop and its start: nothing is up, and the start is refused then.
+		}
+		if !took {
+			return resource.NewError(applyConflictCode, "The start has already ended.")
+		}
+		return nil
+	}
+	if s.PrepareRestart != nil {
+		release, err := s.PrepareRestart(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	return s.holdAndStop(ctx, pluginID, connectionID)
 }
 
 // ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.startFresh(ctx, pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, false)
+}
+
+// StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
+func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	s.Ctrl.ReleaseConnection(pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, true)
 }
 
 // ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.

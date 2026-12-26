@@ -26,6 +26,9 @@ func mutationTarget(pluginID string, request resourcev2.MutationRequest) invocat
 
 func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, requests []resourcev2.MutationRequest) (_ actions.NativeDeletePlan, retErr error) {
 	first := requests[0]
+	if err := (actionHost{c}).ConnectionMoved(pluginID, first.Route.Connection); err != nil {
+		return actions.NativeDeletePlan{}, err
+	}
 	provider, generation, ctx, release, err := c.operationGeneration(ctx, pluginID, first.Route)
 	if err != nil {
 		return actions.NativeDeletePlan{}, err

@@ -77,6 +77,8 @@ type authorityCall struct {
 	read *readBinding
 	// native holds only the distinct routes the native boundary admitted.
 	native []access.Key
+	// entry is the id of the catalog entry that the call is of; empty for a direct call.
+	entry string
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -425,7 +427,8 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
-		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
+		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true,
+		entry: parent.entry}
 	c.caller, _ = ctx.Value(callerKey{}).(context.Context)
 	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain

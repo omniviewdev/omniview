@@ -16,6 +16,49 @@ type signIns struct {
 	open map[connectionKey]*signIn
 	// made counts the starts after a stop. Who heard before one that the login is refused heard it of the client that the stop ended.
 	made map[connectionKey]uint64
+	// calls are the starts that windows wait for, with what cancels each (CancelConnection).
+	calls map[connectionKey]map[*context.CancelFunc]struct{}
+}
+
+// called registers a start that a window asks for. Its context is not cancelled when it ends: what the start made of it can live on.
+func (a *signIns) called(ctx context.Context, key connectionKey) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.calls == nil {
+		a.calls = make(map[connectionKey]map[*context.CancelFunc]struct{})
+	}
+	if a.calls[key] == nil {
+		a.calls[key] = make(map[*context.CancelFunc]struct{})
+	}
+	a.calls[key][&cancel] = struct{}{}
+	return ctx, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if delete(a.calls[key], &cancel); len(a.calls[key]) == 0 {
+			delete(a.calls, key)
+		}
+	}
+}
+
+// takeBack ends the starts of the connection that did not begin yet, which counts as a no to the question that stands, and says whether there were any.
+// agreed: a yes was given, and nothing is taken back: the start is made in any case.
+//
+//nolint:nonamedreturns // Two booleans need their names.
+func (a *signIns) takeBack(key connectionKey) (took, agreed bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if run := a.open[key]; run != nil {
+		if run.kept {
+			return false, true
+		}
+		clear(run.waiting)
+		run.cancel()
+	}
+	for cancel := range a.calls[key] {
+		(*cancel)()
+	}
+	return len(a.calls[key]) > 0, false
 }
 
 // signIn is one of them. It is let go with the last window that waits for it, until the person said yes: from then on the start is made in any case.
@@ -32,14 +75,26 @@ type signIn struct {
 
 // startFresh starts a connection. A start joins the client that a started connection has, and that one keeps the login it was made with. So where the
 // server refuses that login the connection is stopped first. The person is asked about what that ends, once, and a no leaves it all as it is.
-func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+// over says that a person asked for it by name: only then a login that is not done yet is ended as well.
+func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string, over bool) (types.ConnectionStatus, error) {
 	key := connectionKey{pluginID, connectionID}
+	ctx, left := s.signIns.called(ctx, key)
+	defer left()
 	s.signIns.mu.Lock()
 	made := s.signIns.made[key]
 	s.signIns.mu.Unlock()
 	// A connection that is not started says so without asking its server.
-	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
-	if err != nil || status.Status != types.ConnectionStatusUnauthorized {
+	status := types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: ""}
+	var err error
+	ends := over && s.Ctrl.LoginPending(pluginID, connectionID) // A check would wait for the login.
+	if !ends {
+		status, err = s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+		ends = err == nil && status.Status == types.ConnectionStatusUnauthorized
+	}
+	if ctx.Err() != nil {
+		return types.ConnectionStatus{}, apperror.ForResource(ctx.Err(), "") // A start that was taken back is not made.
+	}
+	if !ends {
 		return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 	}
 	s.signIns.mu.Lock()
@@ -73,7 +128,7 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	if delete(run.waiting, &ctx); len(run.waiting) == 0 && !run.kept {
 		run.cancel()
 	}
-	return types.ConnectionStatus{}, ctx.Err()
+	return types.ConnectionStatus{}, apperror.ForResource(ctx.Err(), "")
 }
 
 // signIn stops and starts a connection, unless the person keeps what the stop ends.
@@ -93,13 +148,14 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 	if s.PrepareRestart != nil {
 		var err error
 		if release, err = s.PrepareRestart(ctx, key.plugin, key.connection, "Sign in again", "sign in"); err != nil {
-			if apperror.ForResource(err, "").Code != apperror.CodeDeclined {
+			if ctx.Err() != nil {
+				run.err = apperror.ForResource(ctx.Err(), "") // Nobody said no: it was taken back.
+			} else if apperror.ForResource(err, "").Code != apperror.CodeDeclined {
 				run.err = err
 			}
 			return
 		}
 	}
-	defer release()
 	s.signIns.mu.Lock()
 	for call := range run.waiting {
 		ctx, run.kept = *call, true
@@ -108,11 +164,14 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 	left := !run.kept
 	s.signIns.mu.Unlock()
 	if left {
-		run.err = context.Canceled
+		release()
+		run.err = apperror.ForResource(context.Canceled, "")
 		return
 	}
 	ctx = s.realmContext(context.WithoutCancel(ctx))
-	if _, run.err = s.Ctrl.StopConnection(ctx, key.plugin, key.connection); run.err != nil {
+	_, run.err = s.Ctrl.StopConnection(ctx, key.plugin, key.connection)
+	release() // The start is none of what the yes was for: whoever ends it is asked about what came up since.
+	if run.err != nil {
 		return
 	}
 	stopped = true

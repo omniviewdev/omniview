@@ -349,6 +349,15 @@ func (r *AgentRun) Failed(code string) {
 	}
 }
 
+// Untold is [AgentRun.Failed] in the words of why nobody knows how the write ended.
+func (r *AgentRun) Untold(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = why
+	}
+}
+
 // Explain keeps why the run ends without having been done, which its activity then says.
 func (r *AgentRun) Explain(why string) {
 	r.mu.Lock()

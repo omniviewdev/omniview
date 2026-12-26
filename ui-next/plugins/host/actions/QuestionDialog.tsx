@@ -2,8 +2,9 @@ import { ConfirmDialog, Notice, Stack, Text, tip } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { drawnText } from '../../../consent/words';
 import type { ConnectionNames } from '../connectionName';
-import { ActionPlace, useHeldType } from './ActionPlace';
+import { ActionPlace, useHeldKinds, useHeldType } from './ActionPlace';
 import type { ActionDialog } from './run';
+import { useUsers, type Users } from './useUsers';
 import { counted } from './counted';
 import styles from './ActionDialogs.module.css';
 
@@ -20,6 +21,7 @@ const followVisibility = (changed: () => void) => {
 };
 
 const isHidden = () => document.visibilityState === 'hidden';
+const NOTHING: readonly never[] = [];
 
 type Question = Extract<ActionDialog, { readonly kind: 'question' }>;
 
@@ -46,11 +48,34 @@ function useHeldWords({ about: { items, many }, reading, question }: Question) {
 /** A name cut in the middle to fit one line of a tip: what tells two apart is at its end as at its start. */
 const oneLine = (name: string) => (name.length <= 36 ? name : `${name.slice(0, 20)}…${name.slice(-15)}`);
 
+/** The host's line where it has no count of the dependents (`dependentsLine`, backend). */
+const DEPENDENTS_UNKNOWN = 'Dependents not known.';
+/** The names a tip lists before it counts the rest. */
+const TOLD = 10;
+
+/** Who uses what is deleted, in the place that the dialog keeps for it from the start: that it is looked for, how many and who, or that it is not known. Nothing where nothing uses it. */
+function UsedBy({ users }: { readonly users: Users }) {
+  if (users.looking || users.names.length === 0) {
+    const none = users.looking ? 'Looking for what uses it…' : users.more ? 'What uses it is not known.' : undefined;
+    return none === undefined ? null : <span><Text tone="muted">{none}</Text></span>;
+  }
+
+  const said = `Used by ${users.more ? 'at least ' : ''}${String(users.names.length)}`;
+  const names = users.names.map(drawnText);
+  const tipped = names.length > TOLD ? [...names.slice(0, TOLD).map(oneLine), `and ${String(names.length - TOLD)} more`] : names.map(oneLine);
+  // Who it names is in the tip and the name: a press does nothing.
+  return (
+    <button type="button" tabIndex={0} className={styles.usedBy} aria-label={`${said}: ${names.join(', ')}`} {...tip(tipped.join('\n'), { side: 'top' })}>
+      <Text tone="muted">{said}</Text>
+    </button>
+  );
+}
+
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */
 export function QuestionDialog({ dialog, names }: { readonly dialog: Question; readonly names: ConnectionNames | undefined }) {
-  const { question, about: { items }, notice, mount } = dialog;
-  const { message, dependents, label, destructive, given, warning, usedBy } = question;
-  const users = (question.usedByNames ?? []).map(drawnText);
+  const { question, about, notice, mount } = dialog;
+  const { items } = about;
+  const { message, dependents, label, destructive, given, warning } = question;
   const held = useHeldWords(dialog);
   const title = held?.title ?? question.title;
   const typedName = held === undefined ? question.typedName : held.typedName;
@@ -58,7 +83,7 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
   const early = mount !== undefined;
   // One line of what goes with it; a second is kept quiet under it.
   const line = message ?? (early ? 'This cannot be undone.' : dependents);
-  const quiet = early || message !== undefined ? dependents : undefined;
+  const goes = early || message !== undefined ? dependents : undefined;
   // A question that shows more than was pressed for starts again from Cancel.
   useEffect(() => {
     if (notice !== undefined) {
@@ -66,6 +91,13 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
     }
   }, [notice]);
   const hidden = useSyncExternalStore(followVisibility, isHidden);
+  // Who uses what a delete is of is read beside its question, which waits for nothing of it; the yes is held to none of it.
+  const [{ descriptor, ref: { target } }] = items;
+  const kinds = useHeldKinds(descriptor.connectionOwner ?? target.pluginID, target.route);
+  const deletes = about.deletes === true;
+  const users = useUsers(deletes ? items : NOTHING, kinds);
+  // Beside who uses it, that the dependents are not known would read as a denial of them.
+  const quiet = goes === DEPENDENTS_UNKNOWN && !users.looking && users.names.length > 0 ? undefined : goes;
   const more = items.length - NAMED;
   return (
     <ConfirmDialog
@@ -78,17 +110,11 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
       disabledReason={dialog.blocked ?? (hidden ? 'This window is hidden.' : undefined)}
       details={
         <Stack gap={8} align="stretch">
-          {quiet === undefined && usedBy === undefined && !early ? null : (
-            <div data-ov-dependents="" className={styles.consequences}>
-              {quiet === undefined && usedBy !== undefined ? null : (
-                <span className={styles.quiet} data-ov-clip=""><Text tone="muted">{quiet === undefined ? '\u00a0' : drawnText(quiet)}</Text></span>
-              )}
-              {/* Who it names is in the tip and the name: a press does nothing. */}
-              {usedBy === undefined ? null : (
-                <button type="button" tabIndex={0} className={styles.usedBy} aria-label={`${drawnText(usedBy)}: ${users.join(', ')}`} {...tip(users.map(oneLine).join('\n'), { side: 'top' })}>
-                  <Text tone="muted">{drawnText(usedBy)}</Text>
-                </button>
-              )}
+          {quiet === undefined && !deletes ? null : (
+            <div data-ov-dependents="" role={deletes ? 'status' : undefined} className={styles.consequences}>
+              {quiet === undefined ? null : <span className={styles.quiet} data-ov-clip=""><Text tone="muted">{drawnText(quiet)}</Text></span>}
+              {deletes ? <UsedBy users={users} /> : null}
+              {quiet === undefined && deletes && !users.looking && users.names.length === 0 && !users.more ? <Text tone="muted">{'\u00a0'}</Text> : null}
             </div>
           )}
           {warning === undefined || warning === '' ? null : <Notice tone="warning" live="alert">{drawnText(warning)}</Notice>}

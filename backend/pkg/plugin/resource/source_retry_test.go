@@ -905,3 +905,23 @@ func TestAnOpenThatIsSlowIsNotMadeAgainForSingleFailedChecks(t *testing.T) {
 		})
 	}
 }
+
+// What a page reads during a login can fail for want of it. The page comes back when the login is done, and not when its own next try is due.
+func TestAPageThatFailedDuringALoginComesBackWhenItIsDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRetryRig(t, 1)
+		_, ctx := r.window(t)
+		_, open := r.page(ctx, t, 0)
+		r.becomes(types.ConnectionStatusPending, false)
+		for range 6 {
+			fails(open, "INTERNAL")
+			if opens := r.after(75 * time.Second); len(opens) > 0 {
+				open = opens[len(opens)-1]
+			}
+		}
+		fails(open, "INTERNAL")
+		r.after(healthRetryFirst)
+		r.becomes(types.ConnectionStatusConnected, false)
+		require.NotEmpty(t, r.after(2*healthRetryFirst))
+	})
+}

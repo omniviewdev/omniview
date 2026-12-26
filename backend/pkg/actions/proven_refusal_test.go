@@ -2,13 +2,21 @@ package actions
 
 import (
 	"context"
+	"errors"
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
 // sentDelete is the error of a delete that was sent, as the controller gives it: the provider's answer, normalized and marked as of a sent write.
@@ -98,6 +106,53 @@ func TestAStreamThatFailsToOpenSaysWhatItsRecordSays(t *testing.T) {
 			require.Error(t, err)
 			require.Equal(t, int32(1), provider.dispatches.Load(), "the plugin was asked: %v", err)
 			require.Equal(t, c.unknown, OutcomeUnknown(err), "%v", err)
+		})
+	}
+}
+
+// A run that streams is judged the same way, and the proof of its error event comes over the wire: this asks a plugin through the client that the host has.
+func TestAStreamThatFailsOverTheWireIsJudgedByItsProof(t *testing.T) {
+	for name, c := range map[string]struct {
+		proof error
+		want  sdkaction.EventType
+	}{
+		"a proven rate limit":        {resourcev2.WriteRefused(errors.New("429")), sdkaction.EventError},
+		"a rate limit with no proof": {nil, sdkaction.EventUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].Streaming, fixture.list[0].Effect = true, sdkaction.EffectWrite
+			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+			provider := &pipelineGuardProvider{registryTestProvider: &fixture.p}
+			provider.stream = func(out chan<- actionStreamEvent) error {
+				out <- actionStreamEvent{Type: sdkaction.EventReady}
+				out <- actionStreamEvent{Type: sdkaction.EventError, Error: &resourcev2.ResourceOperationError{Code: "RESOURCE_LIMIT", Message: "too many requests", Err: c.proof}}
+				return nil
+			}
+			listener := bufconn.Listen(64 << 10)
+			server := grpc.NewServer(resourceplugin.ServerOptions()...)
+			resourceplugin.RegisterServer(server, provider)
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(server.Stop)
+			connection, err := grpc.NewClient("passthrough:///plugin", grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = connection.Close() })
+			source := fixture.source(ctx)
+			source.Provider = replylimit.NewClient(connection)
+			hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+			t.Cleanup(hub.Runs().StopAll)
+			usePipelineGuardRecorder(t, hub)
+			ended := make(chan ActionSnapshot, 1)
+
+			_, err = hub.AdoptStreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(snapshot ActionSnapshot) {
+				if _, terminal := snapshot.Event.Type.Outcome(); terminal {
+					ended <- snapshot
+				}
+			})
+
+			require.NoError(t, err)
+			require.Equal(t, c.want, receiveConsentTest(t, ended).Event.Type)
 		})
 	}
 }

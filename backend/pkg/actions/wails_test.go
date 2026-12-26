@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,11 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, laneApply, laneCommand} {
 			_, err = service.Run(stale, "p1", lane, `{"invalid":"not dispatched"}`)
 			requireActionBindingCode(t, err, "UNAVAILABLE")
+		}
+		// A start that is not admitted says that nothing was sent: the window takes one without that word for a lost answer.
+		for _, lane := range []string{laneTracked, laneBulk, laneRetry} {
+			_, err = service.Run(stale, "p1", lane, `{}`)
+			require.True(t, requireActionBindingFailure(t, err).NotDispatched, lane)
 		}
 		_, err = service.Attach(stale, "old-handle")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
@@ -197,6 +203,14 @@ func wailsTestDeleteToken() string {
 
 // A start is answered before anything is sent, and every failure it returns says so: the window takes one without that word for a lost answer.
 func TestAStartThatFailsSaysNothingWasSent(t *testing.T) {
+	// A start whose request the host cannot read sent nothing either.
+	unread, window, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	for _, lane := range []string{laneTracked, laneBulk, laneRetry} {
+		_, err := unread.Run(window, "p1", lane, `{"invalid":true}`)
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, lane)
+		require.True(t, problem.NotDispatched, lane)
+	}
 	refused := func() error { return resourcev2.NewError("UNAVAILABLE", "not reachable") }
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{
 		bulk: func(context.Context, string, BulkRequest) (sdkactivity.Record, error) {
@@ -258,7 +272,7 @@ func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 				app := requireActionBindingFailure(t, err)
 				require.Equal(t, "INVALID_REQUEST", app.Code)
 				require.Equal(t, test.message, app.Detail)
-				require.Equal(t, test.lane == laneDelete || test.lane == laneApply, app.NotDispatched)
+				require.Equal(t, slices.Contains([]string{laneDelete, laneApply, laneTracked, laneBulk, laneRetry}, test.lane), app.NotDispatched)
 				require.Empty(t, result)
 			})
 		}

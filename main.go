@@ -1790,7 +1790,9 @@ func main() {
 			PrepareEnd:      endings.PrepareConnection,
 			PrepareRestart:  endings.PrepareRestart,
 			RaiseQuestion:   endings.Raise,
-			AlsoEnds:        func(id, connection string) string { return endings.AlsoEnds(id, connection).String() },
+			AlsoEnds: func(id, connection string) string {
+				return append(endings.AlsoEnds(id, connection), actions.AlsoEnd{Noun: "running action", Count: endings.GoesOn(id, connection)}).String()
+			},
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),

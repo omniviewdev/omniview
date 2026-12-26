@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { listRows } from './sectionCells';
+import { keyValueRows, listRows, tableColumns } from './sectionCells';
+
+describe('an id', () => {
+  const ids = [`${'x'.repeat(600)}a`, `${'x'.repeat(600)}b`];
+
+  it('is never cut, so two ids never become one', () => {
+    expect(listRows(ids.map((id) => ({ id, title: { kind: 'text', text: 't' } }))).map((row) => row.id)).toEqual(ids);
+    expect(keyValueRows(ids.map((id) => ({ id, label: 'l', cell: { kind: 'text', text: 't' } }))).map((row) => row.id)).toEqual(ids);
+    expect(tableColumns(ids.map((id) => ({ id, header: 'h', cell: () => undefined }))).map((column) => column.id)).toEqual(ids);
+  });
+});
 
 describe('a list row with a state and a time', () => {
   const state = { kind: 'status', label: 'Ready', role: 'healthy' };

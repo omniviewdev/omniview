@@ -229,6 +229,19 @@ func saidYes(ctx context.Context) string {
 // askedAnew is on a question that takes the place of one the person said yes to: what it was about is declared otherwise now, or is on another system.
 const askedAnew = "Changed since you were asked"
 
+// askedReconnected is on one that comes again only because the connection was started anew.
+const askedReconnected = "Reconnected since you were asked"
+
+// whyAskedAgain compares the declarations and the stamps ([stampKey]) of two questions, which begin with the start of the connection.
+func whyAskedAgain(sameDeclaration bool, before, now string) string {
+	_, before, _ = strings.Cut(before, "/")
+	_, now, _ = strings.Cut(now, "/")
+	if sameDeclaration && before == now {
+		return askedReconnected
+	}
+	return askedAnew
+}
+
 // errAsked is the refusal of a run that needs the person's yes and has none. The window reads the question beside it and not the error.
 var errAsked = resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 

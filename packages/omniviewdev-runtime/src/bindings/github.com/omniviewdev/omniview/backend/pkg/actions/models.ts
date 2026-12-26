@@ -264,12 +264,6 @@ export class Question {
     "dependents"?: string;
 
     /**
-     * UsedBy is one quiet line of how many use what is deleted, and UsedByNames who, where links that say so were read in time. It stops nothing.
-     */
-    "usedBy"?: string;
-    "usedByNames"?: string[];
-
-    /**
      * Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
      */
     "given"?: access$0.Given[];
@@ -298,14 +292,10 @@ export class Question {
      * Creates a new Question instance from a string or object.
      */
     static createFrom($$source: any = {}): Question {
-        const $$createField9_0 = $$createType11;
-        const $$createField10_0 = $$createType13;
+        const $$createField8_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("usedByNames" in $$parsedSource) {
-            $$parsedSource["usedByNames"] = $$createField9_0($$parsedSource["usedByNames"]);
-        }
         if ("given" in $$parsedSource) {
-            $$parsedSource["given"] = $$createField10_0($$parsedSource["given"]);
+            $$parsedSource["given"] = $$createField8_0($$parsedSource["given"]);
         }
         return new Question($$parsedSource as Partial<Question>);
     }
@@ -340,9 +330,9 @@ export class RunResult {
      * Creates a new RunResult instance from a string or object.
      */
     static createFrom($$source: any = {}): RunResult {
-        const $$createField2_0 = $$createType14;
-        const $$createField3_0 = $$createType16;
-        const $$createField5_0 = $$createType18;
+        const $$createField2_0 = $$createType13;
+        const $$createField3_0 = $$createType15;
+        const $$createField5_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -369,11 +359,10 @@ const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = activity$0.Record.createFrom;
 const $$createType9 = DeleteBatchOutcome.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Array($Create.Any);
-const $$createType12 = access$0.Given.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $Create.Nullable($$createType8);
-const $$createType15 = DeleteBatchResult.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = Question.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
+const $$createType11 = access$0.Given.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Nullable($$createType8);
+const $$createType14 = DeleteBatchResult.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = Question.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
