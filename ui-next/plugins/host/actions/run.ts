@@ -1,5 +1,6 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
+import { declaredFacts, type DeclaredFact } from './formState';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
@@ -109,7 +110,12 @@ export type ActionDialog = DialogBase & (
 );
 
 /** `version` changes when the object does: an answer from before is dropped and the read is made again. */
-export type FormStateSource = { readonly version: string | undefined; readonly read: (signal: AbortSignal) => Promise<Value> };
+export type FormStateSource = {
+  readonly version: string | undefined;
+  /** The lines the read says it answers about what the action would hit (`declaredFacts`). */
+  readonly facts?: readonly DeclaredFact[] | undefined;
+  readonly read: (signal: AbortSignal) => Promise<Value>;
+};
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
@@ -341,6 +347,7 @@ function formStateOf(item: ActionItemV1): FormStateSource | undefined {
   const read: ActionItemV1 = { ref: { action: formState, target }, descriptor };
   return {
     version: versionOf(item),
+    facts: declaredFacts(descriptor.outputSchema),
     read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
   };
 }
