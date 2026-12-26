@@ -155,3 +155,24 @@ func TestAConnectionThatComesBackAfterItsCooldownHasResolved(t *testing.T) {
 		})
 	}
 }
+
+func TestOneConnectionThatComesBackResolvesNoOtherThatIsStillOnItsWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "FAILED"), connection("c2", "FAILED")}})
+		source := connections(t, r, host, nil)
+		to := func(first, second string) {
+			host.set(func() {
+				host.value["p"] = []resource.ConnectionState{connection("c1", first), connection("c2", second)}
+			})
+			source.Changed()
+			settle()
+		}
+		to("PENDING", "PENDING")
+		cooled()
+		to("PENDING", "CONNECTED")
+		entries, _ := r.Resolved(time.Time{})
+		require.Len(t, entries, 1)
+		assert.Equal(t, "c2", entries[0].Record.Subject.Connection)
+	})
+}

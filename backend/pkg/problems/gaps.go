@@ -290,6 +290,10 @@ func (r *Registry) blocked(id identity, it *item) bool {
 	if r.asleep || w != nil && (w.unread || id.source.Name != connectionsName && w.open()) {
 		return true
 	}
+	// A connection that was on its way has answered once its own watch is closed: a read of another says nothing of it.
+	if id.source.Name == connectionsName && it.proof == unproven && (w == nil || w.open()) {
+		return true
+	}
 	// A check's object must have been read anew, and after the machine woke. A gap that is forgotten proves nothing.
 	if !it.needsRead {
 		return false
@@ -327,7 +331,8 @@ func (r *Registry) release(now time.Time) {
 	}
 }
 
-// Proof is what a check's clear of one record stands on.
+// Proof is what a check's clear of one record stands on. An object of a provider without versions is at another one
+// where its facts differ.
 type Proof struct {
 	// Fresh says that the object was judged clear at a version which the provider gave and the finding had not fired on,
 	// and ClearReadAt when that version was read.
@@ -335,7 +340,7 @@ type Proof struct {
 	ClearReadAt time.Time
 	// ReadAt is when the latest version that the finding fired on was read.
 	ReadAt time.Time
-	// Never says that the provider has no versions, so that nothing more will be known.
+	// Never says that nothing tells one version of the object from another, so that nothing more will be known.
 	Never bool
 }
 

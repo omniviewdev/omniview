@@ -71,3 +71,16 @@ func TestManyClearsAreProvedInOneCall(t *testing.T) {
 		assert.Equal(t, 1, r.registry.proofs)
 	})
 }
+
+func TestTheResolvedFindingsAreReadOnceForARebuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.put(version("one", "failed", "1"), version("two", "failed", "1"), version("three", "failed", "1"))
+		r.changed()
+		r.put(version("one", "fine", "2"), version("two", "fine", "2"), version("three", "fine", "2"))
+		r.changed()
+		before := r.host.resolvedReads()
+		r.changed()
+		assert.Equal(t, 1, r.host.resolvedReads()-before)
+	})
+}

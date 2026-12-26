@@ -38,7 +38,8 @@ type Subject struct {
 	Reference resourcev2.ResourceReference
 	// Version changes if and only if the facts the engine can read changed.
 	Version uint64
-	// Revision is the provider's version of the object, opaque, and empty for a provider that has none. Read is when the
+	// Revision is the provider's version of the object, opaque; for a provider that has none it is a mark of the facts,
+	// which differs where they do. Empty where neither is known. Read is when the
 	// object was taken in at that version.
 	Revision string
 	Read     time.Time

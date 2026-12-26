@@ -35,3 +35,34 @@ func TestTheSubjectOfACheckCarriesTheProvidersVersionAndWhenItWasRead(t *testing
 		}
 	})
 }
+
+// Without a version of the provider's the facts stand for one: the same facts taken in again read as the same.
+func TestAProviderWithoutVersionsIsMarkedByTheFactsOfTheObject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCheckRig(t)
+		loadIngestCheck(t, r.host.Engine(), "p1", "p1", "pods")
+		r.start(t, "p1", checkRigConnection)
+		open := r.open(t, "pods")
+		observe := func(phase string) resourcev2.SourceObservation {
+			return ingestObservationFacts(open, "one", "uid-1", map[string]resourcev2.Value{}, nil,
+				map[string]resourcev2.FactValue{"phase": resourcev2.StringFact(phase)})
+		}
+		mark := func() string {
+			r.judge()
+			follower, _ := r.host.follower(checkRigKey(), "pods")
+			follower.mu.Lock()
+			defer follower.mu.Unlock()
+			for _, row := range follower.rows {
+				return row.subject.Revision
+			}
+			return ""
+		}
+		ingestSnapshot(open, resourcev2.EnumerationExhausted, observe("Running"))
+		first := mark()
+		require.NotEmpty(t, first)
+		ingestChanged(open, observe("Failed"))
+		assert.NotEqual(t, first, mark())
+		ingestChanged(open, observe("Running"))
+		assert.Equal(t, first, mark())
+	})
+}

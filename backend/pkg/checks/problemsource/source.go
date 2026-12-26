@@ -203,7 +203,9 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
 	source := problems.Source{Name: Name, Plugin: of.plugin, Connection: of.id, Window: ""}
-	gone, cleared := s.leaving(of, source, before, next, kept)
+	// The resolved findings are read once for a rebuild, and only where one is asked for.
+	resolved := s.resolvedOf(of)
+	gone, cleared := s.leaving(of, source, before, next, kept, resolved)
 	if len(next) == 0 {
 		delete(s.said, of)
 	} else {
@@ -212,15 +214,18 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	if len(records) != 0 || len(before) != 0 || len(gone) != 0 {
 		s.config.Registry.Publish(source, records, gone)
 	}
-	s.prove(of, source, next, kept, cleared)
+	s.prove(of, source, next, kept, cleared, resolved)
 }
 
 // prove tells the list what the clears stand on: those of now, and those before that nothing was read for.
-func (s *Source) prove(of connection, source problems.Source, next map[string]held, kept bool, cleared map[string]*checks.Finding) {
+func (s *Source) prove(
+	of connection, source problems.Source, next map[string]held, kept bool, cleared map[string]*checks.Finding,
+	resolved func(id string) *checks.Finding,
+) {
 	for key, id := range s.unread[of] {
 		if _, back := next[key]; back || !kept {
 			delete(s.unread[of], key)
-		} else if f := s.cleared(of, id); f == nil {
+		} else if f := resolved(id); f == nil {
 			delete(s.unread[of], key)
 		} else {
 			cleared[key] = f
@@ -249,7 +254,7 @@ func (s *Source) prove(of connection, source problems.Source, next map[string]he
 
 // leaving are the keys that leave the list at once, and the findings that were cleared, by the key of their record.
 func (s *Source) leaving(
-	of connection, source problems.Source, before, next map[string]held, kept bool,
+	of connection, source problems.Source, before, next map[string]held, kept bool, resolved func(id string) *checks.Finding,
 ) ([]string, map[string]*checks.Finding) {
 	var gone []string
 	cleared := map[string]*checks.Finding{}
@@ -258,7 +263,7 @@ func (s *Source) leaving(
 			continue
 		}
 		if kept && was.finding != nil {
-			if f := s.cleared(of, was.finding.ID); f != nil {
+			if f := resolved(was.finding.ID); f != nil {
 				cleared[key] = f
 				continue
 			}
@@ -278,19 +283,23 @@ func (s *Source) leaving(
 	return gone, cleared
 }
 
-// cleared is a finding that is live no longer because it was cleared, as against withdrawn or its subject gone, or nil.
-func (s *Source) cleared(of connection, id string) *checks.Finding {
-	var query checks.Query
-	query.ID, query.State = id, checks.StateResolved
-	found := s.config.Host.Findings(of.plugin, of.id, query)
-	if found.Len() == 0 {
-		return nil
+// resolvedOf answers a finding of a connection that is live no longer because it was cleared, as against withdrawn or
+// its subject gone, or nil. The first that is asked for reads them all.
+func (s *Source) resolvedOf(of connection) func(id string) *checks.Finding {
+	var cleared map[string]*checks.Finding
+	return func(id string) *checks.Finding {
+		if cleared == nil {
+			var query checks.Query
+			query.State = checks.StateResolved
+			cleared = map[string]*checks.Finding{}
+			for f := range s.config.Host.Findings(of.plugin, of.id, query).All() {
+				if steps := f.Transitions; len(steps) != 0 && steps[len(steps)-1].Kind == checks.TransitionCleared {
+					cleared[f.ID] = f
+				}
+			}
+		}
+		return cleared[id]
 	}
-	f := found.At(0)
-	if steps := f.Transitions; len(steps) == 0 || steps[len(steps)-1].Kind != checks.TransitionCleared {
-		return nil
-	}
-	return f
 }
 
 // connectionRows puts what is said of a connected connection, and says whether it is checked.

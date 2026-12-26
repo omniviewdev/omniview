@@ -38,6 +38,8 @@ type host struct {
 	background bool
 	// named counts the records made of findings, each of which asks for the names of its type.
 	named int
+	// resolved counts the reads of the resolved findings.
+	resolved int
 }
 
 func (h *host) set(change func()) {
@@ -52,7 +54,16 @@ func (h *host) Connected(p, c string) bool {
 	return !h.gone && p == plugin && c == connection
 }
 
+func (h *host) resolvedReads() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.resolved
+}
+
 func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
+	if query.State == checks.StateResolved {
+		h.set(func() { h.resolved++ })
+	}
 	query.Connection = engineID
 	return h.engine.Findings(query)
 }
