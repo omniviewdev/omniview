@@ -175,6 +175,7 @@ export type ActionOutcome = {
 export interface ActionPresentation {
     // (undocumented)
     agent?: boolean;
+    agentOnly?: boolean;
     // (undocumented)
     palette?: boolean;
     // (undocumented)
