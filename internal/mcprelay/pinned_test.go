@@ -25,6 +25,8 @@ type oneObject struct {
 	mu     sync.Mutex
 	held   *resourcev2.Record
 	failed error
+	// unsaid has it give no revision any more.
+	unsaid bool
 	writes []resourcev2.MutationRequest
 	// before is called when a write arrives, which the object refuses when it is no longer at the revision that was named.
 	before func()
@@ -62,6 +64,9 @@ func (o *oneObject) Get(ctx context.Context, request resourcev2.GetRequest) (res
 	}
 	record, err := o.lazyCatalogProvider.Get(ctx, request)
 	record.Body, record.SourceRevision, record.Reference.Incarnation = o.held.Body, o.held.SourceRevision, o.held.Reference.Incarnation
+	if o.unsaid {
+		record.SourceRevision = nil
+	}
 	return record, err
 }
 
@@ -70,7 +75,11 @@ func (o *oneObject) Mutate(ctx context.Context, request resourcev2.MutationReque
 		o.before()
 	}
 	o.mu.Lock()
-	moved := request.ExpectedRevision != nil && o.held != nil && *request.ExpectedRevision != *o.held.SourceRevision
+	if o.held == nil && o.failed == nil {
+		o.mu.Unlock()
+		return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "gone")
+	}
+	moved := request.ExpectedRevision != nil && *request.ExpectedRevision != *o.held.SourceRevision
 	if !moved {
 		o.writes = append(o.writes, request)
 	}
@@ -301,4 +310,27 @@ func TestAnUpdateOfABusyObjectIsTriedAgain(t *testing.T) {
 			require.Equal(t, "Update Items item", requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title)
 		})
 	}
+}
+
+func TestAnObjectThatGoesJustBeforeTheWriteIsSaidToHaveChanged(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	object.before = object.gone
+	done := write("delete", nil)
+	exactQuestion(t, h, done).decide <- true
+	require.Equal(t, errConsentReplaced.message(), refused(t, object, receiveRelay(t, done)))
+}
+
+func TestAnUpdateIsNotTriedAgainWithoutARevision(t *testing.T) {
+	h, object, write := newPinnedHarness(t)
+	object.set("one", "7", nil)
+	object.before = func() {
+		object.set("one", "8", nil)
+		object.mu.Lock()
+		defer object.mu.Unlock()
+		object.unsaid = true
+	}
+	done := write("update", map[string]any{"input": resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}})
+	exactQuestion(t, h, done).decide <- true
+	require.Equal(t, errConsentReplaced.message(), refused(t, object, receiveRelay(t, done)))
 }
