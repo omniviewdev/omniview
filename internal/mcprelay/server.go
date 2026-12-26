@@ -1455,6 +1455,9 @@ func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentA
 
 func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
 	switch {
+	case ctx.Value(askOnlyKey{}) != nil:
+		// The call was made to ask its question (catalog_describe.go): the person said yes, and nothing is dispatched.
+		return new(mcp.CallToolResult), nil
 	case tool.Group != "":
 		return checkedToolResult(r.dispatchResourceGroup(ctx, tool, attempt.connection, args))
 	case tool.BuiltIn:
