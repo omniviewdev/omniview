@@ -87,6 +87,9 @@ type Controller interface {
 		opts networker.PortForwardSessionOptions,
 	) (*networker.PortForwardSession, error)
 
+	// RestartPortForwardSession starts a forward that ended again.
+	RestartPortForwardSession(ctx context.Context, sessionID string) (*networker.PortForwardSession, error)
+
 	// ClosePortForwardSession closes a port forward session
 	ClosePortForwardSession(sessionID string) (*networker.PortForwardSession, error)
 
@@ -116,6 +119,10 @@ func NewController(
 		clients:          nil,
 		sessionIndex:     make(map[string]sessionIndex),
 		stops:            make(map[string]chan struct{}),
+		closes:           nil,
+		held:             nil,
+		watching:         nil,
+		told:             nil,
 	}
 }
 
@@ -135,6 +142,11 @@ type controller struct {
 	stops        map[string]chan struct{}
 	// closes counts CloseSessionsOf by connection, so that a forward that was being made meanwhile is not kept. mu guards it.
 	closes map[sessionIndex]uint64
+	// held is what the host keeps of each forward it started, and watching the plugins that are asked for theirs (ends.go). mu guards both.
+	held     map[string]*held
+	watching map[string]bool
+	// told is a seam of the tests: what windows are told.
+	told func(event string, session *networker.PortForwardSession)
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
@@ -624,11 +636,10 @@ func (c *controller) StartResourcePortForwardingSession(
 		pluginID:     pluginID,
 		connectionID: connectionID,
 	}
+	c.keepLocked(pluginID, *session, opts)
 	c.mu.Unlock()
 
-	if c.app != nil {
-		c.app.Event.Emit(PortForwardSessionCreated, session)
-	}
+	c.tell(PortForwardSessionCreated, session)
 
 	return session, nil
 }
@@ -678,13 +689,12 @@ func (c *controller) ClosePortForwardSession(
 
 	c.mu.Lock()
 	delete(c.sessionIndex, sessionID)
+	delete(c.held, sessionID)
 	c.mu.Unlock()
 	c.logger.Infow(ctx, "port forward session closed", "pluginID", index.pluginID,
 		"sessionID", sessionID, "closeReason", "requested")
 
-	if c.app != nil {
-		c.app.Event.Emit(PortForwardSessionClosed, session)
-	}
+	c.tell(PortForwardSessionClosed, session)
 
 	return session, nil
 }

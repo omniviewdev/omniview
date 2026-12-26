@@ -1,0 +1,163 @@
+package networker
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
+)
+
+// PortForwardSessionEnded is told once for a forward that ended and was not closed: its tunnel broke, or went with its connection. The payload is the session,
+// with how it ended as its state. It stays listed until it is closed.
+const PortForwardSessionEnded = "core/networker/portforward/ended"
+
+func init() {
+	application.RegisterEvent[*networker.PortForwardSession](PortForwardSessionEnded)
+}
+
+const (
+	// endCheck is how often a plugin that holds forwards is asked for them. The networker service of a plugin answers and does not tell, so this is the one place that asks.
+	endCheck = 2 * time.Second
+	// endCheckTimeout bounds one answer.
+	endCheckTimeout = 5 * time.Second
+)
+
+// held is what the host keeps of a forward it started.
+type held struct {
+	session networker.PortForwardSession
+	options networker.PortForwardSessionOptions
+	// missing: the plugin did not list it when it was last asked. Its close may be on its way, so one answer is no end.
+	missing bool
+	ended   bool
+}
+
+func (c *controller) tell(event string, session *networker.PortForwardSession) {
+	if c.told != nil {
+		c.told(event, session)
+	}
+	if c.app != nil {
+		c.app.Event.Emit(event, session)
+	}
+}
+
+// keepLocked files a forward that started, and has its plugin asked for as long as it holds one that runs. c.mu is held.
+func (c *controller) keepLocked(pluginID string, session networker.PortForwardSession, options networker.PortForwardSessionOptions) {
+	if c.held == nil {
+		c.held = map[string]*held{}
+		c.watching = map[string]bool{}
+	}
+	options.LocalPort = session.LocalPort
+	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false}
+	if !c.watching[pluginID] {
+		c.watching[pluginID] = true
+		go c.watchEnds(pluginID)
+	}
+}
+
+func (c *controller) watchEnds(pluginID string) {
+	ticker := time.NewTicker(endCheck)
+	defer ticker.Stop()
+	for range ticker.C {
+		provider, running := c.runningOf(pluginID)
+		if len(running) == 0 {
+			return
+		}
+		ctx, cancel := context.WithTimeout(invocation.HostContext(context.Background()), endCheckTimeout)
+		sessions, err := provider.ListPortForwardSessions(sdktypes.NewPluginContextWithConnection(ctx, "networker", nil, nil, nil))
+		cancel()
+		if err != nil {
+			// It says nothing of a forward. The plugin is asked again.
+			c.logger.Debugw(ctx, "port forwards could not be listed", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+			continue
+		}
+		for _, session := range c.endedOf(running, sessions) {
+			c.tell(PortForwardSessionEnded, &session)
+		}
+	}
+}
+
+// runningOf is the plugin's provider and its forwards that are not known to have ended. With none, or with the plugin gone, the plugin is no longer watched.
+func (c *controller) runningOf(pluginID string) (Provider, []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	provider, ok := c.clients[pluginID]
+	var running []string
+	for id, index := range c.sessionIndex {
+		if kept := c.held[id]; ok && index.pluginID == pluginID && kept != nil && !kept.ended {
+			running = append(running, id)
+		}
+	}
+	if len(running) == 0 {
+		delete(c.watching, pluginID)
+	}
+	return provider, running
+}
+
+// endedOf is which of the forwards that were asked about have ended, by what the plugin listed. Each is answered once.
+func (c *controller) endedOf(asked []string, listed []*networker.PortForwardSession) []networker.PortForwardSession {
+	states := make(map[string]networker.SessionState, len(listed))
+	for _, session := range listed {
+		if session != nil {
+			states[session.ID] = session.State
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var ended []networker.PortForwardSession
+	for _, id := range asked {
+		kept := c.held[id]
+		if kept == nil || kept.ended {
+			continue
+		}
+		state, found := states[id]
+		switch {
+		case !found && !kept.missing:
+			kept.missing = true
+			continue
+		case !found:
+			state = networker.SessionStateStopped
+		case state != networker.SessionStateFailed && state != networker.SessionStateStopped:
+			kept.missing = false
+			continue
+		}
+		kept.ended = true
+		session := kept.session
+		session.State = state
+		ended = append(ended, session)
+	}
+	return ended
+}
+
+// RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice.
+func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID string) (*networker.PortForwardSession, error) {
+	c.mu.RLock()
+	index, ok := c.sessionIndex[sessionID]
+	kept := c.held[sessionID]
+	c.mu.RUnlock()
+	if !ok || kept == nil {
+		return nil, apperror.SessionNotFound(sessionID)
+	}
+	session, err := c.GetPortForwardSession(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if session.State != networker.SessionStateFailed && session.State != networker.SessionStateStopped {
+		return nil, apperror.New(apperror.TypeResourceConflict, http.StatusConflict, "Forward is running", "The forward has not ended.")
+	}
+	started, err := c.StartResourcePortForwardingSession(ctx, index.pluginID, index.connectionID, kept.options)
+	if err != nil {
+		return nil, err
+	}
+	if _, closeErr := c.ClosePortForwardSession(sessionID); closeErr != nil {
+		c.logger.Warnw(ctx, "an ended port forward stays listed beside the one that replaced it", "pluginID", index.pluginID,
+			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(closeErr))
+	}
+	return started, nil
+}

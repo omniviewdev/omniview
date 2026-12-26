@@ -274,6 +274,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper.ListAllPortForwardSessions", "decision": "allow", "reason": "port-forward session and capability read; no credentials"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper.ListPlugins", "decision": "allow", "reason": "port-forward session and capability read; no credentials"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper.ListPortForwardSessions", "decision": "allow", "reason": "port-forward session and capability read; no credentials"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper.RestartPortForwardSession", "decision": "deny", "reason": "opens a loopback port forward on the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper.StartResourcePortForwardingSession", "decision": "deny", "reason": "opens a loopback port forward on the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog.ServiceWrapper.GetLogs", "decision": "allow", "reason": "reads plugin process stderr for the log viewer; it may contain secrets, user-approved (Q1)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog.ServiceWrapper.ListStreams", "decision": "allow", "reason": "lists the names of plugin log streams"},
