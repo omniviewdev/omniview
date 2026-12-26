@@ -227,6 +227,17 @@ describe('a scope change, an in-page change and a reload', () => {
 });
 
 describe('a new navigation to a place the tab has been at opens as it was left (the mock\'s list keeps its state per tab while it is the same list)', () => {
+  it('does not take what a route asked a list for as answered: a new navigation asks it again, and Back gives what the page had', () => {
+    const { h, a } = onList({ sort: 'name', askedFilter: '{"state":["failed"]}' });
+    h.store.navigate(a, item('i-1'));
+    h.store.navigate(a, list);
+    expect(stateOf(h, a)).toEqual({ sort: 'name' });
+    h.store.back(a);
+    h.store.back(a);
+    expect(stateOf(h, a)).toEqual({ sort: 'name', askedFilter: '{"state":["failed"]}' });
+    sound(h);
+  });
+
   it('takes the state of an earlier entry of the same tab with the same route, except where the page was scrolled', () => {
     const { h, a } = onList({ sort: 'name', search: 'web', filter: 'failed', scroll: { top: 120, left: 0 } });
     h.store.navigate(a, item('i-1'));

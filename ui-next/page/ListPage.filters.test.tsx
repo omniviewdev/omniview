@@ -1939,3 +1939,59 @@ describe('a stale reply: the last rows stay on screen', () => {
   });
 });
 
+
+describe('a list opened for some of its rows', () => {
+  const memoryOf = (): PageMemory => {
+    let held: ReturnType<PageMemory['read']>;
+
+    return { read: () => held, write: (next) => {
+      held = next;
+    } };
+  };
+
+  const page = (memory: PageMemory, asked: string | undefined) => <ListPage kind="filter-list" definition={DEFINITION} source={source()} memory={memory} asked={asked} />;
+  const asked = JSON.stringify({ state: ['failed', 'pending'] });
+
+  it('opens narrowed to what was asked for, with the filter there to see and to clear, and stays cleared', () => {
+    const memory = memoryOf();
+    const view = render(page(memory, asked));
+    expect(names()).toEqual(['beta/core', 'gamma/core', 'delta', 'epsilon/core']);
+    expect(toolbar().textContent).toContain('Failed');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(names()).toHaveLength(5);
+    view.unmount();
+    // The page drawn again for the same place keeps what the person did.
+    render(page(memory, asked));
+    expect(names()).toHaveLength(5);
+  });
+
+  it('follows the list to another scope while the filter is the one the route asked for', () => {
+    const memory = memoryOf();
+    const scoped = (contextKey: string) => <ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey })} memory={memory} asked={asked} />;
+    const view = render(scoped('items/east'));
+    view.rerender(scoped('items/west'));
+    expect(screen.queryByText(/different data scope/)).toBeNull();
+    expect(names()).toEqual(['beta/core', 'gamma/core', 'delta', 'epsilon/core']);
+    // The page drawn again in that scope has it from its memory.
+    view.unmount();
+    const again = render(scoped('items/west'));
+    expect(names()).toEqual(['beta/core', 'gamma/core', 'delta', 'epsilon/core']);
+    // Cleared, it follows nowhere.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    again.rerender(scoped('items/south'));
+    expect(names()).toHaveLength(5);
+  });
+
+  it('takes values of a text field too, which are whatever the rows say', () => {
+    render(page(memoryOf(), JSON.stringify({ node: ['Worker-01'] })));
+    expect(names()).toEqual(['alpha/core', 'beta/core']);
+  });
+
+  it('asks nothing of a list for a field or a value it does not have, or for words that are no filter', () => {
+    for (const wrong of ['{"nope":["x"]}', '{"state":["nope"]}', '{"labels":["a"]}', '{"state":[]}', 'failed', '[1]']) {
+      const view = render(page(memoryOf(), wrong));
+      expect(names(), wrong).toHaveLength(5);
+      view.unmount();
+    }
+  });
+});

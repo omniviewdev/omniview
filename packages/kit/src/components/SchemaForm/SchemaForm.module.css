@@ -181,7 +181,7 @@
   .slider {
     align-self: stretch;
     min-width: 0;
-    min-height: var(--ov-control-height);
+    min-height: calc(var(--ov-control-height) + var(--ov-lh-16));
   }
 
   /* A field the form does not edit: its name, and why, as muted text. It is never an input. */

@@ -574,6 +574,9 @@ export type ListFilterPageViewV1<TRow> = Omit<ListPageViewV1<TRow>, 'source'> & 
 /**
  * An opt-in list with typed local filters. A host that predates this kind refuses the bundle at admission rather than drawing an unfiltered list.
  * The host owns the filter and does not ask the hook to acquire a different source when it changes.
+ *
+ * A link to the page may ask for some of its rows: the parameter `filter` is values of its choice and text fields as JSON (`{"state":["unavailable"]}`). The person sees it as a filter of the list and can clear it.
+ * A field or a value the list does not have asks for nothing.
  */
 export type FilterListPageV1<TRow> = {
   readonly kind: 'filter-list';

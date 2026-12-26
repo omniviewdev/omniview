@@ -521,6 +521,8 @@ const standing = (replicas: string, most = '8'): Value => ({ kind: 'map', value:
   } },
   grace: { kind: 'map', value: { current: { kind: 'int64', value: '30' } } },
 } } } });
+/** The marks on the slider of the one field that has bounds, as they read. */
+const marks = () => [...document.querySelectorAll('[data-ov-part="now"], [data-ov-part="marks"] > span')].map((mark) => mark.textContent);
 const counts = () => item({
   type: 'object', additionalProperties: false, required: ['replicas'],
   properties: { replicas: { type: 'integer', minimum: '0' }, grace: { type: 'integer', minimum: '0' } },
@@ -530,7 +532,13 @@ it('shows what stands now, sends the required field with it and leaves an option
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('3'));
   const onSubmit = vi.fn();
   const view = render(<ActionParameters item={counts()} state={{ version: '1', read }} onSubmit={onSubmit} onCancel={() => undefined} />);
-  expect(await screen.findByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  await waitFor(() => {
+    expect(marks()).toEqual(['now 3', 'min 2', 'max 8']);
+  });
+  // The marks say it once: no line repeats them, and who keeps the bounds is behind the field's mark.
+  expect(screen.queryByText(/Now 3 replicas/)).toBeNull();
+  expect(typed('Replicas')).toHaveAccessibleDescription(/now 3, min 2, max 8/);
+  expect(typed('Replicas')).toHaveAccessibleDescription(/Set by web-hpa/);
   await waitFor(() => {
     expect(typed('Replicas')).toHaveProperty('value', '3');
   });
@@ -538,6 +546,9 @@ it('shows what stands now, sends the required field with it and leaves an option
   expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).max).toBe('8');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } });
+  // Past a bound the line says so, and not what stands again: the mark says that.
+  text('Replicas', '20');
+  expect(screen.getByText('Outside 2 to 8, set by web-hpa')).toBeDefined();
   view.unmount();
   expect(read.mock.calls[0]?.[0].aborted).toBe(true);
 });
@@ -546,7 +557,9 @@ it('shows what stands now, sends the required field with it and leaves an option
 it('keeps the number of a form opened anew, and says the one that stands now', async () => {
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('9', '12'));
   render(<ActionParameters item={counts()} typed={{ replicas: '5' }} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
-  expect(await screen.findByText(/Now 9 replicas/)).toBeDefined();
+  await waitFor(() => {
+    expect(marks()).toEqual(['now 9', 'min 2', 'max 12']);
+  });
   expect(typed('Replicas')).toHaveProperty('value', '5');
 });
 
@@ -579,7 +592,7 @@ it('gets a state from an object that changes faster than the read answers, one r
   expect(screen.getByText(/4 replicas when read/)).toBeDefined();
   expect(read).toHaveBeenCalledTimes(3);
   await answer(2, standing('5'));
-  expect(screen.getByText(/Now 5 replicas/)).toBeDefined();
+  expect(marks()).toEqual(['now 5', 'min 2', 'max 8']);
   expect(typed('Replicas')).toHaveProperty('value', '5');
   expect(read).toHaveBeenCalledTimes(3);
 });

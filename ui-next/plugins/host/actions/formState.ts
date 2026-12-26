@@ -151,8 +151,8 @@ function statusOf({ current, minimum, maximum, unit, setBy }: FieldState, old: b
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
-/** The line of a field whose number stands outside the bounds: that it does, and who keeps them. What will follow is not known here, and not said. */
-function outsideOf({ current, minimum, maximum, unit, setBy }: FieldState, old: boolean): string | undefined {
+/** The line of a field whose number stands outside the bounds: that it does, and who keeps them, after what stands where that is no mark of its own (`marked`). What will follow is not known here, and not said. */
+function outsideOf({ current, minimum, maximum, unit, setBy }: FieldState, old: boolean, marked: boolean): string | undefined {
   if (minimum === undefined && maximum === undefined) {
     return undefined;
   }
@@ -160,19 +160,24 @@ function outsideOf({ current, minimum, maximum, unit, setBy }: FieldState, old: 
   // Where one bound is known, a number is outside it on one side only.
   const range = minimum === undefined ? `Above ${String(maximum)}` : maximum === undefined ? `Below ${minimum}` : `Outside ${minimum} to ${maximum}`;
   const outside = setBy === undefined ? range : `${range}, set by ${setBy}`;
-  const stands = statusOf({ current, unit }, old);
+  const stands = marked ? undefined : statusOf({ current, unit }, old);
   return stands === undefined ? outside : `${stands} · ${outside}`;
 }
 
 /** What the form says of each field, by JSON Pointer. `old`: the object changed before the answer arrived, so nothing of it is called current. */
 export function liveOf(state: FormState, old: boolean): Readonly<Record<string, SchemaFormLive>> {
-  return Object.fromEntries(Object.entries(state).map(([name, field]) => [pointerOf([name]), {
-    status: statusOf(field, old),
-    outside: outsideOf(field, old),
-    minimum: safe(field.minimum),
-    maximum: safe(field.maximum),
-    start: !old && typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined,
-  }]));
+  return Object.fromEntries(Object.entries(state).map(([name, field]) => {
+    // The number that stands, where it is current: the form's slider marks it.
+    const start = !old && typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined;
+    return [pointerOf([name]), {
+      status: statusOf(field, old),
+      outside: outsideOf(field, old, start !== undefined),
+      note: field.setBy === undefined ? undefined : `Set by ${field.setBy}`,
+      minimum: safe(field.minimum),
+      maximum: safe(field.maximum),
+      start,
+    }];
+  }));
 }
 
 /**
