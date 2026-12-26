@@ -367,6 +367,30 @@ describe('what was found in the connections', () => {
     expect(within(strip()!).getByText('More were found.')).toBeTruthy();
   });
 
+  it('carries forward no more rows and no more kinds than one answer may hold', async () => {
+    const row = (kind: string, each: number, type = 'metrics') => ({ ...at(`${kind} a/${String(each)}`, '', type), objectKind: kind });
+    const kinds = (of: string) => Array.from({ length: 16 }, (_, each) => `${of}${String(each)}`);
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    const read = async (sources: FoundSource[], hidden: number, readKinds: string[]) => {
+      made.client.found.mockImplementation(async () => ({ sources, more: false, hidden, readKinds }));
+      cleanup();
+      render(<page.Page {...props} />);
+      await flush();
+    };
+
+    await read(Array.from({ length: 10 }, (_, each) => row('Old0', each)), 1, kinds('Old'));
+    await read(Array.from({ length: 250 }, (_, each) => row('New0', each, 'logs')), 0, kinds('New'));
+    expect(found()).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Show all 6' })).toBeTruthy();
+    expect(within(strip()!).getByRole('button', { name: 'Hidden 1' })).toBeTruthy();
+
+    // The old kinds are past the cap and forgotten, so what was counted of them is too.
+    await read([], 0, kinds('New'));
+    expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
+
   it('asks again after a hide where there is more than was said', async () => {
     const first = at('Service one/metrics');
     const next = at('Service two/metrics');

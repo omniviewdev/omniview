@@ -21,6 +21,10 @@ const same = (one: FoundSource, other: FoundSource): boolean => one.type === oth
 /** How many of what one connection holds are offered: the SDK's `signals.MaxFoundSources`. */
 const SHOWN = 64;
 
+/** The most that is kept of one connection across its answers, as the SDK bounds one answer: `signals.MaxFoundKinds` and `signals.MaxFoundSourcesSent`. */
+const KINDS = 16;
+const ROWS = 256;
+
 /** `next` with what `before` said of the kinds of object that were not read for `next`: what was not read is not gone, nor is what was hidden or left out of it. */
 function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer {
   const read = next.readKinds ?? [];
@@ -30,8 +34,9 @@ function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer
 
   // The counts are of no kind, so what was counted of a kind that is missing now is kept whole, and the kind with it for the next answer.
   const missed = (before.readKinds ?? []).filter((kind) => !read.includes(kind));
-  const held = missed.length === 0 ? next : { ...next, hidden: Math.max(next.hidden, before.hidden), more: next.more || before.more, readKinds: [...read, ...missed] };
-  const unread = before.sources.filter((each) => (each.objectKind ?? '') !== '' && !read.includes(each.objectKind!) && !next.sources.some((one) => same(one, each)));
+  const held = missed.length === 0 ? next : { ...next, hidden: Math.max(next.hidden, before.hidden), more: next.more || before.more, readKinds: [...read, ...missed].slice(0, KINDS) };
+  const unread = before.sources.filter((each) => (each.objectKind ?? '') !== '' && !read.includes(each.objectKind!) && !next.sources.some((one) => same(one, each)))
+    .slice(0, Math.max(0, ROWS - next.sources.length));
   return unread.length === 0 ? held : { ...held, sources: [...next.sources, ...unread] };
 }
 
