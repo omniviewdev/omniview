@@ -111,6 +111,10 @@ func writeSessionFile(path string, session persistedSession) error {
 	if err != nil {
 		return fmt.Errorf("encode window session: %w", err)
 	}
+	return writeFileAtomically(path, content)
+}
+
+func writeFileAtomically(path string, content []byte) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary window session: %w", err)

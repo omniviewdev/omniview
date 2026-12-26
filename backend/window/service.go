@@ -229,6 +229,9 @@ func newService(deps serviceDependencies) *Service {
 	if err != nil {
 		s.log.Errorw(context.Background(), "window session not restored", errorLogFields(err)...)
 	}
+	if cleanErr := cleanSessionFiles(deps.sessionPath, session); cleanErr != nil {
+		s.log.Errorw(context.Background(), "saved notices not cleaned on disk", errorLogFields(cleanErr)...)
+	}
 
 	s.registry.add(newWindowEntry(MainWindowName, KindWorkspace, deps.mainWindow, nil, session.States[MainWindowName]))
 	restored := s.restoreWindows(session)
@@ -334,6 +337,8 @@ func (s *Service) Open(req OpenRequest) (string, error) {
 			return "", err
 		}
 	}
+	states := cloneStates(req.InitialState)
+	keptStates(states)
 	spec := windowSpec{Name: "", Kind: req.Kind, Width: req.Width, Height: req.Height, Position: nil}
 	defaultWidth, defaultHeight := defaultSize(req.Kind)
 	if spec.Width <= 0 {
@@ -361,7 +366,7 @@ func (s *Service) Open(req OpenRequest) (string, error) {
 		return "", err
 	}
 	spec.Name = name
-	s.registry.add(newWindowEntry(name, req.Kind, nil, nil, req.InitialState))
+	s.registry.add(newWindowEntry(name, req.Kind, nil, nil, states))
 	s.mu.Unlock()
 
 	s.createNativeWindow(spec)
@@ -524,6 +529,10 @@ func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (
 	if err = validateSlotState(slot, stateJSON); err != nil {
 		return err
 	}
+	kept, ok := keptState(slot, stateJSON)
+	if !ok {
+		return fmt.Errorf("%w: slot %q cannot be cleaned", ErrInvalidState, slot)
+	}
 	s.mu.Lock()
 	entry, ok := s.registry.get(name)
 	if !ok {
@@ -534,7 +543,7 @@ func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (
 		s.mu.Unlock()
 		return fmt.Errorf("%w: settings slots are not supported", ErrInvalidState)
 	}
-	entry.states[slot] = stateJSON
+	entry.states[slot] = kept
 	windowCount := len(s.registry.entries)
 	s.mu.Unlock()
 	span.SetAttributes(attribute.Int("window_count", windowCount))

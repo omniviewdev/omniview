@@ -21,7 +21,10 @@ const (
 // What each pattern needs:
 //   - urlUserinfo and urlQuery: "://", and an '@' or a '?'.
 //   - bearer: the word bearer.
-//   - keyValue: one of its words, and a ':' or '=' for the separator after it.
+//   - keyValue and the other patterns with its words: one of them, and a ':' or '=' for the separator after it, or "--" before it.
+//   - keyBlock: "PRIVATE KEY".
+//   - cookies: the word cookie, and a ':' after it.
+//   - loginPassword: "login" and " -p".
 //   - tokenShape: one of its prefixes.
 //
 // The patterns that ignore case fold more than ASCII: a long s (U+017F) is an s and
@@ -31,7 +34,10 @@ func couldCarryCredential(text string) bool {
 	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {
 		return true
 	}
-	return containsCredentialStart(text, strings.ContainsAny(text, ":="))
+	if mayLogin(text) {
+		return true
+	}
+	return containsCredentialStart(text, strings.ContainsAny(text, ":=") || strings.Contains(text, "--"))
 }
 
 // MayCarryCredential reports whether text could hold what Redact would change, or a
@@ -46,7 +52,7 @@ func MayCarryCredential(text string) bool {
 	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {
 		return true
 	}
-	return containsNameStart(text)
+	return mayLogin(text) || containsNameStart(text)
 }
 
 // containsCredentialStart reports whether some position of text starts a word or a
@@ -92,19 +98,20 @@ func startsKeyWord(s string) bool {
 func startsCredential(s string, separator bool) bool {
 	switch s[0] | 0x20 { // folds ASCII case; no other byte becomes a letter
 	case 'a':
-		return strings.HasPrefix(s, "AKIA") ||
+		return strings.HasPrefix(s, "AKIA") || strings.HasPrefix(s, "ASIA") ||
 			separator && (hasPrefixFold(s, "authorization") || startsKeyName(s, "api", "key") || startsKeyName(s, "access", "key"))
 	case 'b':
 		return hasPrefixFold(s, "bearer")
 	case 'c':
-		return separator && hasPrefixFold(s, "credential")
+		return separator && (hasPrefixFold(s, "credential") || hasPrefixFold(s, "cookie") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate"))
 	case 'e':
 		return strings.HasPrefix(s, "eyJ")
 	case 'g':
 		return len(s) > 3 && s[1] == 'h' && s[3] == '_' && strings.IndexByte("pousr", s[2]) >= 0 ||
 			strings.HasPrefix(s, "github_pat_") || strings.HasPrefix(s, "glpat-")
 	case 'p':
-		return separator && (hasPrefixFold(s, "password") || hasPrefixFold(s, "passwd"))
+		return strings.HasPrefix(s, "PRIVATE KEY") ||
+			separator && (hasPrefixFold(s, "password") || hasPrefixFold(s, "passwd") || startsKeyName(s, "private", "key"))
 	case 's':
 		return separator && (hasPrefixFold(s, "secret") || hasPrefixFold(s, "signature"))
 	case 't':
@@ -119,11 +126,9 @@ func startsCredential(s string, separator bool) bool {
 func startsNameWord(s string) bool {
 	switch s[0] | 0x20 {
 	case 'c':
-		return hasPrefixFold(s, "cookie") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate")
+		return hasPrefixFold(s, "cookie")
 	case 'k':
 		return startsKeyName(s, "kube", "config")
-	case 'p':
-		return startsKeyName(s, "private", "key")
 	}
 	return false
 }

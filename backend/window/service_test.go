@@ -754,7 +754,7 @@ func TestSessionSavesAreDebounced(t *testing.T) {
 	assert.Equal(t, os.FileMode(sessionFileMode), info.Mode().Perm())
 }
 
-func TestCorruptSessionIsBackedUpAndStartsEmpty(t *testing.T) {
+func TestCorruptSessionStartsEmptyAndIsBackedUpWhenItCanBeCleaned(t *testing.T) {
 	for name, content := range map[string]string{
 		"invalid json": `{"windows": [`,
 		"invalid kind": `{"windows":[{"name":"w-00000001","kind":"floating"}],"states":{}}`,
@@ -769,9 +769,13 @@ func TestCorruptSessionIsBackedUpAndStartsEmpty(t *testing.T) {
 			assert.Empty(t, h.host.specs)
 			assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}}, h.service.List(t.Context()))
 
-			backup, err := os.ReadFile(sessionPath + corruptSessionSuffix)
-			require.NoError(t, err)
-			assert.Equal(t, content, string(backup))
+			if json.Valid([]byte(content)) {
+				backup, err := os.ReadFile(sessionPath + corruptSessionSuffix)
+				require.NoError(t, err)
+				assert.Equal(t, content, string(backup))
+			} else {
+				assert.NoFileExists(t, sessionPath+corruptSessionSuffix)
+			}
 
 			// The next save writes a fresh, valid session.
 			require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, "pages", `{}`))

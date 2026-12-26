@@ -35,7 +35,6 @@ export function savedOperation(extra: Partial<PersistedRecord> = {}): PersistedR
     title: 'Working',
     doneTitle: 'Done',
     detail: '',
-    details: '',
     fields: [],
     actions: [],
     count: 1,
