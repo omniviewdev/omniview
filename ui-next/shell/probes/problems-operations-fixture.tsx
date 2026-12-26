@@ -609,7 +609,7 @@ Reflect.set(window, '__po', api);
 const layouts = hostLayouts();
 const root = createRoot(document.getElementById('root')!);
 root.render(
-  <ThemeProvider>
+  <ThemeProvider themeId={params.get('theme') ?? undefined}>
     <ColumnLayoutsContext.Provider value={layouts}>
       <Profiler
         id="window"

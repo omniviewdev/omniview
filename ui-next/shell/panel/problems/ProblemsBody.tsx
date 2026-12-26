@@ -233,7 +233,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ...COLUMNS.slice(0, -1),
-  ...linesAside([COLUMNS[0]!, { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> }]).slice(1),
+  ...linesAside([COLUMNS[0], { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> }]).slice(1),
 ];
 
 /** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
@@ -249,7 +249,7 @@ function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): Rea
       </span>
     )),
   };
-  return [...columns.slice(0, 2), ...linesAside([columns[0]!, connection]).slice(1), ...columns.slice(2)];
+  return [...columns.slice(0, 2), ...linesAside([columns[0], connection]).slice(1), ...columns.slice(2)];
 }
 
 const NAMED_COLUMNS = withConnection(COLUMNS);
@@ -257,7 +257,7 @@ const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
 
 /** A row that is no problem fills the first column alone. */
 function linesAside(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
-  return columns.map((column, index) => (index === 0 ? column : { ...column, cell: (row: Condition) => (row.line === undefined ? column.cell(row) : null) }));
+  return columns.map((column, index) => (index === 0 ? column : { ...column, cell: (row: Condition): ReactNode => (row.line === undefined ? column.cell(row) : null) }));
 }
 
 const keyOf = (row: Condition): string => row.key;

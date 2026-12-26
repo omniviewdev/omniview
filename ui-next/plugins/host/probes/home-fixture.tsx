@@ -73,7 +73,7 @@ const actions: ConnectionActions = {
 const connections: HostConnections = { store, recents: createRecents(), actions };
 if (resolved !== null) {
   // With a connection used last, so that the picture has Recent over what resolved.
-  connections.recents.touch(PLUGIN.id, store.getSnapshot().connections[0]!.key);
+  connections.recents.touch(PLUGIN.id, store.getSnapshot().connections[0].key);
 }
 
 const entries: readonly PluginEntry[] = [
