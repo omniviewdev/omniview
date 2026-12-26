@@ -7,7 +7,7 @@ export type MarkdownProps = {
   readonly source: string;
   /** Accessible name of the document. */
   readonly label?: string | undefined;
-  /** Handles absolute HTTP(S) links. When supplied, only the callback can open a destination; otherwise links open in a new tab. */
+  /** Handles absolute HTTP(S) links. When supplied, only the callback can open a destination. Otherwise a link is an [ExternalLink] where the host opens addresses, and opens in a new tab elsewhere. */
   readonly onOpenLink?: ((url: string) => void) | undefined;
 } & DataAttributes;
 

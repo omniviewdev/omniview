@@ -1417,6 +1417,23 @@ export type ExpandState = {
 };
 
 // @public
+export function ExternalLink(input: ExternalLinkProps): JSX.Element;
+
+// @public (undocumented)
+export type ExternalLinkProps = {
+    readonly address: string;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type ExternalOpening = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+
+// @public
 export function FacetLabel(input: FacetLabelProps): JSX.Element;
 
 // @public (undocumented)
@@ -2984,6 +3001,7 @@ export type LinkHandler = {
     readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
     readonly resources?: ResourceLinkHandler | undefined;
     readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+    readonly external?: ((address: string) => Promise<ExternalOpening>) | undefined;
     readonly trusts?: ((event: Event) => boolean) | undefined;
     readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };

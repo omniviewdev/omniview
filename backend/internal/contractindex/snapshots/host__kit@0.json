@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 39,
+  "revision": 40,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c421295c55f274caacbdc30027d7202f35b6563b2dc1c89c0a701b8219e397c0",
+  "digest": "sha256:b8df6f7c6cdac06d58f0f9b3f2af7dee61f0155dbbcdeb5b32e6846230eb5254",
   "items": [
     {
       "key": "export:AccessChip",
@@ -744,6 +744,18 @@
     {
       "key": "export:ExpandState",
       "since": 0
+    },
+    {
+      "key": "export:ExternalLink",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalLinkProps",
+      "since": 40
+    },
+    {
+      "key": "export:ExternalOpening",
+      "since": 40
     },
     {
       "key": "export:FIELD_TYPES",
@@ -6566,6 +6578,22 @@
       "since": 0
     },
     {
+      "key": "member:ExternalLinkProps.address",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalLinkProps.children",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.ok",
+      "since": 40
+    },
+    {
+      "key": "member:ExternalOpening.reason",
+      "since": 40
+    },
+    {
       "key": "member:FIELD_TYPES.0",
       "since": 0
     },
@@ -9640,6 +9668,10 @@
     {
       "key": "member:LinkActivation.type",
       "since": 0
+    },
+    {
+      "key": "member:LinkHandler.external",
+      "since": 40
     },
     {
       "key": "member:LinkHandler.hrefOf",
