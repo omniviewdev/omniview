@@ -38,6 +38,8 @@ type host struct {
 	background bool
 	// named counts the records made of findings, each of which asks for the names of its type.
 	named int
+	// resolved counts the reads of the resolved findings.
+	resolved int
 }
 
 func (h *host) set(change func()) {
@@ -52,7 +54,16 @@ func (h *host) Connected(p, c string) bool {
 	return !h.gone && p == plugin && c == connection
 }
 
+func (h *host) resolvedReads() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.resolved
+}
+
 func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
+	if query.State == checks.StateResolved {
+		h.set(func() { h.resolved++ })
+	}
 	query.Connection = engineID
 	return h.engine.Findings(query)
 }
@@ -75,6 +86,7 @@ type counted struct {
 	*problems.Registry
 	mu        sync.Mutex
 	published int
+	proofs    int
 }
 
 func (c *counted) Publish(source problems.Source, records []problems.Record, gone []string) {
@@ -82,6 +94,13 @@ func (c *counted) Publish(source problems.Source, records []problems.Record, gon
 	c.published++
 	c.mu.Unlock()
 	c.Registry.Publish(source, records, gone)
+}
+
+func (c *counted) Proofs(source problems.Source, proofs map[string]problems.Proof) {
+	c.mu.Lock()
+	c.proofs++
+	c.mu.Unlock()
+	c.Registry.Proofs(source, proofs)
 }
 
 func (c *counted) count() int {
@@ -133,7 +152,7 @@ func newRig(t *testing.T) *rig {
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
-	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0}
+	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0}
 	t.Cleanup(r.registry.Close)
 	r.source = problemsource.New(problemsource.Config{
 		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,

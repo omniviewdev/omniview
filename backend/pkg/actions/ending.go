@@ -140,6 +140,9 @@ func (r *Runs) refuses(plugin, owner, connection string) error {
 	return r.endingLocked(plugin, owner, connection)
 }
 
+// Refuses is refuses for a write of the host's own on the plugin's own connection.
+func (r *Runs) Refuses(plugin, connection string) error { return r.refuses(plugin, "", connection) }
+
 // refusesEnding is refuses for the target of a run that starts, whose plugin may still stop or start.
 func (r *Runs) refusesEnding(target invocation.Target) error {
 	r.mu.Lock()

@@ -149,30 +149,40 @@ func deleteRelationshipObservation(ctx context.Context, source actionCatalogSour
 // recheckDeleteTarget reads one target again right before its DELETE, for the host to compare with what its question showed of it.
 func (c *controller) recheckDeleteTarget(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, request resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
 	var none actions.DeleteRecheck
-	requests := []resourcev2.MutationRequest{request}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
-	unread := ctx
-	now, err := c.offeredAgain(unread, source, stamp, digest, request)
+	now, err := c.offeredAgain(ctx, source, stamp, digest, request)
 	if err != nil {
 		return none, err
 	}
-	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
-	// The review admits every target after the first, as before the question.
-	ctx, err = c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, requests[0]))
-	if err != nil {
-		return none, err
+	review, err := c.readDeleteTarget(ctx, source, now, request)
+	// A plugin answers a read under a catalog of before with the class of an object that was replaced.
+	replaced := resourcev2.ErrorCode(err) == scopeCodeResetRequired || err == nil && resourcev2.ErrorCode(review.Lost[0]) == scopeCodeResetRequired
+	if !replaced && (err != nil || source.checkStamp(ctx, now.stamp) == nil) {
+		return review, err
 	}
-	if _, err = resourcev2.AdmitCatalogOperation(now.catalog, requests[0]); err != nil {
-		return none, err
+	again, lookErr := c.offeredAgain(ctx, source, stamp, digest, request)
+	if lookErr != nil {
+		return none, lookErr
 	}
-	review, err := c.prepareDeleteEvidence(ctx, source, now.catalog, now.descriptor, requests, true)
-	if err != nil {
-		return none, err
-	}
-	if source.checkStamp(ctx, now.stamp) != nil {
-		_, err = c.offeredAgain(unread, source, stamp, digest, request)
+	if replaced && again.stamp.Revision != now.stamp.Revision {
+		return c.readDeleteTarget(ctx, source, again, request)
 	}
 	return review, err
+}
+
+// readDeleteTarget reads one target as now offers its deletion.
+func (c *controller) readDeleteTarget(ctx context.Context, source actionCatalogSource, now offered, request resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+	var none actions.DeleteRecheck
+	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
+	// The review admits every target after the first, as before the question.
+	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
+	if err != nil {
+		return none, err
+	}
+	if _, err = resourcev2.AdmitCatalogOperation(now.catalog, request); err != nil {
+		return none, err
+	}
+	return c.prepareDeleteEvidence(ctx, source, now.catalog, now.descriptor, []resourcev2.MutationRequest{request}, true)
 }
 
 func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (context.Context, error) {
@@ -219,6 +229,6 @@ func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatal
 		return reference, err
 	}
 	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
-	record, err := c.dispatchMutation(ctx, source, mutator, request, now.descriptor)
+	record, err := c.dispatchOnceMore(ctx, unread, source, mutator, now, request)
 	return record.Reference, err
 }

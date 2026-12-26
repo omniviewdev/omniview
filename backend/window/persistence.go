@@ -222,3 +222,6 @@ func (p *sessionPersister) close() error {
 	}
 	return p.flush()
 }
+
+// FlushSession writes the session file now, without waiting for the delay of a change. It is no method of the service: no page calls it.
+func FlushSession(s *Service) error { return s.persister.flush() }

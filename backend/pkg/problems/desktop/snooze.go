@@ -133,7 +133,7 @@ func (s snooze) seen(id string) (problems.Seen, bool) {
 		return problems.Seen{}, false //nolint:exhaustruct // Of no problem.
 	}
 	seen, held := s.service.config.Registry.Seen(source, key)
-	return seen, held && s.service.access().Record(seen.Record)
+	return seen, held && AccessOf(s.service.config.Host).Record(seen.Record)
 }
 
 // read takes the request, and the time that a snooze is to end, or zero for none.
@@ -211,7 +211,7 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		Plugin: ident.HostPlugin, Connection: "", Subject: subject, Kind: kind, Title: title, Message: message, Arguments: details,
 		Commit: func(context.Context) error {
 			// The problem is served still, and says what the person was asked about.
-			if !s.service.access().Record(r) {
+			if !AccessOf(s.service.config.Host).Record(r) {
 				return actions.ErrNothingWritten
 			}
 			var written error

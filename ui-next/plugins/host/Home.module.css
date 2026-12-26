@@ -83,6 +83,12 @@
   }
 
   /* One column: the field that narrows, Recent, then the connections. */
+  .recent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+  }
+
   .side {
     display: flex;
     flex-direction: column;
