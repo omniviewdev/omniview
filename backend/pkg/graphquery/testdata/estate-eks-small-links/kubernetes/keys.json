@@ -10,7 +10,8 @@
       {"kind":"aws.ebs.volume","path":"spec.awsElasticBlockStore.volumeID","relationship":"backed_by"}
     ],
     "k8s:/pods": [
-      {"kind":"oci.repository","path":"spec.containers.#.image","relationship":"uses"}
+      {"kind":"oci.repository","path":"spec.containers.#.image","relationship":"uses"},
+      {"kind":"oci.digest","path":"status.containerStatuses.#.imageID","relationship":"uses"}
     ],
     "k8s:/serviceaccounts": [
       {"kind":"aws.arn","path":"metadata.annotations.eks\\.amazonaws\\.com/role-arn","relationship":"authenticates_with"}
@@ -28,10 +29,17 @@
     "k8s:elbv2.k8s.aws/targetgroupbindings": [
       {"kind":"aws.arn","path":"spec.targetGroupARN","relationship":"uses"}
     ],
+    "k8s:karpenter.sh/nodeclaims": [
+      {"kind":"aws.ec2.instance","path":"status.providerID","relationship":"manages","when":{"path":"status.providerID","values":["aws://"],"prefix":true}}
+    ],
     "k8s:networking.k8s.io/ingresses": [
       {"kind":"aws.vpc.id","path":"metadata.annotations.alb\\.ingress\\.kubernetes\\.io/security-groups","split":",","relationship":"uses"},
       {"kind":"aws.arn","path":"metadata.annotations.alb\\.ingress\\.kubernetes\\.io/certificate-arn","split":",","relationship":"uses"},
       {"kind":"aws.elb.dns","path":"status.loadBalancer.ingress.#.hostname","relationship":"uses"}
+    ],
+    "k8s:source.toolkit.fluxcd.io/ocirepositories": [
+      {"kind":"oci.repository","path":"spec.url","relationship":"uses"},
+      {"kind":"oci.digest","path":"status.artifact.revision","relationship":"uses"}
     ],
     "k8s:vpcresources.k8s.aws/securitygrouppolicies": [
       {"kind":"aws.vpc.id","path":"spec.securityGroups.groupIds","relationship":"uses"}

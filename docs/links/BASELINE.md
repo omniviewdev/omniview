@@ -46,7 +46,7 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 | Slots of the 48 left after them, with no relationship declared | 14 |
 | Slots of the 48 that the estate's Kubernetes connection uses | Not measured here: the captures hold the Kubernetes plugin's key declarations and not its catalog (its types are discovered), so the planner is not run over it. The Kubernetes plugin's change states it. |
 
-48 holds for the 34 that L3 declares, from the plugin's own catalog: `TestEstatePlannerRecordsEveryKeyBearingTypeOfThePluginThatListsItsTypes` plans it, and records all 34 from their lists with none left out. The AWS plugin declares no relationship, so 14 slots are left. It would not hold if every AWS type declared `aws.arn`, which the Key kinds table gives to "every AWS resource": 109 types do not fit in 48. The estate's 12 types are inside the 34. The plan's AWS count was out of date, and its text still says that ECR images have no type: the plugin has `ecr::v1::Image`, and the estate does not list it. No plugin declares a digest (L3-9), so the pod's digest is no reference of the estate.
+48 holds for the 34 that L3 declares, from the plugin's own catalog: `TestEstatePlannerRecordsEveryKeyBearingTypeOfThePluginThatListsItsTypes` plans it, and records all 34 from their lists with none left out. The AWS plugin declares no relationship, so 14 slots are left. It would not hold if every AWS type declared `aws.arn`, which the Key kinds table gives to "every AWS resource": 109 types do not fit in 48. The estate's 12 types are inside the 34. The plan's AWS count was out of date, and its text still says that ECR images have no type: the plugin has `ecr::v1::Image`, and the estate does not list it. The Pod declares the digest of its image and nothing of the estate holds it.
 
 ## Budget rows (links plan, "Performance budgets")
 
@@ -88,11 +88,11 @@ Counted from the key sets that the benches give, with the declarations of the Ku
 | Shape | Resources | With a key | Keys | A resource | A resource with a key | Most |
 | --- | --- | --- | --- | --- | --- | --- |
 | Ingest listing, `estate` declarations | 3,200 | 700 | 1,300 | 0.41 | 1.86 | 4 |
-| Ingest listing, `pods` declarations | 3,200 | 3,100 | 3,700 | 1.16 | 1.19 | 4 |
+| Ingest listing, `pods` declarations | 3,200 | 3,100 | 6,100 | 1.91 | 1.97 | 4 |
 | Index, `estate`: a quarter of Large | 66,704 | 66,704 | 133,408 | 2.00 | 2.00 | 4 |
-| Index, `pods`: all of Large | 266,819 | 266,819 | 266,819 | 1.00 | 1.00 | 1 |
+| Index, `pods`: all of Large | 266,819 | 266,819 | 466,933 | 1.75 | 1.75 | 2 |
 
-A node, a service account, a Pod (one key for each distinct repository, so two containers of one image make one) and an Ingress hold 1, 1, 1 and 4 keys. The 100 Services of the listing are of type ClusterIP, so each reads its conditions and no key; a Service of type LoadBalancer reads up to three fields, and one of type ExternalName a fourth. The listing has no volume. The most that a type declares is 4 fields, of 16 allowed, and the most that a resource holds is 4 values, of 32. Graph G5b's declarations, which read a node name for each Pod and gave an Ingress a fifth key, counted 2.13 (estate) and 1.75 (pods) at Large.
+A node, a service account, a Pod (one key for each distinct repository and one for each distinct digest, so two containers of one image make two) and an Ingress hold 1, 1, 2 and 4 keys. The 100 Services of the listing are of type ClusterIP, so each reads its conditions and no key; a Service of type LoadBalancer reads up to three fields, and one of type ExternalName a fourth. The listing has no volume. The most that a type declares is 4 fields, of 16 allowed, and the most that a resource holds is 4 values, of 32. Graph G5b's declarations, which read a node name for each Pod and gave an Ingress a fifth key, counted 2.13 (estate) and 1.75 (pods) at Large.
 
 ## Store numbers
 
