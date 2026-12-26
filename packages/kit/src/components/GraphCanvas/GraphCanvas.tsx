@@ -460,11 +460,18 @@ function survivingParent(id: string, before: Drawing, shaped: ShapedGraph, layou
 const REDUCTIONS = ['docked', 'stacked', 'collapsed', 'merged', 'overBudget'] as const;
 type ListTarget = keyof GraphReductions | 'waiting';
 
-/** The connections the ranker drew back against the ranks to break a cycle (a loop on one card too), counted as originals: a line that bundles several counts each. */
-function cycleCount(reversed: ReadonlySet<string> | undefined, bundles: ShapedGraph['bundles']): number {
+/** The connections the ranker drew back against the ranks to break a cycle (a loop on one card too), counted as originals: a line that bundles several counts each. One with no direction goes neither way, so it loops nowhere. */
+function cycleCount(reversed: ReadonlySet<string> | undefined, bundles: ShapedGraph['bundles'], edges: readonly CanvasEdge[]): number {
+  if (reversed === undefined || reversed.size === 0) {
+    return 0;
+  }
+
+  const drawnBack = new Set([...reversed].flatMap((id) => bundles.get(id) ?? [id]));
   let count = 0;
-  for (const id of reversed ?? []) {
-    count += bundles.get(id)?.length ?? 1;
+  for (const { id, directed } of edges) {
+    if (directed !== false && drawnBack.has(id)) {
+      count += 1;
+    }
   }
 
   return count;
@@ -712,7 +719,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
   const paint = drawing?.paint;
   const waiting = useMemo(() => placed === undefined ? undefined : waitingCounts(placed, shaped, originals ?? model.byId), [placed, shaped, originals, model.byId]);
   const waitingLabel = waiting === undefined || waiting.total === 0 ? undefined : waiting.activity === undefined ? WORDS.waiting(waiting.total) : `${WORDS.waiting(waiting.total)} · ${WORDS.activity[waiting.activity]}`;
-  const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles), [placed, shaped]);
+  const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles, edges), [placed, shaped, edges]);
   const cyclesLabel = cycles === 0 ? undefined : words.cycles(cycles);
   // What the status line says to the eye, a screen reader hears after the caller's own sentence: what waits, then the connections that loop back.
   const noted = [waitingLabel, cyclesLabel].filter((part) => part !== undefined).join(' · ');
