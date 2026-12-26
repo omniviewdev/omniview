@@ -108,7 +108,7 @@ describe('the settings of a plugin\'s connections, through the host', () => {
     render(<PluginHost {...props(at('beta', 'custom', 'east'))} />);
     const settings = (await seen('beta', 'custom'))?.settings;
 
-    expect(Object.keys(settings ?? {}).sort()).toEqual(['connection', 'open']);
+    expect(Object.keys(settings ?? {}).sort()).toEqual(['connection', 'open', 'pickFolder']);
     await settings?.connection?.read('east');
     expect(service.GetConnectionSettings).toHaveBeenLastCalledWith('beta', 'east');
   });

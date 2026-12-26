@@ -33,6 +33,13 @@ func refusalReason(err error) string {
 	return said
 }
 
+// unmarkedAnswer reports that err is the provider's own answer to a write, of a class and with no mark of an unknown outcome. Where its class does not say whether the write was made, its words
+// still say why it failed.
+func unmarkedAnswer(err error) bool {
+	var answer refusalError
+	return errors.As(err, &answer) && refusalClass(answer.error) != ""
+}
+
 const (
 	refusalReasonRunes     = 300
 	actionUnauthorizedCode = "UNAUTHORIZED"

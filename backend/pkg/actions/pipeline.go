@@ -532,6 +532,9 @@ func OutcomeUnknown(err error) bool {
 	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
 }
 
+// stoppedMayBeDone is what a person reads who stopped a write that may have been made.
+const stoppedMayBeDone = "Stopped. It may have been done."
+
 func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
 	if OutcomeUnknown(err) {
 		return unobservedActionEvent(err, requestID)
@@ -560,6 +563,9 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 		event.Error.Detail = hostactivity.PluginStopped
 	} else if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
 		event.Error.Detail = hostactivity.TimedOut
+	} else if errors.As(err, &reply) && reply != nil && reply.Code == actionCancelledCode {
+		// The plugin answers this to a person's Stop.
+		event.Error.Detail = stoppedMayBeDone
 	}
 	return event
 }
