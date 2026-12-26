@@ -60,6 +60,8 @@ type DeleteOptions = {
   readonly watch?: Watch;
   /** The plural of the targets' type, where the page names one. */
   readonly many?: string | undefined;
+  /** The person said yes to the host's question in this window: from here on the delete is under way. */
+  readonly onYes?: (() => void) | undefined;
   readonly execute: (request: DeleteBatchRequest & {
     readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
@@ -1054,7 +1056,17 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             await take();
           }
 
+          // While the person is asked, nothing runs: no control says that it waits on the host.
+          const waited = pending;
+          if (!question.apart) {
+            setPending(undefined);
+          }
+
           const yes = await put.ask(question);
+          if (yes) {
+            setPending(waited);
+          }
+
           written = yes && sentAs !== undefined ? { asked: false } : undefined;
           return yes;
         },
@@ -1552,7 +1564,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
-  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many }: DeleteOptions): Promise<DeleteBatchResult> {
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many, onYes }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
@@ -1591,6 +1603,11 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           ask: async (one: ActionQuestion) => {
             const yes = await held.ask(one);
             free();
+            // A question that the host asks in a window of its own has its yes there: this one is not told.
+            if (yes && !one.apart) {
+              onYes?.();
+            }
+
             return yes;
           },
         },

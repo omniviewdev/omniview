@@ -1,5 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
 import type * as Runtime from '@omniviewdev/runtime/runtime';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
@@ -306,7 +307,9 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
     onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
   };
-  const host = (at: HostRoute) => <ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider>;
+  // The host's question draws what the window's catalogs name.
+  const client = new QueryClient();
+  const host = (at: HostRoute) => <QueryClientProvider client={client}><ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider></QueryClientProvider>;
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh, refreshing,
@@ -809,11 +812,21 @@ describe('host resource deletion', () => {
     });
   });
 
-  it('shows on the object’s page that its delete is running, until the host answers', async () => {
+  it('shows on the object’s page that its delete is running from the yes on, until the host answers', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
+    // Nothing is deleted while the host has yet to ask, and while its question is open.
+    expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+    let yes: Promise<boolean> | undefined;
+    await act(async () => {
+      yes = submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+    expect(await yes).toBe(true);
     expect(main.getByText('Deleting')).toBeVisible();
     await user.click(main.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('A selected resource is still being deleted.')).toBeVisible();
