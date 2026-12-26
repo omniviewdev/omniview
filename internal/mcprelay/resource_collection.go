@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,8 +39,9 @@ type resourceContinuation struct {
 	next        *string
 	metadata    resource.SourcePageMetadata
 	size        int
-	// owner is the session whose read it is the rest of.
-	owner string
+	// owner is the session whose read it is the rest of, and lifetime is that session's; nil where there is none.
+	owner    string
+	lifetime context.Context //nolint:containedctx // Asked at the save, under the lock of the store: see saveResourceCursor.
 }
 
 // continuationGone answers a continuation that is not held, or is not of the read that brings it: one sentence, which says
@@ -47,6 +49,8 @@ type resourceContinuation struct {
 const continuationGone = "This page is gone, or is not of this read. Read it again from the start, without a cursor."
 
 var errContinuationGone = errors.New("the continuation is gone")
+
+const codeContinuationExpired = "CONTINUATION_EXPIRED"
 
 // What is kept of pages that were not read to their end: of at most this many reads, and at most this many bytes. Where a
 // new one does not fit, the session that holds the most gives up its oldest, so that a session that holds no more than an
@@ -90,6 +94,11 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 	state.expires = time.Now().Add(5 * time.Minute)
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()
+	// The pages of a session go when it ends (dropSessionCursors). A read that outlives it keeps none: the context is ended
+	// before the pages are dropped, so one of the two sees this one.
+	if state.lifetime != nil && state.lifetime.Err() != nil {
+		return nil, nil //nolint:nilnil // Nobody is left to follow it.
+	}
 	for key, value := range resourceCursors.entries {
 		if time.Now().After(value.expires) {
 			dropResourceCursorLocked(key)
@@ -142,6 +151,17 @@ func forgetResourceCursor(token string) {
 	dropResourceCursorLocked(token)
 }
 
+// dropSessionCursors forgets the pages of a session that ended: they hold what the plugin answered.
+func dropSessionCursors(session string) {
+	resourceCursors.Lock()
+	defer resourceCursors.Unlock()
+	for token, state := range resourceCursors.entries {
+		if strings.HasSuffix(state.owner, cursorOwnerSeparator+session) {
+			dropResourceCursorLocked(token)
+		}
+	}
+}
+
 func dropResourceCursorLocked(token string) {
 	if state, ok := resourceCursors.entries[token]; ok {
 		delete(resourceCursors.entries, token)
@@ -172,7 +192,15 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		return result, fmt.Errorf("resource limit exceeds %d", agentout.ListMax)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
-	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation, owner: AuthorityCursorOwner(ctx)} //nolint:exhaustruct // The pages fill the rest.
+	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation, owner: AuthorityCursorOwner(ctx), lifetime: sessionLifetimeOf(ctx)} //nolint:exhaustruct // The pages fill the rest.
+	// expired says that the rest of a list is gone at its source too, where this read followed it: the catalog moved, or the
+	// source's own token ran out.
+	expired := func(err error) error {
+		if code := resourcev2.ErrorCode(err); args.Cursor != nil && (code == codeResetRequired || code == codeContinuationExpired) {
+			return errContinuationGone
+		}
+		return err
+	}
 	if args.Cursor != nil {
 		var err error
 		state, err = loadResourceCursor(*args.Cursor, binding, tool.Resource.Observation)
@@ -189,7 +217,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 			return result, errors.New("resource observation admission unavailable")
 		}
 		if err := admission.AdmitObservation(ctx, tool.PluginID, tool.Resource.Route, tool.Resource.Operation, target); err != nil {
-			return result, err
+			return result, expired(err)
 		}
 		result.SourcePages = append(result.SourcePages, state.metadata)
 	}
@@ -217,7 +245,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 			page, err = service.Enumerate(ctx, tool.PluginID, resource.HostEnumerateRequest{TargetID: tool.MCPName, Request: resourcev2.EnumerateRequest{Target: target, PageSize: 256, Cursor: state.next}})
 		}
 		if err != nil {
-			return ResourceCollection{}, err
+			return ResourceCollection{}, expired(err)
 		}
 		pages++
 		result.SourcePages = append(result.SourcePages, page.SourcePage)

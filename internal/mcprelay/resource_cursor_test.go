@@ -1,9 +1,11 @@
 package mcprelay
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -148,4 +150,70 @@ func TestARestTooLargeToKeepHasNoContinuation(t *testing.T) {
 	var observation resource.Observation
 	_, err = loadResourceCursor(*kept, [32]byte{}, observation)
 	assert.NoError(t, err)
+}
+
+// refusesToGoOn is the provider whose source no longer takes its own page token, as a cluster's does after a few minutes.
+type refusesToGoOn struct {
+	*lazyCatalogProvider
+	code *string
+}
+
+func (p refusesToGoOn) Enumerate(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	if request.Cursor != nil {
+		return resourcev2.SourcePage{}, resourcev2.NewError(*p.code, "the token of the source ran out")
+	}
+	return p.lazyCatalogProvider.Enumerate(ctx, request)
+}
+
+// A list that its source cannot go on with is read again from the start, and the agent hears that. A read that brought no
+// continuation keeps the word for its own failure.
+func TestASourceThatCannotGoOnSaysToReadAgain(t *testing.T) {
+	code := codeResetRequired
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{}, nil, func(p *lazyCatalogProvider) any {
+		return refusesToGoOn{lazyCatalogProvider: p, code: &code}
+	})
+	session := h.connect(t, nil)
+	follow := func(cursor string, limit int) string {
+		t.Helper()
+		arguments := map[string]any{"limit": limit}
+		if cursor != "" {
+			arguments["cursor"] = cursor
+		}
+		text, failed := callText(t, session, "alpha_resource_read", map[string]any{
+			"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": arguments,
+		})
+		require.True(t, failed, text)
+		return text
+	}
+	for _, each := range []string{codeResetRequired, codeContinuationExpired} {
+		code = each
+		// The rest of the first page of the source is read from what is held, and the next one is asked of the source.
+		assert.Equal(t, continuationGone, follow(readListPage(t, session, "").continuation, 500), each)
+	}
+	code = codeResetRequired
+	assert.Equal(t, targetChanged, follow("", 500))
+}
+
+// The pages of a session that ended hold what a plugin answered: none is kept, not even by a read that ends after it.
+func TestThePagesOfAnEndedSessionAreDropped(t *testing.T) {
+	emptyResourceCursors(t)
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{}, nil)
+	ending, staying := h.connect(t, nil), h.connect(t, nil)
+	require.NotEmpty(t, readListPage(t, ending, "").continuation)
+	require.NotEmpty(t, readListPage(t, staying, "").continuation)
+	count := func() int {
+		resourceCursors.Lock()
+		defer resourceCursors.Unlock()
+		return len(resourceCursors.entries)
+	}
+	require.Equal(t, 2, count())
+	require.NoError(t, ending.Close())
+	require.Eventually(t, func() bool { return count() == 1 }, 10*time.Second, 5*time.Millisecond)
+
+	ended, end := context.WithCancel(t.Context())
+	end()
+	token, err := saveResourceCursor(resourceContinuation{owner: "c" + cursorOwnerSeparator + "s", lifetime: ended})
+	require.NoError(t, err)
+	assert.Nil(t, token)
+	assert.Equal(t, 1, count())
 }
