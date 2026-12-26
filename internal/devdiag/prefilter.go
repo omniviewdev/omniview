@@ -9,35 +9,124 @@ const (
 	kelvinLead = 0xE2
 )
 
-// couldCarryCredential is the cheap test in front of the patterns in devdiag.go.
-// It reports whether text holds what at least one of them needs in order to match.
-// false is exact: no pattern can match, so Redact returns text as it is. true only
-// says that the patterns have to run.
+// traits are what a text holds of the fixed parts of the patterns in devdiag.go.
+type traits uint16
+
+const (
+	hasCredentialWord traits = 1 << iota // a word of textWords
+	hasBearer                            // bearer
+	hasCookie                            // cookie
+	hasPrivateKey                        // PRIVATE KEY
+	hasTokenPrefix                       // a prefix of tokenShape
+	hasLogin                             // see mayLogin
+	hasUserinfo                          // "://" and '@'
+	hasQuery                             // "://" and '?'
+	hasSeparator                         // ':' or '='
+	hasColon                             // ':'
+	hasEquals                            // '='
+	hasDoubleQuote                       // '"'
+	hasSingleQuote                       // a single quote
+	hasEscapedQuote                      // a backslash and '"'
+	hasFlag                              // "--"
+	hasValueWord                         // "value:"
+)
+
+// traitsOf is the cheap test in front of the patterns: a pattern whose traits (rule.needs) text does not have cannot match,
+// so it does not run. That is exact. A trait that is there only says that the pattern has to run.
 //
-// The log sinks call Redact for every message and every field. The patterns cost
-// about 16 µs on a short line that holds nothing and 140 ns for each byte of a long
-// one; this costs a few ns a byte and allocates nothing.
+// What one pattern writes in the place of a credential holds none of the fixed parts, and no part can come to be across it. So
+// the traits of the text that came in also stand for what the patterns before have left.
 //
-// What each pattern needs:
-//   - urlUserinfo and urlQuery: "://", and an '@' or a '?'.
-//   - bearer: the word bearer.
-//   - keyValue and the other patterns with its words: one of them, and a ':' or '=' for the separator after it, or "--" before it.
-//   - keyBlock: "PRIVATE KEY".
-//   - cookies: the word cookie, and a ':' after it.
-//   - loginPassword: "login" and " -p".
-//   - tokenShape: one of its prefixes.
+// The log sinks call Redact for every message and every field. The patterns cost some 100 ns for each byte of a long text; this
+// costs a few ns a byte at most and allocates nothing.
 //
 // The patterns that ignore case fold more than ASCII: a long s (U+017F) is an s and
 // the Kelvin sign (U+212A) is a k. Those two are the only characters outside ASCII
-// that fold onto a letter, and they count here as the letters they stand for.
-func couldCarryCredential(text string) bool {
-	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {
-		return true
+// that fold onto a letter, and each counts here as any of the words.
+func traitsOf(text string) traits {
+	has := wordsIn(text)
+	if strings.Contains(text, "://") {
+		has |= when(strings.IndexByte(text, '@') >= 0, hasUserinfo) | when(strings.IndexByte(text, '?') >= 0, hasQuery)
 	}
-	if mayLogin(text) {
-		return true
+	has |= when(mayLogin(text), hasLogin)
+	if has&(hasCredentialWord|hasCookie) == 0 {
+		return has // What follows is only of use beside one of these.
 	}
-	return containsCredentialStart(text, strings.ContainsAny(text, ":=") || strings.Contains(text, "--"))
+	has |= when(strings.IndexByte(text, ':') >= 0, hasColon|hasSeparator) | when(strings.IndexByte(text, '=') >= 0, hasEquals|hasSeparator)
+	has |= when(strings.IndexByte(text, '\'') >= 0, hasSingleQuote) | when(strings.Contains(text, "--"), hasFlag)
+	if strings.IndexByte(text, '"') >= 0 {
+		has |= hasDoubleQuote | when(strings.Contains(text, `\"`), hasEscapedQuote)
+	}
+	return has | when(has&hasColon != 0 && containsValueWord(text), hasValueWord)
+}
+
+func when(holds bool, t traits) traits {
+	if holds {
+		return t
+	}
+	return 0
+}
+
+// containsValueWord says whether text holds "value:", in any case.
+func containsValueWord(text string) bool {
+	const word = "value"
+	for from := 0; ; {
+		at := strings.IndexByte(text[from:], ':')
+		if at < 0 {
+			return false
+		}
+		from += at + 1
+		if start := from - 1 - len(word); start >= 0 && hasPrefixFold(text[start:], word) {
+			return true
+		}
+	}
+}
+
+// firstBytes and secondBytes are how the words and prefixes of wordTraits begin: a first and a second byte that share a bit can begin one.
+var firstBytes, secondBytes = func() ([256]uint16, [256]uint16) { //nolint:gochecknoglobals // Never written again.
+	var first, second [256]uint16
+	for i, start := range [...]struct{ first, second string }{
+		{"aA", "uUpPcCKS"}, {"bB", "eE"}, {"cC", "rRoOlL"}, {"e", "y"}, {"g", "hil"}, {"pP", "aArR"}, {"sS", "eEiI"}, {"tT", "oO"}, {"x", "o"},
+		{"\xC5", "\xBF"}, {"\xE2", "\x84"},
+	} {
+		for _, b := range []byte(start.first) {
+			first[b] |= 1 << i
+		}
+		for _, b := range []byte(start.second) {
+			second[b] |= 1 << i
+		}
+	}
+	return first, second
+}()
+
+// wordsIn is which words and prefixes of the patterns text holds.
+func wordsIn(text string) traits {
+	var has traits
+	for i := 1; i < len(text); i++ {
+		if firstBytes[text[i-1]]&secondBytes[text[i]] != 0 {
+			has |= wordTraits(text[i-1:])
+		}
+	}
+	return has
+}
+
+// wordTraits is which word or prefix of a pattern s starts with.
+func wordTraits(s string) traits {
+	switch {
+	case strings.HasPrefix(s, "\u017f") || strings.HasPrefix(s, "\u212a"):
+		return hasCredentialWord | hasBearer | hasCookie
+	case strings.HasPrefix(s, "PRIVATE KEY"):
+		return hasPrivateKey
+	case hasPrefixFold(s, "bearer"):
+		return hasBearer
+	case hasPrefixFold(s, "cookie"):
+		return hasCookie
+	case startsKeyValueWord(s):
+		return hasCredentialWord
+	case startsToken(s):
+		return hasTokenPrefix
+	}
+	return 0
 }
 
 // MayCarryCredential reports whether text could hold what Redact would change, or a
@@ -55,25 +144,8 @@ func MayCarryCredential(text string) bool {
 	return mayLogin(text) || containsNameStart(text)
 }
 
-// containsCredentialStart reports whether some position of text starts a word or a
-// prefix that a pattern needs (startsCredential). separator tells whether the text
-// has a ':' or '=' anywhere.
-func containsCredentialStart(text string, separator bool) bool {
-	for i := range len(text) {
-		// Only the bytes startsCredential can accept are worth the call: the first
-		// byte of a word, of a prefix, or of the two characters outside ASCII.
-		switch text[i] {
-		case 'a', 'A', 'b', 'B', 'c', 'C', 'e', 'g', 'p', 'P', 's', 'S', 't', 'T', 'x', longSLead, kelvinLead:
-			if startsCredential(text[i:], separator) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// containsNameStart is containsCredentialStart for names: whether some position of text
-// starts a word of keyWords or of nameWords, a name having no separator.
+// containsNameStart reports whether some position of text starts a word of keyWords or
+// of nameWords.
 func containsNameStart(text string) bool {
 	for i := range len(text) {
 		switch text[i] {
@@ -87,39 +159,42 @@ func containsNameStart(text string) bool {
 }
 
 // startsKeyWord reports whether s starts with the first part of a word that SensitiveKey
-// looks for: one of the patterns' (with the separator its name does not need) or one of
-// nameWords.
+// looks for: one of the patterns' or one of nameWords.
 func startsKeyWord(s string) bool {
-	return startsCredential(s, true) || startsNameWord(s)
+	return wordTraits(s) != 0 || startsNameWord(s)
 }
 
-// startsCredential reports whether s starts with a word or a prefix that a pattern
-// needs. separator tells whether the text has a ':' or '=' anywhere.
-func startsCredential(s string, separator bool) bool {
+// startsKeyValueWord reports whether s starts with the first part of a word of textWords.
+func startsKeyValueWord(s string) bool {
 	switch s[0] | 0x20 { // folds ASCII case; no other byte becomes a letter
 	case 'a':
-		return strings.HasPrefix(s, "AKIA") || strings.HasPrefix(s, "ASIA") ||
-			separator && (hasPrefixFold(s, "authorization") || startsKeyName(s, "api", "key") || startsKeyName(s, "access", "key"))
-	case 'b':
-		return hasPrefixFold(s, "bearer")
+		return hasPrefixFold(s, "authorization") || startsKeyName(s, "api", "key") || startsKeyName(s, "access", "key")
 	case 'c':
-		return separator && (hasPrefixFold(s, "credential") || hasPrefixFold(s, "cookie") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate"))
+		return hasPrefixFold(s, "credential") || startsKeyName(s, "client", "key") || startsKeyName(s, "client", "certificate")
+	case 'p':
+		return hasPrefixFold(s, "password") || hasPrefixFold(s, "passwd") || startsKeyName(s, "private", "key")
+	case 's':
+		return hasPrefixFold(s, "secret") || hasPrefixFold(s, "signature")
+	case 't':
+		return hasPrefixFold(s, "token")
+	}
+	return false
+}
+
+// startsToken reports whether s starts with a prefix of tokenShape.
+func startsToken(s string) bool {
+	switch s[0] {
+	case 'A':
+		return strings.HasPrefix(s, "AKIA") || strings.HasPrefix(s, "ASIA")
 	case 'e':
 		return strings.HasPrefix(s, "eyJ")
 	case 'g':
 		return len(s) > 3 && s[1] == 'h' && s[3] == '_' && strings.IndexByte("pousr", s[2]) >= 0 ||
 			strings.HasPrefix(s, "github_pat_") || strings.HasPrefix(s, "glpat-")
-	case 'p':
-		return strings.HasPrefix(s, "PRIVATE KEY") ||
-			separator && (hasPrefixFold(s, "password") || hasPrefixFold(s, "passwd") || startsKeyName(s, "private", "key"))
-	case 's':
-		return separator && (hasPrefixFold(s, "secret") || hasPrefixFold(s, "signature"))
-	case 't':
-		return separator && hasPrefixFold(s, "token")
 	case 'x':
 		return len(s) > 4 && s[1] == 'o' && s[2] == 'x' && strings.IndexByte("abprs", s[3]) >= 0 && s[4] == '-'
 	}
-	return strings.HasPrefix(s, "\u017f") || strings.HasPrefix(s, "\u212a")
+	return false
 }
 
 // startsNameWord reports whether s starts with the first part of a word of nameWords.
