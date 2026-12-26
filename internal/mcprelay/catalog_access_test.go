@@ -196,8 +196,35 @@ func accessRows(t *testing.T) map[string]Config {
 	}
 }
 
-// The catalog is never wider than the calls of the published tools, and no narrower: under every policy an entry is found on
-// exactly the connections on which a call of its subject is admitted.
+// callable says whether entry may be found under the policy published, and on which of its connections, as the calls of the
+// published tools say it.
+func (rig *accessRig) callable(t *testing.T, entry *toolcatalog.Entry) (bool, []string) {
+	t.Helper()
+	subject := rig.subjects[entry.ID]
+	// The types of a plugin and the actions of them are learned by its discover tool: without it they are not told.
+	discover := ""
+	if entry.Lane == toolcatalog.LaneOp || entry.Lane == toolcatalog.LaneAction {
+		discover = ident.MCPName(accessPlugin, "resource_discover")
+	}
+	var on []string
+	for _, connection := range entry.Connections {
+		if rig.admitted(t, subject, connection) && (discover == "" || rig.admitted(t, discover, connection)) {
+			on = append(on, connection)
+		}
+	}
+	seen := len(on) > 0
+	if entry.Lane == toolcatalog.LanePluginAction || entry.Lane == toolcatalog.LaneHost {
+		seen = rig.admitted(t, subject, "")
+	}
+	// A connection is named only where list_connections says it.
+	if !rig.admitted(t, ident.MCPName(accessPlugin, listConnectionsTool), "") {
+		on = nil
+	}
+	return seen, on
+}
+
+// The catalog is never wider than the calls of the published tools, and no narrower but for what a switched-off discover
+// tool or list_connections showed: under every policy an entry is found where a call of its subject is admitted.
 func TestTheCatalogRuleIsThatOfTheCalls(t *testing.T) {
 	rig := newAccessRig(t)
 	snapshot := toolcatalog.Snapshot{Entries: rig.entries}
@@ -206,28 +233,9 @@ func TestTheCatalogRuleIsThatOfTheCalls(t *testing.T) {
 		rig.publish(cfg)
 		access := rig.relay.catalogAccess().access()
 		for _, entry := range rig.entries {
-			subject := rig.subjects[entry.ID]
-			// The types of a plugin and the actions of them are learned by its discover tool: without it they are not told.
-			discover := ""
-			if entry.Lane == toolcatalog.LaneOp || entry.Lane == toolcatalog.LaneAction {
-				discover = ident.MCPName(accessPlugin, "resource_discover")
-			}
-			var want []string
-			for _, connection := range entry.Connections {
-				if rig.admitted(t, subject, connection) && (discover == "" || rig.admitted(t, discover, connection)) {
-					want = append(want, connection)
-				}
-			}
-			seen := len(want) > 0
-			if entry.Lane == toolcatalog.LanePluginAction || entry.Lane == toolcatalog.LaneHost {
-				seen = rig.admitted(t, subject, "")
-			}
+			seen, want := rig.callable(t, entry)
 			found, ok := toolcatalog.Find(snapshot, access, entry.ID)
 			assert.Equal(t, seen, ok, "%s: %s", name, entry.ID)
-			// A connection is named only where list_connections says it.
-			if !rig.admitted(t, ident.MCPName(accessPlugin, listConnectionsTool), "") {
-				want = nil
-			}
 			assert.ElementsMatch(t, want, found.Connections, "%s: %s", name, entry.ID)
 			everFound[entry.ID] = everFound[entry.ID] || ok
 		}
