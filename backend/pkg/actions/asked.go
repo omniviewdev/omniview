@@ -58,6 +58,11 @@ func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) 
 	if needsYes && h.unbacked() {
 		return askApart
 	}
+	// A read that needs a yes hands something out: the yes is given in the host's own window, which script in the window cannot press. No form, sheet or dialog
+	// of the window stands for it, so a call that says it was approved is asked as any other.
+	if needsYes && descriptor.Effect == sdkaction.EffectRead {
+		return askApart
+	}
 	if descriptor.Effect != sdkaction.EffectRead {
 		if runs := !needsYes || approvedFor(ctx, descriptor); runs && h.burst(ctx) || !runs && h.bursting(ctx) {
 			return askApart
