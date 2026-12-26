@@ -468,6 +468,7 @@ func (p *bulkChildProof) dispatched() bool {
 func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation, approval *batchApproval, parent Recording, children []Recording, title string) {
 	defer approval.end()
 	var tally batchTally
+	reasons := batchReasons{total: len(requests), names: nil, order: nil}
 	stop := false
 	for i, request := range requests {
 		child := children[i]
@@ -494,16 +495,19 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		} else {
 			tally.add(outcome)
 		}
-		if tally.reason == "" && (outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied) {
+		if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
 			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
 			said := child.Current().Presentation
-			tally.reason = cmp.Or(said.Message, said.Details)
+			if why := cmp.Or(said.Message, said.Details); why != "" {
+				reasons.add(request.Reference.Address.ID, why)
+			}
 		}
 		// A lost reply may still represent running work, and cancellation
 		// after dispatch does not roll back any effects. Skip the rest.
 		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
 		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
 	}
+	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
@@ -711,7 +715,7 @@ type batchTally struct {
 	skipped   int
 	goesOn    int // Without the batch.
 	stopped   bool
-	// reason is why the first of them that failed did, where the run's record says it.
+	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
 
@@ -733,18 +737,31 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	goesOn := ""
-	if t.goesOn > 0 {
-		goesOn = fmt.Sprintf(" %d still running when the batch ended.", t.goesOn)
+	// Where every one of them failed the headline says it, with their number: the counts would say it again.
+	var counts []string
+	if all := t.failed > 0 && t.succeeded+t.denied+t.cancelled+t.unknown+t.skipped == 0; !all {
+		for _, count := range []struct {
+			n    int
+			word string
+		}{{t.succeeded, "succeeded"}, {t.failed, "failed"}, {t.denied, "denied"}, {t.cancelled, "cancelled"}, {t.unknown, "unknown"}, {t.skipped, "skipped"}} {
+			if count.n > 0 {
+				counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
+			}
+		}
 	}
-	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.%s",
-		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, goesOn)
+	var said []string
 	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
-		message = t.reason + " " + message
+		said = append(said, t.reason)
+	}
+	if len(counts) > 0 {
+		said = append(said, strings.Join(counts, ", ")+".")
+	}
+	if t.goesOn > 0 {
+		said = append(said, fmt.Sprintf("%d still running when the batch ended.", t.goesOn))
 	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: message,
+		Title: title, Message: strings.Join(said, " "),
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }

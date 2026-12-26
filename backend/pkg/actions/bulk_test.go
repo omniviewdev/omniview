@@ -357,7 +357,8 @@ func TestBulkStopsAfterLossAndReportsKnownFailure(t *testing.T) {
 	for _, record := range f.activity.Snapshot().Records {
 		if record.ParentID == parent.ID && record.Source.Resource.Reference.Address.ID == "deployment-1" {
 			require.NotEmpty(t, record.Presentation.Details)
-			require.True(t, strings.HasPrefix(parent.Presentation.Message, record.Presentation.Details+" 1 succeeded"), parent.Presentation.Message)
+			said := "deployment-1: " + strings.TrimSuffix(record.Presentation.Details, ".") + ". 1 succeeded"
+			require.True(t, strings.HasPrefix(parent.Presentation.Message, said), parent.Presentation.Message)
 		}
 	}
 	require.Equal(t, map[string]string{
@@ -897,7 +898,7 @@ func TestABatchSaysWhatGoesOnBesideWhatWasNotSent(t *testing.T) {
 		return stalls(ctx, request, out)
 	}
 	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
-	require.Equal(t, "No answer. Nothing was sent. 1 succeeded, 1 failed, 0 denied, 0 cancelled, 0 unknown, 0 skipped. 1 still running when the batch ended.", parent.Presentation.Message)
+	require.Equal(t, "deployment-1: No answer. Nothing was sent. 1 succeeded, 1 failed. 1 still running when the batch ended.", parent.Presentation.Message)
 	record := hostactivity.Record{Record: parent}
 	question := (&Stops{hub: f.hub}).confirmation(stopTarget(&record), &record)
 	require.Equal(t, "Stop “Restart deployments 3 objects”?", question.Title, "one question mark")
@@ -910,7 +911,7 @@ func TestStalledMembersTakeNoPlaceOfTheirWindow(t *testing.T) {
 	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
 	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
 	require.EqualValues(t, maxBulkTargets, sent.Load())
-	require.Contains(t, parent.Presentation.Message, "0 failed")
+	require.NotContains(t, parent.Presentation.Message, "failed", "a count of none is not said")
 }
 
 // A paused member stands still until somebody resumes it.

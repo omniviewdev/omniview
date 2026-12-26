@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -591,7 +592,7 @@ func (h *Hub) runNativeDeleteChildren(
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
 	held, byPerson := 0, stoppedByPerson(parent)
-	left := deleteReasons{total: len(requests), names: nil, order: nil}
+	left := batchReasons{total: len(requests), names: nil, order: nil}
 	for i, one := range results {
 		outcomes[i] = one.outcome
 		if one.held != nil {
@@ -633,18 +634,29 @@ func (h *Hub) runNativeDeleteChildren(
 	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, nil
 }
 
-// deleteReasons is why objects of a delete were left: each reason once, with the names it holds for.
-type deleteReasons struct {
+var quoted = regexp.MustCompile(`"[^"]*"`)
+
+// batchReasons is why objects of a batch were left or failed: each reason once, with the names it holds for.
+type batchReasons struct {
 	total int
 	names map[string][]string
 	order []string
 }
 
-func (r *deleteReasons) add(name, reason string) {
+func (r *batchReasons) add(name, reason string) {
 	if r.names == nil {
 		r.names = make(map[string][]string)
 	}
 	reason = strings.TrimSuffix(agentout.Redact(reason), ".") + "."
+	// A server's words often quote the object, or one it made for the run: among several, those that differ by that name alone are one reason. The names it holds for stand before it.
+	if r.total > 1 && name != "" {
+		reason = quoted.ReplaceAllStringFunc(reason, func(said string) string {
+			if strings.Contains(said, name) {
+				return `"…"`
+			}
+			return said
+		})
+	}
 	if r.names[reason] == nil {
 		r.order = append(r.order, reason)
 	}
@@ -652,7 +664,7 @@ func (r *deleteReasons) add(name, reason string) {
 }
 
 // String names the first reasons and counts the objects of the rest. A record refuses a text that is too long, so each part has a bound.
-func (r *deleteReasons) String() string {
+func (r *batchReasons) String() string {
 	const maxOnly, maxNames, maxReason = 3000, 500, 600
 	if r.total == 1 {
 		return cutText(strings.Join(r.order, " "), maxOnly)
