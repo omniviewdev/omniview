@@ -458,5 +458,9 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 		}
 		return errorFitting(err.Error(), size), nil
 	}
-	return r.dispatchResolvedResource(ctx, tool, args)
+	reached := r.reaches(t.PluginID, connection.ID)
+	return r.dispatchResolvedResource(ctx, tool, args, func() (ToolInfo, error) {
+		// Not in the context of the write, which is held to the catalog that the question was made of.
+		return r.offeredAgain(ctx, tool, route, selection, reached)
+	})
 }
