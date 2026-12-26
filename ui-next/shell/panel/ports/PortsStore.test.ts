@@ -56,7 +56,7 @@ describe('while nobody looks', () => {
 });
 
 describe('a forward that ended by itself', () => {
-  it('says so when the host tells it, with the reason, and asks for no list', async () => {
+  it('says so when the host tells it, guesses no reason, and asks for no list', async () => {
     const { fake, store } = await ready([session('a'), session('b'), session('c')]);
     fake.away.add('conn-2');
     const listed = fake.listed();
@@ -64,7 +64,7 @@ describe('a forward that ended by itself', () => {
     fake.emit(ENDED_EVENT, session('nobody', { state: 'FAILED' }));
     fake.emit(ENDED_EVENT, session('c', { state: 'FAILED', created_at: '2026-11-24T11:00:00Z' }));
     expect(words(store)).toEqual(['a Ended', 'b Running', 'c Running']);
-    expect(store.getSnapshot().rows[0]?.reason).toBe('The tunnel broke.');
+    expect(store.getSnapshot().rows[0]?.reason).toBeUndefined();
     expect(fake.listed()).toBe(listed);
   });
 
@@ -198,7 +198,7 @@ describe('a forward that ended by itself', () => {
     fake.emit(CREATED_EVENT, session('a', { state: 'FAILED', created_at: '2026-11-24T11:00:00Z' }));
     fake.restarts[0]?.done.reject(new Error('Nothing runs there.'));
     await settle();
-    expect(store.getSnapshot().rows[0]).toMatchObject({ starting: undefined, reason: 'The tunnel broke.' });
+    expect(store.getSnapshot().rows[0]).toMatchObject({ starting: undefined, reason: undefined });
     store.again('a');
     expect(fake.restarts).toHaveLength(2);
   });

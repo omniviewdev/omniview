@@ -2,7 +2,7 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
 
-import { endReasonOf, madeAt } from '../../../plugins/host/portEnds';
+import { madeAt } from '../../../plugins/host/portEnds';
 
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
@@ -171,8 +171,8 @@ export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ 
 
 /** The second line of a forward whose plugin stopped: two facts the window has (the plugin's stop was announced, and the forward is the plugin's), and no guess about what became of the tunnel. */
 export const PLUGIN_STOPPED = 'Its plugin stopped.';
-/** Why a forward ended, for each reason the window can know (`endReasonOf`). */
-const ENDED: Readonly<Record<ReturnType<typeof endReasonOf>, string | undefined>> = { failed: 'The tunnel broke.', connection: 'Its connection is not connected.', unknown: undefined };
+/** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
+const NOT_CONNECTED = 'Its connection is not connected.';
 export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
@@ -242,7 +242,7 @@ export function readForward(raw: unknown): Forward | undefined {
 const reachabilityOf = (listens: Listens, host: string): string | undefined =>
   listens === 'everywhere' ? 'Reachable from other computers: it listens on every network interface.' : listens === 'elsewhere' ? `Reachable from other computers: it listens on ${host}.` : undefined;
 
-/** The row a forward is, with the facts the window adds. The producer's `failed` outranks the plugin's stop (it says more), and a stop that waits for a plugin that is gone is not waited for. */
+/** The row a forward is, with the facts the window adds. The producer's `failed` stays the state when the plugin stopped, and a stop that waits for a plugin that is gone is not waited for. */
 export function rowOf(forward: Forward, facts: Facts): PortRow {
   const failed = forward.state === 'failed';
   const state: PortState = facts.pluginStopped ? (failed ? 'failed' : 'stopped') : facts.stopping ? 'stopping' : forward.state;
@@ -266,8 +266,8 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
     removing: facts.removing === true ? true : undefined,
-    reason: facts.pluginStopped ? (failed ? ENDED.failed : PLUGIN_STOPPED) : facts.stopping ? undefined
-      : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'failed' ? ENDED.failed : state === 'stopped' ? ENDED[endReasonOf('STOPPED', facts.connected)] : undefined)),
+    reason: facts.pluginStopped ? PLUGIN_STOPPED : facts.stopping ? undefined
+      : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
     host: stated === undefined ? '' : forward.host,
     listens,
     endpoint,

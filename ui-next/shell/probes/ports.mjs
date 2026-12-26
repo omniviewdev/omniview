@@ -125,7 +125,6 @@ const KEYS = ['resource', 'mapping', 'connection', 'status', 'actions'];
 /** What the mock's glyphs are called in the kit's registry: the mock's own roles name the glyph of a state (`H.statusRoles`), and the registry names its own. */
 const GLYPH_OF = { LuPlay: 'play', LuCircleMinus: 'circle-minus', IntUiError: 'status-error', LuLoaderCircle: 'loader-circle' };
 const REASON_PLUGIN = 'Its plugin stopped.';
-const REASON_BROKE = 'The tunnel broke.';
 /** The menu of a forward that ended: there is nothing to open or to copy. */
 const ENDED_ITEMS = ['Start again', 'Remove'];
 const NOT_RUNNING = 'The forward must be running.';
@@ -987,21 +986,19 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       }
 
       // ports.reason: a forward whose plugin stopped says it on a second line of its Resource cell, in the mock's second-line size and colour and with the mock's two-line row; a Stop the host would not do says why, with the host's words, and the row goes back to what it was;
-      // a forward whose tunnel broke says so; a forward with nothing to say has no second line.
+      // a forward that failed, of which the host is not told why, and every other with nothing to say has no second line.
       {
         const problems = [];
         const row = rowOf(read, 'queue');
         const line = row?.resource.reason;
         if (line?.text !== REASON_PLUGIN) problems.push(`the forward whose plugin stopped says ${JSON.stringify(line?.text)}, not ${JSON.stringify(REASON_PLUGIN)}`);
-        const broke = rowOf(read, 'proxy')?.resource.reason;
-        if (broke?.text !== REASON_BROKE) problems.push(`the forward whose tunnel broke says ${JSON.stringify(broke?.text)}, not ${JSON.stringify(REASON_BROKE)}`);
         const second = mock?.rows[MOCK_ROWS.proxy];
         if (second !== undefined && second.resource.sub !== null && line !== null && line !== undefined) problems.push(...secondLineProblems(row, line, second));
         else if (mock === undefined) problems.push('the mock is not measured (run mock-ports-measure.mjs)');
         // `cache` listens on every network interface and runs: its second line says that other computers may reach it (ports.exposed holds the words for every way of stating a host).
         const everywhere = rowOf(read, 'cache')?.resource.reason;
         if (everywhere?.text !== EVERYWHERE) problems.push(`the forward that listens on every interface says ${JSON.stringify(everywhere?.text)}, not ${JSON.stringify(EVERYWHERE)}`);
-        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'proxy' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
+        const others = read.rows.filter((entry) => entry.id !== 'queue' && entry.id !== 'cache' && entry.resource.reason !== null).map((entry) => entry.id);
         if (others.length > 0) problems.push(`rows with nothing to say have a second line: ${others.join(', ')}`);
         // The host would not close it.
         await page.evaluate(() => {
@@ -2333,10 +2330,10 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     [
       { id: 'h-auto', patch: { local_port: 0 }, mapping: 'Auto → :8080/TCP', ...PORT, openOff: OPEN_UNSTATED, copyOff: NO_PORT },
       { id: 'h-auto4', patch: { local_host: '127.0.0.1', local_port: 0 }, mapping: 'Auto → :8080/TCP', ...LOOP, openOff: NO_PORT, copyOff: NO_PORT },
-      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-fail4', patch: { state: 'FAILED', local_host: '127.0.0.1', local_port: 8111 }, mapping: '127.0.0.1:8111 → :8080/TCP', ...LOOP, ended: true, copyOff: NOT_RUNNING },
       { id: 'h-pause4', patch: { state: 'PAUSED', local_host: '127.0.0.1', local_port: 8116 }, mapping: '127.0.0.1:8116 → :8080/TCP', ...LOOP, openOff: NOT_RUNNING, copyOff: NOT_RUNNING },
-      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING, menu: true },
-      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, ended: true, line: REASON_BROKE, copyOff: NOT_RUNNING },
+      { id: 'h-failn', patch: { state: 'FAILED', local_port: 8112 }, mapping: 'port 8112 → :8080/TCP', ...PORT, ended: true, copyOff: NOT_RUNNING, menu: true },
+      { id: 'h-failb', patch: { state: 'FAILED', local_host: '0.0.0.0', local_port: 8113 }, mapping: '0.0.0.0:8113 → :8080/TCP', ...PORT, ended: true, copyOff: NOT_RUNNING },
       { id: 'h-stopb', patch: { state: 'STOPPED', local_host: '0.0.0.0', local_port: 8114 }, mapping: '0.0.0.0:8114 → :8080/TCP', ...PORT, ended: true, copyOff: NOT_RUNNING },
       { id: 'h-pausel', patch: { state: 'PAUSED', local_host: '192.168.1.5', local_port: 8115 }, mapping: '192.168.1.5:8115 → :8080/TCP', ...PORT, openOff: OPEN_BEYOND, copyOff: NOT_RUNNING },
     ],
