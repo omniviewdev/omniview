@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { Profiler } from 'react';
+import { Profiler, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, type DataTableColumn } from '../DataTable';
 import { LaneCell } from '../LaneCell/LaneCell';
@@ -274,6 +274,42 @@ describe('the times of the axis', () => {
       held.set(undefined);
     });
     expect(drawn(container)).toEqual(['Dec 3', 'Dec 10', 'Dec 17', 'Dec 24']);
+  });
+
+  it('are thinned before the first frame is painted', () => {
+    width = 160;
+    let atLayout: Array<string | null> = [];
+    function Looked() {
+      const ref = useRef<HTMLDivElement>(null);
+      // Runs after the head's own layout effects and before any passive one.
+      useLayoutEffect(() => {
+        atLayout = drawn(ref.current!);
+      });
+      return (
+        <div ref={ref}>
+          <Head domain={[FROM, FROM + 28 * DAY]} />
+        </div>
+      );
+    }
+
+    render(<Looked />);
+    expect(atLayout).toEqual(['Dec 3', 'Dec 17']);
+  });
+
+  it('keep the time of the cursor within the right end of a narrow column', () => {
+    width = 120;
+    const { container } = render(<Head domain={[FROM, FROM + 28 * DAY]} />);
+    const readout = container.querySelector<HTMLElement>('[data-ov-part="readout"]')!;
+    const at = (day: number) => {
+      act(() => {
+        held.set(FROM + day * DAY);
+      });
+      return readout.style.transform;
+    };
+    // 90 px of words in 120 px: at the line in the first half would end 30 px past the column, and at the line in the second would start before it.
+    expect(at(12)).toBe('translateX(30px)');
+    expect(at(16)).toBe('translateX(0px)');
+    width = 60;
   });
 
   it('say the cursor to the minute when the ends of the axis are not round', () => {
