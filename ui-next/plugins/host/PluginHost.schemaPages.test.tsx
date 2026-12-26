@@ -2596,9 +2596,11 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    type DeletedRecord = Awaited<ReturnType<typeof runDeleteBatch>>['record'];
+    const deleted: Partial<DeletedRecord> = { id: 'deleted' };
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
-      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+      record: deleted as DeletedRecord, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
     }));
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>

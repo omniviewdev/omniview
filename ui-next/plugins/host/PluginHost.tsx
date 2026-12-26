@@ -855,9 +855,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, unanswerable: (title, another) => {
     questionNotShown(notices.store, title, another);
   } });
-  const onScreen: OnScreen = {
-    route: () => activePageIn(tabs)?.location.route, resourceRoute: (resource) => resourceRoute(plugins, resource), dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot,
-  };
+  const deletes = createResourceDeletes(notices.store, actions);
+  const onScreen: OnScreen = { dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot, told: deletes.told };
   const runs = createRunNotices({ operations, take: feed.takeNotices, muted: mutedPlugins(notices.store), inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row), open: subjectOpener(opening(), 'activity') });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
@@ -941,7 +940,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     connectionsHosts,
     warmup,
     verbs,
-    deletes: createResourceDeletes(notices.store, actions),
+    deletes,
     actions,
     problems,
     problemActionOwners: createProblemActionOwners(),

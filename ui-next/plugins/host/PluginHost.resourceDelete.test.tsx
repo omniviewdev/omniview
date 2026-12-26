@@ -825,6 +825,29 @@ describe('host resource deletion', () => {
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
   });
 
+  // Whatever ran out of time on the way, a delete that was not sent was not answered in time: one sentence says it.
+  const timedOut = { type: 'omniview:resource/timeout', title: 'Timed out', status: 408, code: 'TIMEOUT', detail: 'The operation exceeded its deadline.', notDispatched: true } as const;
+
+  it('says that nothing was sent where the delete ran out of time before it was sent', async () => {
+    refuseNext(Object.assign(new Error('timed out'), timedOut));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('No answer. Nothing was sent.')).toBeVisible();
+    expect(screen.queryByText(timedOut.detail)).not.toBeInTheDocument();
+  });
+
+  it('says the same of an object of a batch that ran out of time', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({ target, status: 'skipped', error: timedOut })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('alpha: No answer. Nothing was sent.')).toBeVisible();
+  });
+
   it('says the reason that a server gave for a refusal', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
@@ -835,7 +858,23 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 1 deletion requests accepted. alpha: Widgets are protected by a policy.')).toBeVisible();
+    expect(await screen.findByText('alpha: Widgets are protected by a policy.')).toBeVisible();
+    // Nothing was deleted, and the title says that.
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+  });
+
+  it('cuts a reason that is too long before a word', async () => {
+    const detail = `Widgets ${'are held '.repeat(14)}by a policy.`;
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({
+        target, status: 'failed', error: { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, code: 'FORBIDDEN', detail },
+      })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText(/^alpha: Widgets .*(?:are|held)…$/)).toBeVisible();
   });
 
   it('keeps the question while the window is hidden', async () => {
@@ -883,7 +922,7 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha: replaced. beta, gamma: gone.')).toBeVisible();
+    expect(await screen.findByText('alpha: replaced. beta, gamma: gone.')).toBeVisible();
   });
 
   it('takes no title of a plugin for a word of its own', async () => {
@@ -896,7 +935,7 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha, beta, gamma: The provider refused it.')).toBeVisible();
+    expect(await screen.findByText('alpha, beta, gamma: The provider refused it.')).toBeVisible();
   });
 
   it('keeps the selection and reports uncertainty when the native result is lost', async () => {

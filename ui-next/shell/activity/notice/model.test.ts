@@ -83,6 +83,35 @@ describe('what the one notice says', () => {
     expect(line(batch, ...members)).toBe('Restart 3 items north 2 of 3 failed');
   });
 
+  it('tells of a batch that a person ran and that failed at once, and not of one that nothing of ran', () => {
+    const batch = run('b', { title: 'Restart 2 items', state: 'failed', took: 1, more: { batchSize: 2 } });
+    const members = (state: 'failed' | 'cancelled', batchSkipped?: boolean) => [0, 1].map((index) => run(`m${String(index)}`, { state, took: 1, more: { parentId: 'b', batchChild: true, batchSkipped } }));
+    expect(line(batch, ...members('failed'))).toBe('Restart 2 items north 2 of 2 failed');
+    expect(line(batch, ...members('cancelled', true))).toBeUndefined();
+  });
+
+  it('says once a reason that several share, and each name once', () => {
+    const failed = (id: string, title: string) => run(id, { title, state: 'failed', message: 'The budget allows no disruption.' });
+    const notice = told(failed('a', 'Run nightly'), failed('b', 'Run nightly'), failed('c', 'Run hourly'));
+    expect(notice?.cause).toBe('The budget allows no disruption · Run nightly, Run hourly');
+  });
+
+  // The host kept, as the message of a change, where its yes came from: that is a fact of the run, and never why it failed.
+  it.each([
+    ['as an older host kept it', { title: 'Restart web', message: 'Confirmed in the window', details: 'The webhook denied it.' }],
+    ['as the host keeps it', { title: 'Restart web', message: 'The webhook denied it.', details: 'Confirmed in the window' }],
+  ])('gives the cause of a failure, and the yes as a fact beside it, %s', (_name, presentation) => {
+    const notice = told(run('a', { state: 'failed', more: { presentation } }));
+    expect([notice?.cause, notice?.rows[0].note, notice?.raw]).toEqual(['The webhook denied it.', 'Confirmed in the window', undefined]);
+  });
+
+  it('gives no cause where only the yes was kept, and keeps the yes as the word of a success', () => {
+    const failed = told(run('a', { state: 'failed', message: 'Started from a form' }));
+    expect([failed?.cause, failed?.rows[0].note]).toEqual([undefined, 'Started from a form']);
+    const done = told(run('a', { state: 'succeeded', took: 600, message: 'Started from a form' }));
+    expect([done?.cause, done?.rows[0].note]).toEqual(['Started from a form', undefined]);
+  });
+
   it('lets a success go by itself', () => {
     expect(told(run('a', { state: 'succeeded', took: 600 }))?.stays).toBe(false);
   });
