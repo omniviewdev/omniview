@@ -294,3 +294,21 @@ func TestASessionThatSaysNothingTakesNothingAway(t *testing.T) {
 	say(index, nil)
 	expectDefault(t, h.style("release", "cache"))
 }
+
+// The same for labels: a format without metadata takes away none that another session gave.
+func TestASessionWithoutLabelsTakesNoneAway(t *testing.T) {
+	h := started(t)
+	h.userRules(visuals.Rule{ID: "app", Target: target("deployment"), When: matchesApp(), Style: visuals.Style{Identity: "dashboard"}})
+	full, index := h.holder, h.engine.NewHolder()
+	labelled, bare := item{typ: "deployment", id: "web", labels: map[string]string{"app": "dashboard"}}, item{typ: "deployment", id: "web"}
+	h.upsert(full, labelled)
+	h.upsert(index, bare)
+	expectStyle(t, h.style("deployment", "web"), VisualStyle{Identity: "dashboard"})
+	h.upsert(full, bare)
+	expectDefault(t, h.style("deployment", "web"))
+
+	h.upsert(full, labelled)
+	h.detach(full, h.key("deployment", "web"))
+	h.upsert(index, bare)
+	expectDefault(t, h.style("deployment", "web"))
+}
