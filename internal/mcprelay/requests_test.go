@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -111,4 +113,31 @@ func TestNoOrderOfEqualRequestsRunsTwoAtOnceOrTwiceForOneYes(t *testing.T) {
 		require.LessOrEqual(t, runs, yeses)
 		require.Empty(t, calls.calls)
 	}
+}
+
+func TestAStopIsANoForTenMinutes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls requests
+		change := request{session: "agent", tool: "change"}
+		first := calls.enter(change)
+		require.NoError(t, calls.begin(first))
+		late := calls.enter(change) // it came while the first ran, before anybody stopped that
+		calls.stop(first)
+		calls.leave(first)
+		require.ErrorIs(t, calls.begin(late), errConsentStopped)
+
+		time.Sleep(stoppedFor - time.Second)
+		require.False(t, calls.stoppedAt(late).IsZero())
+		calls.approved(late)
+		require.NoError(t, calls.begin(late), "a yes that they gave since")
+		calls.leave(late)
+		require.True(t, calls.stoppedAt(late).IsZero(), "and it is dealt with")
+
+		again := calls.enter(change)
+		require.NoError(t, calls.begin(again))
+		calls.stop(again)
+		calls.leave(again)
+		time.Sleep(stoppedFor + time.Second)
+		require.NoError(t, calls.begin(calls.enter(change)))
+	})
 }

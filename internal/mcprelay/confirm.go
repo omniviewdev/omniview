@@ -21,6 +21,33 @@ const (
 	replacedPlaceLook = 10 * time.Millisecond
 )
 
+// errStoppedByPerson ends a write that a person stopped in Activity.
+var errStoppedByPerson = errors.New("stopped by the person")
+
+// stoppedWriteError is how such a write ended for its agent, whatever came back of it.
+type stoppedWriteError struct {
+	cause error
+	said  string
+}
+
+func (e stoppedWriteError) Error() string { return e.said }
+
+// saidOfStopped is what the agent hears of it, which is what Activity says.
+func saidOfStopped(run *actions.AgentRun) string {
+	if run != nil {
+		switch outcome, _ := run.Outcome(); outcome {
+		case sdkaction.OutcomeSucceeded:
+			return writeEndedFirst
+		case sdkaction.OutcomeCancelled:
+			return writeNotBegun
+		case sdkaction.OutcomeFailed, sdkaction.OutcomeUnknown, sdkaction.OutcomeDenied:
+		}
+	}
+	return writeStopped
+}
+
+func (e stoppedWriteError) Unwrap() error { return e.cause }
+
 var errToolCallTimedOut = errors.New("MCP tool call timed out")
 
 type consentError string
@@ -36,6 +63,7 @@ const (
 	errConsentLeft        consentError = "left"
 	errConsentRepeated    consentError = "repeated"
 	errConsentRunning     consentError = "running"
+	errConsentStopped     consentError = "stopped"
 )
 
 func (failure consentError) Error() string { return failure.message() }
@@ -62,6 +90,8 @@ func (failure consentError) message() string {
 		return "the same request was asked again, and only the later one waits for an answer"
 	case errConsentRunning:
 		return "the same request is already running; nothing was started, and nobody was asked. When it is over, check the result before you ask again"
+	case errConsentStopped:
+		return "the person stopped the same request a few minutes ago, and it may still be at work: it runs again only after their yes, and nobody was asked now"
 	default:
 		return "the user denied this call"
 	}
@@ -69,7 +99,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied
@@ -98,6 +128,12 @@ func (r *Relay) askConsent(ctx context.Context, call *agentCall, req access.Conf
 	var ended consentError
 	if cause := r.requests.answered(asked, call); errors.As(cause, &ended) {
 		return r.endConsent(ctx, cause)
+	}
+	if approved && req.Stage == stageExact {
+		r.requests.approved(call)
+	}
+	if reason == string(errConsentUnavailable) && req.StoppedAt != nil {
+		reason = string(errConsentStopped)
 	}
 	if approved {
 		if err := approve(ctx); err == nil {
@@ -176,6 +212,9 @@ type movedQuestionError struct{ why string }
 func (q movedQuestionError) Error() string { return q.why + " A yes can no longer work." }
 func (q movedQuestionError) Unwrap() error { return errConsentMoved }
 
+// stageExact is the stage of a question about the change itself, and not whether a group may look for it.
+const stageExact = "exact"
+
 // agentLeft is what the activity says of a run whose agent did not wait for it to begin.
 const agentLeft = "Agent left before the answer"
 
@@ -192,6 +231,8 @@ func whyConsentEnded(err error) string {
 		return "Agent asked again"
 	case errors.Is(err, errConsentRunning):
 		return "Already running"
+	case errors.Is(err, errConsentStopped):
+		return "Stopped by you before"
 	default:
 		return ""
 	}

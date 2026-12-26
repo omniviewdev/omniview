@@ -8,6 +8,7 @@ package mcprelay
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -70,6 +71,8 @@ var _ ConfigStore = (*settingsstore.Store)(nil)
 
 // Options are the relay dependencies.
 type Options struct {
+	// keepAlive is keepAliveInterval, which a test shortens.
+	keepAlive   time.Duration
 	Log         logging.Logger
 	Store       ConfigStore
 	Connections resource.Service
@@ -127,6 +130,7 @@ const errWindowsAddressInUse = syscall.Errno(10048)
 type Relay struct {
 	// progressEvery is progressInterval, which a test shortens.
 	progressEvery time.Duration
+	keepAlive     time.Duration
 	// after runs a function once a duration has passed, and answers what calls it off.
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
@@ -232,6 +236,7 @@ func New(o Options) *Relay {
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
 		progressEvery:    progressInterval,
+		keepAlive:        cmp.Or(o.keepAlive, keepAliveInterval),
 		after: func(wait time.Duration, run func()) func() {
 			timer := time.AfterFunc(wait, run)
 			return func() { timer.Stop() }

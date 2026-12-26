@@ -35,6 +35,12 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
   });
 }
 
+/** What a question says of a change that the person stopped a few minutes ago. */
+export function stoppedText(stoppedAt: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(stoppedAt)) / 60_000);
+  return `You stopped this ${minutes < 1 ? 'just now' : `${String(minutes)} min ago`} · May still run`;
+}
+
 /** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
 export function Titled({ title, parts, unseen }: { readonly title: string; readonly parts: readonly TitlePart[] | undefined; readonly unseen?: string }) {
   return <bdi>{parts === undefined ? title : parts.map(({ text, value }, index) => value === true ? <Fragment key={index}>
@@ -402,6 +408,10 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
   return (
     <>
       <dl>
+        {request.stoppedAt !== undefined && <>
+          <dt>Stopped</dt>
+          <dd><strong>{stoppedText(request.stoppedAt)}</strong></dd>
+        </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
         <dt>Action ID</dt>

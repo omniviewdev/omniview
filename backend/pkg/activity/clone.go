@@ -106,6 +106,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
 		}
 	}
+	if cancel := s.cancellations[out.ID]; cancel.ofHost && active(stored.Record) && s.offeredLocked(cancel, principal) {
+		out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
+	}
 	if meta := stored.NativeAction; meta != nil {
 		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
 		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded

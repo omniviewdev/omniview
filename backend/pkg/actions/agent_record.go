@@ -301,6 +301,11 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	return err
 }
 
+// Began says that the write of the run began, and lets a person stop it: stop is called once at their yes.
+func (r *AgentRun) Began(stop func()) error {
+	return r.service.AgentWriteBegan(r.owner, r.id, func() error { stop(); return nil })
+}
+
 // Explain keeps why the run ends without having been done, which its activity then says.
 func (r *AgentRun) Explain(why string) {
 	r.mu.Lock()

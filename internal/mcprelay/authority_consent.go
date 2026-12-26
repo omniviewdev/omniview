@@ -24,6 +24,18 @@ func (a *Authority) Confirm(ctx context.Context) (bool, error) {
 	return c.confirm, nil
 }
 
+// Insist has a person asked about the change of the call. A group is asked about what it finds.
+func (a *Authority) Insist(ctx context.Context) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c.insisted = true
+	c.confirm = c.confirm || c.tool.Group == "" && !c.tool.ReadOnly
+}
+
 // Approve accepts only the decision for this still-current immutable call.
 // Consent never carries over to another revision or target.
 func (a *Authority) Approve(ctx context.Context) error {
@@ -79,7 +91,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 			req.Parameters = parameters
 		}
 	}
-	req.Stage = "exact"
+	req.Stage = stageExact
 	if tool.Group != "" {
 		req.Stage = "group"
 	}

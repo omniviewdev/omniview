@@ -61,6 +61,8 @@ type authorityCall struct {
 	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
 	// action and the owner's connection it borrows. The call ends when any of them does.
 	pinned []context.Context
+	// insisted says that a person is asked about the change, whatever the rules let run (Insist).
+	insisted bool
 	// caller ends when the agent no longer waits for the answer; nil for a call that no handler of a tool made.
 	caller context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
@@ -403,7 +405,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.target = target
 	c.incarnation = args.incarnation()
 	c.arguments = append([]byte(nil), raw...)
-	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
+	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
 	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil

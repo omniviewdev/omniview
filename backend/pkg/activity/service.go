@@ -112,7 +112,9 @@ type subscription struct {
 type taskCancellation struct {
 	run         func() error
 	caller      invocation.Principal
-	actionState string // Nonempty only for a native attempt's process-local grant.
+	actionState string // Nonempty only for a process-local grant: of a native attempt, or of an agent's write.
+	// ofHost says that no window started the run: each window of the host stops it, by a question that the host asks.
+	ofHost bool
 }
 
 type activityStore interface {
@@ -840,7 +842,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 		s.dropRunLocked(id)
 	}
 	if err == nil && cancel != nil {
-		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
+		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: "", ofHost: false}
 	}
 	return r, err
 }
@@ -1015,6 +1017,10 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	v.Record.Task.State = req.State
 	why := ""
+	asked := s.cancellations[req.ID]
+	if asked.ofHost && asked.actionState == cancellationRequested && (req.State == stateCancelled || req.State == stateUnknown) {
+		v.Record.Presentation.Details = StoppedByPerson // The record of an agent's run has no message (validateAgentActor).
+	}
 	switch req.State {
 	case stateCancelled:
 		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) &&
@@ -1041,6 +1047,26 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	delete(s.asking, req.ID)
 	delete(s.turns, req.ID)
 	return cloneRecord(r), nil
+}
+
+// AgentWriteBegan says that the write of an agent runs, and lets a person stop it, in the windows of the host only.
+func (s *Service) AgentWriteBegan(owner, id string, stop func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return err
+	}
+	if _, offered := s.cancellations[id]; offered || s.stopping || !active(v.Record) || v.Actor == nil || v.Actor.Kind != actorAgent {
+		return errCancellationUnavailable
+	}
+	s.cancellations[id] = taskCancellation{run: stop, caller: invocation.Principal{}, actionState: cancellationAvailable, ofHost: true}
+	v = detach(v)
+	v.Record.Task.State = stateRunning
+	if _, err = s.persistAndPublishLocked(v); err != nil {
+		delete(s.cancellations, id)
+	}
+	return err
 }
 
 // questionOf is the question that a task waits for the answer to, or none.

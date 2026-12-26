@@ -515,6 +515,37 @@ func (gs *generations) endCall(held *genSession) {
 	}
 }
 
+// inCall says that the session has a call whose request is open.
+func (gs *generations) inCall(session *mcp.ServerSession) bool {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	held := gs.byID[session.ID()]
+	return held != nil && held.session == session && !held.idle()
+}
+
+// methodPing is how the SDK looks whether a client is there.
+const methodPing = "ping"
+
+// pingWhenIdle holds the SDK's ping of a session back while a call of it is open. The SDK closes a session at the first ping that fails, a client that listens to no
+// stream answers none, and the answer of its call would be lost with the session. The open request says that the client is there, and a client that has gone closes it.
+func (gs *generations) pingWhenIdle(every time.Duration) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			session, ok := req.GetSession().(*mcp.ServerSession)
+			if method != methodPing || !ok || !gs.inCall(session) {
+				return next(ctx, method, req)
+			}
+			for gs.inCall(session) {
+				time.Sleep(min(every, time.Second)) // the session or the relay may end meanwhile
+			}
+			// The time of this ping went by meanwhile.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), every)
+			defer cancel()
+			return next(ctx, method, req)
+		}
+	}
+}
+
 // closeLocked says whether the relay is to close the session now, and records that it does. A POST that named no session
 // and created this one is still running while its generation holds a lease, and it has not written the answer to initialize.
 func (gs *generations) closeLocked(held *genSession) bool {
@@ -726,7 +757,7 @@ func (r *Relay) newGeneration(text string) *generation {
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	options := &mcp.ServerOptions{
 		Instructions:       text,
-		KeepAlive:          keepAliveInterval,
+		KeepAlive:          r.keepAlive,
 		InitializedHandler: r.onInitialized,
 	}
 	r.advertise(options)
@@ -742,6 +773,7 @@ func (r *Relay) newGeneration(text string) *generation {
 		leases:   0,
 	}
 	server.AddReceivingMiddleware(r.gens.tracking(g))
+	server.AddSendingMiddleware(r.gens.pingWhenIdle(r.keepAlive))
 	server.AddReceivingMiddleware(r.observeMiddleware())
 	server.AddReceivingMiddleware(r.askWhenAged())
 	if r.hasProviders() {

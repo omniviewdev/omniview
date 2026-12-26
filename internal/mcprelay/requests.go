@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"sync"
+	"time"
 )
 
 // request is what an agent asked for: the same for an equal request of the same agent, whatever a group of tools finds for it later.
@@ -31,22 +32,29 @@ type agentCall struct {
 	runs bool
 	// replaced says that the agent asked for the same again, and that the later call got to its question or its write.
 	replaced bool
+	// said is when a person said yes to its change.
+	said time.Time
 }
 
 // requests holds the calls of agents that are not over, and keeps one rule: an equal request is one question and one run. A call that asks or begins ends the question of
-// an older equal one, which then goes no further at whatever stage it is; while an equal one runs, of any agent, it is refused; when that one is over, it is a request like any other.
+// an older equal one, which then goes no further at whatever stage it is; while an equal one runs, of any agent, it is refused; when that one is over, it is a request like any other, but for one that a person stopped (stoppedFor).
 type requests struct {
 	mu     sync.Mutex
 	number uint64
 	calls  map[*agentCall]struct{}
+	// stopped holds when a person stopped a change, whoever asked for it.
+	stopped map[request]time.Time
 }
+
+// stoppedFor is how long the Stop of a person is a no: an equal change is asked about until then, whatever the rules let run, since the first may still be at work.
+const stoppedFor = 10 * time.Minute
 
 // enter takes a call in, until leave.
 func (r *requests) enter(of request) *agentCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.number++
-	call := &agentCall{request: of, number: r.number, plugin: "", connection: "", end: nil, runs: false, replaced: false}
+	call := &agentCall{request: of, number: r.number, plugin: "", connection: "", end: nil, runs: false, replaced: false, said: time.Time{}}
 	if r.calls == nil {
 		r.calls = map[*agentCall]struct{}{}
 	}
@@ -109,6 +117,12 @@ func (r *requests) begin(call *agentCall) error {
 	if _, err := r.claimLocked(call); err != nil {
 		return err
 	}
+	if at := r.stoppedAtLocked(call); !at.IsZero() {
+		if !call.said.After(at) {
+			return errConsentStopped
+		}
+		delete(r.stopped, call.request.change())
+	}
 	call.runs = true
 	return nil
 }
@@ -122,4 +136,41 @@ func (r *requests) moved(plugin, connection string, why error) {
 			call.end(why)
 		}
 	}
+}
+
+// stop keeps that a person stopped the write of a call.
+func (r *requests) stop(call *agentCall) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped == nil {
+		r.stopped = map[request]time.Time{}
+	}
+	for change, at := range r.stopped {
+		if time.Since(at) >= stoppedFor {
+			delete(r.stopped, change)
+		}
+	}
+	r.stopped[call.request.change()] = time.Now()
+}
+
+// stoppedAt is when a person stopped an equal change within stoppedFor, or zero.
+func (r *requests) stoppedAt(call *agentCall) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stoppedAtLocked(call)
+}
+
+func (r *requests) stoppedAtLocked(call *agentCall) time.Time {
+	at, held := r.stopped[call.request.change()]
+	if !held || time.Since(at) >= stoppedFor {
+		return time.Time{}
+	}
+	return at
+}
+
+// approved keeps the yes of a person to the change of a call.
+func (r *requests) approved(call *agentCall) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	call.said = time.Now()
 }
