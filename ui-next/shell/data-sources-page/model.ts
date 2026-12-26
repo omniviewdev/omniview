@@ -5,6 +5,8 @@ import type { Datasource, Form, Health, Provider, SettingField, SourceType, Targ
 // What the page says of a source and of a product, from what the host answers. Pure: no call and no component.
 
 export const nameOf = (text: string): string => plain(text, BOUNDS.label);
+/** A host, an address or a place, whole: its end says whose it is, and is never cut. */
+export const wholeOf = (text: string): string => plain(text, 4096);
 export const keyOf = (target: Target): string => `${target.plugin}\n${target.connection}`;
 
 /** A connection that sources can be kept on: the one the host fixes for a plugin, or one of the plugin's own. */

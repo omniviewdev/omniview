@@ -39,6 +39,10 @@
     min-inline-size: 0;
   }
 
+  .words > * {
+    overflow-wrap: anywhere;
+  }
+
   .words > small {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

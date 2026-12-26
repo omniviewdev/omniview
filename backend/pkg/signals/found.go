@@ -1,12 +1,15 @@
 package signals
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -25,6 +28,18 @@ type FoundSource struct {
 	signals.FoundSource
 	Inside bool
 }
+
+// FoundAnswer is what a connection holds that a window may be told. More says that it holds more than are said, and Hidden is how many of them a person hid.
+type FoundAnswer struct {
+	Sources []FoundSource
+	More    bool
+	Hidden  int
+}
+
+// findDeadline is how long a plugin has to say what it found, which it reads from what it holds already.
+const findDeadline = 5 * time.Second
+
+var errHiddenUnreadable = errors.New("signals: what was hidden of what was found could not be read")
 
 // hiddenDocument holds what a person hid of what was found. It is its own document, so that a build from before it reads the others as it wrote them.
 const (
@@ -46,8 +61,9 @@ type hiddenDocumentBody struct {
 
 // FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection. The plugin
 // answers from what it already reads and contacts nothing; an error says that it is not known, which is not that there is none. Every text is held to what a
-// person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]).
-func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]FoundSource, error) {
+// person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]). It takes no turn of the connection: a change of
+// its settings does not wait for it.
+func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key access.Key) (FoundAnswer, error) {
 	ctx, end := startOp(ctx, "signals.find")
 	err := error(NewError(ClassFailed))
 	defer end(&err)
@@ -55,62 +71,62 @@ func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key 
 	return found, err
 }
 
-func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]FoundSource, error) {
+func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) (FoundAnswer, error) {
+	none := FoundAnswer{Sources: []FoundSource{}, More: false, Hidden: 0}
 	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
-		return nil, denied()
+		return none, denied()
 	}
 	if err := checkKey(key); err != nil {
-		return nil, err
+		return none, err
 	}
-	// The connection is taken as for its settings, so that a retirement ends what is asked of it.
-	op, err := h.beginConfig(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	defer h.endConfig(op)
 	provider, ok := h.providers.Provider(key.Plugin)
 	if !ok || provider == nil {
-		return nil, NewError(ClassUnavailable)
+		return none, NewError(ClassUnavailable)
 	}
 	finder, ok := provider.(signals.SourceFinder)
 	if !ok {
-		return nil, NewError(ClassUnsupported)
+		return none, NewError(ClassUnsupported)
 	}
-	asked, cancel := context.WithTimeout(op.ctx, RowsDeadline+DeadlineGrace)
+	asked, cancel := context.WithTimeout(ctx, findDeadline)
 	defer cancel()
-	answer, err := finder.FindSources(asked, signals.FindSourcesRequest{Connection: key.Connection, Deadline: RowsDeadline})
-	if gone := h.configGone(op); gone != nil {
-		return nil, gone
-	}
+	answer, err := finder.FindSources(asked, signals.FindSourcesRequest{Connection: key.Connection, Deadline: findDeadline})
 	if err != nil {
-		return nil, NewError(ProviderClassOf(err))
+		return none, NewError(ProviderClassOf(err))
+	}
+	// What was retired or taken away while the plugin answered is not told.
+	if now, held := h.providers.Provider(key.Plugin); !held || now != provider {
+		return none, NewError(ClassUnavailable)
 	}
 	if !h.policy.Permits(caller, key) {
-		return nil, denied()
+		return none, denied()
 	}
 	var hidden map[FoundObject]bool
 	if h.saved != nil {
 		hidden = h.saved.hiddenOf(key)
 	}
-	out := []FoundSource{}
-	for _, one := range answer.Cleaned().Sources {
+	cleaned := answer.Cleaned()
+	out := FoundAnswer{Sources: []FoundSource{}, More: cleaned.More, Hidden: 0}
+	for _, one := range cleaned.Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
-		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) || hidden[FoundObject{Type: one.Type, Where: one.Where}] {
+		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) {
+			continue
+		}
+		if hidden[FoundObject{Type: one.Type, Where: one.Where}] {
+			out.Hidden++
 			continue
 		}
 		inside := insideCluster(one.Address)
 		one.Address = foundAddress(one.Address)
-		out = append(out, FoundSource{FoundSource: one, Inside: inside})
+		out.Sources = append(out.Sources, FoundSource{FoundSource: one, Inside: inside})
 	}
+	// The plugin gives each type and namespace its turn, so that none is cut for another; a person reads them by type and place.
+	slices.SortStableFunc(out.Sources, func(a, b FoundSource) int { return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Where, b.Where)) })
 	return out, nil
 }
 
 // HideFound remembers that a person hid these of what was found in the connection.
 func (h *Hub) HideFound(_ context.Context, caller invocation.Principal, key access.Key, objects []FoundObject) error {
-	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
-		return denied()
-	}
-	if err := checkKey(key); err != nil {
+	if err := h.mayHide(caller, key); err != nil {
 		return err
 	}
 	if len(objects) > signals.MaxFoundSources {
@@ -121,11 +137,33 @@ func (h *Hub) HideFound(_ context.Context, caller invocation.Principal, key acce
 			return NewError(ClassInvalid)
 		}
 	}
-	if h.saved == nil {
-		return NewError(ClassUnsupported)
-	}
 	if err := h.saved.hide(key, objects); err != nil {
 		return NewError(ClassFailed)
+	}
+	return nil
+}
+
+// ShowFound brings back what a person hid of what was found in the connection.
+func (h *Hub) ShowFound(_ context.Context, caller invocation.Principal, key access.Key) error {
+	if err := h.mayHide(caller, key); err != nil {
+		return err
+	}
+	if err := h.saved.forgetHidden(erasure{Plugin: key.Plugin, Connection: key.Connection}); err != nil {
+		return NewError(ClassFailed)
+	}
+	return nil
+}
+
+// mayHide says why the caller may not change what is hidden of the connection, and nil where it may.
+func (h *Hub) mayHide(caller invocation.Principal, key access.Key) error {
+	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
+		return denied()
+	}
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	if h.saved == nil {
+		return NewError(ClassUnsupported)
 	}
 	return nil
 }
@@ -219,32 +257,25 @@ func (s *Saved) forgetHidden(erased erasure) error {
 	return s.saveHidden()
 }
 
-func (s *Saved) loadHidden() {
+// loadHidden reads what was hidden. A document that cannot be read hides nothing and is written anew by the next change; the error is the host's to report.
+func (s *Saved) loadHidden() error {
 	document, err := s.store.Load(hiddenDocument, maxHiddenBytes)
-	var body hiddenDocumentBody
-	switch {
-	case err != nil:
-	case document == nil:
-		return
-	default:
-		if err = json.Unmarshal(document, &body); err == nil && body.Version == savedVersion && len(body.Hidden) <= maxHidden {
-			s.hidden = body.Hidden
-			return
-		}
+	if err != nil || document == nil {
+		return err
 	}
-	// What cannot be read hides nothing and is left as it is.
-	s.hiddenDamaged = true
+	var body hiddenDocumentBody
+	if json.Unmarshal(document, &body) != nil || body.Version != savedVersion || len(body.Hidden) > maxHidden {
+		return errHiddenUnreadable
+	}
+	s.hidden = body.Hidden
+	return nil
 }
 
 // saveHidden is called with the writing lock held.
 func (s *Saved) saveHidden() error {
 	s.mu.RLock()
 	body := hiddenDocumentBody{Version: savedVersion, Hidden: slices.Clone(s.hidden)}
-	damaged := s.hiddenDamaged
 	s.mu.RUnlock()
-	if damaged {
-		return nil
-	}
 	document, err := json.Marshal(body)
 	if err != nil {
 		return err

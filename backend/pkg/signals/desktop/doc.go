@@ -40,6 +40,7 @@
 //	SourceHealth()            -> SourceHealthAnswer
 //	FoundSources(request)     -> FoundAnswer (request: the connection)
 //	HideFound(request)        -> nothing (request: the connection and found: [{type, where}])
+//	ShowFound(request)        -> nothing (request: the connection): brings back what was hidden
 //
 // The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below), what a person saved about a connection's signals (see
 // "Saved routes") and what was last heard of each source (see "Health"). They are the host's own screens': the runtime does not export them to plugins.

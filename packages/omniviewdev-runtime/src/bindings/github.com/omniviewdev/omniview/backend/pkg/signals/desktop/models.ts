@@ -607,15 +607,23 @@ export class FixedConnection {
 }
 
 /**
- * FoundAnswer is what was found in a connection.
+ * FoundAnswer is what was found in a connection. More says that it holds more than are said, and Hidden is how many of them a person hid.
  */
 export class FoundAnswer {
     "sources": FoundSource[];
+    "more": boolean;
+    "hidden": number;
 
     /** Creates a new FoundAnswer instance. */
     constructor($$source: Partial<FoundAnswer> = {}) {
         if (!("sources" in $$source)) {
             this["sources"] = [];
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+        if (!("hidden" in $$source)) {
+            this["hidden"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -635,13 +643,15 @@ export class FoundAnswer {
 }
 
 /**
- * FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it.
+ * FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it, and Inside then says that it is
+ * reached only inside the cluster; else it is not known.
  */
 export class FoundSource {
     "type": string;
     "name": string;
     "where": string;
     "address": string;
+    "inside": boolean;
 
     /** Creates a new FoundSource instance. */
     constructor($$source: Partial<FoundSource> = {}) {
@@ -656,6 +666,9 @@ export class FoundSource {
         }
         if (!("address" in $$source)) {
             this["address"] = "";
+        }
+        if (!("inside" in $$source)) {
+            this["inside"] = false;
         }
 
         Object.assign(this, $$source);

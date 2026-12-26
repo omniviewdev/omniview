@@ -341,6 +341,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2792223243: '_metric_servicewrapper.GetDataSources',
   2819488975: '_viewdata_service.Close',
   2822783534: 'WindowClient.GetState',
+  2839774257: '_desktop_service.ShowFound',
   2842684697: 'TelemetryClient.Catalog',
   2849524049: '_omniview_updateservice.ShowUpdates',
   2852029597: '_mcprelay_servicewrapper.SaveUserPreset',

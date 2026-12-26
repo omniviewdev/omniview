@@ -57,8 +57,14 @@ export type Page = {
   readonly reload: () => void;
   /** What the connections hold that looks like a source a person can add. */
   readonly found: readonly Found[];
+  /** A connection holds more than it said. */
+  readonly foundMore: boolean;
+  /** How many of them a person hid. */
+  readonly foundHidden: number;
   /** Begins the steps with it: its address where one is known, its connection to share with, and nothing of any other. Nothing is contacted. */
   readonly takeFound: (found: Found) => void;
-  readonly hideFound: (found: readonly Found[]) => void;
+  readonly hideFound: (found: Found) => void;
+  /** Brings back what was hidden. */
+  readonly showFound: () => void;
   readonly openPlugins: (() => void) | undefined;
 };

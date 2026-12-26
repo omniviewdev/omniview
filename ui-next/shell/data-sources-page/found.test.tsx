@@ -61,9 +61,9 @@ describe('what was found in the connections', () => {
     const made = await open();
 
     expect(found()).toEqual([
-      'Metrics server in EastIngress monitoring/metrics, metrics.east.exampleUse it',
-      'Metrics server in WestService monitoring/metrics, only inside the clusterUse it',
-      'Metrics server in WestService other/metrics, address not knownUse it',
+      'Metrics server in EastIngress monitoring/metrics, metrics.east.exampleHideUse it',
+      'Metrics server in WestService monitoring/metrics, only inside the clusterHideUse it',
+      'Metrics server in WestService other/metrics, address not knownHideUse it',
     ]);
     expect(made.client.trySource).not.toHaveBeenCalled();
     expect(made.client.test).not.toHaveBeenCalled();
@@ -111,16 +111,57 @@ describe('what was found in the connections', () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it('hides what a person hid, connection by connection', async () => {
+  it('hides one at a time, and brings back what was hidden of every connection', async () => {
     const made = await open();
 
-    await click('Hide', within(strip()!));
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    expect(made.client.hideFound.mock.calls).toEqual([[{ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]]]);
+    expect(found()).toHaveLength(2);
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Hidden 2', within(strip()!));
 
+    expect(made.client.showFound.mock.calls.map(([target]) => target.connection)).toEqual(['east', 'west']);
+    expect(found()).toHaveLength(3);
+  });
+
+  it('says where a connection holds more than it said', async () => {
+    await open({ found: HELD, more: ['beta/west'] });
+
+    expect(within(strip()!).getByText('More were found.')).toBeTruthy();
+  });
+
+  it('shows the whole of a long address and place, to their ends', async () => {
+    const host = `${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(40)}.owner.example`;
+    await open({ found: { 'beta/east': [at(`Ingress ${'n'.repeat(63)}/${'i'.repeat(150)}-end`, `https://${host}`)] } }, [EAST]);
+
+    expect(found()[0]).toContain(`-end, ${host}`);
+    await click('Use it', within(strip()!));
+    expect(screen.getByText((_, element) => element?.textContent === `Test contacts ${host} and sends no sign-in.`)).toBeTruthy();
+  });
+
+  it('keeps nothing that a connection said once it is no longer connected, or has moved', async () => {
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const connections = fakeConnections([EAST, WEST]);
+    render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+    await flush();
+    expect(found()).toHaveLength(3);
+
+    // East moved to another system, which cannot say yet; West left.
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not known');
+    });
+    await act(async () => {
+      connections.set([{ ...EAST, latest: 'move-2' }, { ...WEST, state: 'disconnected' }]);
+    });
+    await flush();
     expect(strip()).toBeNull();
-    expect(made.client.hideFound.mock.calls).toEqual([
-      [{ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]],
-      [{ plugin: 'beta', connection: 'west' }, [{ type: 'metrics', where: 'Service monitoring/metrics' }, { type: 'metrics', where: 'Service other/metrics' }]],
-    ]);
+
+    await act(async () => {
+      connections.set([{ ...EAST, latest: 'move-2' }, WEST]);
+    });
+    await flush();
+    expect(strip()).toBeNull();
   });
 
   it('is a group of the Workbench\'s list, and one of it is shown with what would be contacted', async () => {
@@ -129,7 +170,7 @@ describe('what was found in the connections', () => {
     const list = screen.getByRole('toolbar', { name: 'Sources' });
     expect(within(list).getByRole('heading', { name: /Found in your connections/ }).textContent).toBe('Found in your connections3');
 
-    await click('Metrics server in EastNot contacted', within(list));
+    await click('Metrics server in EastIngress monitoring/metrics, metrics.east.example', within(list));
 
     const shown = screen.getByRole('region', { name: 'Metrics server in East' });
     expect(shown.textContent).toContain('WhereIngress monitoring/metrics');

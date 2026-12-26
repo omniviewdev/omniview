@@ -237,6 +237,13 @@ export function Settings(request: string): $CancellablePromise<$models.SettingsA
 }
 
 /**
+ * ShowFound brings back what a person hid of what was found in the connection.
+ */
+export function ShowFound(request: string): $CancellablePromise<void> {
+    return $Call.ByID(2839774257, request);
+}
+
+/**
  * SourceHealth answers what was last heard of each source that the window may read. It reads no source.
  */
 export function SourceHealth(): $CancellablePromise<$models.SourceHealthAnswer | null> {

@@ -47,8 +47,8 @@ func TestAWindowIsToldWhatWasFoundAndCanHideIt(t *testing.T) {
 	found, err := service.FoundSources(ctx, `{`+about+`}`)
 	require.NoError(t, err)
 	assert.Equal(t, []desktop.FoundSource{
-		{Type: "prometheus", Name: "prometheus", Where: "Ingress monitoring/prometheus", Address: "https://prometheus.acme.io"},
 		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: "", Inside: true},
+		{Type: "prometheus", Name: "prometheus", Where: "Ingress monitoring/prometheus", Address: "https://prometheus.acme.io"},
 	}, found.Sources)
 
 	require.NoError(t, service.HideFound(ctx, `{`+about+`,"found":[{"type":"grafana","where":"Service monitoring/grafana"}]}`))
@@ -56,6 +56,12 @@ func TestAWindowIsToldWhatWasFoundAndCanHideIt(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, found.Sources, 1)
 	assert.Equal(t, "prometheus", found.Sources[0].Type)
+	assert.Equal(t, 1, found.Hidden)
+	assert.False(t, found.More)
+	require.NoError(t, service.ShowFound(ctx, `{`+about+`}`))
+	found, err = service.FoundSources(ctx, `{`+about+`}`)
+	require.NoError(t, err)
+	assert.Len(t, found.Sources, 2)
 
 	// A call with no window behind it is refused.
 	_, err = service.FoundSources(context.Background(), `{`+about+`}`)

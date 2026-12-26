@@ -14,7 +14,7 @@ import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
 import { Coverage } from './coverage/Coverage';
 import { SourceView } from './cards/SourceView';
-import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source, fieldsOf } from './model';
+import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source, fieldsOf, wholeOf } from './model';
 import { oneAtATime } from './oneAtATime';
 import type { Page, Way } from './page';
 import { offered, useAnswers, type Found } from './found';
@@ -74,7 +74,7 @@ function destinations(form: Form, source: Source): readonly string[] {
   }
 
   const url = new URL(address);
-  return [`Sent to ${plain(url.origin, BOUNDS.label)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
+  return [`Sent to ${wholeOf(url.origin)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
 }
 
 function createWay(): Way {
@@ -218,7 +218,7 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
 
   const serving = listed.filter((each) => snapshot.providers.some((provider) => provider.pluginId === each.plugin));
   const answered = useAnswers(client, serving, turn);
-  const found = offered(answered.answers, serving, products, sources);
+  const offers = offered(answered.answers, serving, products, sources);
 
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);
   const heldBy = (of: Source) => (of.datasource.credentialSlot === '' ? undefined : boundTo(held.rows, of.keeper.target.plugin, boundAt(of), of.datasource.credentialSlot)?.row);
@@ -275,7 +275,9 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     signInMissing,
     usersOf,
     way,
-    found,
+    found: offers.found,
+    foundMore: offers.more,
+    foundHidden: offers.hidden,
     takeFound: (each: Found) => {
       const draft = draftOf(page, each.product);
       const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
@@ -285,8 +287,11 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
         draft: { ...draft, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]), share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]) },
       }));
     },
-    hideFound: (list) => {
-      act(async () => answered.hide(list));
+    hideFound: (each) => {
+      act(async () => answered.hide(each));
+    },
+    showFound: () => {
+      act(async () => answered.show());
     },
     busy,
     asking: waiting,

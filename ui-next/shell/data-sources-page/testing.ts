@@ -54,6 +54,8 @@ export type World = {
   refusal?: (datasource: Datasource) => TestResult | null;
   /** What each connection holds that looks like a source, by `plugin/connection`; a connection that is not here cannot say. */
   found?: Record<string, readonly FoundSource[]>;
+  /** The connections that hold more than they say. */
+  more?: readonly string[];
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
   setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
@@ -132,7 +134,15 @@ export function world(over: World = {}) {
         throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'Not known.' }));
       }
 
-      return answer.filter((each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`));
+      const sources = answer.filter((each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`));
+      return { sources, more: over.more?.includes(keyOf(target)) === true, hidden: answer.length - sources.length };
+    }),
+    showFound: vi.fn(async (target: Target) => {
+      for (const each of hidden) {
+        if (each.startsWith(`${keyOf(target)}/`)) {
+          hidden.delete(each);
+        }
+      }
     }),
     hideFound: vi.fn(async (target: Target, objects: readonly FoundObject[]) => {
       for (const each of objects) {

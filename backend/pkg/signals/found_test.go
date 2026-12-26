@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,16 +73,16 @@ func TestAWindowIsToldWhatAConnectionHoldsAsItMayBeContacted(t *testing.T) {
 		ctx := context.Background()
 		found, err := foundHub(t, plugin, memoryStore{}).FindSources(ctx, window(), alphaKey())
 		require.NoError(t, err, address)
-		require.Len(t, found, 1, address)
+		require.Len(t, found.Sources, 1, address)
 		want := ""
 		for _, each := range kept {
 			if each == address {
 				want = address
 			}
 		}
-		assert.Equal(t, want, found[0].Address, address)
+		assert.Equal(t, want, found.Sources[0].Address, address)
 		// A name of the cluster is what only the inside of it reaches: it is said as such and never offered.
-		assert.Equal(t, strings.Contains(address, ".svc") || strings.Contains(address, ".cluster.local"), found[0].Inside, address)
+		assert.Equal(t, strings.Contains(address, ".svc") || strings.Contains(address, ".cluster.local"), found.Sources[0].Inside, address)
 	}
 }
 
@@ -98,7 +99,7 @@ func TestWhatIsFoundIsTextAndHoldsNoCredential(t *testing.T) {
 	found, err := foundHub(t, plugin, memoryStore{}).FindSources(context.Background(), window(), alphaKey())
 
 	require.NoError(t, err)
-	assert.Equal(t, []hub.FoundSource{{FoundSource: prometheus("Service a/good", "https://acme.io"), Inside: false}}, found)
+	assert.Equal(t, []hub.FoundSource{{FoundSource: prometheus("Service a/good", "https://acme.io"), Inside: false}}, found.Sources)
 }
 
 func TestOnlyAWindowThatMayReadTheConnectionIsToldAndAnUnknownIsNotNone(t *testing.T) {
@@ -136,7 +137,7 @@ func TestWhatAPersonHidStaysHiddenForItsConnectionUntilThePluginGoes(t *testing.
 		found, err := h.FindSources(ctx, window(), key)
 		require.NoError(t, err)
 		out := []string{}
-		for _, one := range found {
+		for _, one := range found.Sources {
 			out = append(out, one.Where)
 		}
 		return out
@@ -151,4 +152,78 @@ func TestWhatAPersonHidStaysHiddenForItsConnectionUntilThePluginGoes(t *testing.
 	require.NoError(t, again.EraseSaved(hubtest.Alpha))
 	assert.Equal(t, []string{"Service a/b", "Service a/c"}, wheres(again, alphaKey()))
 	assert.Equal(t, []string{"Service a/b", "Service a/c"}, wheres(foundHub(t, plugin, store), alphaKey()))
+}
+
+func TestMoreThanIsSaidIsSaidAndWhatIsHiddenIsCountedAndCanBeShownAgain(t *testing.T) {
+	plugin := &finder{Fake: hubtest.NewFake(), found: signals.FoundSources{Sources: []signals.FoundSource{
+		prometheus("Service z/b", ""), {Type: "grafana", Name: "grafana", Where: "Service y/g", Address: ""}, prometheus("Service a/c", ""),
+	}, More: true}}
+	h := foundHub(t, plugin, memoryStore{})
+	ctx := context.Background()
+	require.NoError(t, h.HideFound(ctx, window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/c"}}))
+
+	found, err := h.FindSources(ctx, window(), alphaKey())
+
+	require.NoError(t, err)
+	assert.True(t, found.More)
+	assert.Equal(t, 1, found.Hidden)
+	require.Len(t, found.Sources, 2)
+	assert.Equal(t, "Service y/g", found.Sources[0].Where, "they are not in the order of their types and places")
+	require.Error(t, h.ShowFound(ctx, invocation.ForAgent("session").Principal(), alphaKey()))
+	require.NoError(t, h.ShowFound(ctx, window(), alphaKey()))
+	found, err = h.FindSources(ctx, window(), alphaKey())
+	require.NoError(t, err)
+	assert.Zero(t, found.Hidden)
+	assert.Len(t, found.Sources, 3)
+}
+
+func TestAHiddenDocumentThatCannotBeReadIsSaidAndWrittenAnew(t *testing.T) {
+	store := memoryStore{"hidden": []byte("{nonsense")}
+	saved, err := hub.NewSaved(store)
+	require.Error(t, err, "nothing says that what was hidden is not known")
+	plugin := &finder{Fake: hubtest.NewFake(), found: signals.FoundSources{Sources: []signals.FoundSource{prometheus("Service a/b", "")}}}
+	h, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: plugin}, Policy: hubtest.Policy(nil), Saved: saved})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+	require.NoError(t, h.HideFound(context.Background(), window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/b"}}))
+
+	found, err := foundHub(t, plugin, store).FindSources(context.Background(), window(), alphaKey())
+
+	require.NoError(t, err)
+	assert.Empty(t, found.Sources)
+}
+
+// hanging is a provider whose finding does not answer until it is released.
+type hanging struct {
+	*hubtest.ConfigFake
+	asked    chan signals.FindSourcesRequest
+	released chan struct{}
+}
+
+func (p hanging) FindSources(ctx context.Context, request signals.FindSourcesRequest) (signals.FoundSources, error) {
+	p.asked <- request
+	select {
+	case <-p.released:
+	case <-ctx.Done():
+	}
+	return signals.FoundSources{}, ctx.Err()
+}
+
+func TestAFindingThatHangsHasFiveSecondsAndKeepsNothingElseWaiting(t *testing.T) {
+	plugin := hanging{ConfigFake: hubtest.NewConfigFake(settingsForm(), stored()), asked: make(chan signals.FindSourcesRequest, 1), released: make(chan struct{})}
+	h, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: plugin}, Policy: hubtest.Policy(nil)})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = h.FindSources(context.Background(), window(), alphaKey())
+	}()
+	asked := <-plugin.asked
+
+	assert.Equal(t, 5*time.Second, asked.Deadline)
+	_, err = h.Configure(context.Background(), window(), call(signals.ConfigureRequest{List: &signals.ListDatasources{}}))
+	require.NoError(t, err, "the connection's settings waited for what is found in it")
+	close(plugin.released)
+	<-done
 }

@@ -1,7 +1,7 @@
-import { Button, Stack } from '@omniviewdev/kit';
+import { Button, Stack, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
 import type { Found } from '../found';
-import { givesOf, makerOf, nameOf, productName } from '../model';
+import { givesOf, makerOf, nameOf, productName, wholeOf } from '../model';
 import type { Page } from '../page';
 import styles from './Found.module.css';
 import { SourceMark } from './SourceMark';
@@ -12,18 +12,30 @@ const unreached = ({ inside }: Found): string => (inside ? 'only inside the clus
 export const titleOf = ({ product, about }: Found): string => `${productName(product)} in ${nameOf(about.name)}`;
 
 /** Where the connection holds it, and what of it would be contacted: what is the cluster's is drawn as text. Plain HTTP says so. */
-const placeOf = (found: Found): string => `${nameOf(found.where)}, ${found.address === '' ? unreached(found) : nameOf(found.address.replace(/^https:\/\//, ''))}`;
+export const placeOf = (found: Found): string => `${wholeOf(found.where)}, ${found.address === '' ? unreached(found) : wholeOf(found.address.replace(/^https:\/\//, ''))}`;
+
+/** What can be said beside the findings: that there are more, and that some were hidden, which brings them back. */
+export function FoundRest({ page }: { readonly page: Page }) {
+  return (
+    <>
+      {page.foundMore ? <Text as="span" variant="caption" tone="muted">More were found.</Text> : null}
+      {page.foundHidden === 0 ? null : (
+        <Button size="compact" variant="ghost" onClick={() => {
+          page.showFound();
+        }}>{`Hidden ${String(page.foundHidden)}`}</Button>
+      )}
+    </>
+  );
+}
 
 /** What was found, under the cards: each with where it is, to use or to hide. */
 export function FoundStrip({ page }: { readonly page: Page }) {
   const title = useId();
-  return page.found.length === 0 ? null : (
+  return page.found.length === 0 && page.foundHidden === 0 && !page.foundMore ? null : (
     <section className={styles.found} aria-labelledby={title}>
       <div className={styles.head}>
         <h2 id={title} className={styles.title}>Found in your connections</h2>
-        <Button size="compact" variant="ghost" onClick={() => {
-          page.hideFound(page.found);
-        }}>Hide</Button>
+        <FoundRest page={page} />
       </div>
       <ul className={styles.list}>
         {page.found.map((each) => (
@@ -34,6 +46,9 @@ export function FoundStrip({ page }: { readonly page: Page }) {
               <small><bdi>{placeOf(each)}</bdi></small>
               {makerOf(each.product) === undefined ? null : <small>{makerOf(each.product)}</small>}
             </span>
+            <Button size="compact" variant="ghost" onClick={() => {
+              page.hideFound(each);
+            }}>Hide</Button>
             <Button size="compact" onClick={() => {
               page.takeFound(each);
             }}>Use it</Button>
@@ -57,9 +72,9 @@ export function FoundView({ page, found }: { readonly page: Page; readonly found
           <dt>Looks like</dt>
           <dd>{maker === undefined ? productName(found.product) : `${productName(found.product)} ${maker}`}</dd>
           <dt>Where</dt>
-          <dd><bdi>{nameOf(found.where)}</bdi></dd>
+          <dd><bdi>{wholeOf(found.where)}</bdi></dd>
           <dt>Would contact</dt>
-          <dd><bdi>{found.address !== '' ? nameOf(found.address) : found.inside ? 'Only inside the cluster' : 'Address not known'}</bdi></dd>
+          <dd><bdi>{found.address !== '' ? wholeOf(found.address) : found.inside ? 'Only inside the cluster' : 'Address not known'}</bdi></dd>
           <dt>Would give</dt>
           <dd>{`${kinds} for ${nameOf(found.about.name)}`}</dd>
         </dl>
@@ -68,7 +83,7 @@ export function FoundView({ page, found }: { readonly page: Page; readonly found
             page.takeFound(found);
           }}>Use it</Button>
           <Button onClick={() => {
-            page.hideFound([found]);
+            page.hideFound(found);
           }}>Hide</Button>
         </div>
       </Stack>
