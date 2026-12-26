@@ -2,10 +2,11 @@ import { GraphCanvas, isStatusRole, ListRows, Notice, type CanvasNode, type Grap
 import { graphLenses, idOfEdge, openResource, projectGraph, useGraphBinding, type GraphLens, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
 import type { GraphNode } from '@omniviewdev/runtime/models';
 import { addressKey, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SCENE_WORDS } from '../../../graph/words';
 import type { Row } from './model';
 import type { RelationshipGraphData } from './read';
+import type { Refreshes } from './refreshes';
 import styles from './RelationshipsSection.module.css';
 import { GRAPH, ROW_MARKS, STATES } from './words';
 
@@ -25,10 +26,14 @@ type Statuses = ReadonlyMap<string, CanvasNode['status']>;
 const NO_STATUSES: Statuses = new Map();
 
 /** The states of the resources, read apart from the relationships: a read that fails or lags says nothing here, and takes nothing from the graph. */
-function useStatuses(states: RelationshipGraphData['states'], live: boolean): Statuses {
-  const { data, state } = useGraphBinding(states);
+function useStatuses(states: RelationshipGraphData['states'], refreshes: Refreshes): Statuses {
+  const { data, state, refresh } = useGraphBinding(states);
+  useEffect(() => refreshes.subscribe(() => {
+    void refresh().catch(() => undefined);
+  }), [refreshes, refresh]);
+
   // An answer that nothing keeps current says how things were, not how they are. One that lost to a newer version is read again at once.
-  const isCurrent = live && ((state.phase === 'ready' && state.freshness === 'live') || state.error?.reason === 'population_changed');
+  const isCurrent = (state.phase === 'ready' && state.freshness === 'live') || state.error?.reason === 'population_changed';
   return useMemo(() => {
     if (!isCurrent || data === undefined) {
       return NO_STATUSES;
@@ -120,8 +125,7 @@ function canContinue({ request, centre }: RelationshipGraphData): boolean {
 
 type Props = {
   readonly data: RelationshipGraphData;
-  /** Whether the host keeps the answer current: only then do the cards say the state of their resources. */
-  readonly live: boolean;
+  readonly refreshes: Refreshes;
   readonly direction: GraphFlowDirection | undefined;
   readonly onDirectionChange: (direction: GraphFlowDirection) => void;
   readonly onViewChange: (view: GraphView) => void;
@@ -129,8 +133,8 @@ type Props = {
   readonly rowOf: (row: Row) => ListRow;
 };
 
-export function RelationshipGraph({ data, live, direction, onDirectionChange, onViewChange, openInGraph, rowOf }: Props) {
-  const statuses = useStatuses(data.states, live);
+export function RelationshipGraph({ data, refreshes, direction, onDirectionChange, onViewChange, openInGraph, rowOf }: Props) {
+  const statuses = useStatuses(data.states, refreshes);
   const { drawing, rows } = useMemo(() => drawingOf(data, statuses), [data, statuses]);
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedEdgeId, setSelectedEdgeId] = useState<string>();

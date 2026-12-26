@@ -105,7 +105,11 @@ function crosses({ kind, points }: GraphScenePath, box: GraphRect): boolean {
 /** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words, and first where no other line runs. */
 export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid, others: readonly GraphScenePath[] = []): GraphPoint | undefined {
   // Lines that share an end share a stretch before it: a word there reads as the word of any of them.
-  const isShared = (at: GraphPoint) => others.some((other) => crosses(other, wordBox(label, at)));
+  const isShared = (at: GraphPoint) => {
+    const box = wordBox(label, at);
+    return others.some((other) => crosses(other, box));
+  };
+
   let shared: GraphPoint | undefined;
   if (clearWord(taken, label, middle)) {
     if (!isShared(middle)) {
@@ -384,8 +388,12 @@ function pathsByEnd(layout: GraphLayout): ReadonlyMap<string, readonly GraphScen
   return byEnd;
 }
 
+/** Between two cards with more lines than this, hardly a place is free of them all, and to look costs the square of their number. */
+const BESIDE_LIMIT = 32;
+
 function othersOf(byEnd: ReadonlyMap<string, readonly GraphScenePath[]> | undefined, { from, to }: CanvasEdge, own: GraphScenePath): readonly GraphScenePath[] {
-  return [...byEnd?.get(from) ?? [], ...byEnd?.get(to) ?? []].filter((path) => path !== own);
+  const [out, into] = [byEnd?.get(from) ?? [], byEnd?.get(to) ?? []];
+  return out.length + into.length > BESIDE_LIMIT ? [] : [...out, ...into].filter((path) => path !== own);
 }
 
 function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout: GraphLayout): WordPlaces {

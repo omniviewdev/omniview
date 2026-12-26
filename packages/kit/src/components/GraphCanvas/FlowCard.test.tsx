@@ -176,9 +176,9 @@ describe('what a card says at a glance', () => {
   });
 
   it('claims no health for a stack whose members do not all have that verdict', () => {
-    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 5, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
-    const stack = screen.getByRole('img', { name: /0 of 5 with problems/ });
-    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|observed/i);
+    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 3, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
+    const stack = screen.getByRole('img', { name: /3 of 5 observed/ });
+    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|problem/i);
     expect(stack.querySelector('[data-ov-part="status-rollup"]')!.textContent).toBe('5');
     expect(stack.querySelector('[data-ov-glyph="status-success"]')).toBeNull();
   });

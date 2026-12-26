@@ -393,6 +393,19 @@ describe('the one-step relationship graph', () => {
       expect(places()).toEqual(before);
     });
 
+    it('stays while an answer that lost to a newer one is read again, and is asked for again with the page\'s Refresh', async () => {
+      const { binding, refreshes } = await recorded(around([stated('bad', 'error')]));
+      act(() => {
+        binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+      });
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      const before = binding.refreshed();
+      act(() => {
+        refreshes.ask();
+      });
+      expect(binding.refreshed() - before).toBe(2);
+    });
+
     it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
       const { binding } = await recorded(around([stated('bad', 'error'), { ...stated('gone', 'healthy'), state: 'removed' as const }]));
       expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
