@@ -86,3 +86,46 @@ func TestAProblemOfALinkedPluginHasResolvedOnlyOnceThePluginIsReady(t *testing.T
 		})
 	}
 }
+
+func TestTheStatesThatWereReadSayWhatIsWatched(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		host := hostOf(map[string][]resource.ConnectionState{"p": {connection("up", "CONNECTED"), connection("down", "FAILED")}})
+		source := connections(t, r, host, nil)
+		why := func(id string) problems.Why {
+			gaps := r.Gaps(time.Time{})[problems.Connection{Plugin: "p", ID: id}]
+			require.NotEmpty(t, gaps)
+			if last := gaps[len(gaps)-1]; last.To.IsZero() {
+				return last.Why
+			}
+			return problems.Watched
+		}
+		assert.Equal(t, problems.Watched, why("up"))
+		assert.Equal(t, problems.NotStarted, why("down"))
+		time.Sleep(time.Hour)
+		host.set(func() { host.fails["p"] = true })
+		source.Changed()
+		settle()
+		assert.Equal(t, problems.NotReadable, why("up"))
+		host.set(func() { host.fails["p"] = false; host.value = map[string][]resource.ConnectionState{} })
+		source.Changed()
+		settle()
+		assert.Equal(t, problems.NotReadable, why("up"), "one gap, as it began")
+	})
+}
+
+func TestAViteProblemIsNeverProvedResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		plugin := devtools.Plugin{ID: "p", Name: "P", Phase: devtools.PhaseReady, Problems: []devserver.Problem{{Message: "broken", Source: "vite"}}}
+		source := linked(t, r, func() []devtools.Plugin { return []devtools.Plugin{plugin} })
+		plugin.Problems = nil
+		source.Changed()
+		settle()
+		source.Changed()
+		settle()
+		cooled()
+		assert.Empty(t, r.Snapshot().Records)
+		assert.Zero(t, howMany(r))
+	})
+}

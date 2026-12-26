@@ -53,9 +53,10 @@ func TestWhatCoolsOutIsResolvedAndWhatIsGoneIsNot(t *testing.T) {
 		assert.Equal(t, r.Snapshot().Revision, revision)
 		assert.Equal(t, []uint64{revision}, told)
 
-		later, _ := r.Resolved(got.At.Add(time.Nanosecond))
+		assert.True(t, got.ListedAt.Equal(got.At.Add(cooldown)))
+		later, _ := r.Resolved(got.ListedAt.Add(time.Nanosecond))
 		assert.Empty(t, later)
-		at, _ := r.Resolved(got.At)
+		at, _ := r.Resolved(got.ListedAt)
 		assert.Len(t, at, 1)
 	})
 }

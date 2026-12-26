@@ -61,8 +61,13 @@ type Registry struct {
 	history map[identity][]time.Time
 	// resolved are those that have cooled out, also of records that are in the list again.
 	resolved map[identity]*Resolved
-	lost     map[Source]int
-	snoozes  map[identity]snooze
+	// watches are the readings of the connections. asleep is set from a sleep of the machine to its wake, which
+	// sleptAt and wokeAt are the latest of.
+	watches         map[Connection]*watch
+	asleep          bool
+	sleptAt, wokeAt time.Time
+	lost            map[Source]int
+	snoozes         map[identity]snooze
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
@@ -98,7 +103,7 @@ func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
-		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, seed: maphash.MakeSeed(),
+		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -158,7 +163,7 @@ func (r *Registry) Wake() {
 func (r *Registry) settle(now time.Time) bool {
 	for id, until := range r.cooling {
 		if !until.After(now) {
-			r.resolve(id)
+			r.resolve(id, now)
 			r.remove(id)
 		}
 	}
@@ -390,17 +395,23 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		held[record.Key] = it
 		r.count++
 		opens = 1
-		it.openedAt = now
+		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
-		it.coolUntil, it.proof = time.Time{}, presumed
+		it.coolUntil, it.proof, it.blind = time.Time{}, presumed, false
 		delete(r.cooling, id)
 		opens = 1
 		it.openedAt = now
 	case it.raw == raw && same(&it.said, &record):
 		it.published, it.removals = r.published, removals
+		if r.sees(id, &record) {
+			it.seenAt = now
+		}
 		return false
 	}
 	it.opens += opens
+	if r.sees(id, &record) {
+		it.seenAt = now
+	}
 	it.removals = removals
 	it.published = r.published
 	it.count = max(it.count+opens, record.Count)
@@ -441,6 +452,7 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
 	it.clearedAt = now
 	it.open += now.Sub(it.openedAt)
+	r.judge(id, it, now)
 	r.cooling[id] = it.coolUntil
 	r.moved[id] = true
 }

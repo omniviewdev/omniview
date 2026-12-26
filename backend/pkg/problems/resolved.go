@@ -19,9 +19,16 @@ type Resolved struct {
 	Record *Record
 	// FirstSeen is the earliest it was seen, and At when its source last stopped saying it.
 	FirstSeen, At time.Time
+	// After is zero where At is when it resolved. Where the connection was not read meanwhile, it resolved after After,
+	// when it was last seen open, and At at the latest.
+	After time.Time
+	// ListedAt is when the entry came to be listed, which is its cooldown after At.
+	ListedAt time.Time
 	// Times is how often it opened, and Open how long it was in the list and said, all times together.
 	Times int
 	Open  time.Duration
+	// OpenUnknown says that part of the time it was open was not read: Open is zero, not a sum with that in it.
+	OpenUnknown bool
 }
 
 // proof says whether anyone saw that a record which cools down is no longer true.
@@ -55,7 +62,7 @@ func (r *Registry) Unproven(source Source, keys []string) {
 	}
 }
 
-// Resolved are what has resolved at since or later, the latest first, and the revision of the list that they are of.
+// Resolved are what came to be listed at since or later, the latest resolved first, and the revision of the list that they are of.
 // A record that is in the list again is not among them. A change of them is a change of the list: subscribers hear of
 // it.
 func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
@@ -64,7 +71,7 @@ func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
 	defer r.mu.Unlock()
 	var out []*Resolved
 	for id, entry := range r.resolved {
-		if r.sources[id.source][id.key] == nil && !entry.At.Before(since) {
+		if r.sources[id.source][id.key] == nil && !entry.ListedAt.Before(since) {
 			out = append(out, entry)
 		}
 	}
@@ -75,19 +82,26 @@ func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
 }
 
 // resolve keeps that one record has cooled out. It is called for nothing that leaves otherwise. mu is held.
-func (r *Registry) resolve(id identity) {
+func (r *Registry) resolve(id identity, now time.Time) {
 	it := r.sources[id.source][id.key]
 	// Not one that nobody saw well, that the list never showed, or whose connection or plugin was removed since.
-	if it.proof == unproven || it.shown == nil || it.removals != r.removed(it.shown) {
+	if it.proof == unproven || it.blind || it.shown == nil || it.removals != r.removed(it.shown) {
 		return
 	}
-	entry := &Resolved{Record: it.shown, FirstSeen: it.first, At: it.clearedAt, Times: max(it.opens, it.shown.Count), Open: it.open}
+	entry := &Resolved{
+		Record: it.shown, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
+		Times: max(it.opens, it.shown.Count), Open: it.open, OpenUnknown: it.openUnknown,
+	}
 	if before := r.resolved[id]; before != nil {
 		entry.Times = max(before.Times+it.opens, it.shown.Count)
 		entry.Open += before.Open
+		entry.OpenUnknown = entry.OpenUnknown || before.OpenUnknown
 		if before.FirstSeen.Before(entry.FirstSeen) {
 			entry.FirstSeen = before.FirstSeen
 		}
+	}
+	if entry.OpenUnknown {
+		entry.Open = 0
 	}
 	r.resolved[id] = entry
 }
@@ -120,8 +134,14 @@ func (r *Registry) trimResolved(now time.Time) {
 	}
 }
 
-// forgetResolved drops what had resolved of a connection that was removed, or with no connection of a plugin. mu is held.
+// forgetResolved drops what had resolved, and the gaps, a connection that was removed, or with no connection of a plugin. mu is held.
 func (r *Registry) forgetResolved(of removal) {
+	for one := range r.watches {
+		if one.ID != "" && one.Plugin == of.plugin && (of.connection == "" || one.ID == of.connection) {
+			delete(r.watches, one)
+			r.changed = true
+		}
+	}
 	for id, entry := range r.resolved {
 		plugin, connection := ownerOf(entry.Record, id.source)
 		if plugin == of.plugin && (of.connection == "" || connection == of.connection) {

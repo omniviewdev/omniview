@@ -1874,9 +1874,14 @@ func main() {
 	app.OnShutdown(procSampler.Close)
 	// A stall across a system sleep is the sleep, not the host (plans/06 section 2.4).
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
+	// The list of problems claims nothing of what was not read while the machine slept.
+	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { problemList.Slept() })
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
-	// What came due while the machine slept is settled now.
-	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { problemList.Wake() })
+	// What came due while the machine slept is settled now, and the connections are read again.
+	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) {
+		problemList.Woke()
+		connectionProblems.Changed()
+	})
 	// The detectors pause while no window is on screen, from the main window's first show on.
 	visibility := newWindowVisibility(app.Window.GetAll, stalls.SetVisible)
 	// The IPC heartbeat pings the main window's page every 5 s while that window is on screen and the level is local or

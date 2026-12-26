@@ -39,6 +39,11 @@ type item struct {
 	opens               int
 	openedAt, clearedAt time.Time
 	open                time.Duration
+	// seenAt is when its source last said it of a connection that was being read. As of the last clear, after is that or
+	// the start of a later gap where one lies in between, openUnknown says that a gap lies in the time it was open, and
+	// blind that the clear proves nothing.
+	seenAt, after      time.Time
+	openUnknown, blind bool
 	// proof is of a record that cools down, and removals counts those of what it is about as it was last said.
 	proof    proof
 	removals uint64

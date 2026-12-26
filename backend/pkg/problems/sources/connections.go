@@ -207,6 +207,9 @@ func (c *Connections) read(ctx context.Context) {
 	// A plugin with no connection listed, a stopped one among them, has no row.
 	for plugin, held := range c.plugins {
 		if len(listed[plugin]) == 0 {
+			for id := range held.names {
+				c.config.Registry.Watching(plugin, id, problems.NotConnected, now())
+			}
 			held.stop()
 			delete(c.plugins, plugin)
 		}
@@ -263,6 +266,7 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		err    error
 	}
 	answered := make(chan answer, 1)
+	asked := now()
 	go func() {
 		states, err := c.config.States(limited, plugin)
 		answered <- answer{states, err}
@@ -279,9 +283,13 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	if current {
 		if got.err != nil {
 			held.failures++
+			for _, id := range c.listed[plugin] {
+				c.config.Registry.Watching(plugin, id, problems.NotReadable, asked)
+			}
 		} else {
 			held.failures = 0
 			held.take(c.config.PluginName(plugin), plugin, got.states)
+			c.watched(plugin, got.states, asked)
 		}
 		c.publish()
 	}
@@ -311,6 +319,20 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		held.retry = time.AfterFunc(pause, func() { c.retry(ctx, plugin) })
 	}
 }
+
+// watched tells the list which connections were read, before what was read of them is published. mu is held.
+func (c *Connections) watched(plugin string, states []resource.ConnectionState, asked time.Time) {
+	for i := range states {
+		missing := problems.NotConnected
+		if states[i].Readiness == types.ConnectionStatusConnected {
+			missing = problems.Watched
+		}
+		c.config.Registry.Watching(plugin, states[i].Connection.ID, missing, asked)
+	}
+}
+
+// now is the wall clock, as the list reads it: a sleep of the machine moves it.
+func now() time.Time { return time.Now().Round(0) }
 
 // take words what a plugin answered.
 func (p *readPlugin) take(pluginName, plugin string, states []resource.ConnectionState) {
