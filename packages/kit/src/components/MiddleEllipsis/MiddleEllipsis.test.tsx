@@ -25,6 +25,21 @@ function exposedText(node: Node): string {
 const holding = (container: Element, text: string) => [...container.querySelectorAll('*')].filter((element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent === text));
 
 describe('MiddleEllipsis', () => {
+  describe('a sentence that is cut', () => {
+    it('keeps an end that begins at a word, so that a number is not cut through, and says the whole text in its tip', () => {
+      const said = 'failed to pull image "ghcr.io/acme/missing:0": failed to resolve reference: unexpected status: 403 Forbidden';
+      const { container } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+      const root = container.firstElementChild!;
+      expect(halves(root)[1]).toBe('403 Forbidden');
+      expect(root.getAttribute('data-ov-full')).toBe(said);
+    });
+
+    it('cuts as a name is cut where the last word is too long to stay whole', () => {
+      const { container } = render(<MiddleEllipsis>{`no such image ${'a'.repeat(40)}`}</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('a'.repeat(12));
+    });
+  });
+
   describe('a name that can be cut', () => {
     it('is a span in two halves: the head, which gives way, and the tail, which stays whole', () => {
       const { container } = render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);

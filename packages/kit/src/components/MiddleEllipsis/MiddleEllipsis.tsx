@@ -31,6 +31,16 @@ function pathTail(characters: readonly string[]): number | undefined {
   return keep;
 }
 
+/**
+ * Of a sentence (what has a space, which a name has not) the kept end begins at a word, so that a number or a word is not cut through ("403 Forbidden", not "03 Forbidden"): from the last space before the cut, while what stays is
+ * not longer than `MAX_PATH_TAIL`. Undefined when no space is that near.
+ */
+function wordTail(characters: readonly string[], wanted: number): number | undefined {
+  const space = characters.lastIndexOf(' ', characters.length - wanted - 1);
+  const kept = characters.length - space - 1;
+  return space >= 0 && kept <= MAX_PATH_TAIL ? kept : undefined;
+}
+
 /** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
 const CUT = 'data-ov-cut';
 
@@ -110,7 +120,7 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
 
   const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
   const wanted = given ?? (path === true ? pathTail(characters) : undefined) ?? Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
-  const keep = Math.min(characters.length - 1, wanted);
+  const keep = Math.min(characters.length - 1, (given === undefined ? wordTail(characters, wanted) : undefined) ?? wanted);
 
   return (
     <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
