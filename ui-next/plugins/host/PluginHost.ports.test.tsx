@@ -310,6 +310,20 @@ describe('a page that is read in a connection', () => {
     expect(seen.page.at(-1)?.panel).toBe(first);
   });
 
+  it('ends what a page waits for with the page', async () => {
+    const networker = networking();
+    const { seen } = mount({ link: link('north'), networker });
+    const ports = portsOf(await handle(seen));
+    const heard = vi.fn();
+    await act(async () => {
+      void (await ports.forward(request)).ended?.then(heard);
+    });
+    cleanup();
+    networker.world.closed('forward-1');
+    await act(async () => Promise.resolve());
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it('gives the sidebar\'s hook the handle it was given when the window is drawn again: the handle is made once for the plugin and the connection, and not for each render', async () => {
     const { seen, again } = mount({ link: link('north'), networker: networking() });
     await waitFor(() => {
@@ -423,7 +437,7 @@ describe('a page whose route names no connection, in a window that knows the plu
     await waitFor(() => {
       expect(seen.page.at(-1)?.panel?.ports).toBeDefined();
       expect(seen.page.at(-1)?.panel?.ports).not.toBe(north);
-      expect(seen.sidebar.at(-1)?.panel?.ports).toBe(seen.page.at(-1)?.panel?.ports);
+      expect(seen.sidebar.at(-1)?.panel?.ports).toBeDefined();
     });
     expect(await forwardedIn()).toBe('south');
 

@@ -1,5 +1,6 @@
 import type { PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPageLife, type PageLife } from './pageLife';
 import { CHECK_MS } from './portEnds';
 import { portsOf, type PortForwardStart } from './portForward';
 import { createForwardLedger } from './portLedger';
@@ -26,7 +27,7 @@ function setup() {
   });
   const forwarding = { start, stop: vi.fn(async () => undefined), ...world.deps, revealPortsTool: () => undefined, userActivation: () => true };
   const ledger = createForwardLedger(world.deps, { connection: 64, window: 128 });
-  const forward = async (connection = 'north') => portsOf(forwarding, ledger, 'acme', connection).forward({ resourceId: 'alpha', remotePort: 80 });
+  const forward = async (connection = 'north', life?: PageLife) => portsOf(forwarding, ledger, 'acme', connection, life).forward({ resourceId: 'alpha', remotePort: 80 });
   return { ...world, start, forward };
 }
 
@@ -154,6 +155,26 @@ describe('ended', () => {
     world.list.mockClear();
     await vi.advanceTimersByTimeAsync(CHECK_MS * 3);
     expect(world.list).not.toHaveBeenCalled();
+  });
+
+  it('does not call a page that went away, looks for nothing for it, and tells the page that is still there', async () => {
+    const world = setup();
+    const page = createPageLife();
+    const gone = hear(await world.forward('north', page));
+    const here = hear(await world.forward('south'));
+    await flush();
+    page.end();
+    world.list.mockClear();
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    expect(world.list.mock.calls.map(([, connection]) => connection)).toEqual(['south']);
+    const late = hear(await world.forward('north', page));
+    for (const id of world.listed) {
+      world.closed(id);
+    }
+
+    await flush();
+    expect([gone, late, here]).toEqual([[], [], ['stopped']]);
+    expect([world.listening(), vi.getTimerCount()]).toEqual([{ closed: 0, plugins: 0 }, 0]);
   });
 
   it('asks once for 50 forwards and leaves nothing behind', async () => {

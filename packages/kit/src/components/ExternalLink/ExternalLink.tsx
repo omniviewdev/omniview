@@ -23,6 +23,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   'not-in-front': 'Press again to open',
   'busy': 'Opening another address',
   'too-many': 'Too many at once',
+  'timeout': 'The browser did not answer',
 };
 
 const FAILED = 'The browser did not open';

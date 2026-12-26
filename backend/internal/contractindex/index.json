@@ -1669,12 +1669,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 17,
+      "revision": 18,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
+      "digest": "sha256:c2e3866b4930d76ce7982f231e01f9a2c10abc359988c6356a1fa957844d122e",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2025,6 +2025,14 @@
           "since": 0
         },
         {
+          "key": "export:OpenExternalRefusalV1",
+          "since": 18
+        },
+        {
+          "key": "export:OpenExternalResultV1",
+          "since": 18
+        },
+        {
           "key": "export:OpenPageOptionsV1",
           "since": 0
         },
@@ -2143,6 +2151,10 @@
         {
           "key": "export:PanelV1",
           "since": 0
+        },
+        {
+          "key": "export:PortForwardEndReasonV1",
+          "since": 18
         },
         {
           "key": "export:PortForwardErrorCodeV1",
@@ -2466,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 37,
+      "revision": 38,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:4edb2c6673920db8b0912b8c6e426c1fad3c2b4a9da59e9b657a4a5f955006ea",
+      "digest": "sha256:d30b1b16e88d62a2173e0d27a1e9d4f823d96df362455fca7c3a0670333979b5",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3209,6 +3221,18 @@
         {
           "key": "export:ExpandState",
           "since": 0
+        },
+        {
+          "key": "export:ExternalLink",
+          "since": 38
+        },
+        {
+          "key": "export:ExternalLinkProps",
+          "since": 38
+        },
+        {
+          "key": "export:ExternalOpening",
+          "since": 38
         },
         {
           "key": "export:FIELD_TYPES",

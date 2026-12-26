@@ -2,6 +2,7 @@ import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { safeReason } from './connections/words';
+import type { PageLife } from './pageLife';
 import type { TunnelFeed } from './portEnds';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
@@ -325,7 +326,7 @@ function stopOf(stop: PortForwardStop, sessionId: string, place: Place): () => P
  * when the start fails or does not answer a forward, and is held, under the forward's id, from the moment the host has answered one. The Ports tool is shown only after the host answered a forward, and it is not the forward's failure when
  * it cannot be shown: the forward started, and the answer is the forward. The member and each answer are frozen: the handle is shared by every page of the plugin in the connection, and a page cannot change what the others call.
  */
-export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugin: string, connection: string): NonNullable<PanelHostV1['ports']> {
+export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugin: string, connection: string, life?: PageLife): NonNullable<PanelHostV1['ports']> {
   return Object.freeze({
     forward: async (request: PortForwardRequestV1): Promise<PortForwardSessionV1> => {
       // First, at the call, before this function gives up its turn: a user action's activation lasts a few seconds, and whatever is read or awaited first is time that it does not have.
@@ -356,9 +357,17 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
 
       const { id: sessionId, local_port: localPort, local_host: stated } = started;
       const ended = new Promise<{ readonly reason: PortForwardEndReasonV1 }>((settle) => {
+        let live = true;
+        let kept: (() => void) | undefined;
         place.hold(sessionId, (reason) => {
+          live = false;
+          kept?.();
           settle(Object.freeze({ reason }));
         });
+        // What the page waits with goes with the page.
+        if (live) {
+          kept = life?.onGone(place.forget);
+        }
       });
       const stop = stopOf(forwarding.stop, sessionId, place);
       if (!isPort(localPort)) {

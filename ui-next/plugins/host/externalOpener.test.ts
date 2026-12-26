@@ -1,6 +1,6 @@
 import { ExternalURLRefusedError } from '@omniviewdev/runtime/api';
 import { describe, expect, it, vi } from 'vitest';
-import { createExternalOpener } from './externalOpener';
+import { createExternalOpener, OPEN_TIMEOUT_MS } from './externalOpener';
 import { MAX_NEW_TABS } from './openLimits';
 
 // The host's opener is a fake here. What it refuses is tested where it is (`backend/pkg/opener`).
@@ -51,6 +51,23 @@ describe('an address a page opens', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(said.filter(({ ok }) => ok)).toHaveLength(1);
     expect(said.slice(1)).toEqual(Array.from({ length: 99 }, () => ({ ok: false, reason: 'busy' })));
+  });
+
+  it('gives up on a host that does not answer, and takes the next press', async () => {
+    vi.useFakeTimers();
+    try {
+      const { open, external } = setup();
+      open.mockImplementationOnce(async () => new Promise(() => undefined));
+      const first = external('https://example.com/');
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS - 1);
+      expect(await external('https://example.com/')).toEqual({ ok: false, reason: 'busy' });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await first).toEqual({ ok: false, reason: 'timeout' });
+      expect(await external('https://example.com/')).toEqual({ ok: true });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is a handful in a second: 100 presses one after the other', async () => {

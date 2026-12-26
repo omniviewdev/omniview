@@ -24,6 +24,9 @@ const isHostReason = (reason: string): reason is OpenExternalRefusalV1 => HOST_R
 
 const refused = (reason: OpenExternalRefusalV1): OpenExternalResultV1 => ({ ok: false, reason });
 
+/** How long the host has to start the browser. After it the link says so, and the next press is taken. */
+export const OPEN_TIMEOUT_MS = 5000;
+
 /** One address at a time, and as many in a second as a page may open tabs. */
 export function createExternalOpener({ open, userActivation, focused }: ExternalOpenerDeps): ExternalOpen {
   const burst = createBurst(MAX_NEW_TABS, NEW_TAB_WINDOW_MS);
@@ -50,12 +53,18 @@ export function createExternalOpener({ open, userActivation, focused }: External
     }
 
     opening = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await open(address);
-      return { ok: true };
+      const late = new Promise<'late'>((settle) => {
+        timer = setTimeout(() => {
+          settle('late');
+        }, OPEN_TIMEOUT_MS);
+      });
+      return await Promise.race([open(address), late]) === 'late' ? refused('timeout') : { ok: true };
     } catch (error) {
       return refused(error instanceof ExternalURLRefusedError && isHostReason(error.reason) ? error.reason : 'failed');
     } finally {
+      clearTimeout(timer);
       opening = false;
     }
   };

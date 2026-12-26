@@ -929,6 +929,8 @@ export type OpenExternalRefusalV1 =
   | 'busy'
   /** More than 8 in a second. */
   | 'too-many'
+  /** The host did not answer within 5 seconds. The browser may still open. */
+  | 'timeout'
   /** The browser could not be started. */
   | 'failed';
 
@@ -1611,8 +1613,8 @@ export type PortForwardSessionV1 = {
   readonly stop: () => Promise<void>;
   /**
    * Settles once, when the forward has ended, and never rejects. For a forward that has ended already it settles at once. Read it only to wait: while a page waits, the host's list is read every 5 seconds (not while the window is hidden), because a
-   * tunnel that fails is told by no event. An end by `stop()`, by the Ports tool or with the plugin is known without that. The window drops what waits when the forward ends; a page that goes away before leaves no listener on the host, and its
-   * callback is called once at the end, so it checks that it is still wanted. Absent on a host that predates it: a plugin tests for it.
+   * tunnel that fails is told by no event. An end by `stop()`, by the Ports tool or with the plugin is known without that. It is the page's: when the page goes away, what
+   * waits goes with it and is not called. A page of a tab that is only hidden still hears. Absent on a host that predates it: a plugin tests for it.
    */
   readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
@@ -1689,7 +1691,7 @@ export type PortForwardErrorV1 = Error & {
  * that a plugin is live after the page's own first effects have run, so a call made there is refused. `logs.open` opens a session in the host's Logs tool for a target and answers it, or `undefined` when the host could not (the plugin is not live,
  * the target is not well formed, its `open` threw): the reason is in the console. The panel opens on the new session, as it does for any session the user starts. A target whose session is starting or running is not opened again (A22): that session is answered and `open` is not called, and the panel shows it when it can: a returned handle is the session's, not proof that it is on screen (the host's Logs tool may be gone).
  *
- * The handle is the plugin's and, for `ports`, the connection's too, and every page of that plugin in that connection is given the same one: it and each member it holds are frozen, so a page cannot replace a member for the others.
+ * The handle is the plugin's and, for `ports`, the connection's too, and a page is given the same one for as long as it lives. It and each member it holds are frozen, so a page cannot replace a member for the others.
  */
 export type PanelHostV1 = {
   readonly logs: { readonly open: (target: LogTargetV1) => LogSessionV1 | undefined };

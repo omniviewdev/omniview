@@ -836,6 +836,8 @@ export type OpenExternalRefusalV1 =
 | 'busy'
 /** More than 8 in a second. */
 | 'too-many'
+/** The host did not answer within 5 seconds. The browser may still open. */
+| 'timeout'
 /** The browser could not be started. */
 | 'failed';
 

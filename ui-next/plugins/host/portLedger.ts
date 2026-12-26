@@ -38,6 +38,8 @@ export type Place = {
   readonly hold: (sessionId: string, ended?: (reason: PortForwardEndReasonV1) => void) => void;
   /** Somebody waits for the end: the ends the host has no event for are looked for too (`portEnds.ts`). */
   readonly watch: () => void;
+  /** Nobody is to be told of the end any more. */
+  readonly forget: () => void;
   /** Gives the place back. Safe to call again: a place is given back once. */
   readonly release: () => void;
 };
@@ -201,6 +203,11 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
                 end(held, reason);
               });
             }
+          },
+          forget: () => {
+            held.unwatch?.();
+            held.unwatch = undefined;
+            held.ended = undefined;
           },
           release: () => {
             release(held, 'stopped');
