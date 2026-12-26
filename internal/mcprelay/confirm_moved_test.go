@@ -17,7 +17,7 @@ func TestAQuestionAboutAConnectionThatMovedCloses(t *testing.T) {
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
 	go func() {
-		resolved <- relay.askConsent(bound, relay.requests.enter(request{}), a.confirmation(bound, true), a.Approve)
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
 	}()
 	shown := presenter.next(t)
 
