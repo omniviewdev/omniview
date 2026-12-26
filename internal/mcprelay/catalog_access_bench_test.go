@@ -102,8 +102,8 @@ func (fullIndex) ResourceTypes(context.Context, string, string) (toolcatalog.Res
 	return typesOfFour(4096), nil
 }
 
-// BenchmarkCatalogSearchPageOverSize is the dearest search: the largest index, as many words to leave out as a query
-// holds, and a page that stays over the reply size, so that it is searched five times.
+// BenchmarkCatalogSearchPageOverSize is the dearest search: the largest index, as many words and words to leave out as a
+// query holds, and a page that stays over the reply size, so that it is cut four times.
 func BenchmarkCatalogSearchPageOverSize(b *testing.B) {
 	builder := toolcatalog.New(toolcatalog.Options{Source: fullIndex{}})
 	defer builder.Close()
@@ -112,8 +112,8 @@ func BenchmarkCatalogSearchPageOverSize(b *testing.B) {
 	builder.Wait()
 	snapshot := builder.Snapshot()
 	relay := benchRelay("fixture-plugin", "other-plugin")
-	text := "widget"
-	for i := 0; len(text)+len(" -q00") <= 256; i++ {
+	text := "widget wdget widgte widgets get enumerate create delete"
+	for i := range 16 {
 		text += " -q" + strconv.Itoa(10+i)
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")

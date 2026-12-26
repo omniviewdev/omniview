@@ -105,6 +105,10 @@ func parseQuery(q *Query) (parsedQuery, error) {
 	if err := out.readText(q.Text); err != nil {
 		return out, err
 	}
+	// The words of a query are few by their own bound; what it leaves out and its keys are bounded here.
+	if len(out.excluded)+len(out.filters) > maxQueryTerms {
+		return out, ErrQueryTerms
+	}
 	return out, out.readArguments(q)
 }
 

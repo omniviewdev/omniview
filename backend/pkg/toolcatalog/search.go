@@ -19,13 +19,17 @@ var (
 	ErrQueryLane      = errors.New("a lane is one of op, action, connection-action, plugin-action or host")
 	ErrCursor         = errors.New("the cursor is not one of a search")
 	ErrCatalogChanged = errors.New("the catalog changed, search again")
+	ErrQueryTerms     = errors.New("the query holds more than 16 -words and keys")
+	ErrStopped        = errors.New("the search was stopped")
 )
 
 // The bounds of a search.
 const (
-	defaultRows = 8
-	maxRows     = 20
-	maxRecent   = 32
+	// maxQueryTerms is how many words a query leaves out and keys it holds, together: every entry is held to each.
+	maxQueryTerms = 16
+	defaultRows   = 8
+	maxRows       = 20
+	maxRecent     = 32
 )
 
 // Query is one search. Text holds free words and keys; the other fields hold for every hit too.
@@ -44,6 +48,8 @@ type Query struct {
 	Limit int
 	// Cursor is that of the page before, or "" for the first page.
 	Cursor string
+	// Done, where set and closed, ends the search: it answers ErrStopped.
+	Done <-chan struct{}
 }
 
 // Result is one page of a search, or, with no words and no filter, the overview.
@@ -57,6 +63,12 @@ type Result struct {
 	Complete bool
 	Reading  bool
 	Overview *Overview
+
+	// ranked are the hits of the pages before and of this one, offset those before it, and asked what was searched for:
+	// a shorter page is cut from them.
+	ranked []hit
+	offset int
+	asked  parsedQuery
 }
 
 // Search ranks for q the entries of s that the caller may see by access. It reads nothing but its arguments: no source and
@@ -82,33 +94,92 @@ func Search(s Snapshot, access Access, q Query) (Result, error) {
 		if q.Cursor != "" {
 			return none, ErrCursor
 		}
-		return overviewResult(overviewOf(&s, access)), nil
+		overview := overviewOf(&s, access, q.Done)
+		if stopped(q.Done) {
+			return none, ErrStopped
+		}
+		return overviewResult(overview), nil
 	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = defaultRows
-	}
-	limit = min(limit, maxRows)
+	limit := rowsOfPage(q.Limit)
 	// No search gives more hits than there are entries, so such a cursor is refused before anything is ranked.
 	if offset > len(s.Entries) {
 		return none, ErrCatalogChanged
 	}
 	plugins, unlistable := map[string]bool{}, false
-	hits, total := rank(s.Entries, asked.allowing(access.view(plugins), &unlistable), ranking{
+	hits, total := rank(s.Entries, until(q.Done, asked.allowing(access.view(plugins), &unlistable)), ranking{
 		words: asked.words, hint: q.Hint, recent: q.Recent[:min(len(q.Recent), maxRecent)], first: asked.wanted(q.Hint),
 		keep: offset + limit, compared: nil,
 	})
+	if stopped(q.Done) {
+		return none, ErrStopped
+	}
 	if offset > 0 && (offset > len(hits) || asked.mark(hits[:offset]) != mark) {
 		return none, ErrCatalogChanged
 	}
 	proof := s.proof(access, plugins)
 	proof.Complete = proof.Complete && !unlistable
 	rows := page(hits[offset:], limit, func(entry *Entry) (bool, bool) { return s.lacks(access, entry) })
-	out := Result{Total: total, Rows: rows, Cursor: "", Complete: proof.Complete, Reading: proof.Reading, Overview: nil}
-	if next := offset + len(rows); next < total && len(rows) > 0 {
-		out.Cursor = formatCursor(next, asked.mark(hits[:next]))
+	out := Result{
+		Total: total, Rows: rows, Cursor: "", Complete: proof.Complete, Reading: proof.Reading, Overview: nil,
+		ranked: hits, offset: offset, asked: asked,
 	}
+	out.Cursor = out.cursor()
 	return out, nil
+}
+
+// rowsOfPage is how many rows a page of the limit asked for holds at most.
+func rowsOfPage(limit int) int {
+	if limit <= 0 {
+		return defaultRows
+	}
+	return min(limit, maxRows)
+}
+
+// stopped says whether done is closed.
+func stopped(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}
+
+// A search looks whether its caller is still there once for so many entries.
+const stopEvery = 256
+
+// until is view while done is open: once it is seen closed, no entry is judged or scored.
+func until(done <-chan struct{}, view viewFunc) viewFunc {
+	entries, over := 0, false
+	return func(entry *Entry) ([]string, bool) {
+		if !over && entries%stopEvery == 0 {
+			over = stopped(done)
+		}
+		entries++
+		if over {
+			return nil, false
+		}
+		return view(entry)
+	}
+}
+
+// cursor asks for what follows the rows of r, or is "" where nothing does.
+func (r *Result) cursor() string {
+	next := r.offset + len(r.Rows)
+	if next >= r.Total || len(r.Rows) == 0 {
+		return ""
+	}
+	return formatCursor(next, r.asked.mark(r.ranked[:next]))
+}
+
+// Shorter is the page of r with at most limit rows: what the search of r answers with that limit, over the same snapshot
+// and access. Nothing is judged or ranked again. An overview has no rows to cut.
+func (r Result) Shorter(limit int) Result {
+	if kept := rowsThatFit(r.Rows, rowsOfPage(limit)); kept < len(r.Rows) {
+		r.Rows = r.Rows[:kept]
+		r.Cursor = r.cursor()
+	}
+	return r
 }
 
 // allowing is view narrowed to what the query filters by. It sets unlistable where a shown entry is one that no row holds:
@@ -129,7 +200,10 @@ func (p *parsedQuery) allowing(view viewFunc, unlistable *bool) viewFunc {
 
 // overviewResult is the result of a query that asks nothing.
 func overviewResult(overview *Overview) Result {
-	return Result{Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview}
+	return Result{
+		Total: 0, Rows: []Row{}, Cursor: "", Complete: overview.Complete, Reading: overview.Reading, Overview: overview,
+		ranked: nil, offset: 0, asked: parsedQuery{words: nil, excluded: nil, filters: nil},
+	}
 }
 
 // bounded refuses a text of a query that is too long, is not UTF-8 or holds a control character that is no white space.
