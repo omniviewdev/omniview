@@ -520,6 +520,7 @@ func (s *Service) retire(owner string) error {
 			pending.stop()
 		}
 	}
+	at := time.Now().UTC() // All of it is lost at once: no member outlives its batch.
 	for id, v := range s.state.Records {
 		if owner != "" && v.Owner != owner {
 			continue
@@ -536,7 +537,7 @@ func (s *Service) retire(owner string) error {
 		default:
 			continue
 		}
-		_, progressErr, err := s.commitObservationEndLocked(v, false, lost)
+		_, progressErr, err := s.commitObservationEndLocked(v, false, lost, at)
 		if err != nil {
 			s.withdrawRetiredActionStopsLocked(owner)
 			return err

@@ -264,6 +264,24 @@ func TestAnEndIsUnreadWhateverWasMarkedBefore(t *testing.T) {
 	}
 }
 
+// A member that ended later than its batch counts as one that outlived it, and none did when all were lost at once.
+func TestWhatIsLostAtOnceEndsAtOneTime(t *testing.T) {
+	for name, owner := range map[string]string{"the plugin stops": "native:alpha", "the host stops": ""} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newActionBaselineService(t)
+			_, _, err := s.BeginUserActionBatch("native:alpha", taskSpec("batch"), batchSpecs()[:8], nil)
+			require.NoError(t, err)
+			require.NoError(t, s.retire(owner))
+			ends := map[string]bool{}
+			for _, r := range s.Snapshot().Records {
+				require.Equal(t, stateUnknown, r.Task.State)
+				ends[r.FinishedAt] = true
+			}
+			require.Len(t, ends, 1)
+		})
+	}
+}
+
 func TestWhatOnePluginHoldsOpenLeavesRoomForAnother(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	unseen := endedTask(t, s, "native:alpha", "not seen", stateFailed)
