@@ -105,6 +105,7 @@ func TestADialogThatNeverAnswersEndsWithItsWindow(t *testing.T) {
 func TestTheDialogSaysWhoAsks(t *testing.T) {
 	require.Equal(t, "acme: add a folder to “Kustomize folders”", pathDialogMessage(settingsservice.PathRequest{Folder: true, Plugin: "acme", Label: "Kustomize folders"}))
 	require.Equal(t, "Omniview: add a file to “CA”", pathDialogMessage(settingsservice.PathRequest{Label: "C\nA\u202e"}))
+	require.Equal(t, "acme: add a folder to “Team's and Ada’s folders”", pathDialogMessage(settingsservice.PathRequest{Folder: true, Plugin: "acme", Label: "Team's and Ada’s folders"}))
 	long := pathDialogMessage(settingsservice.PathRequest{Plugin: "acme", Label: strings.Repeat("x", 500)})
 	require.Contains(t, long, "…”")
 	require.Equal(t, "acme-tools: add a folder to “Themes of Omniview. Asked by acme”", pathDialogMessage(settingsservice.PathRequest{
