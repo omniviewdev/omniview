@@ -816,7 +816,7 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 	if safe.Error != nil && safe.Error.Code == actionResetRequired {
 		fence.invalidate()
 	}
-	// An error event carries no proof: where its class does not say how the write ended, nobody knows. A run that ends itself as partly done says in its own words what was done.
+	// Where neither a proof of the plugin nor the class of its error says how the write ended, nobody knows. A run that ends itself as partly done says in its own words what was done.
 	if !fence.reads && safe.Type == sdkaction.EventError && resourcev2.ErrorCode(event.Error) != "PARTIAL_RESULT" && unsettled(event.Error) {
 		lost := unobservedActionEvent(event.Error, handle.request.ID())
 		lost.Activity, lost.Run = safe.Activity, safe.Run

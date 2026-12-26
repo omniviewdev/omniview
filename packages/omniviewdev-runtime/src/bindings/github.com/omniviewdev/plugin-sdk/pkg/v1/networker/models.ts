@@ -209,11 +209,12 @@ export class PortForwardSessionEncryption {
 }
 
 /**
- * Reason says why a session looks for its tunnel again, or why it failed. It is a code
- * and never words of the plugin: what a login or a tunnel says can hold a sign-in code, a
- * credential or an address, and no filter finds every one. A reader has words of its own
- * for each. The set is closed for a plugin and open for a reader: a later release may add
- * one, and a reader takes a code that it does not know as ReasonUnspecified.
+ * Reason says why a session looks for its tunnel again, why it failed, or why one was refused
+ * its start. It is a code and never words of the plugin: what a login or a tunnel says can
+ * hold a sign-in code, a credential or an address, and no filter finds every one. A reader
+ * has words of its own for each. The set is closed for a plugin and open for a reader: a
+ * later release may add one, and a reader takes a code that it does not know as
+ * ReasonUnspecified.
  */
 export enum Reason {
     /**
@@ -248,7 +249,8 @@ export enum Reason {
     ReasonTargetScaledToZero = "TARGET_SCALED_TO_ZERO",
 
     /**
-     * ReasonTargetStarting means that a session that reconnects waits for it to start.
+     * ReasonTargetStarting means that it does not run yet: a session that reconnects waits
+     * for it, and a start can be made in a while.
      */
     ReasonTargetStarting = "TARGET_STARTING",
 
@@ -264,8 +266,8 @@ export enum Reason {
     ReasonLoginFailed = "LOGIN_FAILED",
 
     /**
-     * ReasonLoginPending means that a session that reconnects waits for a login that a
-     * person may have to give, as in a browser. A session that FAILED never says it.
+     * ReasonLoginPending means that a login that a person may have to give, as in a browser,
+     * is awaited. A session that FAILED never says it.
      */
     ReasonLoginPending = "LOGIN_PENDING",
 
