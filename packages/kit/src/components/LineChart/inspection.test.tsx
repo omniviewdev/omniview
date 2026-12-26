@@ -5,7 +5,7 @@ import { LineChart, type LineChartProps } from './LineChart';
 
 const series = [{ id: 'a', label: 'Queue', tone: 'blue', points: [{ timeMs: 100, value: 1 }, { timeMs: 130, value: null }, { timeMs: 200, value: 2 }] }] as const;
 const range = { startMs: 100, endMs: 200 };
-const chart = (props: Partial<LineChartProps>) => <LineChart label="Work" series={series} range={range} {...props} />;
+const chart = (props: Partial<LineChartProps>) => <LineChart label="Work" zone="utc" series={series} range={range} {...props} />;
 const point = { id: 'a', startMs: 130, label: 'Rollout', tone: 'info' } as const;
 const items = [
   { ...point, id: 'before', startMs: 75, endMs: 100, label: 'Previous' },
@@ -19,17 +19,18 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
   const onSelect = vi.fn();
   const draw = (selectedId: string | null) => chart({ annotations: { items, selectedId, onSelect } });
   const view = render(draw(null));
-  expect(screen.queryByText('Previous')).toBeNull();
+  expect(screen.queryByText(/Previous/)).toBeNull();
   const bands = () => [...document.querySelectorAll('[data-ov-part="annotations"] rect')].map(rect => [rect.getAttribute('x'), rect.getAttribute('width')]);
   expect(bands()).toEqual([['0', '200'], ['800', '200']]);
-  const button = screen.getByRole('button', { name: 'Incident' });
+  fireEvent.click(screen.getByRole('button', { name: '2 more' }));
+  const button = screen.getByRole('button', { name: '00:00 Incident' });
   fireEvent.click(button);
   expect(onSelect).toHaveBeenCalledWith('b');
   view.rerender(draw('b'));
   expect(screen.getByRole('button', { pressed: true })).toBe(button);
-  expect(screen.getByRole('button', { name: 'Rollout' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '00:00 Rollout' })).toBeTruthy();
   expect(document.querySelector('[data-ov-part="annotations"] line')?.getAttribute('x1')).toBe('300');
-  expect(screen.getByRole('button', { name: 'Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
   fireEvent.click(button);
   expect(onSelect).toHaveBeenLastCalledWith(null);
   view.rerender(draw('withdrawn'));
@@ -37,17 +38,113 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
   expect(screen.queryByRole('button', { pressed: true })).toBeNull();
 });
 
-it('accepts exactly 32 marks, rejecting overflow and malformed sets without losing the chart', () => {
-  const good = Array.from({ length: 32 }, (_, i) => ({ ...point, id: String(i) }));
+it('draws the latest 12, a long one still under way with them, and the chosen one whatever its time', () => {
+  const at = (i: number) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` });
+  const twelve = Array.from({ length: 12 }, (_, i) => at(i + 1));
+  const long = { ...point, id: 'long', startMs: 90, endMs: 300, label: 'Maintenance' };
+  const draw = (marks: NonNullable<LineChartProps['annotations']>['items'], props: Partial<LineChartProps> = {}, selectedId: string | null = null) => chart({ ...props, annotations: { items: marks, selectedId, onSelect: vi.fn() } });
+  const drawn = () => [...document.querySelectorAll('[data-ov-part="annotations"] > [data-ov-tone]')].map(mark => mark.tagName + String(mark.getAttribute('x1') ?? ''));
+  const view = render(draw(twelve));
+  expect(drawn()).toHaveLength(12);
+  expect(screen.queryByText('Earlier events not shown')).toBeNull();
+
+  view.rerender(draw([long, at(0), ...twelve]));
+  expect(drawn()).toEqual(['rect', ...twelve.slice(1).map(({ startMs }) => `line${String((startMs - 100) * 10)}`)]);
+  expect(screen.getByText('Earlier events not shown')).toBeTruthy();
+  view.rerender(draw([long, at(0), ...twelve], {}, '0'));
+  expect(drawn()).toEqual(['line100']);
+  expect(screen.getByRole('button', { pressed: true }).textContent).toBe('00:00 Event 0');
+  view.rerender(draw([long, at(0), ...twelve], { view: 'table' }));
+  expect(screen.getByText('Earlier events not shown')).toBeTruthy();
+});
+
+it('draws none while the one chosen is outside its window, and lets it go from there', () => {
+  const outside = { ...point, id: 'outside', startMs: 900 };
+  const onSelect = vi.fn();
+  const draw = (selectedId: string | null) => chart({ annotations: { items: [point, outside], selectedId, onSelect } });
+  const view = render(draw('outside'));
+  expect(document.querySelectorAll('[data-ov-part="annotations"] > *')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(null);
+  view.rerender(draw(null));
+  expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+});
+
+it('keeps the label that has the focus when it is no longer of the latest 12', () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` }));
+  const draw = (count: number) => chart({ annotations: { items: many.slice(0, count), selectedId: null, onSelect: vi.fn() } });
+  const view = render(draw(12));
+  fireEvent.click(screen.getByRole('button', { name: '9 more' }));
+  const oldest = screen.getByRole('button', { name: '00:00 Event 0' });
+  act(() => {
+    oldest.focus();
+  });
+  view.rerender(draw(13));
+  expect(document.activeElement).toBe(oldest);
+});
+
+it('refuses a malformed set without losing the chart', () => {
   const draw = (marks: NonNullable<LineChartProps['annotations']>['items']) => chart({ annotations: { items: marks, selectedId: null, onSelect: vi.fn() } });
-  const view = render(draw(good));
-  expect(screen.getAllByRole('button')).toHaveLength(32);
-  for (const bad of [[...good, point], [point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
+  const view = render(draw([point]));
+  for (const bad of [[point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 9e15 }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
     view.rerender(draw(bad));
     expect(screen.getByText(/Events are not shown/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('img')).toBeTruthy();
   }
+});
+
+it('keeps the labels of many events to the latest three and the chosen one, with the others behind a button', () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` })).reverse();
+  const onSelect = vi.fn();
+  const draw = (count: number, selectedId: string | null = null) => chart({ annotations: { items: many.slice(-count), selectedId, onSelect } });
+  const names = () => screen.getAllByRole('button').map(button => button.textContent.replace('00:00 ', ''));
+  const view = render(draw(4));
+  expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3']);
+
+  view.rerender(draw(6));
+  expect(names()).toEqual(['Event 3', 'Event 4', 'Event 5', '3 more']);
+  // Every line is drawn: only the words are folded.
+  expect(document.querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]')).toHaveLength(6);
+  view.rerender(draw(6, '0'));
+  expect(names()).toEqual(['Event 0', 'Event 3', 'Event 4', 'Event 5', '2 more']);
+
+  const more = screen.getByRole('button', { name: '2 more', expanded: false });
+  fireEvent.click(more);
+  expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3', 'Event 4', 'Event 5', 'Show fewer']);
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  expect(onSelect).not.toHaveBeenCalled();
+  // New data leaves the set open.
+  view.rerender(draw(5));
+  expect(names()).toHaveLength(6);
+
+  // The label that has the focus stays when it is let go, and when newer events come.
+  view.rerender(draw(6, '0'));
+  fireEvent.click(more);
+  const old = screen.getByRole('button', { name: '00:00 Event 0' });
+  act(() => {
+    old.focus();
+  });
+  view.rerender(draw(6));
+  expect(names()).toEqual(['Event 0', 'Event 3', 'Event 4', 'Event 5', '2 more']);
+  expect(document.activeElement).toBe(old);
+
+  // With no label left to show there is no button that says so.
+  view.rerender(draw(5));
+  expect(names()).toEqual(['Event 0', 'Event 2', 'Event 3', 'Event 4', '1 more']);
+  view.rerender(draw(5, '1'));
+  expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3', 'Event 4']);
+
+  // The button keeps the focus when it folds: the label that had it before is let go.
+  view.rerender(draw(5));
+  fireEvent.click(screen.getByRole('button', { name: '1 more' }));
+  act(() => {
+    screen.getByRole('button', { name: '00:00 Event 1' }).focus();
+  });
+  view.rerender(draw(5, '0'));
+  fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+  expect(names()).toEqual(['Event 0', 'Event 2', 'Event 3', 'Event 4', '1 more']);
 });
 
 const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];
@@ -117,7 +214,7 @@ it('paints events over the guide and gives each of three simultaneous events its
   render(chart({ annotations: { items: three, selectedId: null, onSelect: vi.fn() }, inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() } }));
   const layer = document.querySelector('[data-ov-part="annotations"]')!;
   expect(screen.getByRole('slider').compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(new Set([...layer.querySelectorAll('line')].map(line => line.getAttribute('stroke-dashoffset'))).size).toBe(3);
+  expect(new Set([...layer.querySelectorAll('line[data-ov-tone]')].map(line => line.getAttribute('stroke-dashoffset'))).size).toBe(3);
 });
 
 it('keeps threshold context, preserves shortcuts and commits the last touch before pointer leave', () => {

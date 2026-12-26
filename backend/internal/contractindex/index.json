@@ -1669,12 +1669,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 17,
+      "revision": 19,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
+      "digest": "sha256:97d667876b08317eed4d49b96c0a9aed66de513717f729f1b9fed43e00f27a0e",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1767,6 +1767,10 @@
         {
           "key": "export:DetailDonutSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailEvent",
+          "since": 19
         },
         {
           "key": "export:DetailIdentity",

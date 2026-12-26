@@ -11,6 +11,7 @@ export type {
   DetailBucketsSection,
   DetailChartSection,
   DetailDonutSection,
+  DetailEvent,
   DetailIdentity,
   DetailKvRow,
   DetailKvSection,
@@ -325,6 +326,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The buckets of an Overview (VIS-09) are minor, on the terms of the charts: `DetailSection` gains ONE NEW kind, `buckets` (`DetailBucketsSection`, the kit's `BarChart`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is
 // admitted and drawn as before. (3) Rule (3) turns round, as for `chart`: a host that predates the kind leaves the section out, never a wrong figure. That is why it is a kind and not a member of `chart`, which such a host would draw as a line through amounts that are not a level. With it the host bounds the series
 // and the points of a `chart` section, as it bounds the rows of the others: what is within the bounds is drawn as before, and a section that is cut says so.
+//
+// The events of an Overview (VIS-07) are minor, on the terms of the charts: the typed content of a tab gains ONE NEW optional member, `events` (`DetailEvent`), which its charts draw. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted
+// and drawn as before. (3) Rule (3) turns round, as for `extraTabs`: a host that predates it never reads it and draws the charts without the events.
 //
 // The meters of an Overview are minor, on the terms of the figures: `DetailSection` gains ONE NEW kind, `meters` (`DetailMetersSection`, the kit's `MeterStrip`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every
 // bundle written before it is admitted and drawn as before. (3) Rule (3) turns round, as for `stats`: the kind is in no artifact, so a host that predates it leaves such a section out (`hasContent`), never a wrong figure; a plugin that states it

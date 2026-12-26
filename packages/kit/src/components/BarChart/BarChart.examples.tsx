@@ -8,7 +8,7 @@ const NOON = Date.UTC(2026, 11, 14, 12);
 const buckets = (start: number, step: number, values: ReadonlyArray<number | null>): LineChartPoint[] => values.map((value, i) => ({ timeMs: start + i * step, value }));
 
 const restarts = [{ id: 'restarts', label: 'Restarts', tone: 'amber', points: buckets(NOON, 15 * MINUTE, [1, 0, null, 2, 5, 8, 3, 1]) }] as const;
-const release: readonly ChartAnnotation[] = [{ id: 'release', startMs: NOON + 55 * MINUTE, label: '12:55 Release 2.14', tone: 'info' }];
+const release: readonly ChartAnnotation[] = [{ id: 'release', startMs: NOON + 55 * MINUTE, label: 'Release 2.14', tone: 'info' }];
 
 /** Restarts each 15 minutes: quiet at 12:15, not recorded at 12:30, and a rise after a release. */
 export function Restarts() {
