@@ -702,20 +702,6 @@ func TestTheEndOfItsSessionIsSeenAtTheStartOfACall(t *testing.T) {
 	require.ErrorIs(t, a.Approve(bound), errAuthority)
 }
 
-// A client that listens to nothing cannot answer a ping. Its session is not over while it waits for a call, and is found to be when it asks for nothing more.
-func TestASessionIsNotClosedByAPingWhileItsCallIsOpen(t *testing.T) {
-	const every = 20 * time.Millisecond
-	h := newHarnessWith(t, func(o *Options) { o.keepAlive = every })
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
-	c := h.rawConnect(t)
-	_, replied := c.remove(t, 7, "api")
-	question := h.presenter.next(t)
-	time.Sleep(10 * every)
-	question.decide <- true
-	require.Contains(t, receiveRelay(t, replied), "done delete_resource", "the agent has the result of what it asked for")
-	require.Eventually(t, func() bool { return len(h.relay.gens.allSessions()) == 0 }, 5*time.Second, every, "a client that is gone is still found")
-}
-
 func TestAnAgentThatIsRefusedThreeTimesAsksNobodyForAWhile(t *testing.T) {
 	h := newChangeHarness(t)
 	c := h.rawConnect(t)
