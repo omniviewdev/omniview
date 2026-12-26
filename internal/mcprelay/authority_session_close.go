@@ -19,7 +19,9 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 		return session
 	}
 	sessionCtx, cancel := context.WithCancel(context.Background())
-	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
+	session = &authoritySession{ //nolint:exhaustruct // A session has used no entry yet.
+		id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil,
+	}
 	a.sessions[server] = session
 	a.sessionIDs[session.id] = session
 	// The end of the session's context is the end of the session, whichever way it comes (the transport, the listener's close, a retirement): the one place that says it, and says it once.
