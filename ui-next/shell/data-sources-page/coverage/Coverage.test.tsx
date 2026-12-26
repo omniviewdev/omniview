@@ -30,7 +30,7 @@ const EAST = connection('beta', 'b-1', 'East');
 const WEST = connection('beta', 'b-2', 'West');
 const BOUND = { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] };
 
-async function open(over: World = {}, listed = [EAST, WEST], plugins?: unknown) {
+async function open(over: World = {}, listed = [EAST, WEST]) {
   // The fake reads `over` at each call, so that a test can change what the host answers.
   const made = world(Object.assign(over, { saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over }));
   const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
@@ -51,7 +51,7 @@ async function open(over: World = {}, listed = [EAST, WEST], plugins?: unknown) 
       } });
     }),
   });
-  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs, plugins } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
   return { ...made, connections, loads };
 }
@@ -221,95 +221,73 @@ describe('the Coverage tab', () => {
     expect(said()[0]).toBe('Metrics for East: Nothing yet');
   });
 
-  it('follows a plugin that is switched off, though its connections are still listed', async () => {
-    let entries = [{ id: 'beta', phase: 'ready' }];
-    const listening = new Set<() => void>();
-    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
-      listening.add(listener);
-      return () => {
-        listening.delete(listener);
-      };
-    } };
-    const over: World = {};
-    await open(over, [EAST], plugins);
-    await toCoverage();
-    Object.assign(over, { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
+  /** The host says that a plugin changed phase, its answers being `answer` by then. */
+  const hostSays = async (made: Awaited<ReturnType<typeof open>>, over: World, answer: World) => {
+    Object.assign(over, answer);
     await act(async () => {
-      entries = [];
-      for (const listener of listening) {
-        listener();
-      }
+      made.says();
     });
     await flush();
+  };
+
+  const listedAs = async (made: Awaited<ReturnType<typeof open>>, listed: Array<typeof EAST>) => {
+    await act(async () => {
+      made.connections.set(listed);
+    });
+    await flush();
+  };
+
+  const GONE: World = { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] };
+  const BACK: World = { providers: undefined, notRunning: [] };
+
+  it('follows a plugin that is switched off, though its connections are still listed', async () => {
+    const over: World = {};
+    const made = await open(over, [EAST]);
+    await toCoverage();
+    await hostSays(made, over, GONE);
     expect(said()).toEqual(['Metrics for East: Not known']);
   });
 
-  it('keeps the table while a plugin goes and comes back, and never says there is no connection before the window lists them again', async () => {
-    let entries = [{ id: 'beta', phase: 'ready' }];
-    const listening = new Set<() => void>();
-    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
-      listening.add(listener);
-      return () => {
-        listening.delete(listener);
-      };
-    } };
+  it('keeps the rows when the window drops them before the host says the plugin stopped, and says then that it is not running', async () => {
     const over: World = {};
-    const { connections } = await open(over, [EAST, WEST], plugins);
+    const made = await open(over, [connection('beta', 'b-1', 'East', 'disconnected'), connection('beta', 'b-2', 'West', 'disconnected')]);
     await toCoverage();
-    const turns = async (next: typeof entries, answer: World, listed: Array<typeof EAST>) => {
-      Object.assign(over, answer);
-      await act(async () => {
-        entries = next;
-        for (const listener of listening) {
-          listener();
-        }
+    // Switched off, not stopped yet: the host still answers that it runs, and nothing else would ask it again.
+    await listedAs(made, []);
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toHaveLength(2);
+    await hostSays(made, over, GONE);
+    expect(screen.getByText('Beta is not running')).toBeTruthy();
+    expect(screen.queryByText('No connections')).toBeNull();
+    expect(said()).toEqual(['Metrics for East: Not known', 'Metrics for West: Not known']);
+    expect(screen.getAllByText('Not running')).toHaveLength(2);
+  });
 
-        connections.set(listed);
-      });
-      await flush();
-    };
-
-    // Switched off: the window drops its connections.
-    await turns([], { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] }, []);
+  it('keeps the table while a plugin goes and comes back, and never says there is no connection before the window lists them again', async () => {
+    const over: World = {};
+    const made = await open(over);
+    await toCoverage();
+    await listedAs(made, []);
+    await hostSays(made, over, GONE);
     expect(said()).toEqual(['Metrics for East: Not known', 'Metrics for West: Not known']);
     expect(screen.getByText('Beta is not running')).toBeTruthy();
     // It runs again, and the window has not listed them yet.
-    await turns([{ id: 'beta', phase: 'ready' }], { providers: undefined, notRunning: [] }, []);
+    await hostSays(made, over, BACK);
     expect(screen.queryByText('No connections')).toBeNull();
     expect(said()).toEqual(['Metrics for East: Checking', 'Metrics for West: Checking']);
-    await turns(entries, {}, [EAST]);
+    await listedAs(made, [EAST]);
     // What was listed again is what there is.
     expect(said()).toEqual(['Metrics for East: Main']);
   });
 
   /** Beta goes, its connections with it, and runs again with none listed yet. */
   const returned = async () => {
-    let entries = [{ id: 'beta', phase: 'ready' }];
-    const listening = new Set<() => void>();
-    const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
-      listening.add(listener);
-      return () => {
-        listening.delete(listener);
-      };
-    } };
     const over: World = {};
-    const made = await open(over, [EAST], plugins);
+    const made = await open(over, [EAST]);
     await toCoverage();
-    const turns = async (next: typeof entries, answer: World) => {
-      Object.assign(over, answer);
-      await act(async () => {
-        entries = next;
-        for (const listener of listening) {
-          listener();
-        }
-
-        made.connections.set([]);
-      });
-      await flush();
-    };
-
-    await turns([], { providers: [FIXED], notRunning: [{ plugin: 'beta', name: 'Beta' }] });
-    await turns([{ id: 'beta', phase: 'ready' }], { providers: undefined, notRunning: [] });
+    await hostSays(made, over, GONE);
+    await listedAs(made, []);
+    await hostSays(made, over, BACK);
     expect(said()).toEqual(['Metrics for East: Checking']);
     expect(made.loads.map(({ plugin }) => plugin)).toEqual(['beta']);
     return made;

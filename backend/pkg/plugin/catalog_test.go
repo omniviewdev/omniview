@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -847,5 +849,40 @@ func TestAPluginThatDeclaresNothingCountsAsCodeInTheWindow(t *testing.T) {
 		pm.recordsMu.Unlock()
 		require.Equal(t, tc.unbacked, pm.HasUnbackedUI(), "%v", tc.capabilities)
 		require.Equal(t, tc.unbacked || len(tc.capabilities) == 2, ShowsPages(pm, "script"), "%v", tc.capabilities)
+	}
+}
+
+// hearing calls what a window would do when it hears an event: it reads the plugin there and then.
+type hearing func(event string)
+
+func (h hearing) Emit(event string, _ ...any) { h(event) }
+
+// A window reads the plugins when it hears of one that stops. It is told before the stop, so what it reads must already say that the plugin is switched off.
+func TestAPluginThatIsBeingSwitchedOffReadsAsOffWhileItStillRuns(t *testing.T) {
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Shutdown: func() error { return nil }}), nil
+		},
+	}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+
+	var heard []string
+	pm.emitter = hearing(func(event string) {
+		if event == EventUnloaded || event == EventStateChange {
+			info, readErr := pm.GetPlugin("native")
+			require.NoError(t, readErr)
+			heard = append(heard, fmt.Sprintf("%s: %s, enabled %t", event, info.Phase, info.Enabled))
+		}
+	})
+	_, err = pm.SetPluginEnabled("native", false)
+	require.NoError(t, err)
+	require.NotEmpty(t, heard)
+	t.Log(strings.Join(heard, "\n"))
+	require.Equal(t, "plugin/unloaded: Running, enabled false", heard[0])
+	for _, each := range heard {
+		require.Contains(t, each, "enabled false")
 	}
 }

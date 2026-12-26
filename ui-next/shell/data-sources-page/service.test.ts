@@ -5,7 +5,9 @@ const host = vi.hoisted(() => ({ asked: [] as string[] }));
 vi.mock('@omniviewdev/runtime/api', () => ({
   PluginManager: {
     ListPlugins: async () => [
-      { id: 'up', phase: 'Running', metadata: { name: 'Up', capabilities: ['signals'] } },
+      { id: 'up', phase: 'Running', enabled: true, metadata: { name: 'Up', capabilities: ['signals'] } },
+      // The host marks a plugin switched off before it stops it, and announces it in between.
+      { id: 'leaving', phase: 'Running', enabled: false, metadata: { name: 'Leaving', capabilities: ['signals'] } },
       { id: 'asleep', phase: 'Installed', metadata: { name: 'Asleep', capabilities: ['signals', 'ui'] } },
       { id: 'other', phase: 'Installed', metadata: { name: 'Other', capabilities: ['ui'] } },
       { id: 'bare', phase: 'Installed', metadata: { name: 'Bare', capabilities: null } },
@@ -22,7 +24,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
 
 describe('the plugins that serve signals and do not run', () => {
   it('are named', async () => {
-    expect(await datasourcesClient.notRunning()).toEqual([{ plugin: 'asleep', name: 'Asleep' }]);
+    expect(await datasourcesClient.notRunning()).toEqual([{ plugin: 'leaving', name: 'Leaving' }, { plugin: 'asleep', name: 'Asleep' }]);
   });
 });
 

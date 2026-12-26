@@ -15,21 +15,20 @@ export type Row = {
   /** Why nothing can be asked of the connection now. `checking`: the window has not listed it again since its plugin came back; `unread`: it was asked to and could not. */
   readonly why: 'disconnected' | 'unready' | 'checking' | 'unread' | undefined;
 };
-/** `away`: the plugin does not run, or has not had its connections listed again since it did not. `answer`: what the window said when a plugin that is back was asked to load them. */
+/** `away`: the plugin does not run, or its connections are not listed. `answer`: what the window said when a plugin that runs and lists none was asked to load them. */
 export type Group = { readonly plugin: string; readonly name: string; readonly rows: readonly Row[]; readonly away: boolean; readonly answer?: 'read' | 'failed' | undefined };
 
 /**
- * Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. The window drops the connections of a plugin that goes and lists them a moment after it is back, so those that were drawn
- * `before` stay until they are listed, or until the window, asked to load them, says there are none: an empty list on its own says nothing. `unanswered`: the host has not been asked again since they were drawn, so whether their plugin went is not
- * known yet.
+ * Every connection of a plugin that serves signals, by its plugin: of those that do not run too, of which nothing is known. The window drops the connections of a plugin that stops before the host need have said so, and lists them a moment after it
+ * is back. So an empty list on its own says nothing: those that were drawn `before` stay until the window, asked to load them, says there are none.
  */
-export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[], before: readonly Group[] = [], unanswered = false): readonly Group[] {
+export function groupsOf(snapshot: Snapshot, connections: readonly HostConnection[], before: readonly Group[] = []): readonly Group[] {
   const plugins = [
     ...snapshot.providers.map((provider) => ({ plugin: provider.pluginId, name: nameOf(provider.name), runs: true })),
     ...snapshot.idle.map(({ plugin, name }) => ({ plugin, name, runs: false })),
   ];
   // Between the two answers of the host one that is coming back may be in neither.
-  const between = before.filter((group) => group.away && !plugins.some(({ plugin }) => plugin === group.plugin)).map(({ plugin, name }) => ({ plugin, name, runs: true }));
+  const between = before.filter((group) => !plugins.some(({ plugin }) => plugin === group.plugin)).map(({ plugin, name }) => ({ plugin, name, runs: true }));
   return [...plugins, ...between].flatMap(({ plugin, name, runs }): Group[] => {
     const rows = connections.filter((each) => each.plugin === plugin).map((each): Row => {
       const target = { plugin, connection: each.key };
@@ -40,8 +39,8 @@ export function groupsOf(snapshot: Snapshot, connections: readonly HostConnectio
     }
 
     const drawn = before.find((group) => group.plugin === plugin);
-    if (drawn === undefined || runs && !drawn.away) {
-      return drawn !== undefined && unanswered ? [drawn] : [];
+    if (drawn === undefined) {
+      return [];
     }
 
     const answer = runs ? drawn.answer : undefined;

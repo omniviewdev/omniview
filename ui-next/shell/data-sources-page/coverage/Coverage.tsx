@@ -74,9 +74,9 @@ type Props = {
 };
 
 /** What the table showed: kept while a plugin is away. */
-type Drawn = { readonly idle: Page['snapshot']['idle']; readonly groups: readonly Group[]; readonly kinds: readonly Kind[] };
+type Drawn = { readonly groups: readonly Group[]; readonly kinds: readonly Kind[] };
 
-const NOTHING_DRAWN: Drawn = { idle: [], groups: [], kinds: [] };
+const NOTHING_DRAWN: Drawn = { groups: [], kinds: [] };
 
 const markOf = ({ groups, kinds }: Drawn): string => JSON.stringify([kinds.map(({ label }) => label), groups.map(({ plugin, name, away, answer, rows }) => [plugin, name, away, answer, rows.map((row) => [row.key, row.name, row.why])])]);
 
@@ -153,13 +153,12 @@ export function Coverage({ page, actionsFor, onAdd, late, loadConnections }: Pro
   const { state, store, snapshot, products } = page;
   const { ref, narrow } = useNarrow();
   const [drawn, setDrawn] = useState(NOTHING_DRAWN);
-  // Each read of the host answers which plugins are idle anew.
-  const groups = groupsOf(snapshot, page.connections, drawn.groups, drawn.idle === snapshot.idle);
+  const groups = groupsOf(snapshot, page.connections, drawn.groups);
   // A column that only an absent plugin's connections have stays with their rows.
   const now = kindsOf(snapshot, groups, products);
   const kinds = groups.some(({ away }) => away) ? KINDS.filter((each) => now.includes(each) || drawn.kinds.includes(each)) : now;
-  const next = { idle: snapshot.idle, groups, kinds };
-  if (next.idle !== drawn.idle || markOf(next) !== markOf(drawn)) {
+  const next = { groups, kinds };
+  if (markOf(next) !== markOf(drawn)) {
     setDrawn(next);
   }
 
@@ -167,7 +166,7 @@ export function Coverage({ page, actionsFor, onAdd, late, loadConnections }: Pro
     setDrawn((last) => ({ ...last, groups: last.groups.map((group) => (group.plugin === plugin && group.away ? { ...group, answer } : group)) }));
   };
 
-  // A plugin that is back and lists none is asked once to load its connections: a list that answers with none is an answer.
+  // A plugin that runs and lists none of those drawn is asked once to load its connections: a list that answers with none is an answer.
   const asked = useRef(new Set<string>());
   useEffect(() => {
     const back = new Set(groups.filter((group) => group.away && group.rows[0]?.why === 'checking').map((group) => group.plugin));

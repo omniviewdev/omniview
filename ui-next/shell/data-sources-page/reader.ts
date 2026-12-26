@@ -285,9 +285,9 @@ export function createReader(client: DatasourcesClient): Reader {
         console.warn('[data-sources] the plugins that do not run could not be read', error);
         return [];
       });
-      let providers: readonly Provider[];
+      let providing: readonly Provider[];
       try {
-        providers = await client.providers();
+        providing = await client.providers();
       } catch {
         if (!quietly || snapshot.phase !== 'ready') {
           set({ phase: 'failed' });
@@ -297,6 +297,8 @@ export function createReader(client: DatasourcesClient): Reader {
       }
 
       const idle = (await asleep).map(({ plugin, name }) => ({ plugin, name: nameOf(name) }));
+      // One that is being stopped still provides for a moment, and does not run.
+      const providers = providing.filter((provider) => !idle.some(({ plugin }) => plugin === provider.pluginId));
       if (mine !== turn) {
         return;
       }

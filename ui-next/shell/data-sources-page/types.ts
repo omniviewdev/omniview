@@ -126,6 +126,8 @@ export type DatasourcesClient = {
   /** Saves a source, binds its sign-in and shares it with connections: all or none. */
   readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>, signal?: AbortSignal) => Promise<Datasource>;
   readonly health: () => Promise<readonly Health[]>;
+  /** Calls the listener when some plugin of the host changed phase (started, stopped, was switched off); answers what stops it. */
+  readonly onPlugins: (listener: () => void) => () => void;
   /** Calls the listener when the health of some source changed; answers what stops it. */
   readonly onHealth: (listener: () => void) => () => void;
   /** Calls the listener when the host puts a question to the person about some change of a datasource, and when it is over; answers what stops it. */

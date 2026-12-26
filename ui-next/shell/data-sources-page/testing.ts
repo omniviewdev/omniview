@@ -59,6 +59,7 @@ export type World = {
 
 const listening = new Set<() => void>();
 const questioned = new Set<(open: boolean) => void>();
+const changing = new Set<() => void>();
 
 export function world(over: World = {}) {
   let saved = [...(over.saved ?? [])];
@@ -128,6 +129,12 @@ export function world(over: World = {}) {
         questioned.delete(listener);
       };
     },
+    onPlugins: (listener: () => void) => {
+      changing.add(listener);
+      return () => {
+        changing.delete(listener);
+      };
+    },
     onHealth: (listener: () => void) => {
       listening.add(listener);
       return () => {
@@ -142,6 +149,12 @@ export function world(over: World = {}) {
     asks: (open: boolean) => {
       for (const listener of questioned) {
         listener(open);
+      }
+    },
+    /** The host said that a plugin changed phase. */
+    says: () => {
+      for (const listener of changing) {
+        listener();
       }
     },
     /** The host heard something new of a source. */
