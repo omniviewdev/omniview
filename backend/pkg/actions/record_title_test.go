@@ -18,8 +18,8 @@ func TestABatchsRecordIsTitledByWhatIsDoneAndNotByItsQuestion(t *testing.T) {
 	asked := func(title, kind string) access.Confirmation {
 		return access.Confirmation{Title: title, Target: invocation.Target{ResourceType: "apps::v1::Deployment"}, Subject: &access.Subject{Kind: kind}}
 	}
-	require.Equal(t, "Restart 10 Deployments", batchRecordTitle(asked("Restart (10 selected)?", "Deployment"), &restart, 10))
-	require.Equal(t, "Delete 30 Ingresses", batchRecordTitle(asked("Delete 30 resources?", "Ingress"), &remove, 30))
+	require.Equal(t, "Restart 10 × Deployment", batchRecordTitle(asked("Restart (10 selected)?", "Deployment"), &restart, 10))
+	require.Equal(t, "Delete 30 × Ingress", batchRecordTitle(asked("Delete 30 resources?", "Ingress"), &remove, 30))
 	require.Equal(t, "Restart 2 objects", batchRecordTitle(asked("Restart (2 selected)?", "apps::v1::Deployment"), &restart, 2))
 	require.Equal(t, "Delete Deployment web", batchRecordTitle(asked("Delete Deployment web?", "Deployment"), &remove, 1))
 }

@@ -55,6 +55,8 @@ type DeleteOptions = {
   readonly request: DeleteBatchRequest;
   readonly current: () => boolean;
   readonly watch?: Watch;
+  /** The plural of the targets' type, where the page names one. */
+  readonly many?: string | undefined;
   readonly execute: (request: DeleteBatchRequest & {
     readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
@@ -64,7 +66,12 @@ type ValidateInput = (input: Value) => void;
 export type ResultFacts = ReadonlyArray<readonly [key: string, value: string | undefined]>;
 
 /** What a dialog is about: the action's items, several for a batch, and the name the caller knows the target by. */
-type About = { readonly items: readonly ActionItemV1[]; readonly subject: string | undefined };
+type About = {
+  readonly items: readonly ActionItemV1[];
+  readonly subject: string | undefined;
+  /** What several of the targets are called, as the page that listed them says it. */
+  readonly many?: string | undefined;
+};
 type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 export type ActionDialog = DialogBase & (
@@ -1467,7 +1474,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
-  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
@@ -1485,7 +1492,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       delegated = true;
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
-      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined };
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many };
       const asked: Asked = { about, stands, follows: { pluginID, route } };
       // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
       let down = false;

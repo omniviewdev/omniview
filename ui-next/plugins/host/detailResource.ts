@@ -134,12 +134,15 @@ export function useReturnOnceDeleted(requested: boolean, gone: boolean, { tabs, 
   useEffect(() => {
     const now = tabs.getSnapshot();
     const tab = now.tabs[tabId];
-    if (!gone || openedRequested || left.current || list === undefined || now.active !== tabId || tab?.location.route !== route) {
+    // Unsaved text on the page would be asked about, and the person asked for no leaving.
+    if (!gone || openedRequested || left.current || list === undefined || now.active !== tabId || tab?.location.route !== route || tab.flags.unsaved) {
       return;
     }
 
     const before = tab.history.entries[tab.history.index - 1];
-    if (before !== undefined && before.kind !== 'extension-view' && before.plugin === list.plugin && before.contribution === list.contribution) {
+    // One page lists many types and connections: its parameters say which.
+    if (before !== undefined && before.kind !== 'extension-view' && before.plugin === list.plugin && before.contribution === list.contribution
+      && Object.entries(list.params).every(([name, value]) => before.params[name] === value)) {
       tabs.back(tabId);
     } else {
       tabs.navigate(tabId, { route: list }, { history: 'replace', source: 'page' });

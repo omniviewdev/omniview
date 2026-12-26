@@ -1368,7 +1368,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   // The host's own list says what Delete is called and looks like; with no entry in it the page offers none.
   const deleteEntry = useHostDeleteEntry(actions);
-  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined);
+  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined, page.definition.nouns.other);
   const graph = graphs.page(entry.id);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, graph, graphs, pageId, connection, panelHost, connectionSettings, chosen, ask]);
   const view = page.usePage(context);
