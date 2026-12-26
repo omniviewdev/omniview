@@ -166,9 +166,8 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
 	err := r.askConsent(ctx, req, approve)
-	var moved movedQuestionError
-	if attempt.run != nil && errors.As(err, &moved) {
-		attempt.run.Explain(moved.why)
+	if why := whyConsentEnded(err); attempt.run != nil && why != "" {
+		attempt.run.Explain(why)
 	}
 	return ctx, err
 }

@@ -111,17 +111,20 @@ type generations struct {
 	byID     map[string]*genSession // the sessions of every generation that a client names with Mcp-Session-Id
 	made     uint64
 	closer   func(*mcp.ServerSession) // closes a session; a field so that a test can look at what is closed
+	// connections are the contexts of the requests that are being answered, by the id that connectionHeader carries (caller.go).
+	connections sync.Map
 }
 
 func newGenerations() *generations {
 	return &generations{
-		mu:       sync.Mutex{},
-		newest:   nil,
-		live:     nil,
-		retiring: map[*generation]struct{}{},
-		byID:     map[string]*genSession{},
-		made:     0,
-		closer:   closeSession,
+		mu:          sync.Mutex{},
+		newest:      nil,
+		live:        nil,
+		retiring:    map[*generation]struct{}{},
+		byID:        map[string]*genSession{},
+		made:        0,
+		closer:      closeSession,
+		connections: sync.Map{},
 	}
 }
 
@@ -422,6 +425,9 @@ func (gs *generations) serving(gate *listenerGate, next http.Handler) http.Handl
 		if refusal != "" {
 			http.Error(bounded, refusal, http.StatusBadRequest)
 			return
+		}
+		if req.Method == http.MethodPost {
+			defer gs.connected(req)()
 		}
 		switch {
 		case req.Method == http.MethodPost && id == "":

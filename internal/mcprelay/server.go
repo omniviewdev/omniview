@@ -125,6 +125,8 @@ const errWindowsAddressInUse = syscall.Errno(10048)
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
+	// progressEvery is progressInterval, which a test shortens.
+	progressEvery time.Duration
 	// after runs a function once a duration has passed, and answers what calls it off.
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
@@ -142,9 +144,9 @@ type Relay struct {
 	notifier    Notifier
 	authority   *Authority
 	broker      *actions.Broker
-	// asking are the questions that wait for a person, by what ends each, with the connection it is about (confirm.go).
+	// asking are the questions that wait for a person, by what ends each, with what it is about (confirm.go).
 	askingMu             sync.Mutex
-	asking               map[*context.CancelCauseFunc]reached
+	asking               map[*context.CancelCauseFunc]askedAbout
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -231,6 +233,7 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+		progressEvery:    progressInterval,
 		after: func(wait time.Duration, run func()) func() {
 			timer := time.AfterFunc(wait, run)
 			return func() { timer.Stop() }
@@ -1202,6 +1205,7 @@ func errorResult(message string) *mcp.CallToolResult {
 
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		defer r.tellProgress(requestCtx, req)()
 		ctx, err := r.authority.Session(requestCtx, req.Session)
 		if err != nil {
 			return errorResult("authenticated session is unavailable"), nil
@@ -1231,6 +1235,7 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 			}
 			ctx = context.WithValue(ctx, hubPinKey{}, pin)
 		}
+		ctx = context.WithValue(ctx, callerKey{}, r.gens.callerOf(requestCtx, req.Extra))
 		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
 			return toolResponse(requestCtx, nil, errAuthority)

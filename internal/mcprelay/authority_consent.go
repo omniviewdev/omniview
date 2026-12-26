@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"crypto/sha256"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -33,7 +34,7 @@ func (a *Authority) Approve(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.bound || c.dispatched || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || c.approved || !a.startsLocked(ctx, c) {
 		return errAuthority
 	}
 	c.approved = true
@@ -134,11 +135,11 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 	return c.config.clone(), nil
 }
 
-// reaches is the connection that the admitted call is about, of the plugin that owns it.
-func (a *Authority) reaches(ctx context.Context) reached {
+// asksAbout is what a question of the admitted call is about: its connection, of the plugin that owns it, and the request itself.
+func (a *Authority) asksAbout(ctx context.Context) askedAbout {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if c == nil {
-		return reached{plugin: "", connection: ""}
+		return askedAbout{plugin: "", connection: "", request: askedRequest{session: "", tool: "", connection: "", resolved: false, arguments: [sha256.Size]byte{}}, caller: nil}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -146,8 +147,11 @@ func (a *Authority) reaches(ctx context.Context) reached {
 	if c.resolved != nil {
 		tool = *c.resolved
 	}
+	owner := tool.PluginID
 	if tool.ConnectionOwner != "" {
-		return reached{plugin: tool.ConnectionOwner, connection: c.connection}
+		owner = tool.ConnectionOwner
 	}
-	return reached{plugin: tool.PluginID, connection: c.connection}
+	// The arguments were encoded by the host, so two that say the same are the same bytes. They do not name the connection.
+	request := askedRequest{session: c.session, tool: c.tool.MCPName, connection: c.connection, resolved: c.resolved != nil, arguments: sha256.Sum256(c.arguments)}
+	return askedAbout{plugin: owner, connection: c.connection, request: request, caller: c.caller}
 }
