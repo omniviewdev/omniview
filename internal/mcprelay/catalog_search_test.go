@@ -462,3 +462,26 @@ func TestTheRecentEntriesAreFewAndNewestFirst(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(strings.Join(got, ",")+",", "e20,"))
 	assert.Nil(t, recentOf(context.Background()), "a context of no session keeps nothing")
 }
+
+// A page that is over the person's size is cut from the ranking that was made: the entries are judged once.
+func TestAPageOverTheReplySizeIsNotSearchedAgain(t *testing.T) {
+	builder := toolcatalog.New(toolcatalog.Options{Source: manyTypes{}})
+	t.Cleanup(builder.Close)
+	builder.Build(t.Context())
+	t.Cleanup(builder.HoldResources())
+	builder.Wait()
+	snapshot := builder.Snapshot()
+	judged := 0
+	open := toolcatalog.Access{
+		Entry:      func(*toolcatalog.Entry) bool { judged++; return true },
+		Runs:       func(*toolcatalog.Entry, string) bool { return true },
+		Named:      func(string, string, string) bool { return true },
+		Connection: func(string, string, string) bool { return true },
+	}
+	frame := newReplyFrame(context.Background(), "omniview", kindTools, "")
+	frame.size, frame.identifies, frame.textOnly = 1, searchIdentifier, true
+	result, err := searchPage(snapshot, open, toolcatalog.Query{Text: "widget", Limit: 20}, true, frame)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, len(snapshot.Entries), judged)
+}
