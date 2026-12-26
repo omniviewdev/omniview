@@ -106,13 +106,14 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 }
 
 // withEarlierReadYes has a read's question look, when its turn in the line comes, for a yes that was given while it waited, and keeps the yes the person gives
-// to it before the next one's turn. The read was pressed while the person was at the window: the focus is taken as it was then, since the window that asked
-// them may still hold it when the turn comes.
+// to it before the next one's turn. Only a yes that was not there when the read came counts, and no focus is asked for it: such a yes was given to the host's own
+// question for the same thing, which the person was looking at and which had the focus when the read was pressed. A yes that stood already is judged where the
+// read is admitted, with the focus.
 func (h *Hub) withEarlierReadYes(ctx context.Context, plugin string, key readYesKey, action *preparedAction) context.Context {
-	focused := h.windowFocused != nil && h.windowFocused(ctx)
+	stood := h.yeses.stands(key, h.registry.now())
 	return context.WithValue(ctx, earlierYesKey{}, &earlierYes{
 		stands: func() bool {
-			return focused && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
+			return !stood && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
 		},
 		keep: func() { h.keepReadYes(ctx, plugin, key, action) }, stood: false,
 	})

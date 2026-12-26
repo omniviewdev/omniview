@@ -173,6 +173,34 @@ func TestASecondReadInTheLineIsAnsweredByTheFirstsYes(t *testing.T) {
 	}
 }
 
+// The first question's own window has the focus while the person reads it: a read pressed then waits in the same line and takes the same yes.
+func TestAReadPressedWhileTheQuestionHasTheFocusTakesItsYes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReadRig(t)
+		answers, asked := make(chan bool), 0
+		rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			asked++
+			return <-answers, nil
+		})))
+		done := make(chan error, 2)
+		for _, name := range []string{"first-name", "second-name"} {
+			rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+			encoded := rig.encoded(t)
+			go func() {
+				_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+				done <- err
+			}()
+			synctest.Wait()
+			rig.focused = false
+		}
+
+		answers <- true
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		require.Equal(t, 1, asked)
+	})
+}
+
 // An agent has no part in a kept yes. Its relay asks its question itself: one waiting in the line behind the page's is put to the person after their yes to the
 // page's, and an agent's run leaves no yes for a page.
 func TestAnAgentHasNoPartInAKeptYes(t *testing.T) {

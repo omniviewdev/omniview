@@ -75,6 +75,23 @@ it.each(ways)('takes no answer by %s from the press that brings the window to th
   expect(shown.answers()).toEqual([answer]);
 });
 
+// A window that was not made key, or a press by an assistive technology, which makes it key for nobody: the page never has the focus, and the guard never ends.
+it.each(ways.slice(1))('takes a no by %s on a page that never got the focus', async (_, press) => {
+  const shown = await show(false);
+  await shown.pass(60_000);
+  press(shown);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+});
+
+it('takes no yes on a page that never got the focus', async () => {
+  const shown = await show(false);
+  await shown.pass(60_000);
+  fireEvent.click(shown.prompt.getByRole('button', { name: 'Restart' }));
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([]);
+});
+
 it.each(ways)('takes no answer by %s again until the guard is over when the window left the front and came back', async (_, press) => {
   const shown = await show(true);
   await shown.pass(5000);

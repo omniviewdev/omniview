@@ -5,7 +5,7 @@ import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/Co
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
-import { useArmed } from './armed';
+import { takesNo, useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
 import { worded } from './words';
@@ -501,7 +501,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (isArmed) {
+        if (takesNo(isArmed)) {
           onDecision(false);
         }
       }
@@ -663,7 +663,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         )}
         <FormActions
           cancel={{ label: 'Cancel', onSelect: () => {
-            if (isArmed) {
+            if (takesNo(isArmed)) {
               onDecision(false);
             }
           } }}

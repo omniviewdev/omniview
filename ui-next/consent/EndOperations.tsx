@@ -3,7 +3,7 @@ import { useEffect, useId, useRef } from 'react';
 import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import styles from './ActionConfirm.module.css';
-import { useArmed } from './armed';
+import { takesNo, useArmed } from './armed';
 import { useContentHeight } from './contentHeight';
 
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
@@ -26,7 +26,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (isArmed) {
+        if (takesNo(isArmed)) {
           onDecision(false);
         }
       }
@@ -55,7 +55,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
       <footer className={styles.footer}>
         <FormActions
           cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
-            if (isArmed) {
+            if (takesNo(isArmed)) {
               onDecision(false);
             }
           } }}
