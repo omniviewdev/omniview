@@ -209,10 +209,11 @@ func (d *dialog) toFront() {
 	}
 }
 
-func (d *dialog) isGuarded() bool {
+// isEarly says whether an answer comes too soon: in the moment after a raise, or a yes while the page has not heard what changed of the question.
+func (d *dialog) isEarly(allow bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return time.Since(d.raised) < raiseGuard
+	return time.Since(d.raised) < raiseGuard || allow && d.change != nil
 }
 
 func (d *dialog) canShow() bool {
@@ -519,7 +520,7 @@ func (d *dialog) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if d.isGuarded() {
+	if d.isEarly(*answer.Approved) {
 		w.WriteHeader(http.StatusTooEarly)
 		return
 	}

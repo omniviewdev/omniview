@@ -548,7 +548,7 @@ func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confi
 		return cmp.Or(stopIfCalledOff(ctx), reason)
 	case <-presentCtx.Done():
 	}
-	// One that is not before the approver ends at once, and has given back its place then.
+	// One that never was before the approver ends at once, and has given back its place then. Any other gives it back when the approver lets go of it.
 	select {
 	case reason := <-ended:
 		return cmp.Or(stopIfCalledOff(ctx), reason)

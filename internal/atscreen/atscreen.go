@@ -3,6 +3,9 @@ package atscreen
 
 import "time"
 
+//nolint:gochecknoglobals // Never written: a point to count from.
+var start = time.Now()
+
 // Here is false while the screen is locked, or shows the session of another user. What cannot be told is true.
 func Here() bool { return here() }
 

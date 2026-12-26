@@ -4,7 +4,6 @@ package atscreen
 
 import (
 	"context"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,15 +19,22 @@ const (
 
 //nolint:gochecknoglobals // One connection for the process, made apart: a bus that hangs holds up nobody.
 var (
-	connected atomic.Pointer[dbus.Conn]
-	connect   = sync.OnceFunc(func() {
-		go func() {
-			if bus, err := dbus.SystemBus(); err == nil {
-				connected.Store(bus)
-			}
-		}()
-	})
+	connected  atomic.Pointer[dbus.Conn]
+	connecting atomic.Bool
 )
+
+// connect tries again on a later look when it failed.
+func connect() {
+	if bus := connected.Load(); bus != nil && bus.Connected() || !connecting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer connecting.Store(false)
+		if bus, err := dbus.SystemBus(); err == nil {
+			connected.Store(bus)
+		}
+	}()
+}
 
 func here() bool {
 	connect()

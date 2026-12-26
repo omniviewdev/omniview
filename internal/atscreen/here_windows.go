@@ -33,7 +33,9 @@ var (
 func awake() time.Duration {
 	const unit = 100 * time.Nanosecond
 	var count uint64
-	_, _, _ = unbiased.Call(uintptr(unsafe.Pointer(&count)))
+	if done, _, _ := unbiased.Call(uintptr(unsafe.Pointer(&count))); done == 0 {
+		return time.Since(start)
+	}
 	return time.Duration(count) * unit
 }
 

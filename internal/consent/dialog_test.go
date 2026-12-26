@@ -696,6 +696,7 @@ func TestAFollowedPageSaysThatItLivesAndHearsWhatChanged(t *testing.T) {
 		require.JSONEq(t, `{"title":"Quit and stop 2 running operations?","operations":[{"title":"a","state":"Running","plugin":"p"}]}`, answer.Body.String())
 
 		d.follow(access.EndChange{Raise: false, Title: "Quit and stop 3 running operations?", Operations: nil})
+		require.Equal(t, http.StatusTooEarly, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code, "a yes to a list that the page has not heard is another one")
 		gone, leave := context.WithCancel(t.Context())
 		leave()
 		callContext(gone, d, http.MethodPost, alivePath, allowedWindowStamp, "")
