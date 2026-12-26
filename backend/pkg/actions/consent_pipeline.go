@@ -623,8 +623,11 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	ask := who == askApart
 	// The person's yes came with the call: the window takes nothing back after it, as after a yes given to a question.
+	// A call that ended before the yes was read has withdrawn it.
 	if !ask && approvedCall(ctx) {
-		keepWrite(ctx, *action)
+		if err = keepWrite(ctx, *action); err != nil {
+			return nil, err
+		}
 	}
 	origin := originOf(ctx)
 	if ask || origin != nil {
