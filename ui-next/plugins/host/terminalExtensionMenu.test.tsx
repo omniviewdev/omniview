@@ -168,7 +168,7 @@ async function workspace(
   const rootSource = new CollectionRootSource(owner, connection, 'native-view', 'target', 'provider', 'cluster', 'item');
   const a = record('a'), b = record('b');
   rootSource.remember(a, '1'); rootSource.remember(b, '2'); rootSource.publish('native-generation', new Map([[a.key, a], [b.key, b]]));
-  const handle = shells.handle(owner, connection)!;
+  const handle = shells.handle(entry, connection)!;
   const request = (r: HostRecord): ResourceShellRequestV1 => ({ record: r, route: { page: 'item', params: { name: 'twin', child: r.key, privateSelector: 'owner only' } }, params: { child: r.key } });
   await handle.open(request(a)); await handle.open(request(b));
   const [first, second] = panel.getSnapshot().order as readonly [string, string];
