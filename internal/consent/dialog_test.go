@@ -899,9 +899,46 @@ func TestAWindowWhosePageNeverAsksIsShownToBeRefused(t *testing.T) {
 				require.Equal(t, unaskedGrace, <-shown)
 				require.True(t, d.canShow())
 				require.False(t, d.isDrawn(), "so that the window has its close button")
-				d.revoke()
-				require.False(t, *d.proof().Answer.Approved)
 			})
+		})
+	}
+}
+
+// The window of an end that shows no question in time is given up for the system's dialog: an empty one must not flash up just before it.
+func TestAFollowedQuestionIsNotShownEmpty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		shown := make(chan bool, 1)
+		go func() { shown <- d.awaitShowable(func(bool) {}) }()
+		frame := testFrame()
+		frame.Followed, frame.Deadline = true, time.Now().Add(time.Hour)
+		d.arm(frame)
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		require.Empty(t, shown)
+		d.stop()
+		require.False(t, <-shown)
+	})
+}
+
+// A window whose page drew nothing showed no question: closing it is no refusal by a person, and the parent hears nothing, which it takes as a question that could
+// not be shown. A question that was drawn is refused by closing it.
+func TestClosingAWindowRefusesOnlyAQuestionThatWasDrawn(t *testing.T) {
+	for name, drawn := range map[string]bool{"drawn nothing": false, "drawn": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			issueTestPrompt(t, d)
+			if drawn {
+				require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			}
+			var output bytes.Buffer
+
+			d.revoke()
+			d.report(&output)
+
+			require.Equal(t, drawn, output.Len() > 0)
 		})
 	}
 }

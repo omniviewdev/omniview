@@ -103,6 +103,8 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
+	// unshown says that the window was closed while its page had drawn nothing: no person refused a question.
+	unshown bool
 	// unasked says that the window is shown though its page has not asked for the question.
 	unasked bool
 	// covered says that the window is on the screen unseen, where no answer counts.
@@ -118,7 +120,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
 		rendered: make(chan struct{}), painted: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
-		followed: false, change: nil, changed: make(chan struct{}), lost: false, unasked: false, covered: false, raised: time.Time{},
+		followed: false, change: nil, changed: make(chan struct{}), lost: false, unshown: false, unasked: false, covered: false, raised: time.Time{},
 	}
 }
 
@@ -178,6 +180,7 @@ func (d *dialog) revoke() {
 	defer d.mu.Unlock()
 	if d.decision == pending {
 		d.decision = denied
+		d.unshown = !d.drawn
 	}
 }
 
@@ -197,11 +200,12 @@ func (d *dialog) invalidateLocked() {
 	d.lost = true
 }
 
-// unanswered says that the window of a followed prompt lost its page: the parent must hear that nobody answered, not a no.
+// unanswered says that the parent must hear that nobody answered, not a no: the window of a followed prompt lost its page, or a window that had drawn nothing
+// was closed.
 func (d *dialog) unanswered() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.followed && d.lost
+	return d.followed && d.lost || d.unshown
 }
 
 // follow takes one change of a followed prompt. The page hears of it on its next sign of life.
@@ -240,6 +244,12 @@ func (d *dialog) holdBack() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.raised = time.Now()
+}
+
+func (d *dialog) isFollowed() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.followed
 }
 
 // title is what the window is called now: nothing while it is covered, when assistive technologies list it all the same.
@@ -567,18 +577,23 @@ func (d *dialog) servePainted(w http.ResponseWriter, r *http.Request) {
 // awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is on the screen
 // unseen (cover(true)) from the moment the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted
 // or renderGrace has passed. A page that has not asked for the question by then has nothing to show: cover(false) takes the window off the screen until it does,
-// and for unaskedGrace from the question at most. Then it is shown empty, so that closing it can deny. It reports false when the dialog ended first.
+// and for unaskedGrace from the question at most. Then it is shown empty, so that the person can close it, except for a followed question, which its parent gives
+// up for another dialog. It reports false when the dialog ended first.
 func (d *dialog) awaitShowable(cover func(covered bool)) bool {
 	if !d.await(d.armed) {
 		return false
 	}
-	unasked := time.NewTimer(unaskedGrace)
-	defer unasked.Stop()
+	var overdue <-chan time.Time
+	if !d.isFollowed() {
+		unasked := time.NewTimer(unaskedGrace)
+		defer unasked.Stop()
+		overdue = unasked.C
+	}
 	if cover == nil {
 		select {
 		case <-d.ready:
 			return d.awaitRendered()
-		case <-unasked.C:
+		case <-overdue:
 			d.showUnasked()
 			return true
 		case <-d.ctx.Done():
@@ -609,7 +624,7 @@ func (d *dialog) awaitShowable(cover func(covered bool)) bool {
 		cover(false)
 		select {
 		case <-d.ready:
-		case <-unasked.C:
+		case <-overdue:
 			d.showUnasked()
 			return true
 		case <-d.ctx.Done():
