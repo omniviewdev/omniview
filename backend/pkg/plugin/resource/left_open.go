@@ -135,6 +135,7 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 
 func (s *sourceSession) sighting(watch leftopen.Watch) leftopen.Sighting {
 	var seen leftopen.Sighting
+	seen.Began = s.opened
 	seen.ID, seen.Source = watch.ID, s.generation+"/"+strconv.FormatInt(s.opened.UnixNano(), 36)
 	seen.Newer = !watch.Since.IsZero() && s.opened.After(watch.Since) && s.confirmed.Load() >= s.opened.UnixNano()
 	return seen

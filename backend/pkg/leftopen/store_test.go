@@ -665,6 +665,38 @@ func TestWithNothingKnownFromBeforeTheRunOnlyAShownStateCloses(t *testing.T) {
 	assert.Empty(t, h.states())
 }
 
+// The doubt about a record of nothing known from before is of a cache from around the run: it ends.
+func TestWithNothingKnownFromBeforeALaterReadStillCloses(t *testing.T) {
+	for _, action := range []string{"suspend", "drain"} {
+		h := newHost(t)
+		h.run(action, "nightly", sdkaction.OutcomeSucceeded)
+		read := h.flagged(off(), true, "new", "")
+		read.Began = h.time.Add(9 * time.Minute)
+		h.sightings = []leftopen.Sighting{read}
+		assert.Len(t, h.states(), 1, "%s: a read soon after the run", action)
+		read.Began = h.time.Add(11 * time.Minute)
+		h.sightings = []leftopen.Sighting{read}
+		assert.Empty(t, h.states(), "%s: a read long after it", action)
+
+		h = newHost(t)
+		h.run(action, "nightly", sdkaction.OutcomeSucceeded)
+		h.store.Close()
+		h.open(t)
+		h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "")}
+		assert.Empty(t, h.states(), "%s: a read of a later start of the host", action)
+	}
+}
+
+// EC2 at "stopping": Stop is not offered, so no lapse of time closes the row.
+func TestAStateStillOnItsWayLongAfterTheRunStays(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	read := h.flagged(between(), true, "new", "")
+	read.Began = h.time.Add(11 * time.Minute)
+	h.sightings = []leftopen.Sighting{read}
+	assert.Len(t, h.states(), 1)
+}
+
 // An agent has one row for each call, also a call that the relay says in a group.
 func TestEveryCordonOfAnAgentAppears(t *testing.T) {
 	h := newHost(t)
