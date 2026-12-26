@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
