@@ -735,3 +735,24 @@ describe('what the centre does not draw', () => {
     expect(dialog().textContent).not.toContain('stack trace');
   });
 });
+
+describe('many messages of one plugin', () => {
+  const rowOf = (index: number) => ({
+    id: `m${String(index)}`, source: 'acme', from: { id: 'acme', name: 'Acme' }, pile: 'acme|error|process', title: `Noise ${String(index)}`, detail: 'No answer', severity: 'error' as const, at: START - 1000 + index, read: false, asks: false, rank: 4 as const, toastOnly: false, actions: [],
+  });
+
+  it('take one line, which opens to them in its place', async () => {
+    const m = mountWindow();
+    act(() => {
+      m.f.store.drawRuns({ rows: () => Array.from({ length: 5 }, (_, index) => rowOf(index)), subscribe: () => () => undefined, read: vi.fn(), clear: vi.fn(), restore: vi.fn() });
+    });
+    await open(m);
+    expect(titles()).toEqual(['Noise 4']);
+    await m.user.click(within(rows()[0]).getByRole('button', { name: /Noise 4.*Acme.*×5/su, expanded: false }));
+    expect(titles()).toEqual(['Noise 4', 'Noise 4', 'Noise 3', 'Noise 2', 'Noise 1', 'Noise 0']);
+    await m.user.keyboard('{ArrowDown}');
+    expect(rows()[1]).toContainElement(document.activeElement as HTMLElement);
+    await m.user.click(within(rows()[0]).getByRole('button', { expanded: true }));
+    expect(titles()).toEqual(['Noise 4']);
+  });
+});

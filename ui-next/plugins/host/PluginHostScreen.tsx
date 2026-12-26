@@ -60,10 +60,10 @@ import { followSources } from './followSources';
  * It renders nothing, and it is what renders when a record changes (a task's progress ticks many times a second): the host above it is not told, and each tool reads the feed itself.
  */
 function ActivityTap({ control }: { readonly control: ActivityFeedControl }) {
-  const { records, unavailable } = useActivities();
+  const { records, unavailable, readTexts } = useActivities();
   useEffect(() => {
-    control.push(records, unavailable);
-  }, [control, records, unavailable]);
+    control.push(records, unavailable, readTexts);
+  }, [control, records, unavailable, readTexts]);
   return null;
 }
 

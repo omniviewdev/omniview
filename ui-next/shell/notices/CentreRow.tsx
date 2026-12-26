@@ -1,5 +1,6 @@
 import { Button, compactAge, Icon, IconButton, tip, useAge } from '@omniviewdev/kit';
 import { useId, type MouseEvent } from 'react';
+import { SourceName } from '../activity/SourceName';
 import type { RecordView } from '../core/notices';
 import { timeOf } from './centreList';
 import { tipAge } from './centreWords';
@@ -63,8 +64,9 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
             <span className={styles.hidden}>{`${SEVERITY_WORD[record.severity]}: `}</span>
             {record.title}
           </span>
-          {record.word === '' && record.text === '' ? null : (
+          {record.word === '' && record.text === '' && record.from === undefined ? null : (
             <span className={styles.message} data-notices-part="rowText" dir="auto">
+              {record.from === undefined ? null : <><SourceName source={record.from} />{' '}</>}
               {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
               {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
               {record.text === '' ? null : <span>{record.text}</span>}

@@ -6133,7 +6133,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'ops-unknown',
         async () => {
           assert.deepEqual((await operationRows())[0], operation('Draining the queue', 'Outcome unknown', 'attention', 'The plugin stopped.', ''), `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the row)`);
-          assert.deepEqual(await operationParts(), ['Needs a look1', 'Ended today4'], `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the heading)`);
+          assert.deepEqual(await operationParts(), ['Needs a look1', 'Today4'], `${engine}: a task that was running when its plugin stopped says Outcome unknown, with no progress (the heading)`);
         },
       ],
     );
@@ -6219,6 +6219,23 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         },
       ],
     );
+
+    // 10b. A MESSAGE. What the process tells is a row of the Operations tool under the plugin's name, in its own words and nothing drawn of its markup; the tab and the bell say the same of it, until the row was in sight.
+    await say(OK, 'message tell error <b>Feed closed</b> | No answer <a href=x>in time</a>');
+    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Operations, 1 unread error', 15_000);
+    const bell = page.locator('[data-notices-part="bell"]');
+    assert.match(await bell.getAttribute('aria-label'), /1 error/, `${engine}: the bell counts the message that the tool counts`);
+    await select('operations');
+    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Operations').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
+    const messageRow = regionOf('Operations').locator('tr', { hasText: '<b>Feed closed</b>' });
+    const said = await messageRow.innerText();
+    for (const part of ['Seam Fixture', 'Error', 'No answer <a href=x>in time</a>']) assert.ok(said.includes(part), `${engine}: a message is a row with its plugin, its state and its own words (${part}): ${said}`);
+    // As the audit gateway asks: it learns of the message, and of none of its words.
+    const outside = JSON.stringify((await callBound(host.base, ACTIVITY_SERVICE, 'Snapshot')).records.filter((record) => record.kind === 'message'));
+    assert.ok(outside.includes(OK) && !/Feed closed|No answer/.test(outside), `${engine}: the snapshot that the audit gateway may read has no text of a message: ${outside}`);
+    assert.equal(await messageRow.locator('b, a').count(), 0, `${engine}: the markup of a message is not drawn`);
+    await waitUntil('the dot and the bell to forget the message that was seen', async () => (await tabSays('operations')).badge === 'none' && !/error/.test(await bell.getAttribute('aria-label')), 20_000);
+    await select('problems');
 
     // 11. THE CONNECTION ANSWERS AGAIN. With the file gone the host can start south: choosing the row asks it to, the host connects it, the window goes to it (its page opens in a tab, with the connection's chip) and the row and the count are gone.
     // One act makes two assertions true, a tab of south on screen and a Problems tool with nothing in it, so each has a fault of its own once it is done (no tab is the selected one; a row is left in the tool), and the other is tried with it in place.
@@ -17617,7 +17634,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
     // The session the host issued the page: the answer to its first Subscribe, which the provider keeps for its heartbeat.
     let issued;
     page.on('response', (response) => {
-      if (issued !== undefined || !response.url().endsWith('/wails/runtime') || !(response.request().postData() ?? '').includes(`"methodName":"${ACTIVITY_SERVICE}.Subscribe"`)) return;
+      if (issued !== undefined || !response.url().endsWith('/wails/runtime') || !(response.request().postData() ?? '').includes(`"methodName":"${ACTIVITY_SERVICE}.SubscribeWithText"`)) return;
       response.json().then(
         (subscription) => {
           issued ??= subscription.id;

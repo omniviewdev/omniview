@@ -60,13 +60,17 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 	defer s.mu.Unlock()
 	// Its differences are of the clock that never goes back. The time of the day is only shown.
 	at := time.Now()
+	page, spec, err := pageOf(owner, spec)
+	if err != nil {
+		return sdk.Record{}, err
+	}
 	r, err := s.specLocked(owner, spec, at.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return r, err
 	}
 	r.Kind = kindMessage
 	// The text as it came: what is taken out of it may be all that tells two apart.
-	text, err := json.Marshal([]any{source(owner), r.Severity, r.Source, r.ParentID, spec.Presentation})
+	text, err := json.Marshal([]any{source(owner), page, r.Severity, r.Source, r.ParentID, spec.Presentation})
 	if err != nil {
 		return sdk.Record{}, err
 	}
@@ -75,24 +79,33 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 	if told, ok := s.told[key]; ok {
 		if v, held := s.state.Records[told.id]; held {
 			s.told[key] = toldMessage{id: told.id, at: at}
-			s.repeats[told.id] = max(s.repeats[told.id], 1) + 1
+			s.repeats[told.id] = repeated{count: max(s.repeats[told.id].count, 1) + 1, at: r.CreatedAt}
 			v.Owner, v.Record.Presentation = owner, r.Presentation
 			return s.commitMessageLocked(v, false)
 		}
 	}
 	rate := s.messageRateLocked(owner, at)
 	if !rate.admits(at) {
-		return s.countAboveRateLocked(owner, &r, rate, at)
+		return s.countAboveRateLocked(owner, page, &r, rate, at)
 	}
 	v := storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, PreImage: nil, NativeAction: nil}
 	if err = s.fitUnitsLocked(openUnitWeight, &v); err != nil {
 		return sdk.Record{}, err
 	}
+	s.holdPageLocked(r.ID, page)
 	r, err = s.commitMessageLocked(v, r.Severity == severityError)
-	if err == nil {
+	if err != nil {
+		s.dropPageLocked(v.Record.ID)
+	} else {
 		s.told[key] = toldMessage{id: r.ID, at: at}
 	}
 	return r, err
+}
+
+// repeated is how often a message was told, and when it was told last.
+type repeated struct {
+	count int
+	at    string
 }
 
 // toldMessage is a message that was told lately, and when.
@@ -117,7 +130,7 @@ func (s *Service) messageRateLocked(owner string, at time.Time) *messageRate {
 }
 
 // countAboveRateLocked counts a message above the rate in the one that stands for all of them, which has the worst severity of them.
-func (s *Service) countAboveRateLocked(owner string, r *sdk.Record, rate *messageRate, at time.Time) (sdk.Record, error) {
+func (s *Service) countAboveRateLocked(owner, page string, r *sdk.Record, rate *messageRate, at time.Time) (sdk.Record, error) {
 	rest, ok := s.state.Records[rate.rest]
 	if !ok {
 		rate.kept = 0
@@ -149,6 +162,12 @@ func (s *Service) countAboveRateLocked(owner string, r *sdk.Record, rate *messag
 		return record, err
 	}
 	rate.rest = record.ID
+	if !ok {
+		s.holdPageLocked(record.ID, page)
+	} else if s.pages[record.ID] != page {
+		s.dropPageLocked(record.ID) // It stands for the pages of more than one.
+	}
+	s.repeats[record.ID] = repeated{count: 0, at: r.CreatedAt}
 	// The rate goes on while more comes than it lets through.
 	rate.told[len(rate.told)-1] = at
 	return record, nil

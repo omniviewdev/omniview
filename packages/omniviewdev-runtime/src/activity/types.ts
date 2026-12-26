@@ -154,6 +154,14 @@ export type ActivityRecord = {
   readonly asking?: boolean;
   /** When that question was answered, RFC 3339: the work began then. */
   readonly answeredAt?: string;
+  /** How often a message was told, where that is more than once. */
+  readonly count?: number;
+  /** When it was told last, RFC 3339, where that is more than once. */
+  readonly repeatedAt?: string;
+  /** Where a message comes from. What a page says has no source, for a page proves none. */
+  readonly via?: 'host' | 'process' | 'page';
+  /** The plugin that the page of a message says it is of. */
+  readonly page?: string;
   data?: Value;
   task?: {
     state: TaskState;

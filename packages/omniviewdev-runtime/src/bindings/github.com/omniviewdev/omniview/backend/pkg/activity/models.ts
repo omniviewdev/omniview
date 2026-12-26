@@ -182,6 +182,21 @@ export class Record {
      */
     "count"?: number;
 
+    /**
+     * RepeatedAt is when it was told last, where that is more than once. It is held in memory only.
+     */
+    "repeatedAt"?: string;
+
+    /**
+     * Via says which way it came: from the host, from the process of the plugin that its source names, or from a page, which proves nothing of whose it is.
+     */
+    "via"?: string;
+
+    /**
+     * Page is the plugin that a page says it is of. Code in a window says so, which is no proof.
+     */
+    "page"?: string;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {

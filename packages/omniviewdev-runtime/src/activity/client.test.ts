@@ -156,7 +156,7 @@ describe('activity host bridge', () => {
   it('shares an early producer capability with hydration and retains it across observer remounts', async () => {
     let next = 0;
     native.invoke.mockImplementation(async (name) =>
-      name.endsWith('.Subscribe')
+      name.endsWith('.SubscribeWithText')
         ? { id: `session-${++next}`, snapshot: { revision: 0, records: [] } }
         : cleanRecord,
     );
@@ -194,7 +194,7 @@ describe('activity host bridge', () => {
     let next = 0;
     native.invoke.mockImplementation(async (name) => {
       if (name.endsWith('.Heartbeat')) throw new Error('Producer lease expired');
-      if (name.endsWith('.Subscribe')) return { id: `session-${++next}`, snapshot: { revision: 0, records: [] } };
+      if (name.endsWith('.SubscribeWithText')) return { id: `session-${++next}`, snapshot: { revision: 0, records: [] } };
       return cleanRecord;
     });
     const old = await activityClient.subscribe();
@@ -235,7 +235,7 @@ describe('activity host bridge', () => {
       ],
     };
     native.invoke.mockImplementation(async (name) =>
-      name.endsWith('.Subscribe')
+      name.endsWith('.SubscribeWithText')
         ? { id: 'document', snapshot: { revision: 0, records: [] } }
         : cleanRecord,
     );
@@ -260,7 +260,7 @@ describe('activity host bridge', () => {
 
   it('projects subscription, attach, and change records without changing shared wire values', async () => {
     const snapshot = { revision: 1, records: [wireRecord, cleanRecord] };
-    native.invoke.mockImplementation(async (name) => name.endsWith('.Subscribe')
+    native.invoke.mockImplementation(async (name) => name.endsWith('.SubscribeWithText')
       ? { id: 'document', snapshot }
       : snapshot);
     const subscribed = await activityClient.subscribe();
@@ -287,6 +287,29 @@ describe('activity host bridge', () => {
     expect(await activityClient.snapshot()).toBe(alreadyProjected);
   });
 
+  it('reads the feed without the texts of messages where those are refused', async () => {
+    const bare = { revision: 1, records: [cleanRecord] };
+    native.invoke.mockImplementation(async (name) => {
+      if (name.endsWith('WithText')) throw new Error('Refused');
+      return name.endsWith('.Subscribe') ? { id: 'document', snapshot: bare } : bare;
+    });
+    expect((await activityClient.subscribe()).id).toBe('document');
+    expect(await activityClient.attach('document')).toBe(bare);
+    expect(await activityClient.snapshot()).toBe(bare);
+  });
+
+  it('hears a feed by either of its names, until it stops', () => {
+    const apply = vi.fn();
+    const ends = [vi.fn(), vi.fn()];
+    native.listen.mockReturnValueOnce(ends[0]).mockReturnValueOnce(ends[1]);
+    const stop = activityClient.listen('document', apply);
+    expect(native.listen.mock.calls.map(([name]) => name)).toEqual(['activity/text/document', 'activity/change/document']);
+    for (const [, deliver] of native.listen.mock.calls) deliver({ sender: '', data: { revision: 2, records: [] } });
+    expect(apply).toHaveBeenCalledTimes(2);
+    stop();
+    for (const end of ends) expect(end).toHaveBeenCalledOnce();
+  });
+
   it('delivers native observation errors, not window-sent errors', () => {
     const receive = vi.fn();
     activityClient.listenObservationErrors(receive);
@@ -298,7 +321,7 @@ describe('activity host bridge', () => {
   });
 
   it('allows a producer to report a returned presentation without reusing a stale pin', async () => {
-    native.invoke.mockImplementation(async (name) => name.endsWith('.Subscribe')
+    native.invoke.mockImplementation(async (name) => name.endsWith('.SubscribeWithText')
       ? { id: 'producer', snapshot: { revision: 0, records: [] } }
       : wireRecord);
     const started = await activityClient.beginTask({ presentation: { title: 'Capacity' } });

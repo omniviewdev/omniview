@@ -112,9 +112,12 @@ type Record struct {
 	AnsweredAt string `json:"answeredAt,omitempty"`
 	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
 	Count int `json:"count,omitempty"`
-	// ByHost says that the host itself told it, and not the process or a page of a plugin. A page names no plugin, so a record without one is not
-	// the host's for that. It is for the host's own readers and is sent to nobody.
-	ByHost bool `json:"-"`
+	// RepeatedAt is when it was told last, where that is more than once. It is held in memory only.
+	RepeatedAt string `json:"repeatedAt,omitempty"`
+	// Via says which way it came: from the host, from the process of the plugin that its source names, or from a page, which proves nothing of whose it is.
+	Via string `json:"via,omitempty"`
+	// Page is the plugin that a page says it is of. Code in a window says so, which is no proof.
+	Page string `json:"page,omitempty"`
 }
 
 type Snapshot struct {
@@ -283,12 +286,19 @@ func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
 	}
 	windows, principal := f.authenticatedWindow(ctx)
 	if current := currentObserverWindow(ctx, windows, principal); current != nil && f.Service.rebindView(session.viewOwner, id, principal, current) {
-		f.Feeds.flush(changeTopic(id)) // As in rebindViews.
+		f.Feeds.flushAll(id) // As in rebindViews.
 	}
 	return nil
 }
 
+// Snapshot, Subscribe and Attach leave out the texts of messages, and so do the events of a subscription that they armed: a plugin
+// writes them freely, and the audit gateway passes these calls and these events on. A page of the app asks with the calls below.
 func (f *FrontendService) Snapshot(ctx context.Context) (Snapshot, error) {
+	snapshot, err := f.SnapshotWithText(ctx)
+	return withoutTexts(snapshot), err
+}
+
+func (f *FrontendService) SnapshotWithText(ctx context.Context) (Snapshot, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
 		return Snapshot{}, err
@@ -310,12 +320,18 @@ func (f *FrontendService) rebindViews(caller invocation.WindowIdentity, principa
 		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease &&
 			f.Service.rebindView(session.viewOwner, id, principal, current) {
 			// Views made for the former principal must not join a change that is newer than the snapshot that follows.
-			f.Feeds.flush(changeTopic(id))
+			f.Feeds.flushAll(id)
 		}
 	}
 }
 
 func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
+	subscription, err := f.SubscribeWithText(ctx)
+	subscription.Snapshot = withoutTexts(subscription.Snapshot)
+	return subscription, err
+}
+
+func (f *FrontendService) SubscribeWithText(ctx context.Context) (Subscription, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
 		return Subscription{}, err
@@ -351,6 +367,16 @@ func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
 // Attach arms publication under the same lock used to capture the snapshot.
 // Clients install their subscription listener before calling this barrier.
 func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, error) {
+	snapshot, err := f.attach(ctx, id, false)
+	return withoutTexts(snapshot), err
+}
+
+// AttachWithText is Attach for a page of the app, which then listens to [textTopic].
+func (f *FrontendService) AttachWithText(ctx context.Context, id string) (Snapshot, error) {
+	return f.attach(ctx, id, true)
+}
+
+func (f *FrontendService) attach(ctx context.Context, id string, withText bool) (Snapshot, error) {
 	session, err := f.session(ctx, id, false)
 	if err != nil {
 		return Snapshot{}, err
@@ -361,7 +387,7 @@ func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, erro
 	}
 	f.Feeds.bind(id, window)
 	windows, principal := f.authenticatedWindow(ctx)
-	snapshot, err := f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
+	snapshot, err := f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal), withText)
 	if err != nil {
 		f.Feeds.close(id)
 	}
@@ -439,8 +465,8 @@ func (f *FrontendService) PublishMessage(ctx context.Context, sessionID, encoded
 	if err := transportjson.Decode(encoded, &request); err != nil {
 		return sdk.Record{}, err
 	}
-	if err := validateFrontendSource(request); err != nil {
-		return sdk.Record{}, err
+	if request.Source != nil && request.Source.Resource != nil {
+		return sdk.Record{}, errors.New("frontend observations cannot claim plugin provenance")
 	}
 	return f.Service.publishMessage(session.producerOwner, request)
 }

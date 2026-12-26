@@ -1,10 +1,11 @@
-import { ActivityTrack, Button, Chip, DataView, ErrorBody, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
+import { ActivityTrack, Button, Chip, DataView, ErrorBody, Icon, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useDeferredValue, useLayoutEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { activity } from '../../activity';
 import { endedWhen, isOpenFailure, nameOf, reachedOf, trackOf, workedSince } from '../../activity/model';
 import { OperationState } from '../../activity/OperationState';
+import { SourceName } from '../../activity/SourceName';
 import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
 import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView';
@@ -13,6 +14,7 @@ import { useListFocus } from '../../activity/useListFocus';
 import { useSeen } from '../../activity/useSeen';
 import { useRun } from '../../activity/run/useRun';
 import { useRunCommands } from '../../activity/run/useRunCommands';
+import { foldsOf, type Folds } from '../../core/notices';
 import { useSteadyRows } from '../../activity/useSteadyRows';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -20,7 +22,7 @@ import { ToolColumn } from '../ToolColumn';
 import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
-import type { Operation, Operations } from './types';
+import type { Operation, Operations, OperationsSnapshot } from './types';
 import { ANSWER, OPEN_ICON, OPENING_RETRY, stopHeld } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
@@ -36,6 +38,10 @@ type List = {
   readonly choose: (id: string) => void;
   /** The column that has Answer in it: the first of these three that the list draws. */
   readonly answerIn: 'progress' | 'actions' | 'state';
+  /** No column says whose a message is, so its name does. */
+  readonly signs: boolean;
+  /** The messages that stand under a line of their own. */
+  readonly folds: Folds;
 };
 const ListContext = createContext<List | null>(null);
 
@@ -49,14 +55,18 @@ function useList(): List {
 }
 
 function NameCell({ row }: { readonly row: Operation }) {
-  const { chosen, choose } = useList();
+  const { chosen, choose, signs, folds } = useList();
   const isChosen = chosen === row.id;
   const by = row.actorLabel === 'You' ? undefined : row.actorLabel;
+  const times = row.pile?.count ?? row.told?.times ?? 1;
   return (
-    <button type="button" tabIndex={0} className={styles.name} data-run={row.id} aria-current={isChosen ? 'true' : undefined} data-current={isChosen ? '' : undefined} onClick={() => {
+    <button type="button" tabIndex={0} className={styles.name} data-member={folds.get(row.id)?.line !== undefined ? '' : undefined} data-run={row.id} aria-expanded={row.pile?.isOpen} aria-current={isChosen ? 'true' : undefined} data-current={isChosen ? '' : undefined} onClick={() => {
       choose(row.id);
     }}>
+      {row.pile === undefined ? null : <Icon name={row.pile.isOpen ? 'chevron-down' : 'chevron-right'} />}
       <span className={styles.clip} data-ov-clip="">{nameOf(row)}</span>
+      {row.told === undefined || !signs ? null : <SourceName source={row.source} />}
+      {times < 2 ? null : <Chip size="small" tone="muted" data-times="">{`×${times.toLocaleString('en-US')}`}</Chip>}
       {by === undefined ? null : <Chip size="small" tone="muted">{by}</Chip>}
       {row.attempt === undefined || row.attempt.number < 2 ? null : <Chip size="small" tone="muted">{`Attempt ${String(row.attempt.number)}`}</Chip>}
     </button>
@@ -85,7 +95,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
 
   const track = trackOf(row);
   if (track === undefined) {
-    return <Muted>{row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
+    return <Muted>{row.told !== undefined ? row.message : row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
   }
 
   return (
@@ -100,7 +110,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
 function TimeCell({ row }: { readonly row: Operation }) {
   const running = useAge(row.active ? workedSince(row) : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
-  return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(`Started ${stampOf(row.startedAt)}`)}>{row.active ? running : ended}</time> : null;
+  return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(row.told === undefined ? `Started ${stampOf(row.startedAt)}` : row.told.times > 1 ? `First ${stampOf(row.startedAt)}` : stampOf(row.startedAt))}>{row.active ? running : ended}</time> : null;
 }
 
 /** Words of a cell that may be cut: the window's one tooltip says them whole while they are. */
@@ -156,13 +166,13 @@ const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement
 /** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
-    id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
+    id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 240, cell: run((row) => <ProgressCell row={row} />) },
   { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
-  { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
+  { id: 'source', header: 'Plugin', fit: 'fixed', width: 152, cell: run(({ source }) => <SourceName source={source} />) },
   { id: 'started', header: 'Time', fit: 'fixed', width: 96, align: 'end', cell: run((row) => <TimeCell row={row} />) },
   { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
@@ -225,6 +235,20 @@ function useFresh(runs: readonly Operation[]): ReadonlySet<string> {
   return next;
 }
 
+const NOT_FOLDED: Folds = new Map();
+
+/** Which messages take one line: said when the list has its first rows, and for each that comes while it is open. */
+function useFolds({ rows, messages }: OperationsSnapshot): Folds {
+  const [folds, setFolds] = useState<Folds>();
+  const next = folds === undefined && rows.length + messages.length === 0 ? undefined
+    : foldsOf(messages.map(({ id, told }) => ({ id, pile: told?.pile, unread: told?.isNew === true })), folds);
+  if (next !== folds) {
+    setFolds(next);
+  }
+
+  return next ?? NOT_FOLDED;
+}
+
 const startOfToday = (): number => new Date().setHours(0, 0, 0, 0);
 
 export type OperationsBodyProps = {
@@ -239,6 +263,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const columns = useHostColumns(HOST_SCOPES.operations, COLUMNS, 'tools');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [chosen, setChosen] = useState<string>();
+  const [piles, setPiles] = useState<ReadonlySet<string>>(() => new Set());
   const [stopping, setStopping] = useState<Operation>();
   const [view, setView] = useState<HTMLDivElement | null>(null);
 
@@ -247,10 +272,11 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const left = useMemo(() => narrowed(runs, snapshot.rows, { ...filters, words }), [runs, snapshot.rows, filters, words]);
   const midnight = startOfToday();
   const unseen = useFresh(runs);
-  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen), [left, filters.kind, midnight, unseen]);
+  const folds = useFolds(snapshot);
+  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen, folds, piles), [left, filters.kind, midnight, unseen, folds, piles]);
   const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
   const focus = useListFocus(view, listed);
-  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]), focus.on);
+  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words, ...piles]), focus.on);
   useSeen(operations, view);
   // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
   const search = useMemo(() => (
@@ -279,7 +305,15 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const drawn = shown === undefined || isNarrow ? room : BESIDE;
   const isDrawn = (column: string) => drawn.some(({ id }) => id === column) && columns.layout?.hidden?.includes(column) !== true;
   const answerIn = isDrawn('progress') ? 'progress' : isDrawn('actions') ? 'actions' : 'state';
-  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, answerIn }), [commands, shown?.id, answerIn]);
+  const signs = !isDrawn('source');
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: (id) => {
+    if (!id.startsWith('pile:')) {
+      setChosen(id);
+      return;
+    }
+
+    setPiles((before) => new Set(before.has(id) ? [...before].filter((one) => one !== id) : [...before, id]));
+  }, answerIn, signs, folds }), [commands, shown?.id, answerIn, signs, folds]);
 
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>
@@ -338,8 +372,8 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
       focus.focusRun(keyOf(next));
     }
 
-    if (shown !== undefined) {
-      setChosen(keyOf(next));
+    if (shown !== undefined && !isSection(next) && next.pile === undefined) {
+      setChosen(next.id);
     }
   };
 
@@ -359,7 +393,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
           <div className={styles.line}>
             <SegmentedControl<Kind> label="State" value={filters.kind} onValueChange={(kind) => {
               set({ kind });
-            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('background', 'Background')]} />
+            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Questions'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('messages', 'Messages'), option('background', 'Background')]} />
             {/* Its room is always there: a word that comes must not move the list. Under the pointer the list takes what waits when the pointer leaves it; the keys have to say so. */}
             <span className={styles.waiting}>
               {waiting === undefined ? null : !focus.byKeys ? <span className={styles.muted}>{waiting}</span> : <Button size="compact" variant="ghost" data-fresh="" onClick={() => {
