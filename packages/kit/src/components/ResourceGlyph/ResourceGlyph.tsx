@@ -3,7 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { BrandMark } from '../BrandMark/BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
 import type { IconName } from '../Icon';
-import { KindTile, type KindTileProps, type KindTileSize, type KindTileTone, type TileVisual } from '../KindTile';
+import { KindTile, type KindTileProps, type KindTileSize, type KindTileTone, type TilePlate, type TileVisual } from '../KindTile';
 
 /**
  * Where resolved visuals come from: the host's store, by key (`res:…`, `type:…`, `conn:…`, `folder:…`). The kit reads it and knows nothing of
@@ -49,10 +49,10 @@ export type ResourceGlyphProps = {
   /** The glyph only decorates the words beside it: no resolved identity is announced. */
   readonly decorative?: boolean | undefined;
   /**
-   * The glyph (the default of `type`, else `fallback`) stays as a mark in the corner once the object's own visual takes its place. Give it where the glyph says what the words beside it do not: an upgrade, the type of a thing among others. A
-   * `badge` is drawn in its place.
+   * Nothing is marked on a tile of 16: nobody reads it there. The glyph (the default of `type`, else `fallback`) stays as a mark in the corner once the object's own visual takes its place. Give it where the glyph says what the words beside it do not: an upgrade, the type of a thing among others. A
+   * `badge` is drawn in its place. `accent` and `danger` say what the page does with the object, as an upgrade or an uninstall: `fallback` on a filled round plate in the accent or the error colour.
    */
-  readonly marked?: boolean | undefined;
+  readonly marked?: boolean | TilePlate | undefined;
   /** Another object's visual in the corner: the resource a tool's session belongs to. */
   readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
@@ -106,15 +106,18 @@ function spoken(identity: string | undefined, label: string | undefined): string
   return label !== undefined && words(label).includes(words(name)) ? undefined : name;
 }
 
-function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { readonly source: VisualSource | undefined; readonly badge: ResourceGlyphBadge }) {
-  const resolved = useResolved(source, badge.visual, badge.type);
-  return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback }} />;
+function Badged({ source, badge, plate, ...tile }: Omit<KindTileProps, 'badge'> & { readonly source: VisualSource | undefined; readonly badge: ResourceGlyphBadge; readonly plate: TilePlate | undefined }) {
+  const own = useResolved(source, badge.visual, badge.type);
+  // A plate holds the page's own glyph.
+  const resolved = plate === undefined ? own : undefined;
+  return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback, plate }} />;
 }
 
 function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, marked, badge: given, ...rest }: ResourceGlyphProps) {
   const source = useContext(VisualSourceContext);
   const resolved = useResolved(source, visual, type);
-  const badge = given ?? (marked && visual && replaces(resolved, type ? source?.get(type) : undefined) ? { type, fallback } : undefined);
+  const badge = given ?? (marked && size !== 16 && visual && replaces(resolved, type ? source?.get(type) : undefined) ? { type, fallback } : undefined);
+  const plate = given === undefined && typeof marked === 'string' ? marked : undefined;
   const visualLabel = decorative ? undefined : spoken(resolved?.identity, label);
   if (resolved === undefined && badge === undefined && size !== 32 && isBrandMarkId(brand)) {
     return <BrandMark {...dataAttributes(rest)} brand={brand} icon={fallback} tone={tone} size={size} />;
@@ -122,7 +125,7 @@ function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, m
 
   return badge === undefined
     ? <KindTile {...dataAttributes(rest)} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} />
-    : <Badged {...dataAttributes(rest)} source={source} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} badge={badge} />;
+    : <Badged {...dataAttributes(rest)} source={source} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} badge={badge} plate={plate} />;
 }
 
 function sameProps(previous: ResourceGlyphProps, next: ResourceGlyphProps): boolean {

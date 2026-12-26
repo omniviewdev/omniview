@@ -5,7 +5,7 @@ import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import type { KindTileTone } from '../KindTile';
+import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { withheldMenuItems } from '../Menu/withheld';
@@ -103,8 +103,8 @@ export type PageHeaderProps = {
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
-    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, as an upgrade. */
-    readonly marked?: boolean | undefined;
+    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, `accent` as for an upgrade or `danger` as for an uninstall. */
+    readonly marked?: boolean | TilePlate | undefined;
     /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
     readonly brand?: string | undefined;
     /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */

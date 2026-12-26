@@ -179,6 +179,23 @@ describe('ResourceGlyph', () => {
     expect(badge()).toBeNull();
   });
 
+  it.each([20, 24, 32] as const)('sets what the page does on a plate of its colour at %s px, with the glyph of the page and never that of the type', (size) => {
+    const host = source({ 'type:t': { icon: 'package' }, 'res:a': { src: '/_visuals/a.png', mode: 'image' } });
+    const draw = (marked: 'accent' | 'danger') => <VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" type="type:t" fallback="trash" marked={marked} size={size} /></VisualSourceProvider>;
+    const { container, rerender } = render(draw('danger'));
+    expect(container.querySelector('[data-ov-plate]')?.getAttribute('data-ov-plate')).toBe('danger');
+    expect(glyphs(container)).toEqual(['trash']);
+    rerender(draw('accent'));
+    expect(container.querySelector('[data-ov-plate]')?.getAttribute('data-ov-plate')).toBe('accent');
+  });
+
+  it.each([true, 'accent'] as const)('has no mark (%s) at 16 px', (marked) => {
+    const host = source({ 'res:a': { src: '/_visuals/a.png', mode: 'image' } });
+    const { container } = render(<VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" fallback="trash" marked={marked} size={16} /></VisualSourceProvider>);
+    expect(container.querySelector('[class*="badge"]')).toBeNull();
+    expect(glyphs(container)).toEqual([]);
+  });
+
   it('passes data-* attributes to its tile and nothing else', () => {
     const { container } = render(<ResourceGlyph fallback="box" data-testid="probe" />);
     expect(container.firstElementChild?.getAttribute('data-testid')).toBe('probe');
@@ -192,6 +209,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   TypeDefault: { glyphs: ['layers'], announced: '' },
   Resolved: { glyphs: ['database'], announced: 'Postgres' },
   Marked: { glyphs: ['arrow-up', 'rocket', 'arrow-up'], announced: '' },
+  MarkedWithPlate: { glyphs: [20, 24, 32].flatMap(() => ['rocket', 'arrow-up', 'rocket', 'trash']), announced: '' },
   Badged: { glyphs: ['square-terminal', 'rocket', 'square-terminal', 'layers', 'square-terminal', 'box'], announced: '' },
 };
 

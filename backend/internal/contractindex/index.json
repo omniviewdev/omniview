@@ -2466,13 +2466,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 36,
+      "revision": 37,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b642f249b62fd4730f0c57ae78b06f12890bbbe0ec03d8e5807ba2b16855b391",
+      "digest": "sha256:4edb2c6673920db8b0912b8c6e426c1fad3c2b4a9da59e9b657a4a5f955006ea",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5597,6 +5597,10 @@
         {
           "key": "export:TileBadge",
           "since": 0
+        },
+        {
+          "key": "export:TilePlate",
+          "since": 37
         },
         {
           "key": "export:TileVisual",
