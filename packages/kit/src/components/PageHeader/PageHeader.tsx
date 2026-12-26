@@ -201,20 +201,24 @@ export type PageLiveChoice = {
 };
 
 const PageLive = createContext<PageLiveChoice | undefined>(undefined);
+const PageAsOf = createContext<string | undefined>(undefined);
 
-/** Offers a choice on the header of the page below. A host gives it to the pages that show live values, and `undefined` to the others. */
-export function PageLiveProvider({ choice, children }: { readonly choice: PageLiveChoice | undefined; readonly children?: ReactNode }) {
-  return <PageLive value={choice}>{children}</PageLive>;
+/**
+ * Offers a choice on the header of the page below. A host gives it to the pages that show live values, and `undefined` to the others. `asOf` is given while what the page shows is old
+ * because its server does not answer ("As of 05:56"): it stands where the header says that it is live, so that a page is never said to be live then.
+ */
+export function PageLiveProvider({ choice, asOf, children }: { readonly choice: PageLiveChoice | undefined; readonly asOf?: string | undefined; readonly children?: ReactNode }) {
+  return <PageLive value={choice}><PageAsOf value={asOf}>{children}</PageAsOf></PageLive>;
 }
 
 /** The control of the choice: a quiet button that says what holds and opens the choices. */
-function Live({ choice }: { readonly choice: PageLiveChoice }) {
+function Live({ choice, asOf }: { readonly choice: PageLiveChoice; readonly asOf: string | undefined }) {
   const { label, value, options, onChange } = choice;
   const held = options.find((option) => option.id === value);
   const id = useMenu(() => [{ kind: 'radio', id: 'live', label, value, options: options.map((option) => ({ id: option.id, label: option.label })), onChange }], value);
   return (
-    <Button {...dataAttributes(menuTrigger(id))} variant="ghost" icon="clock" data-ov-tip={`${label}: ${held?.label ?? value}`} aria-haspopup="menu">
-      {held?.face ?? value}
+    <Button {...dataAttributes(menuTrigger(id))} variant="ghost" icon="clock" data-ov-tip={asOf === undefined ? `${label}: ${held?.label ?? value}` : 'The server does not answer. This is the last that was read.'} aria-haspopup="menu">
+      {asOf ?? held?.face ?? value}
     </Button>
   );
 }
@@ -357,6 +361,8 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
+  const old = useContext(PageAsOf);
+  const asOf = level === 1 ? old : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
   useSaid(useContext(PageVisual), level === 1 ? named?.visual : undefined);
   useSaid(useContext(PageQualifier), level === 1 ? qualifier : undefined);
@@ -387,7 +393,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || live !== undefined;
+  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || live !== undefined || asOf !== undefined;
   const liveFace = live?.options.find((option) => option.id === live.value)?.face;
   // The choice is a short word: with Refresh alone it stays on the title's row.
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
@@ -503,7 +509,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
             ))}
             {danger === undefined ? null : danger.gone === true ? <span className={styles.gone} aria-hidden="true"><Button variant="secondary" icon={danger.icon}>{danger.label}</Button></span> : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
-            {live === undefined ? null : <Live choice={live} />}
+            {live !== undefined ? <Live choice={live} asOf={asOf} /> : asOf === undefined ? null : <span className={styles.read} data-ov-part="read">{asOf}</span>}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}

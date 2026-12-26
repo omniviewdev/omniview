@@ -394,6 +394,7 @@ func (v *sourceView) leaveLocked() {
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
+	status.Unanswered = v.session.unansweredLocked()
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
@@ -414,8 +415,11 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 		return nil
 	}
 	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
-	state.Phase = object.phase
-	if state.Phase == viewdata.PhaseUnavailable {
+	// An object that is there, of a server that stopped answering, stays unavailable.
+	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
+		state.Phase = object.phase
+	}
+	if object.phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
 		state.Error = viewdata.NewStateError(sourceReadUnavailableCode, "The source did not confirm the requested object.")
 	}
