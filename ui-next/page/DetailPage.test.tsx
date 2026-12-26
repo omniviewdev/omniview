@@ -1,4 +1,4 @@
-import { MenuHost, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -206,6 +206,27 @@ describe('the identity line\'s progress word', () => {
   it('shows the kind as the identity line while it waits, so the line is there from the first frame', () => {
     render(page(source({ kind: 'loading' }, undefined)));
     expect(screen.getAllByText('Widget').length).toBeGreaterThan(0);
+  });
+});
+
+describe('a page that has shown nothing', () => {
+  const failed = { kind: 'failed', message: 'The bay does not answer.', retry: () => undefined } as const;
+  const timed = (given: DetailSource) => <PageLiveProvider choice={undefined} asOf="As of 05:56">{page(given)}</PageLiveProvider>;
+  const nothing = (over: Partial<DetailSource> = {}): DetailSource => ({ ...source(failed), view: undefined, ...over });
+
+  it('shows that its Retry is working while the source reads again, and keeps saying what failed', () => {
+    const { rerender } = render(page(nothing()));
+    expect(screen.getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-busy', 'true');
+    rerender(page(nothing({ refreshing: true })));
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('The bay does not answer.');
+  });
+
+  it('gives no time of what it read, and gives it where it shows what was read', () => {
+    const { rerender } = render(timed(nothing()));
+    expect(screen.queryByText('As of 05:56')).toBeNull();
+    rerender(timed(source({ kind: 'ready' })));
+    expect(screen.getByText('As of 05:56')).toBeInTheDocument();
   });
 });
 

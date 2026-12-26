@@ -151,6 +151,8 @@ export type PageHeaderProps = {
   readonly operation?: PageOperation | null | undefined;
   /** When what the page shows was read, in epoch milliseconds, where nothing keeps it current: the header says how long ago. */
   readonly readAt?: number | undefined;
+  /** Set while the page shows nothing of what it reads (its body is a failure): the header then says no time of it and offers no choice of live values, which the host above it gives a page (`PageLiveProvider`). */
+  readonly unread?: boolean | undefined;
   /**
    * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
    * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
@@ -357,12 +359,12 @@ function ReadMark({ at }: { readonly at: number }) {
   return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
 }
 
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, qualifier, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, qualifier, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, unread = false, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
-  const live = level === 1 ? offered : undefined;
+  const live = level === 1 && !unread ? offered : undefined;
   const old = useContext(PageAsOf);
-  const asOf = level === 1 ? old : undefined;
+  const asOf = level === 1 && !unread ? old : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
   useSaid(useContext(PageVisual), level === 1 ? named?.visual : undefined);
   useSaid(useContext(PageQualifier), level === 1 ? qualifier : undefined);
