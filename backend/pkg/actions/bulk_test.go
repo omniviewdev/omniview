@@ -918,18 +918,66 @@ func TestABatchWaitsOnlySoLongForWorkThatGoesOnByItself(t *testing.T) {
 	require.Equal(t, 5*time.Minute, <-waited)
 }
 
+// A batch whose member finds no place goes on as soon as another one ends.
+func TestAWaitingBatchGoesOnWhenAPlaceIsFree(t *testing.T) {
+	f := detachedBulkFixture(t, 2)
+	runs := f.hub.Runs()
+	runs.mu.Lock()
+	for i := range outlivedQuota {
+		id := "other-" + strconv.Itoa(i)
+		runs.entries[id] = &actionHandle{id: id, outlived: true, cancel: func() {}, observationDone: make(chan struct{})}
+	}
+	last := runs.entries["other-0"]
+	runs.mu.Unlock()
+	var sent atomic.Int32
+	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
+	batch := receiveConsentTest(t, f.start(f.ctx)).record
+	stalled := func(record hostactivity.Record) bool {
+		return record.ParentID == batch.ID && record.Run != nil && record.Run.Stalled
+	}
+	f.awaitState(t, stalled)
+	time.Sleep(50 * time.Millisecond)
+	require.EqualValues(t, 1, sent.Load(), "it waits")
+	runs.update(last, ActionEventDTO{Type: sdkaction.EventComplete}, true)
+	f.awaitState(t, func(record hostactivity.Record) bool { return stalled(record) && sent.Load() == 2 })
+}
+
+// Whoever ends one member from outside did not stop the batch.
+func TestABatchGoesOnAfterAMemberThatWasReplaced(t *testing.T) {
+	f := detachedBulkFixture(t, 3)
+	f.provider.stream = func(_ context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		out <- actionStreamEvent{Type: sdkaction.EventReady}
+		if request.Reference.Address.ID == "deployment-0" {
+			out <- actionStreamEvent{Type: sdkaction.EventCancelled, Activity: &resourcev2.ActivityPresentation{Title: "Restart", Message: "Replaced by a newer rollout."}}
+			return nil
+		}
+		out <- actionStreamEvent{Type: sdkaction.EventComplete}
+		return nil
+	}
+	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
+	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "succeeded", "deployment-2": "succeeded"}, f.childStates(parent.ID))
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State, "nothing failed, and nobody stopped it")
+	require.Contains(t, parent.Presentation.Message, "1 cancelled")
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent.ID && record.Task.State == "cancelled" {
+			require.Equal(t, "Replaced by a newer rollout.", record.Presentation.Message)
+		}
+	}
+}
+
 func TestMembersThatOutliveTheirBatchAreBounded(t *testing.T) {
 	runs := newRuns(nil)
+	letGo := func(id int) bool { gone, _ := runs.letGo(strconv.Itoa(id)); return gone }
 	for i := range outlivedQuota + 1 {
 		runs.entries[strconv.Itoa(i)] = &actionHandle{}
 	}
 	for i := range outlivedQuota {
-		require.True(t, runs.letGo(strconv.Itoa(i)))
+		require.True(t, letGo(i))
 	}
-	require.False(t, runs.letGo(strconv.Itoa(outlivedQuota)), "its batch waits for it")
+	require.False(t, letGo(outlivedQuota), "its batch waits for it")
 	delete(runs.entries, "0")
-	require.True(t, runs.letGo(strconv.Itoa(outlivedQuota)))
-	require.False(t, runs.letGo("0"), "it has ended")
+	require.True(t, letGo(outlivedQuota))
+	require.False(t, letGo(0), "it has ended")
 }
 
 func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
@@ -940,7 +988,6 @@ func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 		outcome  sdkaction.Outcome
 	}{
 		{"unknown terminal", actionStreamEvent{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeUnknown},
-		{"cancelled terminal", actionStreamEvent{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeCancelled},
 		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeFailed},
 		{"missing terminal", actionStreamEvent{}, nil, sdkaction.OutcomeUnknown},
 		{"transport interrupted", actionStreamEvent{}, status.Error(codes.Unavailable, "Stream interrupted."), sdkaction.OutcomeUnknown},

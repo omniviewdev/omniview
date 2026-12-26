@@ -480,9 +480,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		}
 		// A lost reply may still represent running work, and cancellation
 		// after dispatch does not roll back any effects. Skip the rest.
-		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired ||
-			sent && (outcome == sdkaction.OutcomeCancelled || code == actionCancelledCode)
+		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
+		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
 	}
+	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
@@ -588,35 +589,28 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 }
 
 // awaitMember waits for the end of a member, and says true when the batch goes on without it instead: it stalled or is paused, or it only follows work
-// that goes on by itself and took memberWait. While too many go on without their batch it waits.
+// that goes on by itself and took memberWait. While too many go on without their batch it waits until one of them ends.
 func (h *Hub) awaitMember(id string, held, ended <-chan struct{}, leaves bool) bool {
-	again := make(chan struct{}, 1)
-	var timer actionTimer
-	ask := func() {
-		timer = h.runs.after(memberWait, func() {
-			select {
-			case again <- struct{}{}:
-			default:
-			}
-		})
-	}
-	defer func() { stopActionTimer(&timer) }()
+	late := make(chan struct{})
 	if leaves {
-		ask()
+		timer := h.runs.after(memberWait, func() { close(late) })
+		defer timer.Stop()
 	}
+	var changed <-chan struct{}
 	for {
 		select {
 		case <-ended:
 			return false
 		case <-held:
 			held = nil
-			stopActionTimer(&timer)
-		case <-again:
+		case <-late:
+			late = nil
+		case <-changed:
 		}
-		if h.runs.letGo(id) {
+		var gone bool
+		if gone, changed = h.runs.letGo(id); gone {
 			return true
 		}
-		ask()
 	}
 }
 
@@ -695,6 +689,7 @@ type batchTally struct {
 	unknown   int
 	skipped   int
 	goesOn    int // Without the batch.
+	stopped   bool
 	// reason is why the first of them that failed did, where the run's record says it.
 	reason string
 }
@@ -738,9 +733,9 @@ func (t batchTally) finish(parent Recording, title string) {
 	switch {
 	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.goesOn == 0:
 		event = sdkaction.EventUnknown
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && t.cancelled+t.skipped > 0:
+	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
-	case t.cancelled+t.skipped > 0:
+	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
 	default:
 		event = sdkaction.EventComplete
@@ -763,7 +758,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

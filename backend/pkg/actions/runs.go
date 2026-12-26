@@ -282,21 +282,22 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	return reservation, nil
 }
 
-// letGo has a batch go on without a member that runs, which then takes no place of its window. It refuses while too many do, and for one that has ended.
-func (r *Runs) letGo(id string) bool {
+// letGo has a batch go on without a member that runs, which then takes no place of its window. It refuses while too many do, and for one that has ended,
+// and answers a channel that closes when a run starts, is accepted or ends.
+func (r *Runs) letGo(id string) (bool, <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	handle, outlived := r.entries[id], 0
 	for _, other := range r.entries {
-		if other.outlived {
+		if other.outlived && !other.closing && !other.snapshot.Terminal {
 			outlived++
 		}
 	}
 	if handle == nil || handle.closing || handle.snapshot.Terminal || outlived >= outlivedQuota {
-		return false
+		return false, r.changed
 	}
 	handle.outlived = true
-	return true
+	return true, nil
 }
 
 func (r *Runs) after(d time.Duration, fn func()) actionTimer {
