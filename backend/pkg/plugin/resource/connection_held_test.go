@@ -409,13 +409,16 @@ func TestAnAgentGoesOnWhenTheLoginIsGoodAgain(t *testing.T) {
 	ctrl.health.now = func() time.Time { return now }
 	ctrl.health.after = func(time.Duration, func()) func() { return func() {} }
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
-	starts, checks, said := 0, 0, types.ConnectionStatusUnauthorized
+	starts, checks, said, replaced := 0, 0, types.ConnectionStatusUnauthorized, false
 	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
 		starts++
 		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
 	}
 	provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
 		checks++
+		if replaced {
+			return types.ConnectionStatus{}, sdkresource.NewError(scopeCodeResetRequired, "")
+		}
 		return types.ConnectionStatus{Status: said, Connection: &types.Connection{ID: id}}, nil
 	}
 	require.NoError(t, startCall(ctrl, "p1", "p1-native")())
@@ -441,4 +444,17 @@ func TestAnAgentGoesOnWhenTheLoginIsGoodAgain(t *testing.T) {
 	require.Empty(t, call())
 	require.Equal(t, 2, starts)
 	require.Nil(t, ctrl.LoginRefused("p1", "p1-native"), "the windows are not told that it is good again")
+
+	// Another cluster can stand behind the same address by then. That is for a person.
+	said = types.ConnectionStatusUnauthorized
+	for range 2 {
+		_, err := ctrl.CheckConnection(testInvocationContext(), "p1", "p1-native")
+		require.NoError(t, err)
+		now = now.Add(healthRetryLongest)
+	}
+	replaced = true
+	require.NotEmpty(t, call())
+	require.Equal(t, 2, starts)
+	_, moved := ctrl.move("p1", "p1-native")
+	require.True(t, moved, "nobody is asked about the cluster that was replaced")
 }

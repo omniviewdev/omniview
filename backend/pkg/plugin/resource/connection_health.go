@@ -511,6 +511,7 @@ func (c *controller) loginGoodAgain(ctx context.Context, pluginID, connectionID 
 	defer cancel()
 	status, err := provider.CheckConnection(ctx, connectionID)
 	c.healthObserveCheck(pluginID, connectionID, entry, status, err)
+	c.noteReplaced(pluginID, connectionID, err)
 	return err == nil && status.Status == types.ConnectionStatusConnected
 }
 
