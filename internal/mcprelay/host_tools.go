@@ -103,7 +103,7 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
-		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
+		return hostSchemaFailure(toolShapeRefused, sdkaction.OutcomeFailed), nil
 	}
 	if !t.ReadOnly {
 		// A family writes in one step: from here its agent ends it no more.

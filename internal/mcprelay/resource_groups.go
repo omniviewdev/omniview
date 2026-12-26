@@ -50,7 +50,7 @@ type resourceGroupOperation struct {
 //nolint:goconst,exhaustruct // A table: each row names its operation as the catalog does and leaves unset the fields it does not use.
 func resourceGroupOperations() []resourceGroupOperation {
 	return []resourceGroupOperation{
-		{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
+		{name: "catalog", group: "discover", operation: opResourceCatalog, readOnly: true, routeLane: true},
 		{name: "get", group: resourceReadGroup, operation: "resource.Get", readOnly: true},
 		{name: "enumerate", group: resourceReadGroup, operation: "resource.Enumerate", readOnly: true},
 		{name: "native_query", group: resourceReadGroup, operation: "resource.NativeQuery", readOnly: true, selector: "language"},
@@ -126,7 +126,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 // needs is what an operation is told besides its connection and its arguments.
 func (op *resourceGroupOperation) needs() []string {
 	var needs []string
-	if op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
+	if op.operation != "resource.ScopeValues" && op.operation != opResourceCatalog {
 		needs = append(needs, "resource_type")
 	}
 	if op.selector != "" {
@@ -198,7 +198,7 @@ func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourc
 	if len(request.Arguments) == 0 || string(request.Arguments) == "null" {
 		return request, errors.New("arguments must be an object")
 	}
-	if request.ResourceType == "" && op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
+	if request.ResourceType == "" && op.operation != "resource.ScopeValues" && op.operation != opResourceCatalog {
 		return request, errors.New("resource_type is required")
 	}
 	if (op.selector == "language" && request.Language == "") || (op.selector == "action" && request.Action == "") {
@@ -257,7 +257,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 	if _, exists := original[actions.MCPConnectionID]; exists {
 		return ToolInfo{}, nil, errors.New("arguments must not contain connection_id")
 	}
-	if op.routeLane && op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
+	if op.routeLane && op.operation != "resource.ScopeValues" && op.operation != opResourceCatalog {
 		var reference struct {
 			Address struct {
 				Type string `json:"type"`
@@ -328,7 +328,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		return ToolInfo{}, nil, err
 	}
 	if err := resolved.Validate(args); err != nil {
-		return ToolInfo{}, nil, shapeRefusal(pluginID, &schema, args)
+		return ToolInfo{}, nil, shapeRefusal(pluginID, resourceShapeRefused, &schema, args)
 	}
 	encoded, err := json.Marshal(original)
 	if err != nil {
@@ -429,7 +429,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	var left notOffered
 	selection.notOffered = &left
 	switch op.operation {
-	case "resource.Catalog":
+	case opResourceCatalog:
 		selection.listing, selection.listedType = true, request.ResourceType
 	case opResourceAction:
 		selection.exactType = request.ResourceType
@@ -441,7 +441,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 		return nil, err
 	}
 	finalizeCatalog(catalog)
-	if op.operation == "resource.Catalog" {
+	if op.operation == opResourceCatalog {
 		want := catalogArguments(request.Arguments)
 		want.resourceType, want.notOffered = request.ResourceType, left
 		return catalogResult(ctx, t.PluginID, connection.ID, want,

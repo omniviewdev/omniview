@@ -81,6 +81,12 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		return r.refusalResult(resource.AgentWriteOnlySentence), toolResultError{code: resourcev2.ErrorCode(resource.ErrAgentWriteOnly)}
 	}
 	confirm, authErr := r.authority.Confirm(ctx)
+	if confirm {
+		if refusal := r.cannotRun(ctx, tool, attempt.connection, args); refusal != nil {
+			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+			return refusal, toolResultError{code: codeInvalidRequest}
+		}
+	}
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {
 		err = authErr

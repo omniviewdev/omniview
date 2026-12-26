@@ -17,10 +17,15 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
+// The sentences of a refusal of arguments, before the place.
+const (
+	resourceShapeRefused = "arguments do not match live resource schema"
+	toolShapeRefused     = "arguments do not match the tool's schema"
+)
+
 // shapeRefusal is what an agent is told of arguments that a live schema refused: the first place where they differ, and what is expected there. The words of the
 // validator are not passed on, as they repeat what was sent, which can be a secret. What is expected is of the catalog, which a plugin wrote: it is data, in the envelope.
-func shapeRefusal(pluginID string, schema *jsonschema.Schema, arguments map[string]any) error {
-	const refused = "arguments do not match live resource schema"
+func shapeRefusal(pluginID, refused string, schema *jsonschema.Schema, arguments map[string]any) error {
 	if place := (shapeWalk{patterns: map[string]*regexp.Regexp{}}).misshapen(schema, arguments, "arguments"); place != "" {
 		return errors.New(refused + ": " + echoed(pluginID, place))
 	}
