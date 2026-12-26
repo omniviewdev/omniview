@@ -95,6 +95,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/netconfig"
+	"github.com/omniviewdev/omniview/internal/osnotice"
 	hostperf "github.com/omniviewdev/omniview/internal/perf"
 	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -1825,6 +1826,34 @@ func main() {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
 		return runErr
 	})
+	systemNotices := newOSNotices(osnotice.NewCenter, osNoticesHost{
+		runs: activityService,
+		isOn: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
+			return on
+		},
+		turnOff: func() error {
+			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{systemNoticesSetting: false})
+			return commitErr
+		},
+		place: func(plugin, connection string) string {
+			name, _ := connectionProblems.Name(plugin, connection)
+			return name
+		},
+		question: consent.FrontOf(presenter),
+		windowOf: func(run string) string {
+			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
+			if windowErr != nil {
+				return window.MainWindowName
+			}
+			return workspaceOf(starter.Name(), windowService.List(context.Background()))
+		},
+		focus: func(name string) error { return windowService.Focus(name) },
+		tell:  func(event string) { app.Event.Emit(event) },
+	})
+	app.OnShutdown(systemNotices.close)
+	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.changed() })
+	appearanceService.Before = systemNotices.before(appearanceService.Before)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
@@ -2087,6 +2116,7 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	systemNotices.windowsReady()
 	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))

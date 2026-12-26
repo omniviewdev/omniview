@@ -14,13 +14,16 @@ const (
 	// placeRunes bounds the name of a connection.
 	placeRunes = 80
 
+	runPrefix  = "run:"
+	asksSuffix = ":asks"
+
 	stateUnknown = "unknown"
 )
 
 func noticeID(run activity.AwayRun) string {
-	id := "run:" + run.ID
+	id := runPrefix + run.ID
 	if run.Question != "" {
-		id += ":asks"
+		id += asksSuffix
 	}
 	return id
 }

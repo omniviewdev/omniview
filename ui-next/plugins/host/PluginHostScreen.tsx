@@ -30,6 +30,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import type { PressedRuns } from '../../shell/activity/pressed';
 import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
@@ -39,7 +40,7 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
-import { askStop, markRead, stopRun } from '../../../packages/omniviewdev-runtime/src/activity/client';
+import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
@@ -148,6 +149,14 @@ const networker: PortForwardNetwork = {
         listener(id);
       }
     }),
+};
+
+/** The notifications of the system that a person presses (`os_notices.go`). The event names no run: the window that is meant asks. */
+const pressedRuns: PressedRuns = {
+  take: takeOpened,
+  subscribe: (listener) => Events.On('activity/opened', () => {
+    listener();
+  }),
 };
 
 /** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
@@ -456,6 +465,7 @@ export function PluginHostScreen() {
                   networker={networker}
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
+                  pressedRuns={pressedRuns}
                   crashNotices={crashNoticeHost}
                   sourceChanges={sourceChanges}
                   unreadSetups={takeUnreadSetups}
