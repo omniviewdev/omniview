@@ -6,12 +6,14 @@ import (
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
-// FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it.
+// FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it, and Inside then says that it is
+// reached only inside the cluster; else it is not known.
 type FoundSource struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Where   string `json:"where"`
 	Address string `json:"address"`
+	Inside  bool   `json:"inside"`
 }
 
 // FoundAnswer is what was found in a connection.
@@ -38,7 +40,7 @@ func (s *Service) FoundSources(ctx context.Context, request string) (*FoundAnswe
 	}
 	out := &FoundAnswer{Sources: make([]FoundSource, 0, len(found))}
 	for _, one := range found {
-		out.Sources = append(out.Sources, FoundSource{Type: one.Type, Name: one.Name, Where: one.Where, Address: one.Address})
+		out.Sources = append(out.Sources, FoundSource{Type: one.Type, Name: one.Name, Where: one.Where, Address: one.Address, Inside: one.Inside})
 	}
 	return out, nil
 }

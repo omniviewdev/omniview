@@ -2,6 +2,7 @@ package signals_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -79,6 +80,8 @@ func TestAWindowIsToldWhatAConnectionHoldsAsItMayBeContacted(t *testing.T) {
 			}
 		}
 		assert.Equal(t, want, found[0].Address, address)
+		// A name of the cluster is what only the inside of it reaches: it is said as such and never offered.
+		assert.Equal(t, strings.Contains(address, ".svc") || strings.Contains(address, ".cluster.local"), found[0].Inside, address)
 	}
 }
 
@@ -95,7 +98,7 @@ func TestWhatIsFoundIsTextAndHoldsNoCredential(t *testing.T) {
 	found, err := foundHub(t, plugin, memoryStore{}).FindSources(context.Background(), window(), alphaKey())
 
 	require.NoError(t, err)
-	assert.Equal(t, []signals.FoundSource{prometheus("Service a/good", "https://acme.io")}, found)
+	assert.Equal(t, []hub.FoundSource{{FoundSource: prometheus("Service a/good", "https://acme.io"), Inside: false}}, found)
 }
 
 func TestOnlyAWindowThatMayReadTheConnectionIsToldAndAnUnknownIsNotNone(t *testing.T) {

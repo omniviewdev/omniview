@@ -19,6 +19,13 @@ type FoundObject struct {
 	Where string `json:"where"`
 }
 
+// FoundSource is what was found, as a person may be told it. Inside says that the plugin's address is one that only the inside of a cluster reaches, which is
+// never offered: an empty address without it is one that is not known.
+type FoundSource struct {
+	signals.FoundSource
+	Inside bool
+}
+
 // hiddenDocument holds what a person hid of what was found. It is its own document, so that a build from before it reads the others as it wrote them.
 const (
 	hiddenDocument = "hidden"
@@ -40,7 +47,7 @@ type hiddenDocumentBody struct {
 // FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection. The plugin
 // answers from what it already reads and contacts nothing; an error says that it is not known, which is not that there is none. Every text is held to what a
 // person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]).
-func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]signals.FoundSource, error) {
+func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]FoundSource, error) {
 	ctx, end := startOp(ctx, "signals.find")
 	err := error(NewError(ClassFailed))
 	defer end(&err)
@@ -48,7 +55,7 @@ func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key 
 	return found, err
 }
 
-func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]signals.FoundSource, error) {
+func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) ([]FoundSource, error) {
 	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
 		return nil, denied()
 	}
@@ -85,14 +92,15 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	if h.saved != nil {
 		hidden = h.saved.hiddenOf(key)
 	}
-	out := []signals.FoundSource{}
+	out := []FoundSource{}
 	for _, one := range answer.Cleaned().Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
 		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) || hidden[FoundObject{Type: one.Type, Where: one.Where}] {
 			continue
 		}
+		inside := insideCluster(one.Address)
 		one.Address = foundAddress(one.Address)
-		out = append(out, one)
+		out = append(out, FoundSource{FoundSource: one, Inside: inside})
 	}
 	return out, nil
 }
@@ -120,6 +128,16 @@ func (h *Hub) HideFound(_ context.Context, caller invocation.Principal, key acce
 		return NewError(ClassFailed)
 	}
 	return nil
+}
+
+// insideCluster says whether an address names what only the inside of a cluster reaches: a Service by its name there.
+func insideCluster(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	return strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".cluster.local")
 }
 
 // foundAddress is the address of a found source that a person may be offered to contact, and empty for one that they have to type: one that names this machine,

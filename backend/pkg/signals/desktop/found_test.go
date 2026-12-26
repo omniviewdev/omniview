@@ -19,7 +19,7 @@ type findingFake struct{ *hubtest.Fake }
 func (findingFake) FindSources(context.Context, signals.FindSourcesRequest) (signals.FoundSources, error) {
 	return signals.FoundSources{Sources: []signals.FoundSource{
 		{Type: "prometheus", Name: "prometheus", Where: "Ingress monitoring/prometheus", Address: "https://prometheus.acme.io"},
-		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: ""},
+		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: "http://grafana.monitoring.svc"},
 	}}, nil
 }
 
@@ -48,7 +48,7 @@ func TestAWindowIsToldWhatWasFoundAndCanHideIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []desktop.FoundSource{
 		{Type: "prometheus", Name: "prometheus", Where: "Ingress monitoring/prometheus", Address: "https://prometheus.acme.io"},
-		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: ""},
+		{Type: "grafana", Name: "grafana", Where: "Service monitoring/grafana", Address: "", Inside: true},
 	}, found.Sources)
 
 	require.NoError(t, service.HideFound(ctx, `{`+about+`,"found":[{"type":"grafana","where":"Service monitoring/grafana"}]}`))

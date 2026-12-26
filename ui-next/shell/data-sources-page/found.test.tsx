@@ -33,8 +33,8 @@ const flush = async (turns = 60) => {
 const EAST = connection('beta', 'east', 'East');
 const WEST = connection('beta', 'west', 'West');
 
-const at = (where: string, address = '', type = 'metrics'): FoundSource => ({ type, name: 'prometheus', where, address });
-const HELD = { 'beta/east': [at('Ingress monitoring/metrics', 'https://metrics.east.example')], 'beta/west': [at('Service monitoring/metrics')] };
+const at = (where: string, address = '', type = 'metrics', inside = false): FoundSource => ({ type, name: 'prometheus', where, address, inside });
+const HELD = { 'beta/east': [at('Ingress monitoring/metrics', 'https://metrics.east.example')], 'beta/west': [at('Service monitoring/metrics', '', 'metrics', true), at('Service other/metrics')] };
 
 async function open(over: World = {}, listed: readonly HostConnection[] = [EAST, WEST]) {
   const made = world({ found: HELD, ...over });
@@ -62,7 +62,8 @@ describe('what was found in the connections', () => {
 
     expect(found()).toEqual([
       'Metrics server in EastIngress monitoring/metrics, metrics.east.exampleUse it',
-      'Metrics server in WestService monitoring/metrics, no address outside the clusterUse it',
+      'Metrics server in WestService monitoring/metrics, only inside the clusterUse it',
+      'Metrics server in WestService other/metrics, address not knownUse it',
     ]);
     expect(made.client.trySource).not.toHaveBeenCalled();
     expect(made.client.test).not.toHaveBeenCalled();
@@ -118,7 +119,7 @@ describe('what was found in the connections', () => {
     expect(strip()).toBeNull();
     expect(made.client.hideFound.mock.calls).toEqual([
       [{ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics' }]],
-      [{ plugin: 'beta', connection: 'west' }, [{ type: 'metrics', where: 'Service monitoring/metrics' }]],
+      [{ plugin: 'beta', connection: 'west' }, [{ type: 'metrics', where: 'Service monitoring/metrics' }, { type: 'metrics', where: 'Service other/metrics' }]],
     ]);
   });
 
@@ -126,7 +127,7 @@ describe('what was found in the connections', () => {
     const made = await open({ saved: [source('ds-1', 'Main')] });
     await click('Workbench', screen, 'radio');
     const list = screen.getByRole('toolbar', { name: 'Sources' });
-    expect(within(list).getByRole('heading', { name: /Found in your connections/ }).textContent).toBe('Found in your connections2');
+    expect(within(list).getByRole('heading', { name: /Found in your connections/ }).textContent).toBe('Found in your connections3');
 
     await click('Metrics server in EastNot contacted', within(list));
 

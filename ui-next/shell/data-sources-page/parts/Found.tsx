@@ -6,12 +6,13 @@ import type { Page } from '../page';
 import styles from './Found.module.css';
 import { SourceMark } from './SourceMark';
 
-const NO_ADDRESS = 'no address outside the cluster';
+/** Why there is no address: what was read says that only the cluster reaches it, or nothing says. */
+const unreached = ({ inside }: Found): string => (inside ? 'only inside the cluster' : 'address not known');
 
 export const titleOf = ({ product, about }: Found): string => `${productName(product)} in ${nameOf(about.name)}`;
 
 /** Where the connection holds it, and what of it would be contacted: what is the cluster's is drawn as text. Plain HTTP says so. */
-const placeOf = ({ where, address }: Found): string => `${nameOf(where)}, ${address === '' ? NO_ADDRESS : nameOf(address.replace(/^https:\/\//, ''))}`;
+const placeOf = (found: Found): string => `${nameOf(found.where)}, ${found.address === '' ? unreached(found) : nameOf(found.address.replace(/^https:\/\//, ''))}`;
 
 /** What was found, under the cards: each with where it is, to use or to hide. */
 export function FoundStrip({ page }: { readonly page: Page }) {
@@ -58,7 +59,7 @@ export function FoundView({ page, found }: { readonly page: Page; readonly found
           <dt>Where</dt>
           <dd><bdi>{nameOf(found.where)}</bdi></dd>
           <dt>Would contact</dt>
-          <dd><bdi>{found.address === '' ? 'No address outside the cluster' : nameOf(found.address)}</bdi></dd>
+          <dd><bdi>{found.address !== '' ? nameOf(found.address) : found.inside ? 'Only inside the cluster' : 'Address not known'}</bdi></dd>
           <dt>Would give</dt>
           <dd>{`${kinds} for ${nameOf(found.about.name)}`}</dd>
         </dl>

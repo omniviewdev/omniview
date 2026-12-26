@@ -90,8 +90,8 @@ export type Health = {
 };
 
 type Connection = { readonly pluginId: string; readonly connection: string };
-/** Something a connection holds that looks like a data source. `address` is empty where a person has to type it. */
-export type FoundSource = { readonly type: string; readonly name: string; readonly where: string; readonly address: string };
+/** Something a connection holds that looks like a data source. `address` is empty where a person has to type it: `inside` then says it is reached only inside the cluster, else it is not known. */
+export type FoundSource = { readonly type: string; readonly name: string; readonly where: string; readonly address: string; readonly inside: boolean };
 
 /** What a person hides of what was found, by what it looks like and where it is. */
 export type FoundObject = Pick<FoundSource, 'type' | 'where'>;
