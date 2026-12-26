@@ -10,7 +10,8 @@ Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: tru
 } });
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1117 });
 
-type Item = { readonly name: string; readonly uid: string };
+/** `seen` stands for the reading a row came in: the host's row key holds it, so the same object has another key in each. */
+type Item = { readonly name: string; readonly uid: string; readonly seen?: string };
 const ALPHA: Item = { name: 'alpha', uid: '1' };
 const BETA: Item = { name: 'beta', uid: '2' };
 const GAMMA: Item = { name: 'gamma', uid: '3' };
@@ -18,13 +19,13 @@ const ITEMS = [ALPHA, BETA, GAMMA];
 const DEFINITION: ListFilterDefinition<Item> = {
   title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1,
   columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => row.name, sortKey: row => row.name }],
-  getRowKey: row => row.name, searchText: row => row.name,
+  getRowKey: row => `${row.seen ?? ''}:${row.name}`, searchText: row => row.name,
   filters: { fields: [{ id: 'name', label: 'Name', kind: 'string', suggest: 'observed', read: row => row.name }] },
 };
 
 const chosen = vi.fn();
 const selection = (owner = 'north'): ListSelectionOptions<Item> => ({
-  owner, scope: owner, getRowIdentity: row => row.uid, actions: [{ id: 'delete', label: 'Delete selected', onSelect: batch => {
+  owner, scope: owner, getSelectionKey: row => row.name, getRowIdentity: row => row.uid, actions: [{ id: 'delete', label: 'Delete selected', onSelect: batch => {
     chosen(batch.rows);
   } }],
 });
@@ -47,6 +48,8 @@ const type = (text: string) => {
   });
 };
 
+/** What the footer says of the selection, beside its commands. */
+const said = () => document.querySelector('[data-ov-part="status"]')?.textContent;
 const later = () => {
   act(() => {
     vi.advanceTimersByTime(2000);
@@ -104,6 +107,69 @@ describe('a selection lasts as long as its rows', () => {
     expect(box('gamma')).not.toBeChecked();
     fireEvent.click(action());
     expect(chosen).toHaveBeenCalledExactlyOnceWith([ALPHA]);
+  });
+
+  it('follows an object whose row key changes with the reading, and counts it once', () => {
+    const { rerender } = render(page());
+    fireEvent.click(box('alpha'));
+    fireEvent.click(box('beta'));
+    const again = [ALPHA, BETA, GAMMA].map(item => ({ ...item, seen: 'blue' }));
+    rerender(page({ rows: again }));
+    later();
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect([box('alpha'), box('beta'), box('gamma')].map(one => (one as HTMLInputElement).checked)).toEqual([true, true, false]);
+    fireEvent.click(action());
+    expect(chosen).toHaveBeenCalledExactlyOnceWith([again[0], again[1]]);
+    rerender(page({ rows: [{ ...again[0], uid: '10' }, again[1], again[2]] }));
+    later();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(box('alpha')).not.toBeChecked();
+  });
+
+  it('says how many are not shown, and shows them with one press', () => {
+    render(page());
+    fireEvent.click(box('alpha'));
+    fireEvent.click(box('beta'));
+    fireEvent.click(box('gamma'));
+    type('alp');
+    expect(said()).toBe('2 of 3 not shown');
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DELAY_MS);
+    });
+    expect(screen.getByRole('searchbox', { name: 'Search Items' })).toHaveValue('');
+    expect(box('beta')).toBeChecked();
+    expect(said()).toBeUndefined();
+  });
+
+  it('ends on Escape, unless something else takes the key', () => {
+    render(page());
+    fireEvent.click(box('alpha'));
+    const search = screen.getByRole('searchbox', { name: 'Search Items' });
+    type('alp');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getByText('1 selected')).toBeVisible();
+    fireEvent.keyDown(box('alpha'), { key: 'Escape' });
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+    expect(box('alpha')).not.toBeChecked();
+  });
+
+  it('asks for the rows again only while it cannot tell which object was ticked', () => {
+    let known = false;
+    const bounded = (): ListSelectionOptions<Item> => ({
+      ...selection(),
+      // A row with no record yet stands for itself.
+      getRowIdentity: known ? row => row.uid : row => row,
+      capture: { action: 'delete', max: 50, reason: 'Select again.', required: identity => typeof identity !== 'string', witness: row => (known ? row.uid : undefined) },
+    });
+    const listed = () => <ListPage kind="filter-list" definition={DEFINITION} source={{ rows: ITEMS, refresh: async () => undefined, state: { kind: 'ready' }, complete: true, refreshing: false, filtering: { contextKey: 'north', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } }} selection={bounded()} />;
+    const { rerender } = render(listed());
+    fireEvent.click(box('alpha'));
+    expect(said()).toBe('Select again.');
+    known = true;
+    rerender(listed());
+    expect(said()).toBeUndefined();
+    expect(action()).not.toHaveAttribute('aria-disabled');
   });
 
   it('ends with another connection', () => {

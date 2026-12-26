@@ -686,6 +686,7 @@ export type CollectionFooterProps = {
     readonly status?: {
         readonly text: string;
         readonly busy?: boolean | undefined;
+        readonly action?: CollectionFooterStatusAction | undefined;
     } | undefined;
 } & DataAttributes;
 
@@ -695,6 +696,12 @@ export type CollectionFooterSelection = {
     readonly onClear: (event: MouseEvent_2<HTMLButtonElement>) => void;
     readonly actions?: readonly CollectionFooterAction[] | undefined;
     readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
+};
+
+// @public
+export type CollectionFooterStatusAction = {
+    readonly label: string;
+    readonly onSelect: (event: MouseEvent_2<HTMLButtonElement>) => void;
 };
 
 // @public

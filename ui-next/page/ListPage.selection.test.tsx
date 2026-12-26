@@ -154,17 +154,17 @@ describe('ListPage: selected rows', () => {
     });
     expect(screen.getByText('1 selected')).toBeVisible();
     expect(checkbox('alpha')).not.toBeChecked();
-    expect(inspect()).toHaveAccessibleDescription(unavailable);
+    expect(inspect()).toHaveAccessibleDescription('1 of 1 not shown');
     fireEvent.change(search(), { target: { value: '' } });
     act(() => {
       vi.advanceTimersByTime(SEARCH_DELAY_MS);
     });
     expect(checkbox('beta')).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
-    expect(inspect()).toHaveAccessibleDescription(unavailable);
+    expect(inspect()).toHaveAccessibleDescription('1 of 1 not shown');
     fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
     expect(checkbox('beta')).toBeChecked();
-    expect(inspect()).not.toHaveAccessibleDescription(unavailable);
+    expect(inspect()).not.toHaveAccessibleDescription('1 of 1 not shown');
     expect(onSelect).not.toHaveBeenCalled();
   });
 

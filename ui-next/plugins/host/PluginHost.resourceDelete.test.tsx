@@ -899,6 +899,18 @@ describe('host resource deletion', () => {
     expect(screen.getByText('1 selected')).toBeVisible();
   });
 
+  it('keeps a row selected that another reading lists under another row key', async () => {
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    act(() => {
+      rows.set([{ ...ALPHA, key: 'a-again' }, BETA]);
+    });
+    expect(selected('alpha')).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(bulk());
+    expect(openedDelete().targets.map(target => target.reference.incarnation)).toEqual(['first-alpha']);
+  });
+
   it('keeps the question while the window is hidden', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));

@@ -1,6 +1,7 @@
 import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ActivityBinding } from '../../shell/ActivityIndicator';
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
@@ -1437,6 +1438,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       actions,
       scope: selectionScope,
       owner: readIn,
+      // A row's key is of the reading it came in; its record's address names the object in every reading.
+      getSelectionKey: row => {
+        const reference = typeof row === 'object' && row !== null ? noting?.(row)?.record.reference : undefined;
+        return (reference === undefined ? undefined : addressKey(reference.address)) ?? getRowKey(row);
+      },
       getRowIdentity: row => {
         const witness = listRowWitness(row, noting);
         if (typeof row !== 'object' || row === null) {
@@ -1456,7 +1462,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rowButtons: deletion?.rowButtons,
       subscribe: deletion?.subscribe,
     };
-  }, [commands, bulk, deletion, noting, selectionScope, readIn, proven]);
+  }, [commands, bulk, deletion, noting, selectionScope, readIn, getRowKey, proven]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   // Only rows that the source vouches for say what the page offers: a page that offers nothing on a first part of its rows, or on a stale reply, has not stopped offering it.
   const vouched = ready && isVouched(source);
