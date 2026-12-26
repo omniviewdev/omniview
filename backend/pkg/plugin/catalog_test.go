@@ -795,3 +795,14 @@ func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
 	require.Zero(t, asked, "another caller takes nothing from the main window")
 	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
 }
+
+// Its script can stay in a window that has not reloaded, so turning such a plugin off is itself the sight of it.
+func TestAPluginOfWindowCodeAloneIsRememberedWhenItIsTurnedOff(t *testing.T) {
+	pm := newTestManager(t)
+	pm.recordsMu.Lock()
+	pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Unlock()
+	_, err := pm.SetPluginEnabled("script", false)
+	require.NoError(t, err)
+	require.True(t, pm.HasUnbackedUI())
+}

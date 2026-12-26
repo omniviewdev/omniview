@@ -1069,6 +1069,7 @@ func (pm *pluginManager) unloadPluginLocked(id string) error {
 
 // unloadLocked stops the plugin. keepListed leaves its entry, stopped, for a load that follows; a built-in's entry always stays.
 func (pm *pluginManager) unloadLocked(id string, keepListed bool) error {
+	pm.HasUnbackedUI()
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]
 	if ok {

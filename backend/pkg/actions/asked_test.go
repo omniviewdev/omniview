@@ -11,15 +11,16 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type askedRig struct {
@@ -298,7 +299,7 @@ func TestTheSmallDialogListsWhatTheTitleDoesNotSay(t *testing.T) {
 	rows, whole := showable(&confirmation)
 	require.True(t, whole)
 	require.Equal(t, []access.Given{{Name: "image", Value: "registry/web:2"}}, rows)
-	require.Equal(t, rows, windowQuestion(&confirmation, 1, nil).Given)
+	require.Equal(t, rows, windowQuestion(&confirmation, nil).Given)
 
 	confirmation.Parameters = []access.Given{{Name: "script", Value: "one\ntwo"}}
 	_, whole = showable(&confirmation)
@@ -355,7 +356,11 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	// The host words a provider's error for the public on its way out, and keeps what it was.
 	require.True(t, refused(apperror.ForResource(MarkRefused(resourcev2.NewError("FORBIDDEN", "no")), "r")))
 	require.False(t, refused(resourcev2.NewError("FORBIDDEN", "the host's own")))
-	for code, status := range map[string]string{"FORBIDDEN": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain} {
+	for code, status := range map[string]string{
+		"FORBIDDEN": deleteFailed, "PERMISSION_DENIED": deleteFailed, "CONFLICT": deleteFailed, "UNAVAILABLE": deleteUncertain,
+		// The host's own reading of a reply says these too, of a delete that may have been made.
+		"UNSUPPORTED": deleteUncertain, "INVALID_REQUEST": deleteUncertain,
+	} {
 		f := newWailsDeleteFixture(t)
 		f.reply = MarkRefused(resourcev2.NewError(code, "namespace default may not be deleted"))
 		done := f.start(wailsTestDeleteToken())
@@ -367,7 +372,7 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 		if status == deleteFailed {
 			said := "namespace default may not be deleted"
 			// A denial's sentence is shown only as the plugin's own, never as the host's.
-			if code == "FORBIDDEN" {
+			if code == "FORBIDDEN" || code == "PERMISSION_DENIED" {
 				said = wailsTestDeletePlugin + " says: " + said
 			}
 			require.Equal(t, said, reply.result.Delete.Outcomes[0].Error.Detail)
@@ -385,7 +390,7 @@ func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) 
 	require.NoError(t, err)
 	require.NotNil(t, said.Question)
 	require.True(t, said.Question.Apart)
-	require.Zero(t, len(f.prompt), "nothing is asked apart while the window still draws its own dialog")
+	require.Empty(t, f.prompt, "nothing is asked apart while the window still draws its own dialog")
 
 	// The rail has lapsed: nobody saw anything, so it is still asked apart.
 	rail = false
@@ -432,8 +437,9 @@ func TestTheHostsWindowTakesTheNameOfAContainerAndTheCountOfMany(t *testing.T) {
 	}
 }
 
-// A batch whose values the small dialog cannot list whole is asked apart, as a single run is.
-func TestABatchWithValuesTheDialogCannotListIsAskedApart(t *testing.T) {
+// newBulkAskedRig is the asked rig over one destructive action of an instance that a batch may run.
+func newBulkAskedRig(t *testing.T) *askedRig {
+	t.Helper()
 	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
 	rig.fixture.list[0].Scope, rig.fixture.list[0].ParamsSchema, rig.fixture.list[0].Bulk = sdkaction.ScopeInstance, nil, true
 	rig.request = pipelineGuardRequest(rig.fixture)
@@ -441,6 +447,12 @@ func TestABatchWithValuesTheDialogCannotListIsAskedApart(t *testing.T) {
 	rig.request.Reference = resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "deployment-1", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}}}
 	rig.request.TypeTarget = nil
 	rig.request.ExpectedDescriptor = &rig.fixture.list[0]
+	return rig
+}
+
+// A batch whose values the small dialog cannot list whole is asked apart, as a single run is.
+func TestABatchWithValuesTheDialogCannotListIsAskedApart(t *testing.T) {
+	rig := newBulkAskedRig(t)
 	rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"script": {Kind: "string", String: "one\ntwo"}}}
 	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, `{"requests":[`+rig.encoded(t)+`]}`)
 	require.NoError(t, err)
@@ -552,9 +564,9 @@ func TestARefusedDeleteSaysWhyInItsRecord(t *testing.T) {
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
-	require.Empty(t, windowQuestion(&confirmation, manyTargets+1, nil).TypedName, "typing is for deletes, which say so themselves")
-	require.Equal(t, "This is final.", windowQuestion(&confirmation, 1, nil).Message)
-	require.Empty(t, windowQuestion(&confirmation, 1, nil).Dependents)
+	require.Empty(t, windowQuestion(&confirmation, nil).TypedName, "typing is for deletes, which say so themselves")
+	require.Equal(t, "This is final.", windowQuestion(&confirmation, nil).Message)
+	require.Empty(t, windowQuestion(&confirmation, nil).Dependents)
 
 	none := access.NotCounted()
 	require.Empty(t, dependentsLine(&none, nil), "not known is not said as none")
@@ -572,4 +584,74 @@ func ignoreDeclined(err error) error {
 		return nil
 	}
 	return err
+}
+
+// A batch's yes is to the connection its question was about, as a single run's is.
+func TestABatchesYesDoesNotFollowAConnectionThatMoved(t *testing.T) {
+	rig := newBulkAskedRig(t)
+	encoded := `{"requests":[` + rig.encoded(t) + `]}`
+	asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, encoded)
+	require.NoError(t, err)
+	require.NotNil(t, asked.Question)
+	rig.fixture.catalog.Stamp.AuthorityChanges++
+	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, again.Question, "asked again of the connection as it is now")
+}
+
+// A declaration that changed under the question may ask for more than the question showed: the yes is asked again.
+func TestADeletesYesDoesNotFollowADeclarationThatChanged(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	encoded := deleteOfOne()
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+	require.NoError(t, err)
+	f.digest, f.holds = "changed", true
+	again, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, again.Question)
+	require.Equal(t, "opaque", again.Question.TypedName)
+	require.Zero(t, f.dispatched.Load())
+}
+
+// What the delete's evidence warns of is on the question, where a yes given before it was read does not stand.
+func TestADeleteQuestionSaysTheEvidencesWarnings(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{Warnings: []string{"Cleanup can take time."}}
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
+	require.NoError(t, err)
+	require.Equal(t, "Cleanup can take time.", asked.Question.Warning)
+}
+
+// A count that is a lower bound stays one, however it was summed.
+func TestACountThatIsALowerBoundIsSaidAsOne(t *testing.T) {
+	counts := &access.DependentCounts{Total: &access.DependentNumber{N: 3, AtLeast: true}}
+	require.Equal(t, "At least 3 resources depend on it.", dependentsLine(totalDependents([]*access.DependentCounts{counts}), nil))
+	require.Equal(t, "At least 3 resources depend on it.", dependentsLine(counts, nil))
+}
+
+// A question nobody can answer any more is not kept because its window asks nothing else.
+func TestAnExpiredQuestionOfAnyWindowIsForgotten(t *testing.T) {
+	now := time.Unix(0, 0)
+	questions := askedQuestions{now: func() time.Time { return now }}
+	questions.add(invocation.Principal{}, "p", laneUnary, "one", &questionSlot{})
+	now = now.Add(questionLife)
+	admitted, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Mutate", invocation.Target{})
+	require.NoError(t, err)
+	request, ok := invocation.FromContext(admitted)
+	require.True(t, ok)
+	questions.add(request.Principal(), "p", laneUnary, "two", &questionSlot{})
+	require.Len(t, questions.held, 1)
+}
+
+// A withdrawal holds however old the token is: a question answered late sends the call with that token.
+func TestAWithdrawalOfAnOldTokenStillHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		flights := deleteFlights{}
+		token, err := parseDeleteToken(wailsTestDeleteToken())
+		require.NoError(t, err)
+		key := deleteFlightKey{plugin: "p", token: token}
+		time.Sleep(deleteMarkerLife + time.Second)
+		require.NoError(t, flights.withdraw(key))
+		require.Error(t, flights.begin(t.Context(), key, func() {}, true))
+	})
 }

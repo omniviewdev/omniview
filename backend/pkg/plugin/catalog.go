@@ -461,6 +461,8 @@ func (pm *pluginManager) loadBuiltinLocked(id string, entry CatalogEntry, opts *
 //
 //nolint:gocognit,funlen // Preference reconciliation and cleanup preserve the existing lifecycle transaction.
 func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintypes.PluginInfo, resultErr error) {
+	// What runs window code with no backend is noted before it is turned off: its script can stay in a window.
+	pm.HasUnbackedUI()
 	// Take the install lock before lifecycleOp takes the plugin lock.
 	installMu := pm.installOpsLock(id)
 	installMu.Lock()

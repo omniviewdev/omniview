@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -187,9 +189,9 @@ type questionSlot struct {
 }
 
 // putToWindow hands the question to the window and refuses the run.
-func putToWindow(ctx context.Context, confirmation *access.Confirmation, targets int, typeName func(string) string) error {
+func putToWindow(ctx context.Context, confirmation *access.Confirmation, typeName func(string) string) error {
 	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-		slot.question, slot.digest = windowQuestion(confirmation, targets, typeName), confirmation.DescriptorDigest
+		slot.question, slot.digest = windowQuestion(confirmation, typeName), confirmation.DescriptorDigest
 	}
 	return errAsked
 }
@@ -218,33 +220,58 @@ func showable(confirmation *access.Confirmation) ([]access.Given, bool) {
 	return rows, true
 }
 
-// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. targets is how many it is about; typeName is what the catalog calls a type, or nil.
-func windowQuestion(confirmation *access.Confirmation, targets int, typeName func(string) string) *Question {
+// windowQuestion says a confirmation as the window's small dialog does: a title, one line at most, the verb. typeName is what the catalog calls a type, or nil.
+func windowQuestion(confirmation *access.Confirmation, typeName func(string) string) *Question {
 	message, _, _ := strings.Cut(strings.TrimSpace(confirmation.Message), "\n")
 	question := &Question{
 		ID: "", Title: confirmation.Title, Message: message, Label: confirmation.Label,
-		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: confirmation.TypedName, Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil,
+		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: confirmation.TypedName, Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil, Warning: "", Apart: false,
 	}
 	question.Given, _ = showable(confirmation)
 	return question
 }
 
-// unreadRecords is one line where a record was not read, so that nothing is known of what may keep its object from going; empty where all were read. The finalizers a record names are no warning: claims
-// and containers of a kind always have some.
-func unreadRecords(evidence []*DeleteEvidence) string {
+// deleteWarning is what a delete's question warns of: what the evidence of its targets says, and that a record was not read, so that nothing is known of what may keep its object from going. Empty where
+// there is neither. The finalizers a record names are no warning: claims and containers of a kind always have some.
+func deleteWarning(evidence []*DeleteEvidence) string {
 	unread := 0
+	var said []string
 	for _, target := range evidence {
-		if target != nil && target.Unrecorded {
+		switch {
+		case target == nil:
+		case target.Unrecorded:
+			// The host's note that not all was shown says less of such a target than the line below.
 			unread++
+		default:
+			for _, warning := range target.Warnings {
+				if !slices.Contains(said, warning) {
+					said = append(said, warning)
+				}
+			}
 		}
 	}
 	switch {
 	case unread == 0:
-		return ""
 	case len(evidence) == 1:
-		return "Its record could not be read, so what may keep it is not known."
+		said = append(said, "Its record could not be read, so what may keep it is not known.")
+	default:
+		said = append(said, strconv.Itoa(unread)+" of "+strconv.Itoa(len(evidence))+" records could not be read, so what may keep them is not known.")
 	}
-	return strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
+	if len(said) == 0 {
+		return ""
+	}
+	line, shown := apperror.PublicText(strings.Join(said, " "), warningRunes)
+	if !shown {
+		return "The provider warned about this deletion, in words that cannot be shown."
+	}
+	return line
+}
+
+const warningRunes = 300
+
+// apartQuestion tells a window that the host's own window asks: there is nothing for it to draw.
+func apartQuestion() *Question {
+	return &Question{ID: "", Title: "", Message: "", Label: "", Destructive: false, TypedName: "", Dependents: "", Given: nil, Warning: "", Apart: true}
 }
 
 // dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where it gave no count or counted none. "Not known" is never said as none.
@@ -253,7 +280,7 @@ func dependentsLine(counts *access.DependentCounts, typeName func(string) string
 		return ""
 	}
 	n, total := counts.Total.N, strconv.Itoa(counts.Total.N)
-	if counts.Partial {
+	if counts.Partial || counts.Total.AtLeast {
 		total = "At least " + total
 	}
 	// One type that is all of them is said by its name; else they are resources.
@@ -289,8 +316,8 @@ const (
 
 // totalDependents is the counts of several targets as one: partial where one of them was not counted.
 func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
-	total, partial, counted := 0, false, false
-	byType := map[string]int{}
+	total, partial, counted, atLeast := 0, false, false, false
+	byType := map[string]access.DependentNumber{}
 	omitted := 0
 	for _, one := range counts {
 		if one == nil || one.Total == nil {
@@ -299,18 +326,20 @@ func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
 		}
 		counted = true
 		total += one.Total.N
+		atLeast = atLeast || one.Total.AtLeast
 		partial = partial || one.Partial
 		omitted += one.OmittedTypes
 		for _, of := range one.ByType {
-			byType[of.Type] += of.N
+			sum := byType[of.Type]
+			byType[of.Type] = access.DependentNumber{N: sum.N + of.N, AtLeast: sum.AtLeast || of.AtLeast}
 		}
 	}
 	if !counted {
 		return nil
 	}
-	sum := &access.DependentCounts{Total: &access.DependentNumber{N: total}, Partial: partial, OmittedTypes: omitted}
+	sum := &access.DependentCounts{Total: &access.DependentNumber{N: total, AtLeast: atLeast}, ByType: nil, Partial: partial, OmittedTypes: omitted, Reason: "", EveryType: nil}
 	for _, typ := range slices.Sorted(maps.Keys(byType)) {
-		sum.ByType = append(sum.ByType, access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: byType[typ]}})
+		sum.ByType = append(sum.ByType, access.DependentCount{Type: typ, DependentNumber: byType[typ]})
 	}
 	return sum
 }
@@ -346,6 +375,9 @@ func (q *askedQuestions) clock() time.Time {
 func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded string, slot *questionSlot) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	// What has expired can be answered by no window, so it is not kept for one that asks nothing more: it holds what its question showed.
+	now := q.clock()
+	q.held = slices.DeleteFunc(q.held, func(held askedQuestion) bool { return now.Sub(held.at) >= questionLife })
 	mine, oldest := 0, -1
 	for i := range q.held {
 		if q.held[i].window == window {
@@ -373,5 +405,6 @@ func (q *askedQuestions) take(window invocation.Principal, id, plugin, lane, enc
 			return held, held.plugin == plugin && held.lane == lane && held.request == sha256.Sum256([]byte(encoded)) && q.clock().Sub(held.at) < questionLife
 		}
 	}
-	return askedQuestion{}, false
+	var none askedQuestion
+	return none, false
 }

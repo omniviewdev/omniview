@@ -361,51 +361,14 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	// Where a rail holds, the delete is asked once, apart. A window that draws its own dialog ahead of the question is told so first, so that the two do not stand together; the yes it sends back has the
-	// host's window ask, whether or not the rail still holds: nobody saw anything yet.
+	// host's window ask, whether or not the rail still holds: nobody saw anything yet. A caller that draws no dialog is asked apart below.
 	sent, _ := ctx.Value(apartKey{}).(bool)
-	if slot, asking := ctx.Value(questionSlotKey{}).(*questionSlot); sent || asking && (h.unbacked() || h.bursting(ctx)) {
-		if !sent {
-			slot.question, slot.apart = &Question{Apart: true}, true
+	if slot, asking := ctx.Value(questionSlotKey{}).(*questionSlot); asking && !sent {
+		if h.unbacked() || h.bursting(ctx) {
+			slot.question, slot.apart = apartQuestion(), true
 			return result, errAsked
 		}
-		ctx = context.WithValue(ctx, approvedKey{}, false)
-		// The host's window has not been asked yet: until it is answered the delete is taken back as any question is.
-		if AfterYes(ctx) {
-			if err = h.deletions.reopen(key); err != nil {
-				return result, err
-			}
-		}
-	} else if hasDialog(ctx) {
-		// The yes of a delete is to its question, and to what that showed: a form's button is none, and what has changed since is asked again.
-		shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
-		changed := ""
-		if shown != nil {
-			changed = deleteChanges(everyEvidence(shown), DeleteRecheck{Evidence: everyEvidence(plan.Evidence), Lost: nil}, plan.TypeName)
-		}
-		if !approved(ctx) || shown == nil || changed != "" {
-			counts := make([]*access.DependentCounts, len(plan.Evidence))
-			for i, evidence := range plan.Evidence {
-				if evidence != nil {
-					counts[i] = evidence.DependentCounts
-				}
-			}
-			confirmation.DependentCounts = totalDependents(counts)
-			if changed != "" {
-				confirmation.Message = changed + " " + confirmation.Message
-			}
-			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-				slot.shown = plan.Evidence
-			}
-			err = putToWindow(ctx, &confirmation, len(requests), plan.TypeName)
-			if errors.Is(err, errAsked) && AfterYes(ctx) {
-				// Something is new, so the yes was not to this: the delete waits for another.
-				if reopenErr := h.deletions.reopen(key); reopenErr != nil {
-					return result, reopenErr
-				}
-			}
-			if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
-				slot.question.Warning = unreadRecords(plan.Evidence)
-			}
+		if err = h.askInDialog(ctx, slot, plan, confirmation, len(requests), key); err != nil {
 			return result, err
 		}
 		h.burst(ctx)
@@ -492,6 +455,41 @@ func (h *Hub) settleDelete(
 			return nil, err
 		}
 	}
+}
+
+// askInDialog holds a window's yes to what its dialog showed, and answers the call with the question where it has none for that: a delete's yes is to its question, a form's button is none, and what has
+// changed since is asked again.
+func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDeletePlan, confirmation access.Confirmation, targets int, key deleteFlightKey) error {
+	shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
+	changed := ""
+	if shown != nil {
+		changed = deleteChanges(everyEvidence(shown), DeleteRecheck{Evidence: everyEvidence(plan.Evidence), Lost: nil}, plan.TypeName)
+	}
+	// The declaration decides what a delete takes with it and what its question asks to be typed, so a yes holds only for the one it was asked under.
+	digest, _ := ctx.Value(approvedDigestKey{}).(string)
+	if approved(ctx) && shown != nil && changed == "" && digest == plan.Digest {
+		return nil
+	}
+	counts := make([]*access.DependentCounts, targets)
+	for i, evidence := range plan.Evidence {
+		if evidence != nil {
+			counts[i] = evidence.DependentCounts
+		}
+	}
+	confirmation.DependentCounts = totalDependents(counts)
+	if changed != "" {
+		confirmation.Message = changed + " " + confirmation.Message
+	}
+	slot.shown = plan.Evidence
+	asked := putToWindow(ctx, &confirmation, plan.TypeName)
+	slot.question.Warning = deleteWarning(plan.Evidence)
+	// Something is new, so a yes that came with this call was not to it: the delete waits for another.
+	if AfterYes(ctx) {
+		if err := h.deletions.reopen(key); err != nil {
+			return err
+		}
+	}
+	return asked
 }
 
 // stillYes refuses a delete whose yes is older than a delete may be sent after.
@@ -947,7 +945,7 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 	outcome, snapshot := deleteChildOutcome(request, reference, requestID, sent, err)
 	if reason := refusalReason(err); sent && reason != "" {
 		// A denial is worded by the host alone, so the plugin's sentence stands there only as its own.
-		if code := resourcev2.ErrorCode(err); code == actionForbiddenCode || code == "UNAUTHORIZED" {
+		if code := outcome.Error.Code; code == actionForbiddenCode || code == actionUnauthorizedCode {
 			reason = h.speaker(caller.Target().Provider) + " says: " + reason
 		}
 		outcome.Error.Detail = reason

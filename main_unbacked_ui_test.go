@@ -3,8 +3,9 @@ package main
 import (
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 )
 
 // The host wires this before it makes the plugin manager: wiring it reads nothing, and asking it early finds no plugin.

@@ -49,6 +49,8 @@ type wailsDeleteFixture struct {
 	reading func(context.Context) error
 	// reads counts those reads.
 	reads atomic.Int32
+	// digest is the declaration of the type deleted.
+	digest string
 	// holds says that the type deleted is a container.
 	holds bool
 	// shows is what the question shows of each target; nil is nothing.
@@ -68,7 +70,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
 	})
-	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity, hub: hub}
+	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity, hub: hub, digest: "descriptor"}
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, asked access.Confirmation) (bool, error) {
 		f.last.Store(&asked)
@@ -92,7 +94,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 				}
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
-					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1, DeletesContents: f.holds,
+					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: f.digest, Revision: 1, DeletesContents: f.holds,
 					Evidence: f.evidence(len(requests)), Release: release,
 					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)

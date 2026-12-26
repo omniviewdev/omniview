@@ -88,17 +88,25 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
 	_, whole := showable(&confirmation)
 	if hasDialog(admitted) && whole && !h.unbacked() && !h.bursting(admitted) {
-		if !approvedFor(admitted, first.ExpectedDescriptor) {
+		// A yes is to the declaration and the connection its question was about.
+		stamp := stampKey(pin.key.stamp)
+		asked, _ := admitted.Value(askedStampKey{}).(string)
+		if !approvedFor(admitted, first.ExpectedDescriptor) || asked != "" && asked != stamp {
+			if slot, ok := admitted.Value(questionSlotKey{}).(*questionSlot); ok {
+				slot.stamp = stamp
+			}
 			counts := make([]*access.DependentCounts, len(evidence))
 			for i := range evidence {
 				counts[i] = &evidence[i].Counts
 			}
 			confirmation.DependentCounts = totalDependents(counts)
-			err = putToWindow(admitted, &confirmation, len(requests), nil)
+			err = putToWindow(admitted, &confirmation, nil)
 			return sdkactivity.Record{}, err
 		}
-		// A batch is one change of the window's burst.
-		h.burst(admitted)
+		// A batch is one change of the window's burst. One that another change pushed past the limit meanwhile is asked apart after all.
+		if h.burst(admitted) {
+			admitted = context.WithValue(admitted, approvedKey{}, false)
+		}
 	} else if hasDialog(admitted) {
 		admitted = context.WithValue(admitted, approvedKey{}, false)
 	}
