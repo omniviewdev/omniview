@@ -82,6 +82,40 @@ func TestGapsAreOfTheConnectionsTheCallerIsToldOf(t *testing.T) {
 	assert.True(t, result.Complete)
 }
 
+// A row says that actions are unlisted only to a caller that may use an action of its type there: to any other, the type
+// answers as one that has none.
+func TestActionsUnlistedIsOfActionsTheCallerMayUse(t *testing.T) {
+	row := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	snapshot := snapshotOf(row)
+	snapshot.Gaps = map[Gap]Missing{{Plugin: "fixture-plugin", Connection: "c1", Type: "t:apps/widgets"}: MissingActions}
+	action := func(e *Entry) bool {
+		return e.Lane == LaneAction && e.Plugin == "fixture-plugin" && e.Resource != nil && e.Resource.Type == "t:apps/widgets"
+	}
+	actionsOff, actionsHidden := open(), open()
+	actionsOff.Runs = func(e *Entry, _ string) bool { return !action(e) }
+	actionsHidden.Entry = func(e *Entry) bool { return !action(e) }
+	for name, one := range map[string]struct {
+		access Access
+		want   bool
+	}{"allowed": {open(), true}, "refused on the connection": {actionsOff, false}, "no such tool": {actionsHidden, false}} {
+		result, err := Search(snapshot, one.access, Query{Text: "widget"})
+		require.NoError(t, err)
+		require.Len(t, result.Rows, 1, name)
+		assert.Equal(t, one.want, result.Rows[0].ActionsUnlisted, name)
+	}
+}
+
+func TestALaneThatIsNotKnownIsUnseen(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	entry.Lane = "other"
+	snapshot := snapshotOf(entry)
+	result, err := Search(snapshot, open(), Query{Text: "widget"})
+	require.NoError(t, err)
+	assert.Zero(t, result.Total)
+	_, ok := Find(snapshot, open(), "a")
+	assert.False(t, ok)
+}
+
 // randomView is a snapshot of eight entries and a rule that hides some of them and refuses some connections of each.
 func randomView(random *rand.Rand) (Snapshot, Access) {
 	connections := []string{"c1", "c2", "c3"}
@@ -106,10 +140,18 @@ func randomView(random *rand.Rand) (Snapshot, Access) {
 			refused[entry.ID+"/"+connection] = random.IntN(2) == 0
 		}
 	}
-	return snapshotOf(entries...), Access{
+	snapshot := snapshotOf(entries...)
+	snapshot.Gaps = map[Gap]Missing{}
+	untold := connections[random.IntN(len(connections))]
+	for _, connection := range connections {
+		if random.IntN(3) == 0 {
+			snapshot.Gaps[Gap{Plugin: "fixture-plugin", Connection: connection, Type: "t:apps/widgets"}] = MissingActions | MissingConnections
+		}
+	}
+	return snapshot, Access{
 		Entry:      func(e *Entry) bool { return !hidden[e.ID] },
 		Runs:       func(e *Entry, connection string) bool { return !refused[e.ID+"/"+connection] },
-		Connection: func(string, string, string) bool { return true },
+		Connection: func(_, _, connection string) bool { return connection != untold },
 	}
 }
 

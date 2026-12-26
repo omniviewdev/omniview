@@ -240,12 +240,16 @@ func TestAConnectionCutFromAnEntryIsSaidToWhoSeesIt(t *testing.T) {
 	release := held(t, b)
 	defer release()
 	snapshot := b.Snapshot()
+	// Told of both, and runs on the listed one only: writes are off on the cut one.
+	readsOnly := only("c1", "c2")
+	readsOnly.Runs = only("c1").Runs
 
 	for name, one := range map[string]struct {
 		access            Access
 		complete, atLeast bool
 		rows              bool
 	}{
+		"not used there": {readsOnly, false, false, true},
 		"the listed one": {only("c1"), true, false, true},
 		"the cut one":    {only("c2"), false, false, false},
 		"both":           {only("c1", "c2"), false, true, true},

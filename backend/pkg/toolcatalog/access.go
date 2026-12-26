@@ -9,6 +9,8 @@ import "slices"
 // At the most connections that an entry lists, connection_count_at_least and actions_unlisted may say "more" than is so for
 // the one entry: what has no room is kept by type, not by entry.
 type Access struct {
+	// Entry says whether the caller may use entry at all. It is also asked about a stand-in for the actions of a resource
+	// type that are not in the index, of which only Plugin, Owner, Lane and Resource are set, and so is Runs.
 	Entry func(*Entry) bool
 	// Runs says whether the caller may use entry on connection, which is one that the entry is of.
 	Runs func(entry *Entry, connection string) bool
@@ -39,6 +41,8 @@ func (a Access) seen(entry *Entry, into []string) ([]string, bool) {
 		if len(into) == 0 && !slices.ContainsFunc(entry.offline, func(connection string) bool { return a.Runs(entry, connection) }) {
 			return into, false
 		}
+	default:
+		return into, false
 	}
 	return into, true
 }
@@ -84,17 +88,29 @@ func (s *Snapshot) proof(a Access, plugins map[string]bool) Proof {
 	return out
 }
 
-// lacks says, of an entry, whether actions of its type are missing on a connection the caller may use it on, and whether
-// the entry is of connections it may be told of that it does not list.
+// lacks says, of an entry, whether actions of its type are missing on a connection that the caller may use it and them on,
+// and whether the entry runs on connections the caller may use it on that it does not list.
 func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 	var actions, connections bool
 	gap := Gap{Plugin: entry.Plugin, Owner: entry.Owner, Connection: "", Type: ""}
 	if entry.Resource != nil {
 		gap.Type = entry.Resource.Type
 	}
+	// action stands for the actions that are not there, which the caller's rule must allow too: a type of which it may use
+	// none answers as a type that has none.
+	var action *Entry
 	for _, connection := range entry.Connections {
 		gap.Connection = connection
-		if s.Gaps[gap]&MissingActions != 0 && a.Runs(entry, connection) {
+		if s.Gaps[gap]&MissingActions == 0 || !a.Runs(entry, connection) {
+			continue
+		}
+		if action == nil {
+			action = &Entry{Plugin: entry.Plugin, Owner: entry.Owner, Lane: LaneAction, Resource: entry.Resource} //nolint:exhaustruct // a stand-in: see Access.Entry
+			if !a.Entry(action) {
+				break
+			}
+		}
+		if a.Runs(action, connection) {
 			actions = true
 			break
 		}
@@ -103,7 +119,7 @@ func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 	if entry.MoreConnections > 0 {
 		for missing, what := range s.Gaps {
 			if what&MissingConnections != 0 && missing.Plugin == gap.Plugin && missing.Owner == gap.Owner && missing.Type == gap.Type &&
-				a.sees(nil, missing.Plugin, missing.Owner, missing.Connection) {
+				a.sees(nil, missing.Plugin, missing.Owner, missing.Connection) && a.Runs(entry, missing.Connection) {
 				connections = true
 				break
 			}

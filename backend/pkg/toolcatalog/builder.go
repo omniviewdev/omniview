@@ -636,10 +636,18 @@ func (r *runsOn) gaps() gapSet {
 			}
 		}
 	})
-	if r.left[""] {
+	// The connections of the plugin that are not connected, which its actions are asked about too.
+	if own := r.byOwner[""]; r.left[""] || own.offline != nil {
 		for _, connection := range r.offline() {
-			found[""] = true
-			mark("", connection, MissingEntries)
+			if r.left[""] {
+				found[""] = true
+				mark("", connection, MissingEntries)
+			}
+			if own.offline != nil {
+				if _, listed := slices.BinarySearch(own.offline, connection); !listed {
+					mark("", connection, MissingConnections)
+				}
+			}
 		}
 	}
 	if r.whole || len(found) < len(r.left) {

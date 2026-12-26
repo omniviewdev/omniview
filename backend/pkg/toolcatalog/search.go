@@ -62,7 +62,8 @@ type Result struct {
 // Search ranks for q the entries of s that the caller may see by access. It reads nothing but its arguments: no source and
 // no plugin, and it takes no lock. access.Entry is asked once for each entry, before anything else, access.Runs about the
 // connections of those it allows, and access.Connection about what is missing; what they hide is in no row, count or
-// overview, and does not show in Complete or Reading.
+// overview. Complete and Reading are of the connections that the caller may be told of: what a limit left out on one of
+// them shows there also where the caller would not see it, since a gap does not say which entry is missing.
 func Search(s Snapshot, access Access, q Query) (Result, error) {
 	var none Result
 	if !access.whole() {
