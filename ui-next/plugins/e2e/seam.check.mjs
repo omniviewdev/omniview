@@ -419,7 +419,7 @@ const PT_CONTROLS = {
   'keys-open': /Enter on the open button of a Problems row opens the page of its plugin in a tab/,
   'conn-listed': /a connection that could not be reached is a row of Problems, with its words, its plugin and itself/,
   'conn-told': /the host told the window that a start it did not make failed, in its public words/,
-  'conn-count': /the tab of Problems counts the connection that could not be reached as one error/,
+  'conn-count': /the tab of Problems counts what the tool lists, the connection that could not be reached as the worst/,
   'conn-public': /none of the plugin's own words about the failure is anywhere in the window/,
   'conn-refused': /choosing the row of a connection that is still down asks the host again and opens no tab/,
   'conn-toast': /choosing the row of a connection that is still down tells the person in a sticky error toast/,
