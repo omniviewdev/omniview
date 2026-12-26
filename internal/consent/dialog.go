@@ -45,6 +45,12 @@ const renderGrace = 600 * time.Millisecond
 // that nobody sees run late, and its requests do not.
 const aliveInterval = time.Second
 
+// unaskedGrace is how long after its question arrived a window is shown though its page has not asked for it.
+const unaskedGrace = 3 * time.Second
+
+// windowTitle names the window to the platform.
+const windowTitle = "Omniview — Action Confirmation"
+
 // raiseGuard is how long no answer counts after the window appeared or was brought to the front: what the person was pressing then was not meant for it. The page
 // holds back its answers for as long when it is told that it got the focus, but keys reach it before that, and it does not hear of a raise where it had it.
 const raiseGuard = 700 * time.Millisecond
@@ -97,6 +103,8 @@ type dialog struct {
 	changed chan struct{}
 	// lost says that the page is gone, which is no answer of the person.
 	lost bool
+	// unasked says that the window is shown though its page has not asked for the question.
+	unasked bool
 	// covered says that the window is on the screen unseen, where no answer counts.
 	covered bool
 	// raised is when the window last appeared or was brought to the front.
@@ -110,7 +118,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
 		rendered: make(chan struct{}), painted: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onDrawn: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
-		followed: false, change: nil, changed: make(chan struct{}), lost: false, covered: false, raised: time.Time{},
+		followed: false, change: nil, changed: make(chan struct{}), lost: false, unasked: false, covered: false, raised: time.Time{},
 	}
 }
 
@@ -234,6 +242,14 @@ func (d *dialog) holdBack() {
 	d.raised = time.Now()
 }
 
+// title is what the window is called now: nothing while it is covered, when assistive technologies list it all the same.
+func (d *dialog) title() string {
+	if d.isCovered() {
+		return ""
+	}
+	return windowTitle
+}
+
 // isDrawn says whether the page has said that it drew its prompt.
 func (d *dialog) isDrawn() bool {
 	d.mu.Lock()
@@ -259,7 +275,7 @@ func (d *dialog) isEarly(allow bool) bool {
 func (d *dialog) canShow() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.issued && d.decision == pending && d.live()
+	return (d.issued || d.unasked) && d.decision == pending && d.live()
 }
 
 func (d *dialog) proof() decisionProof {
@@ -550,13 +566,24 @@ func (d *dialog) servePainted(w http.ResponseWriter, r *http.Request) {
 
 // awaitShowable holds the window back until it may be shown. Without cover it stays off the screen, as awaitRendered says. With it, the window is on the screen
 // unseen (cover(true)) from the moment the question arrives, since WebKit is late with a page that is not there, and may be shown once the page says it painted
-// or renderGrace has passed. A page that has not asked for the question by then has nothing to show: cover(false) takes the window off the screen until it does.
-// It reports false when the dialog ended first.
+// or renderGrace has passed. A page that has not asked for the question by then has nothing to show: cover(false) takes the window off the screen until it does,
+// and for unaskedGrace from the question at most. Then it is shown empty, so that closing it can deny. It reports false when the dialog ended first.
 func (d *dialog) awaitShowable(cover func(covered bool)) bool {
-	if cover == nil {
-		return d.awaitRendered()
-	}
 	if !d.await(d.armed) {
+		return false
+	}
+	unasked := time.NewTimer(unaskedGrace)
+	defer unasked.Stop()
+	if cover == nil {
+		select {
+		case <-d.ready:
+			return d.awaitRendered()
+		case <-unasked.C:
+			d.showUnasked()
+			return true
+		case <-d.ctx.Done():
+		case <-d.chosen:
+		}
 		return false
 	}
 	for {
@@ -580,10 +607,23 @@ func (d *dialog) awaitShowable(cover func(covered bool)) bool {
 		}
 		d.setCovered(false)
 		cover(false)
-		if !d.await(d.ready) {
+		select {
+		case <-d.ready:
+		case <-unasked.C:
+			d.showUnasked()
+			return true
+		case <-d.ctx.Done():
+			return false
+		case <-d.chosen:
 			return false
 		}
 	}
+}
+
+func (d *dialog) showUnasked() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.unasked = true
 }
 
 // await waits for the signal, and reports false when the dialog ended first.

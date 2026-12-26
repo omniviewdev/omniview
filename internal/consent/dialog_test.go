@@ -863,19 +863,54 @@ func TestTheWindowIsCoveredUntilThePageHasPainted(t *testing.T) {
 			require.Equal(t, []cover{{true, 0}}, *covers)
 		})
 	})
-	t.Run("the page asks for nothing", func(t *testing.T) {
+	t.Run("the page asks late", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newWarmTestDialog(t.Context())
 			covers, shown := run(d)
 			d.arm(testFrame())
-			time.Sleep(10 * time.Second)
+			time.Sleep(2 * time.Second)
 			synctest.Wait()
 			require.Equal(t, []cover{{true, 0}, {false, renderGrace}}, *covers, "nothing stays over the person's work unseen")
+			require.Empty(t, shown)
 
 			issueTestPrompt(t, d)
 
-			require.Equal(t, 10*time.Second+renderGrace, <-shown)
-			require.Equal(t, []cover{{true, 0}, {false, renderGrace}, {true, 10 * time.Second}}, *covers)
+			require.Equal(t, 2*time.Second+renderGrace, <-shown)
+			require.Equal(t, []cover{{true, 0}, {false, renderGrace}, {true, 2 * time.Second}}, *covers)
 		})
 	})
+}
+
+// A page that hangs before it asks for the question would leave it unseen until its time ends, and nobody could say no: the window is shown, empty, and closing it
+// denies.
+func TestAWindowWhosePageNeverAsksIsShownToBeRefused(t *testing.T) {
+	for name, cover := range map[string]func(bool){"covered": func(bool) {}, "off the screen": nil} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newWarmTestDialog(t.Context())
+				started, shown := time.Now(), make(chan time.Duration, 1)
+				go func() {
+					if d.awaitShowable(cover) {
+						shown <- time.Since(started)
+					}
+				}()
+				d.arm(testFrame())
+
+				require.Equal(t, unaskedGrace, <-shown)
+				require.True(t, d.canShow())
+				require.False(t, d.isDrawn(), "so that the window has its close button")
+				d.revoke()
+				require.False(t, *d.proof().Answer.Approved)
+			})
+		})
+	}
+}
+
+// A covered window is listed to assistive technologies: it has no name there until the person sees it.
+func TestACoveredWindowHasNoTitle(t *testing.T) {
+	d := newTestDialog(t.Context())
+	d.setCovered(true)
+	require.Empty(t, d.title())
+
+	d.show(func() { require.Equal(t, windowTitle, d.title()) })
 }

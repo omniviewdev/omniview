@@ -229,7 +229,7 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 // close hook, the Deny button or Quit.
 func consentWindowOptions() application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
-		Name: "action-consent", Title: "Omniview — Action Confirmation", URL: consentStartURL,
+		Name: "action-consent", Title: windowTitle, URL: consentStartURL,
 		Width: windowWidth, Height: windowHeight, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 		Hidden: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true,
 		BackgroundColour:      application.NewRGB(backgroundRed, backgroundGreen, backgroundBlue),
@@ -283,6 +283,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 			application.InvokeAsync(func() {
 				// The window that was uncovered meanwhile stays as it is.
 				if d.isCovered() == covered {
+					view.SetTitle(d.title())
 					coverWindow(view, covered)
 				}
 			})
@@ -304,6 +305,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 			}
 			d.show(func() {
 				if coversWindow {
+					view.SetTitle(d.title())
 					uncoverWindow(view)
 				}
 				view.Show()
