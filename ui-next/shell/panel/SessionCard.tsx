@@ -1,17 +1,17 @@
-import { Button, KindTile, Link, LinkProvider, Status, TabTooltip, Text, isIconName, type LinkActivation, type LinkHandler } from '@omniviewdev/kit';
+import { Button, KindTile, Link, LinkProvider, Status, TabTooltip, Text, isIconName, type LinkHandler } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import type { Route, SessionId } from '../core/panel';
 import { SessionGlyph, SubjectGlyph } from '../SubjectGlyph';
 import { cardOf, type CardAction } from './card';
 import styles from './Card.module.css';
 import { usePanel } from './context';
+import { PRESS } from './linkPress';
 import { usePluginOff, useSession, useToolItem } from './hooks';
 import type { PanelCard } from './host';
 
 const FALLBACK_GLYPH = 'box';
 
 /** A plain click: what the card's own button asks of the tab model (smart open). */
-const CLICK: LinkActivation = { type: 'click', button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
 
 /**
  * The resource's name: a real link when it has a route (it opens the resource's page through the tab model, like every link), else text. While its link cannot open (the session's plugin is off, A21) it is
@@ -43,7 +43,7 @@ function Action({ action, route }: { readonly action: CardAction; readonly route
       disabledReason={action.disabledReason}
       onClick={() => {
         if (action.opens && route !== undefined) {
-          linkOf(route).open(CLICK);
+          linkOf(route).open(PRESS);
         } else {
           action.onSelect();
         }

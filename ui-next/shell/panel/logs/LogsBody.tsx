@@ -1,6 +1,9 @@
 import { Activity, useEffect, useRef, useSyncExternalStore } from 'react';
+import { normaliseRoute } from '../../core/tabs';
 import type { Session } from '../../core/panel';
 import { keyboardOfBody } from '../bodyFocus';
+import { useOptionalPanel } from '../context';
+import { PRESS } from '../linkPress';
 import { PanelEmpty } from '../PanelEmpty';
 import { LogSession } from './LogSession';
 import type { LogStreams } from './LogStreams';
@@ -57,6 +60,7 @@ function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & 
   const previous = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.previous === true);
   const status = streams.statusOf(session.id);
   const record = streams.recordOf(session.id);
+  const panel = useOptionalPanel();
   // The keyboard: a press that opened this session, or chose it or the Logs tool, asked for its body (../bodyFocus.ts). The body is on screen now, so the keys go where the log takes them: its list, whose keys scroll, select and copy, and whose `⌘F` opens the search.
   useEffect(() => {
     const element = root.current;
@@ -67,6 +71,17 @@ function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & 
   if (status === undefined || record === undefined) {
     return null;
   }
+
+  const resource = record.resource;
+  const route = resource?.route === undefined ? undefined : normaliseRoute(resource.route);
+  const openResource = panel === null || route === undefined
+    ? undefined
+    : {
+      label: `Open ${resource?.kind === undefined || resource.kind === '' ? 'resource' : resource.kind}`,
+      onSelect: () => {
+        panel.linkOf(route).open(PRESS);
+      },
+    };
 
   return (
     <div ref={root} className={styles.log} data-shell-part="logsBody">
@@ -85,6 +100,7 @@ function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & 
           reopen={(change) => streams.reopen(session.id, change)}
           save={save}
           released={streams.releasedOf(session.id)}
+          openResource={openResource}
         />
       </Activity>
     </div>

@@ -4,6 +4,7 @@ import type { LogSourceListing, LogStalled, LogSummary } from './feed';
 import {
   CATALOG_STOPPED,
   emptyNoticeOf,
+  waitingNoticeOf,
   endedNoticeOf,
   failureNote,
   failureOf,
@@ -550,5 +551,20 @@ describe('the states of the picker', () => {
     expect(PICKER_STATES.find((state) => state.id === 'failed')).toMatchObject({ label: 'Failed', role: 'error' });
     expect(PICKER_STATES.find((state) => state.id === 'available')).toMatchObject({ label: 'Not selected' });
     expect(PICKER_STATES.filter((state) => state.queued === true).map((state) => state.id)).toEqual(['waiting', 'pending']);
+  });
+});
+
+describe('waitingNoticeOf', () => {
+  const waits = (id: string, reason: string | undefined, state: 'pending' | 'streaming' = 'pending'): LogSourceListing => ({ id, label: `web/${id}`, state, selected: true, ...(reason === undefined ? {} : { labels: { waiting: reason } }) });
+
+  it('names the one source and what it waits for, and counts several with each reason once', () => {
+    expect(waitingNoticeOf([waits('app', 'ImagePullBackOff')])).toBe('web/app is waiting to start: ImagePullBackOff');
+    expect(waitingNoticeOf([waits('a', 'ImagePullBackOff'), waits('b', 'ImagePullBackOff'), waits('c', 'CreateContainerConfigError')])).toBe('3 sources are waiting to start: ImagePullBackOff, CreateContainerConfigError');
+  });
+
+  it('says nothing while a source that is followed has started, or waits for no word of a start', () => {
+    expect(waitingNoticeOf([waits('a', 'ImagePullBackOff'), waits('b', undefined)])).toBeUndefined();
+    expect(waitingNoticeOf([waits('a', 'ContainerCreating', 'streaming')])).toBeUndefined();
+    expect(waitingNoticeOf([{ ...waits('a', 'ImagePullBackOff'), selected: false }])).toBeUndefined();
   });
 });

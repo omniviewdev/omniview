@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
 import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { emptyNoticeOf, endedNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
+import { emptyNoticeOf, endedNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, waitingNoticeOf, withReasons } from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -42,6 +42,8 @@ export type LogSourcesView = {
   readonly hiddenSources: ReadonlySet<string>;
   /** Why nothing streams, when every selected source failed. */
   readonly emptyNotice: string | undefined;
+  /** The notice says what the sources wait for before they start: the way to the page of what is read goes with it. */
+  readonly waiting: boolean;
   /** What the status strip says after the state. */
   readonly statusNote: string | undefined;
   /** The list asks to choose sources: the picker opens, or the chips take the focus. Absent while there is no strip. */
@@ -353,11 +355,13 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
     }
   };
 
+  const waits = isOver(snapshot) ? undefined : waitingNoticeOf(own);
   return {
     sources,
     hiddenSources,
     // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
-    emptyNotice: emptyNoticeOf(snapshot.stalled, failure, isOver(snapshot) ? undefined : snapshot.retrying) ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
+    emptyNotice: emptyNoticeOf(snapshot.stalled, failure, isOver(snapshot) ? undefined : snapshot.retrying) ?? waits ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
+    waiting: waits !== undefined && emptyNoticeOf(snapshot.stalled, failure, snapshot.retrying) === undefined,
     // The refusal of a change is the person's news and stands until they ask again; how the session ended is the feed's, and so is that it stopped following its catalog or that every source ended; what became of a reading they asked for comes after those.
     statusNote: statusNoteOf(mine.note, snapshot, news),
     onSourcesChange: present ? choose : undefined,

@@ -3,6 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore, type Session } from '../../core/panel';
+import { PanelProvider } from '../context';
+import type { PanelBindings } from '../host';
+import { staticPanel } from '../testing';
+import type { LogTarget } from './feed';
 import { createLogStreams, type LogStreams } from './LogStreams';
 import { LogsBody } from './LogsBody';
 import { fakeFeed, type FakeFeed } from './testing';
@@ -61,7 +65,7 @@ type Mounted = {
  * `endsOnClose`: the stream tells its listeners it ended as it closes, as a real one does (the runtime's `close` publishes the end before it returns): the view hears the end of the stream the host closed.
  * The body is rendered over the session's record as the store holds it, as the panel's slot does, so a session that became held is drawn as one.
  */
-function mount(options: { readonly visible?: boolean; readonly stream?: boolean; readonly endsOnClose?: boolean; readonly marked?: boolean } = {}): Mounted {
+function mount(options: { readonly visible?: boolean; readonly stream?: boolean; readonly endsOnClose?: boolean; readonly marked?: boolean; readonly resource?: LogTarget['resource']; readonly linkOf?: PanelBindings['linkOf'] } = {}): Mounted {
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
@@ -78,7 +82,7 @@ function mount(options: { readonly visible?: boolean; readonly stream?: boolean;
       }
       : {}),
   });
-  const opened = options.stream === false ? store.openSession({ tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north', state: 'ended', cause: 'Restored from the last session.' }) : streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed });
+  const opened = options.stream === false ? store.openSession({ tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north', state: 'ended', cause: 'Restored from the last session.' }) : streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', resource: options.resource, open: () => feed });
   const id = opened === undefined ? '' : 'id' in opened ? opened.id : '';
   const session = store.getSnapshot().sessions[id];
   if (session === undefined) {
@@ -86,16 +90,19 @@ function mount(options: { readonly visible?: boolean; readonly stream?: boolean;
   }
 
   let commits = 0;
+  const panel = options.linkOf === undefined ? null : staticPanel({ store, linkOf: options.linkOf });
   const body = (visible: boolean): ReactElement => (
     <ThemeProvider>
-      <Profiler
-        id="body"
-        onRender={() => {
-          commits += 1;
-        }}
-      >
-        <LogsBody streams={streams} session={store.getSnapshot().sessions[id] ?? session} visible={visible} />
-      </Profiler>
+      <PanelProvider panel={panel}>
+        <Profiler
+          id="body"
+          onRender={() => {
+            commits += 1;
+          }}
+        >
+          <LogsBody streams={streams} session={store.getSnapshot().sessions[id] ?? session} visible={visible} />
+        </Profiler>
+      </PanelProvider>
     </ThemeProvider>
   );
   const view = render(body(options.visible ?? true));
@@ -468,6 +475,22 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
     });
     expect(strip()).toBe('20 lines · No rate · Following');
     expect(rows()).toBeGreaterThan(0);
+  });
+});
+
+describe('a log whose container has not started', () => {
+  it('says what it waits for where it said "Waiting for lines…", with a way to the page of what is read', () => {
+    const open = vi.fn();
+    const route = { plugin: 'acme', contribution: 'pod', params: { name: 'banner-test' } };
+    const { feed } = mount({ resource: { label: 'Pod banner-test', kind: 'Pod', route }, linkOf: () => ({ href: '#/pod', open }) });
+    act(() => {
+      feed.set({ sources: [{ id: 'app', label: 'banner-test/app', state: 'pending', selected: true, labels: { waiting: 'ImagePullBackOff' } }] });
+    });
+    frames();
+    expect(screen.getByText('banner-test/app is waiting to start: ImagePullBackOff')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for lines…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Pod' }));
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });
 

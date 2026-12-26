@@ -36,6 +36,8 @@ type LogSessionProps = {
   readonly save?: SaveRoute | undefined;
   /** Aborted when the registry lets the session go: an export that is under way is given up (`LogStreams.releasedOf`). Absent: nothing ends an export but its end (a body made over a bare feed). */
   readonly released?: AbortSignal | undefined;
+  /** The way to the page of what is read, offered where the log says what its sources wait for. Absent: what is read has no page. */
+  readonly openResource?: { readonly label: string; readonly onSelect: () => void } | undefined;
   /** Why the log is over, where its connection's move ended it (`Session.moved`): said in the status strip before anything else. */
   readonly moved?: string | undefined;
 };
@@ -54,7 +56,7 @@ const CONFIRM_MS = 2000;
  * effects are released, so the toolbar holds no subscription and no timer.
  * Export (LOGS-MS 4.5) writes the log to a file through `save` and says how far it is, and that it is whole or could not be saved, in the status strip (LogExport.ts).
  */
-export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save, released, moved }: LogSessionProps) {
+export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save, released, moved, openResource }: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
   const view = useRef<HTMLDivElement>(null);
   // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. It is said for a while, as the word of an export is (`READ_NOTE_MS`), and the next change of the sources is the news then; each is a new
@@ -263,6 +265,7 @@ export function LogSession({ label, feed, session, title, status, selection, sel
           hiddenSources={sources.hiddenSources}
           onSourcesChange={sources.onSourcesChange}
           emptyNotice={sources.emptyNotice}
+          noticeAction={sources.waiting ? openResource : undefined}
           statusNote={moved ?? exporter.note ?? sources.statusNote}
           data-log-session={session}
         />
