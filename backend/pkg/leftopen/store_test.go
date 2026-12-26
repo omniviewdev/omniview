@@ -74,8 +74,10 @@ func newHost(t *testing.T) *host {
 	h := &host{
 		declared: map[string]sdkaction.Descriptor{
 			"suspend": {ID: "suspend", Label: "Suspend", ReversedBy: "resume"},
-			"resume":  {ID: "resume", Label: "Resume", Availability: suspended()},
-			"cordon":  {ID: "cordon", Label: "Cordon", ReversedBy: "resume"},
+			"resume": {
+				ID: "resume", Label: "Resume", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Availability: suspended(),
+			},
+			"cordon": {ID: "cordon", Label: "Cordon", ReversedBy: "resume"},
 		},
 		db: &database{values: map[string]map[string]any{}}, time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), incarnation: "first",
 	}
@@ -311,6 +313,38 @@ func TestWhatCannotBeReadIsPutAsideAndSaid(t *testing.T) {
 	assert.True(t, list.Damaged)
 	assert.Empty(t, list.Entries)
 	assert.Equal(t, "{broken", h.db.values[leftopen.DamagedCategory]["state"])
+}
+
+// The button is offered only for an opposite that is, as it is declared now, a write of the same scope that a person is offered.
+func TestAButtonNeedsAnOppositeThatAPersonCanRun(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.record(true, false, "live")}
+	good := h.declared["resume"]
+	button := func() (bool, string) {
+		rows := h.store.List().Entries
+		require.Len(t, rows, 1)
+		assert.Equal(t, "open", rows[0].State)
+		return rows[0].Target != nil, rows[0].Reverse.Label
+	}
+	shown, label := button()
+	assert.True(t, shown)
+	assert.Equal(t, "Resume", label)
+	for name, change := range map[string]func(*sdkaction.Descriptor){
+		"a read":     func(d *sdkaction.Descriptor) { d.Effect = sdkaction.EffectRead },
+		"for agents": func(d *sdkaction.Descriptor) { d.Presentation = &sdkaction.Presentation{AgentOnly: true} },
+		"hidden":     func(d *sdkaction.Descriptor) { d.Hidden = true },
+		"of a type":  func(d *sdkaction.Descriptor) { d.Scope = sdkaction.ScopeType },
+	} {
+		changed := good
+		change(&changed)
+		h.declared["resume"] = changed
+		shown, _ = button()
+		assert.False(t, shown, name)
+	}
+	delete(h.declared, "resume")
+	shown, _ = button()
+	assert.False(t, shown, "not listed")
 }
 
 // An agent has one row for each call, also a call that the relay says in a group.

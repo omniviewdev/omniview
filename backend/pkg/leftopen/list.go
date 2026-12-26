@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -118,7 +119,14 @@ func (s *Store) List() Listing {
 			row.Note = noteMoved
 		case shown:
 			row.State, since = StateOpen, e.At
-			row.Target = &Target{Reference: reference, Route: resourcev2.AccessRoute{Connection: e.Connection}}
+		}
+		// The opposite is looked up each time: what a plugin declares now may not be what it declared at the run.
+		route := resourcev2.AccessRoute{Connection: e.Connection}
+		if opposite, listed := s.config.Descriptors(e.Plugin, route, e.Reference.Address.Type, e.Reverse); listed && runnable(opposite) {
+			row.Reverse.Label = opposite.Label
+			if row.State == StateOpen {
+				row.Target = &Target{Reference: reference, Route: route}
+			}
 		}
 		if e.Unknown && row.State != StateOpen && e.Verdict.IsZero() {
 			row.State, since = StateNotKnown, e.At
@@ -127,6 +135,12 @@ func (s *Store) List() Listing {
 		list.Entries = append(list.Entries, row)
 	}
 	return list
+}
+
+// runnable says that a person can be given a button for the opposite of an instance action.
+func runnable(opposite sdkaction.Descriptor) bool {
+	return opposite.Scope == sdkaction.ScopeInstance && opposite.PersonEligible() &&
+		(opposite.Effect == sdkaction.EffectWrite || opposite.Effect == sdkaction.EffectDestructive)
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
