@@ -140,6 +140,10 @@ export type RunRow = Pick<NoticeInput, 'title' | 'detail' | 'details' | 'severit
   readonly id: string;
   /** The plugin whose own work it is, or `host` for what a person or an agent started. */
   readonly source: string;
+  /** Who told it, where the row says so: drawn with the mark of a plugin or of Omniview. */
+  readonly from?: { readonly name: string; readonly isHost?: true } | undefined;
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
   /** When it ended, or began to ask. */
   readonly at: number;
   readonly read: boolean;
@@ -171,6 +175,10 @@ export type RecordView = {
   /** `host`, or the id of the plugin that owns the record: stamped by the host. */
   readonly source: string;
   readonly sourceName: string;
+  /** Who told it, where the row says so (`RunRow.from`). */
+  readonly from?: RunRow['from'];
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
   readonly initiator: Initiator;
   readonly severity: Severity;
   readonly state: State;

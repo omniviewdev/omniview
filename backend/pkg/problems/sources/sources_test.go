@@ -189,7 +189,10 @@ func connections(t *testing.T, r *problems.Registry, host *states, readAgain fun
 func held(records []sdkactivity.Record) []activity.Record {
 	out := make([]activity.Record, len(records))
 	for i, record := range records {
-		out[i].Record, out[i].ByHost = record, record.Source.PluginID == ""
+		out[i].Record, out[i].Via = record, "process"
+		if record.Source.PluginID == "" {
+			out[i].Via = activity.ViaHost
+		}
 	}
 	return out
 }
@@ -720,7 +723,7 @@ func TestAnAlertIsTheHostsOnlyWhereTheHostToldIt(t *testing.T) {
 			ConnectionName: func(string, string) (string, bool) { return "", false },
 			Records: func() []activity.Record {
 				both := held([]sdkactivity.Record{page, own})
-				both[0].ByHost = false
+				both[0].Via = "page"
 				return both
 			},
 		})

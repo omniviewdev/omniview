@@ -140,6 +140,11 @@
     padding: 0;
   }
 
+  /* It stands under the line of many that holds it. */
+  .item[data-member] {
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
   /* A heading of the list is an item of it that takes no row from the keyboard: a 24 px lane in the muted caption type (the lane is the one that carries the type, as the mock's section label does). */
   .label {
     display: flex;
@@ -319,6 +324,18 @@
 
   .row[data-unread] .unread[data-tone='warning'] {
     background-color: var(--ov-warning-fg);
+  }
+
+  /* In the column of the dismiss control, which a line of many has not. */
+  .chevron {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--ov-spacing-12);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 24px;
+    color: var(--ov-icon);
   }
 
   .detail {

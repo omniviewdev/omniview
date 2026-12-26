@@ -78,7 +78,7 @@ func TestOnlyWhatTheHostToldIsByTheHost(t *testing.T) {
 	own := beginWork(t, f.Service, "of the host")
 	got := map[string]bool{}
 	for _, record := range f.Service.Snapshot().Records {
-		got[record.ID] = record.ByHost
+		got[record.ID] = record.Via == ViaHost
 	}
 	require.Equal(t, map[string]bool{fromPage.ID: false, fromProcess.ID: false, own.ID: true}, got)
 }

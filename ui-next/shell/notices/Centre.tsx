@@ -1,7 +1,7 @@
 import { Button, EmptyState, Icon, RovingGroup, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { useSeen, type Seeable } from '../activity/useSeen';
-import type { NoticesStore } from '../core/notices';
+import { foldsOf, type NoticesStore } from '../core/notices';
 import type { Centre } from './centreControl';
 import { focusInto, idOf, rowsOf, showPopover, type Place } from './centreDom';
 import { listOf, nameOfSource, openingOf, SHOWN, sourcesOf } from './centreList';
@@ -10,6 +10,7 @@ import { CentreRow } from './CentreRow';
 import { useNotices } from './context';
 import { DayHeading } from './DayHeading';
 import styles from './Centre.module.css';
+import { PileRow } from './PileRow';
 import { useRows } from './useRows';
 
 // The notification centre (ch16 S80, S81, O4; the mock's `centerBody`, `listHtml`, `barHtml` and `emptyHtml`, shell-feedback.js): the popover the bell opens, the history of the model, newest first, under Recent and a
@@ -51,6 +52,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
   const undo = useSyncExternalStore(store.subscribe, () => store.getSnapshot().undo);
   const { source } = useSyncExternalStore(centre.subscribe, centre.getSnapshot);
   const [opened] = useState(() => openingOf(recent));
+  const [held, setHeld] = useState(() => foldsOf(recent));
+  const folds = foldsOf(recent, held);
+  if (folds !== held) {
+    setHeld(folds);
+  }
+
   const [more, setMore] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const root = useRef<HTMLDivElement>(null);
@@ -60,7 +67,8 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
   const records = useMemo(() => seeable(store), [store]);
   useSeen(records, scroll, true);
 
-  const view = listOf(recent, { source, more, opened });
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const view = listOf(recent, { source, more, opened, folds, open });
   const unread = recent.reduce((sum, record) => sum + Number(record.unread && (record.run === undefined || record.asks !== true)), 0);
   // The first rows open the list, and hundreds more come with the next draw: they do not hold up the first.
   const isWhole = useDeferredValue(true, false);
@@ -196,6 +204,10 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
     }
   };
 
+  const togglePile = (pile: string): void => {
+    setOpen((current) => new Set(current.has(pile) ? [...current].filter((one) => one !== pile) : [...current, pile]));
+  };
+
   const toggle = (target: string): void => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -218,7 +230,7 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
 
   const showMore = (): void => {
     const drawn = new Set(view.shown);
-    const first = view.matched.find((record) => !drawn.has(record));
+    const first = view.matched.find((record) => !drawn.has(record) && folds.get(record.id)?.line === undefined);
     if (first !== undefined) {
       later.current = { kind: 'shown', id: first.id };
     }
@@ -334,8 +346,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
           {empty === undefined ? (
             <ul ref={list} className={styles.list} aria-label="Notifications" data-notices-part="centreList" onFocus={rows.onFocus} onKeyDown={rows.onKeyDown}>
               {items.map((item) =>
-                item.kind === 'row' ? (
-                  <li key={`row:${item.record.id}`} className={styles.item}>
+                item.kind === 'pile' ? (
+                  <li key={`pile:${item.id}`} className={styles.item}>
+                    <PileRow id={item.id} records={item.records} isOpen={item.isOpen} onToggle={togglePile} />
+                  </li>
+                ) : item.kind === 'row' ? (
+                  <li key={`row:${item.record.id}`} className={styles.item} data-member={folds.get(item.record.id)?.line === undefined ? undefined : ''}>
                     <CentreRow record={item.record} expanded={expanded.has(item.record.id)} onToggle={toggle} onRemove={remove} onRun={run} onReport={centre.reportError} />
                   </li>
                 ) : (

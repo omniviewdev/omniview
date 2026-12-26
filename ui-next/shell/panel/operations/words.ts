@@ -1,4 +1,5 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
+import type { ActivitySeverity } from '../activity';
 import type { Operation, OperationState } from './types';
 
 // The words and glyphs of the Operations table (ch16 S122; the mock's `stateWords` and `STATE_FACE`, shell-panel.js:2258-2266). One glyph carries one meaning (X2): work under way is the loader, work that waits is the clock, a
@@ -18,6 +19,14 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
   denied: { role: 'stopped', word: 'Denied' },
   cancelled: { role: 'stopped', word: 'Stopped' },
   unknown: { role: 'attention', word: 'Outcome unknown' },
+};
+
+/** How bad a message says it is. */
+export const TOLD_FACES: Readonly<Record<ActivitySeverity, StateFace>> = {
+  error: { role: 'error', word: 'Error' },
+  warning: { role: 'attention', word: 'Warning' },
+  success: { role: 'healthy', word: 'Success' },
+  info: { role: 'info', word: 'Information' },
 };
 
 /** What became of the members of a batch, in the order they are said. */

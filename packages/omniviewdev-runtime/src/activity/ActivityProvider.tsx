@@ -156,7 +156,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
     applySnapshot(await activityClient.snapshot());
   }, [store]);
   const notify = React.useCallback(
-    async ({ title, severity, details, actions }: NotificationOptions) => {
+    async ({ title, severity, details, actions }: NotificationOptions, plugin?: string) => {
       try {
         const typedActions = actions?.filter(
           (action): action is ActivityAction => 'kind' in action,
@@ -171,6 +171,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
             ...(typedActions?.length ? { actions: typedActions } : {}),
           },
           severity,
+          ...(plugin === undefined ? {} : { source: { pluginID: plugin } }),
         });
         if (diagnostics?.length) store.setDiagnosticActions(record.id, diagnostics);
         store.applyRecord(record);

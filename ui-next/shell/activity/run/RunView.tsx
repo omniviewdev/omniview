@@ -8,6 +8,7 @@ import type { Subject } from '../../panel/subject';
 import { ANSWER, OPEN_ICON, OPENING_RETRY, STOP, stopHeld } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
+import { markOf, SourceName } from '../SourceName';
 import { clock, endedAs, inTrouble, PART_OF, partsOf, rowsOfPhases, RUN_FACES, runningFor, viewOf } from './model';
 import { placeOf } from './StopQuestion';
 import type { RunDetail, RunGroup, RunItem, RunPhase, RunState } from './types';
@@ -162,9 +163,9 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
   const reached = reachedOf(row);
   // What was said in other words: of the run itself, and of the members of a batch.
   const raw = [row.raw, ...(run?.items ?? []).map((item) => (item.raw === undefined ? undefined : `${item.title}: ${item.raw}`))].filter((text) => text !== undefined).join('\n');
-  const took = row.active ? elapsed : row.endedAt === undefined ? '' : clock(row.endedAt - workedSince(row));
+  const took = row.active ? elapsed : row.endedAt === undefined || row.told !== undefined ? '' : clock(row.endedAt - workedSince(row));
   const track = row.asks === true || (run !== undefined && row.batch?.kind !== 'parent') ? undefined : trackOf(row);
-  const facts = [placeOf(row), row.source.name, row.actorLabel ?? '', row.note ?? '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
+  const facts = [placeOf(row), row.actorLabel ?? '', row.note ?? '', row.told !== undefined && row.told.times > 1 ? `${row.told.times.toLocaleString('en-US')} times` : '', row.attempt !== undefined && row.attempt.number > 1 ? `Attempt ${String(row.attempt.number)}` : ''].filter((fact) => fact !== '');
   const stopping = stopHeld(row.cancel);
   const isStopGone = row.cancel === 'none';
   const opening = row.retry === 'requested' ? OPENING_RETRY : undefined;
@@ -187,7 +188,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           title={name}
           tile={{ icon: OPERATIONS_ICON }}
           state={state.role === 'progress' ? { label: state.word, role: state.role, motion: 'still' } : { label: state.word, role: state.role }}
-          facts={[...(row.active ? [] : [{ text: ended }]), ...(took === '' ? [] : [{ text: took, icon: 'clock' as const }]), ...facts.map((text) => ({ text }))]}
+          facts={[...(row.active ? [] : [{ text: ended }]), ...(took === '' ? [] : [{ text: took, icon: 'clock' as const }]), ...(row.source.name === '' ? [] : [{ text: row.source.name, icon: markOf(row.source) }]), ...facts.map((text) => ({ text }))]}
           commands={{
             secondary: [
               ...(row.asks ? [{ id: 'answer', label: ANSWER, onSelect: answer }] : []),
@@ -217,6 +218,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           <p className={styles.facts}>
             <OperationState row={row} />
             <span className={styles.time} {...tip(row.active || took === '' ? undefined : `Took ${took}`)}>{row.active ? elapsed : ended}</span>
+            {row.source.name === '' ? null : <SourceName source={row.source} />}
             {facts.map((fact) => <span key={fact} data-ov-clip="">{fact}</span>)}
           </p>
         </header>

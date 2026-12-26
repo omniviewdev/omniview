@@ -71,7 +71,7 @@ func (a *Alerts) read(context.Context) {
 func (a *Alerts) row(key string, record *activity.Record) problems.Record {
 	plugin, connection := record.Source.PluginID, record.Source.ConnectionID
 	name, source := noName, problems.Subject{} //nolint:exhaustruct // Of nothing.
-	if record.ByHost {
+	if record.Via == activity.ViaHost {
 		name = hostName
 	}
 	var target string

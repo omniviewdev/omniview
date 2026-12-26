@@ -1,5 +1,6 @@
 import type { RunAnswer } from '../../activity/run/types';
-import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
+import type { MutedPlugins, Unseen } from '../../activity/unseen';
+import type { ActivityFeed, ActivityRecordLike, ActivitySeverity, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
@@ -45,6 +46,10 @@ export type Operation = {
   readonly unfollowed?: boolean;
   /** A stop ends only the following of its work, which goes on. */
   readonly leavesWork?: boolean;
+  /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
+  readonly told?: { readonly severity: ActivitySeverity; readonly times: number; /** Nobody has seen it, whether or not that counts. */ readonly isNew: boolean; /** What it may share a line with (`foldsOf`): whoever told it, how bad it is, and by which way, for what a page says proves nothing. */ readonly pile?: string };
+  /** It stands for so many messages of one kind, and says the newest. */
+  readonly pile?: { readonly count: number; readonly isOpen: boolean };
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
   /** The connection of the work, when the window knows it. */
@@ -63,7 +68,7 @@ export type Operation = {
   /** How far the work is, or was when it ended before its end; `undefined` for none, for work that cannot be measured (`indeterminate`) and for a task that succeeded. */
   readonly progress: ProgressFace | undefined;
   /** Who started it: the plugin as a person reads it (its name when the window knows it), or the host's own work (`{ id: HOST_SOURCE, name: 'Omniview' }`). */
-  readonly source: { readonly id: string; readonly name: string };
+  readonly source: { readonly id: string; readonly name: string; /** It is the app's own, by the word of the host and not by an id. */ readonly isHost?: true };
   /** The connection's name, when the record names one the window knows. */
   readonly target: string | undefined;
   /** When the host first had the record (`Date.parse(createdAt)`). */
@@ -95,9 +100,14 @@ export type Operation = {
 export type OperationsSnapshot = {
   /** Active work first, each group newest first. */
   readonly rows: readonly Operation[];
+  /** What was told, the newest first. Whoever counts runs does not count these. */
+  readonly messages: readonly Operation[];
   /** How many operations have not finished. Children of a listed batch do not count again. */
   readonly active: number;
-  readonly unread: { readonly ids: readonly string[]; readonly errors: number; readonly warnings: number };
+  /** `ids` is every record that is not marked read; the numbers are what counts (`unseenOf`). */
+  readonly unread: Unseen & { readonly ids: readonly string[] };
+  /** The plugins that are not heard. */
+  readonly muted: ReadonlySet<string>;
   /** S114: a dot while a failure (else a warning) is unread, never a count: the running work is counted by the status bar. */
   readonly badge: ToolBadge | undefined;
   /**
@@ -136,6 +146,8 @@ export type AnotherQuestion = { readonly title: string; readonly answer: () => v
 export type OperationsDeps = {
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
+  /** Absent: none is muted. */
+  readonly muted?: MutedPlugins | undefined;
   readonly retry?: OperationRetry | undefined;
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;

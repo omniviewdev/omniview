@@ -77,6 +77,8 @@ import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createRunTeller, type RunTeller } from '../../shell/activity/notice/source';
+import { readTextsOnOpen } from '../../shell/activity/texts';
+import { mutedOf } from '../../shell/activity/unseen';
 import { followRunNames } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
@@ -866,7 +868,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
-  const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
+  const operations = createOperations({ feed, resolve, muted: mutedOf(notices.store), retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
   }, unanswerable: (title, another) => {
     questionNotShown(notices.store, title, another);
@@ -3206,6 +3208,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   }), [plugins, host, authority]);
   // The toasts of runs follow the operations, which the effect above attached.
   useEffect(() => host.runs.attach(), [host]);
+  useEffect(() => readTextsOnOpen(host.notices.centre, host.panel, () => {
+    host.feed.readTexts?.();
+  }), [host]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);
