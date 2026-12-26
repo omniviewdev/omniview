@@ -9,7 +9,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // A call of the catalog runs an entry by the tool that runs it today. The host writes the arguments of that tool from the
@@ -80,40 +79,20 @@ func entryCallTool(name, title string, reads bool, description string) *mcp.Tool
 
 // entryCall is what a call of the catalog asks for.
 type entryCall struct {
-	id, digest, connection string
-	// arguments is an object that the agent wrote. It is not decoded and encoded again.
-	arguments json.RawMessage
+	ID           string `json:"id"`
+	Digest       string `json:"digest"`
+	ConnectionID string `json:"connection_id"`
+	// Arguments is an object that the agent wrote. It is not decoded and encoded again.
+	Arguments json.RawMessage `json:"arguments"`
 }
 
-// parseEntryCall reads the arguments of a call of the catalog. A member is known by its exact name alone, and each is
-// bounded before it is decoded.
+// parseEntryCall reads the arguments of a call of the catalog. They are what a call of the tool itself takes, so they are
+// bounded as a request is, and not as the arguments of the other tools of the catalog are.
 func parseEntryCall(raw json.RawMessage) (entryCall, bool) {
 	var out entryCall
-	var members map[string]json.RawMessage
-	if resourcev2.ValidateJSON(raw) != nil || json.Unmarshal(raw, &members) != nil {
-		return out, false
-	}
-	for name, value := range members {
-		var into *string
-		switch name {
-		case argEntryID:
-			into = &out.id
-		case argDigest:
-			into = &out.digest
-		case actions.MCPConnectionID:
-			into = &out.connection
-		case argArguments:
-			out.arguments = value
-			continue
-		default:
-			return out, false
-		}
-		if len(value) > maxCatalogArgumentBytes || json.Unmarshal(value, into) != nil {
-			return out, false
-		}
-	}
-	return out, out.id != "" && len(out.id) <= maxEntryIDBytes && len(out.digest) == digestBytes &&
-		len(out.connection) <= maxConnectionIDBytes && len(out.arguments) > 0 && out.arguments[0] == '{'
+	return out, decodeWithin(raw, &out, maxRequestBytes) &&
+		out.ID != "" && len(out.ID) <= maxEntryIDBytes && len(out.Digest) == digestBytes &&
+		len(out.ConnectionID) <= maxConnectionIDBytes && len(out.Arguments) > 0 && out.Arguments[0] == '{'
 }
 
 // resolvedCall is a call of the catalog as the call of the tool that runs its entry.
@@ -130,32 +109,32 @@ func resolveCall(
 ) (resolvedCall, string) {
 	var out resolvedCall
 	access := view.access()
-	found, ok := toolcatalog.Find(snapshot, access, asked.id)
+	found, ok := toolcatalog.Find(snapshot, access, asked.ID)
 	if !ok {
 		return out, catalogNoEntry
 	}
 	out.entry = found.Entry
 	out.subject = view.subject(out.entry) // Find saw the entry, so it has one.
 	switch {
-	case asked.digest != out.entry.Digest:
+	case asked.Digest != out.entry.Digest:
 		return out, catalogDescribeAgain
 	case readsOnly && !runsAsRead(out.entry, out.subject):
 		return out, catalogUseCall
 	}
 	none := out.entry.Lane == toolcatalog.LaneHost || out.entry.Lane == toolcatalog.LanePluginAction
 	switch {
-	case none && asked.connection != "":
+	case none && asked.ConnectionID != "":
 		return out, catalogTakesNone
-	case !none && asked.connection == "" && len(found.Connections) != 1:
+	case !none && asked.ConnectionID == "" && len(found.Connections) != 1:
 		return out, catalogNeedsConnection
 	}
-	connection, known := entryConnection(snapshot.Inventory, access, found, asked.connection)
+	connection, known := entryConnection(snapshot.Inventory, access, found, asked.ConnectionID)
 	if !known {
 		// A connection that the agent may not use and one that is not there are one answer.
 		return out, catalogNoConnection
 	}
 	var refusal string
-	out.arguments, refusal = subjectArguments(out.entry, connection, asked.arguments)
+	out.arguments, refusal = subjectArguments(out.entry, connection, asked.Arguments)
 	return out, refusal
 }
 
@@ -217,8 +196,8 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 	if err != nil {
 		return errorResult(sessionUnavailable), nil
 	}
-	session, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
-	defer session.cancel()
+	admitted, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
+	defer admitted.cancel()
 	asked, ok := parseEntryCall(req.Params.Arguments)
 	if !ok {
 		return r.refusalResult(callArgsRefused), nil
@@ -235,7 +214,7 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 		name: echoed(call.entry.Plugin, call.entry.ID), connections: connectionsToolName, digest: call.entry.Digest,
 	})
 	if err == nil && result != nil && !result.IsError {
-		r.recent.use(session.credential, call.entry.ID)
+		recentOf(ctx).use(call.entry.ID)
 	}
 	return result, err
 }

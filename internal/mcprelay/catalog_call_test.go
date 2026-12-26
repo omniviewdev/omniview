@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,11 +128,16 @@ func answeredCall(t *testing.T, h *harness, params *mcp.CallToolParams, session 
 	}
 }
 
-// recentOf are the entries that the relay holds as recently used.
-func recentOf(h *harness) []string {
-	h.relay.recent.mu.Lock()
-	defer h.relay.recent.mu.Unlock()
-	return slices.Clone(h.relay.recent.ids)
+// recentlyUsed are the entries that the sessions of the relay hold as recently used.
+func recentlyUsed(h *harness) []string {
+	authority := h.relay.authority
+	authority.mu.Lock()
+	defer authority.mu.Unlock()
+	var out []string
+	for _, session := range authority.sessions {
+		out = append(out, session.recent.list()...)
+	}
+	return out
 }
 
 // ---- one call per lane ----
@@ -576,7 +580,7 @@ func TestAChangeWhileACatalogCallIsAskedRunsNothing(t *testing.T) {
 			}
 			<-changed
 			assert.Zero(t, provider.completedActions())
-			assert.Empty(t, recentOf(h))
+			assert.Empty(t, recentlyUsed(h))
 		})
 	}
 }
@@ -775,10 +779,10 @@ func TestOnlyACatalogCallThatSucceededIsRecentlyUsed(t *testing.T) {
 	session := h.connect(t, nil)
 	_, result := answeredCall(t, h, entryParams(t, h, callToolName, deleteResourceEntry, "test", map[string]any{"name": "cm"}), session, false)
 	require.True(t, result.IsError)
-	require.Empty(t, recentOf(h))
+	require.Empty(t, recentlyUsed(h))
 	_, result = answeredCall(t, h, entryParams(t, h, callToolName, deleteResourceEntry, "test", map[string]any{"name": "cm"}), session, true)
 	require.False(t, result.IsError, blockText(t, result.Content[0]))
-	require.Equal(t, []string{deleteResourceEntry}, recentOf(h))
+	require.Equal(t, []string{deleteResourceEntry}, recentlyUsed(h))
 }
 
 // A connection that goes while the person is asked is answered in the words of the catalog.
@@ -843,7 +847,7 @@ func BenchmarkCatalogCallResolve(b *testing.B) {
 	}
 	snapshot.Entries = append(snapshot.Entries, last)
 	snapshot.Inventory.Configured = map[string][]string{"alpha": {"one"}}
-	asked := entryCall{id: last.ID, digest: last.Digest, connection: "one", arguments: json.RawMessage(`{"limit":100}`)}
+	asked := entryCall{ID: last.ID, Digest: last.Digest, ConnectionID: "one", Arguments: json.RawMessage(`{"limit":100}`)}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, refusal := resolveCall(snapshot, view, &asked, true); refusal != "" {
