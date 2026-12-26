@@ -252,6 +252,15 @@ export type DetailDonutSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailEvent = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone?: 'info' | 'warning' | 'error' | undefined;
+};
+
+// @public
 export type DetailIdentity = {
     readonly name: string;
     readonly facets?: readonly string[] | undefined;
@@ -388,6 +397,7 @@ export type DetailTabContent =
 | {
     readonly kind: 'overview';
     readonly sections: readonly DetailSection[];
+    readonly events?: readonly DetailEvent[] | undefined;
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }
 | {

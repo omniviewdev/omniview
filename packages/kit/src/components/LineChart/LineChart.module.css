@@ -293,6 +293,16 @@
     background-image: none;
   }
 
+  /* Words about the labels, not an event: no mark and no edge. */
+  .more {
+    border-color: transparent;
+    color: var(--ov-fg-muted);
+  }
+
+  .more::before {
+    content: none;
+  }
+
   /* Not on the plot while another event is isolated. */
   .annotation[data-ov-hidden] {
     color: var(--ov-fg-muted);
