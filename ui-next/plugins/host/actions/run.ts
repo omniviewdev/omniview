@@ -11,6 +11,7 @@ import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
 import { pinActionReadiness } from './readiness';
 import { firstAnswer, HOLD_MS, type Runs } from './firstAnswer';
+import { actionTitle } from './title';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
@@ -779,7 +780,9 @@ export type Asked = {
 export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
 
 /** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
-export function createActionRunner(store: ActionStore, moves?: Moves, native = false, runs?: Runs): ActionRunner {
+export function createActionRunner(store: ActionStore, moves?: Moves, native = false, runs?: Runs,
+  /** Told of the title of a run whose form closed because the window can no longer hear its runs: no notice comes from a record that cannot be read. */
+  unheard: (title: string) => void = () => undefined): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -1417,10 +1420,11 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             continue;
           }
 
-          // A run that was over at its admission never reached the plugin: that is said as the failure it is. One that ended later, with no refusal, may have been done.
-          requireKnownAdmission(record.task?.state);
-          if (heard && answer === 'unknown') {
-            throw new RunIssue(unknown);
+          // With a form that waited, the run's own notice says how it ended, from its record: a second voice here could only contradict it.
+          if (waits === undefined) {
+            requireKnownAdmission(record.task?.state);
+          } else if (heard && answer === 'lost') {
+            unheard(actionTitle(item, 1, options?.subject));
           }
 
           show(null);

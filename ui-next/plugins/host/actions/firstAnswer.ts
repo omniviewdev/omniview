@@ -7,8 +7,8 @@ export type Runs = Pick<ActivityFeed, 'getSnapshot' | 'subscribe' | 'getError'>;
 /** How long a form waits for a run that streams, neither refused nor counting its work, before it closes. A single write answers or fails by itself, and its form waits for that: a person can close it. */
 export const HOLD_MS = 4_000;
 
-/** The first answer of a run: it was refused and why, it was taken, or what became of it cannot be told. */
-export type FirstAnswer = { readonly refused: string } | 'taken' | 'unknown';
+/** The first answer of a run: it was refused and why, it was taken up, or the window can no longer hear what became of it. */
+export type FirstAnswer = { readonly refused: string } | 'taken' | 'lost';
 
 /** What the run of `record` says to a form that waits, or nothing yet. */
 function judged(record: ActivityRecordLike): FirstAnswer | undefined {
@@ -16,15 +16,9 @@ function judged(record: ActivityRecordLike): FirstAnswer | undefined {
   switch (task?.state) {
     case 'failed':
     case 'denied':
-      // A person who said no to the host's question, or let it pass, was refused nothing.
-      if (record.declined === true || record.unanswered === true) {
-        return 'taken';
-      }
-
-      // Only the host's own word that the provider refused it, before anything was done, invites a second send: a failure of any other kind may have followed the write.
-      return record.refused === true ? { refused: reasonOf(record) } : 'unknown';
+      // Only the host's own word that the provider refused it, before anything was done, invites a second send: a failure of any other kind may have followed the write, and the run's own notice says it. A person who said no to the host's question, or let it pass, was refused nothing.
+      return record.refused === true && record.declined !== true && record.unanswered !== true ? { refused: reasonOf(record) } : 'taken';
     case 'unknown':
-      return 'unknown';
     case 'succeeded':
     case 'cancelled':
     case 'paused':
@@ -39,7 +33,7 @@ function judged(record: ActivityRecordLike): FirstAnswer | undefined {
 
 /**
  * The first answer to a run that a form was sent for. A run that says neither within `hold`, where one is given, counts as taken, and so does the end of the wait (`signal`: the person closed the
- * form). Where the window can no longer hear its runs, what became of it is not known. The run itself is not touched.
+ * form). Where the window can no longer hear its runs, it says so. The run itself is not touched.
  */
 export async function firstAnswer(started: ActivityRecordLike, runs: Runs, signal: AbortSignal, hold?: number): Promise<FirstAnswer> {
   // What the admission itself says comes first: a fast server has answered by then, and nothing waits.
@@ -64,7 +58,7 @@ export async function firstAnswer(started: ActivityRecordLike, runs: Runs, signa
   }
 
   const look = () => {
-    const said = judged(runs.getSnapshot().find((record) => record.id === started.id) ?? started) ?? (runs.getError() === undefined ? undefined : 'unknown');
+    const said = judged(runs.getSnapshot().find((record) => record.id === started.id) ?? started) ?? (runs.getError() === undefined ? undefined : 'lost');
     if (said !== undefined) {
       end(said);
     }

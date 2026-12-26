@@ -68,7 +68,7 @@ function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
 }
 
 
-function setup(app = false, runs?: Runs) {
+function setup(app = false, runs?: Runs, unheard?: (title: string) => void) {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
@@ -80,7 +80,7 @@ function setup(app = false, runs?: Runs) {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
   };
-  const runner = createActionRunner(store, undefined, app, runs);
+  const runner = createActionRunner(store, undefined, app, runs, unheard);
   return { runner, current, typeCatalog: () => ({ state: 'unread', declared: new Map() }), changed: () => {
     for (const listener of listeners) {
       listener();
@@ -1968,22 +1968,33 @@ describe('a form whose write can be refused', () => {
     runner.dispose();
   });
 
+  // The run's own notice says how it ended, from its record. A dialog beside it could only contradict it: a known failure told as unknown, or an unknown one as failed.
   it.each([
-    ['failed with no refusal said: a lost connection, a time-out, a failure after work', record('failed', { message: 'The connection to the cluster was lost.' })],
+    ['the provider refused after work was reported, as a drain whose cordon was forbidden', record('failed', { message: 'The cluster refused this request.' })],
+    ['failed with no refusal said, as a rate limit', record('failed', { message: 'The request exceeded a rate limit.' })],
     ['ended with an unknown outcome', record('unknown')],
-  ] as const)('closes a form whose run %s, and says that the outcome is not known', async (_case, next) => {
+  ] as const)('closes a form whose run %s, with no dialog of its own', async (_case, next) => {
     const feed = feedOf();
-    const { runner } = setup(false, feed.runs);
-    native.startResourceAction.mockResolvedValueOnce(record('running'));
-    const run = runner.runAction(scale);
-    form(runner).submit(five);
-    await vi.waitFor(() => {
-      expect(feed.listeners.size).toBe(1);
-    });
-    feed.tell(next);
-    await expect(run).rejects.toThrow('The action outcome is unknown.');
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action outcome is unknown.' });
-    expect(native.startResourceAction).toHaveBeenCalledOnce();
+    const unheard = vi.fn();
+    const { runner } = setup(false, feed.runs, unheard);
+    for (const atAdmission of [false, true]) {
+      native.startResourceAction.mockResolvedValueOnce(atAdmission ? next : record('running'));
+      const run = runner.runAction(scale);
+      form(runner).submit(five);
+      if (!atAdmission) {
+        await vi.waitFor(() => {
+          expect(feed.listeners.size).toBe(1);
+        });
+        feed.tell(next);
+      }
+
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      feed.tell(record('running'));
+    }
+
+    expect(native.startResourceAction).toHaveBeenCalledTimes(2);
+    expect(unheard).not.toHaveBeenCalled();
     runner.dispose();
   });
 
@@ -2021,15 +2032,18 @@ describe('a form whose write can be refused', () => {
     vi.useFakeTimers();
     try {
       const feed = feedOf();
-      const { runner } = setup(false, feed.runs);
+      const unheard = vi.fn();
+      const { runner } = setup(false, feed.runs, unheard);
       native.startResourceAction.mockResolvedValueOnce(record('running'));
       const run = runner.runAction(scale);
       form(runner).submit(five);
       await vi.advanceTimersByTimeAsync(10 * HOLD_MS);
       expect(form(runner).sending).toBe(true);
       feed.lose('Activity is not available.');
-      await expect(run).rejects.toThrow('The action outcome is unknown.');
-      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      // No notice can come from a record that cannot be read: the window says it itself, naming the run.
+      expect(unheard).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Inspect'));
       runner.dispose();
     } finally {
       vi.useRealTimers();
