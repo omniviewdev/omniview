@@ -135,3 +135,28 @@ func TestAYesToAnActionOfAConnectionEndsWithAChangeOfTheAuthorities(t *testing.T
 	require.Equal(t, 2, asked)
 	require.EqualValues(t, 1, provider.dispatches.Load())
 }
+
+// The host may still be taking over the new catalog when the next member is prepared.
+func TestABatchWaitsForACatalogThatIsTakenOver(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.approve()
+	sent, busy := 0, 0
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		if sent++; sent == 1 {
+			moveCatalog(f.catalog, func(*registryFixture) {})
+			busy = 3
+		}
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	f.catalog.load = func(context.Context, string) (Catalog, error) {
+		if busy > 0 {
+			busy--
+			return Catalog{}, errRegistryChanged
+		}
+		return f.catalog.catalog, nil
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	f.terminal(t, parent)
+	require.Equal(t, 3, sent)
+}

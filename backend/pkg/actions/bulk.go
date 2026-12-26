@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -386,17 +387,45 @@ func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sd
 // prepareBulkAction resolves one member as the batch was shown it. Where the catalog moved since, the member goes on as it is offered now if its action
 // and its type are the same.
 func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, pin bulkPin, validate func(preparedAction) error) (preparedAction, func(), error) {
-	action, cleanup, err := h.prepareBulkMember(ctx, pluginID, input, pin.ActionObservation, validate)
-	if pin.registry == nil || resourcev2.ErrorCode(err) != actionResetRequired {
-		return action, cleanup, err
-	}
-	var unpinned ActionObservation
-	return h.prepareBulkMember(ctx, pluginID, input, unpinned, func(action preparedAction) error {
-		if !samePlan(action.Plan, pin.plan) || !sameSource(pin.key.stamp, action.observation.key.stamp, &input) {
-			return errRegistryChanged
-		}
-		return validate(action)
+	var action preparedAction
+	var cleanup func()
+	var changed atomic.Bool
+	observed := pin.ActionObservation
+	err := LookUntilStill(ctx, func() (bool, error) {
+		var err error
+		action, cleanup, err = h.prepareBulkMember(ctx, pluginID, input, observed, func(action preparedAction) error {
+			if pin.registry != nil && (!samePlan(action.Plan, pin.plan) || !sameSource(pin.key.stamp, action.observation.key.stamp, &input)) {
+				changed.Store(true)
+				return errRegistryChanged
+			}
+			return validate(action)
+		})
+		var unpinned ActionObservation
+		observed = unpinned
+		return resourcev2.ErrorCode(err) == actionResetRequired && !changed.Load(), err
 	})
+	return action, cleanup, err
+}
+
+// The host takes over a new catalog once for all who read it: the others, such as the next members of a batch, look again when that is done.
+const (
+	catalogLooks = 5
+	catalogWait  = 20 * time.Millisecond
+)
+
+// LookUntilStill looks at a catalog, and again a few times for as long as look says that it was moving meanwhile. Then the last answer stands.
+func LookUntilStill(ctx context.Context, look func() (moving bool, err error)) error {
+	for try := 1; ; try++ {
+		moving, err := look()
+		if !moving || try == catalogLooks {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(try) * catalogWait):
+		}
+	}
 }
 
 // prepareBulkMember keeps a blocked catalog read in the run quota until it

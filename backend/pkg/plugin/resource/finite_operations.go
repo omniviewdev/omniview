@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,7 +8,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -795,30 +793,17 @@ type offered struct {
 // the same start of the plugin and the connection. What else came to the catalog or left it says nothing of the change. ctx observes no earlier
 // revision of the catalog: the caller goes on under the one that is answered.
 func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, error) {
-	for try := 1; ; try++ {
-		now, moving, err := c.readOffer(ctx, source, asked, digest, request)
-		if err == nil {
-			moving = source.checkStamp(ctx, now.stamp) != nil
+	var now offered
+	err := actions.LookUntilStill(ctx, func() (bool, error) {
+		var moving bool
+		var err error
+		if now, moving, err = c.readOffer(ctx, source, asked, digest, request); err == nil && source.checkStamp(ctx, now.stamp) != nil {
+			return true, errCatalogRevisionChanged
 		}
-		if !moving {
-			return now, err
-		}
-		if try == offerTries {
-			return offered{}, cmp.Or(err, errCatalogRevisionChanged)
-		}
-		select {
-		case <-ctx.Done():
-			return now, ctx.Err()
-		case <-time.After(time.Duration(try) * offerWait):
-		}
-	}
+		return moving, err
+	})
+	return now, err
 }
-
-// A new catalog is admitted once for all who read it: the others, such as the next targets of a batch, look again when that is done.
-const (
-	offerTries = 5
-	offerWait  = 20 * time.Millisecond
-)
 
 // readOffer is one look of offeredAgain. True says that the host was taking over another catalog meanwhile, so that another look can answer.
 func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, bool, error) {
