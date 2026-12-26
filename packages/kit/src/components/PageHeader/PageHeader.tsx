@@ -112,6 +112,11 @@ export type PageHeaderProps = {
     /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
     readonly image?: string | undefined;
   } | undefined;
+  /**
+   * What tells the page's object from another of the same name, in a person's words (the name of the place it is from), for a page whose address says it by an id. The header draws nothing of it: the tab says it where two tabs would read alike,
+   * and never in its title. A page's header (level 1) says it to the `PageTileProvider` it is under. Absent: the tab says what the address says, or what a header of this page said before; `''` takes that back.
+   */
+  readonly qualifier?: string | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
@@ -161,13 +166,25 @@ export type PageHeaderProps = {
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
 
-type OnPageVisual = (visual: string | undefined, before: string | undefined) => void;
+type OnPageSaid = (value: string | undefined, before: string | undefined) => void;
 const PageTile = createContext<PageHeaderProps['tile']>(undefined);
-const PageVisual = createContext<OnPageVisual | undefined>(undefined);
+const PageVisual = createContext<OnPageSaid | undefined>(undefined);
+const PageQualifier = createContext<OnPageSaid | undefined>(undefined);
 
-/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. */
-export function PageTileProvider({ tile, onVisual, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageVisual | undefined; readonly children?: ReactNode }) {
-  return <PageTile value={tile}><PageVisual value={onVisual}>{children}</PageVisual></PageTile>;
+/** Tells what a page's header says of itself, with what this header said before. One that never said anything tells nothing, and one that goes takes nothing back. */
+function useSaid(tell: OnPageSaid | undefined, value: string | undefined): void {
+  const before = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (value !== undefined || before.current !== undefined) {
+      tell?.(value, before.current);
+      before.current = value;
+    }
+  }, [tell, value]);
+}
+
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. `onQualifier` is told the header's `qualifier` in the same way. */
+export function PageTileProvider({ tile, onVisual, onQualifier, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageSaid | undefined; readonly onQualifier?: OnPageSaid | undefined; readonly children?: ReactNode }) {
+  return <PageTile value={tile}><PageVisual value={onVisual}><PageQualifier value={onQualifier}>{children}</PageQualifier></PageVisual></PageTile>;
 }
 
 /** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
@@ -336,20 +353,13 @@ function ReadMark({ at }: { readonly at: number }) {
   return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
 }
 
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, qualifier, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, label, ...rest }: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
-  const onVisual = useContext(PageVisual);
-  const said = level === 1 && named !== undefined ? named.visual : undefined;
-  const before = useRef<string>(undefined);
-  useLayoutEffect(() => {
-    if (said !== undefined || before.current !== undefined) {
-      onVisual?.(said, before.current);
-      before.current = said;
-    }
-  }, [onVisual, said]);
+  useSaid(useContext(PageVisual), level === 1 ? named?.visual : undefined);
+  useSaid(useContext(PageQualifier), level === 1 ? qualifier : undefined);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }

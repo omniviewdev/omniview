@@ -1,13 +1,13 @@
 import type { Crumb, Face, Identity, TabId, TabsState } from './types';
 
 // Tab identity (ch16 TI1, S17, S61). A tab is named `{name} · {Kind}` by its plugin. Two open tabs that would read alike (the same icon and title) get a qualifier from the
-// host: the shortest facet that tells them all apart, else the first facets joined. The label, the accessible name, the tooltip and the status path all carry it, and
+// host: the first facet that tells them all apart, else those joined that do it together. The label, the accessible name, the tooltip and the status path all carry it, and
 // `identities` is the one place it is computed: no surface builds its own.
 //
 // `identities` runs once for every change of the strip's tabs or order, and a strip subscribes to it, so its cost per tab is what a change costs. It works out
 // what depends on one face once per face object (faces are frozen), and an identity is made again only when its face or its qualifier changed.
 
-/** What `qualify` reads of a tab. `facets` is the plugin's own qualifiers, most to least preferred, then the host's (`hostFacets`). */
+/** What `qualify` reads of a tab. `facets` is what the page itself said, the plugin's own qualifiers, most to least preferred, then the host's (`hostFacets`). */
 export type QualifyItem = {
   readonly id: TabId;
   readonly icon: string;
@@ -31,14 +31,12 @@ function qualifyGroup(group: ReadonlyArray<Pick<QualifyItem, 'id' | 'facets'>>, 
   }
 
   const pick = chooser(kinds, width);
-  if (pick) {
-    group.forEach((item, i) => {
-      const parts = pick(padded[i] ?? []).filter((part) => part !== '');
-      if (parts.length > 0) {
-        out.set(item.id, parts);
-      }
-    });
-  }
+  group.forEach((item, i) => {
+    const parts = pick(padded[i] ?? []).filter((part) => part !== '');
+    if (parts.length > 0) {
+      out.set(item.id, parts);
+    }
+  });
 }
 
 /**
@@ -73,21 +71,28 @@ export function qualify(items: readonly QualifyItem[]): Map<TabId, readonly stri
 
 const unique = (values: readonly string[]): boolean => new Set(values).size === values.length;
 
-/** The first facet that is different in every kind, else the first facets, as few as tell them all apart. */
-function chooser(kinds: ReadonlyArray<readonly string[]>, width: number): ((facets: readonly string[]) => readonly string[]) | undefined {
+/** The first facet that is different in every kind, else the facets that together tell them all apart, in order, without one that tells no more than those before it. The kinds differ, so there is always an answer. */
+function chooser(kinds: ReadonlyArray<readonly string[]>, width: number): (facets: readonly string[]) => readonly string[] {
   for (let k = 0; k < width; k += 1) {
     if (unique(kinds.map((facets) => facets[k] ?? ''))) {
       return (facets) => [facets[k] ?? ''];
     }
   }
 
-  for (let k = 1; k < width; k += 1) {
-    if (unique(kinds.map((facets) => facets.slice(0, k + 1).join(SEPARATOR)))) {
-      return (facets) => facets.slice(0, k + 1);
+  const kept: number[] = [];
+  let joined = kinds.map(() => '');
+  for (let k = 0, told = 1; k < width && told < kinds.length; k += 1) {
+    const before = joined;
+    const next = kinds.map((facets, i) => `${before[i] ?? ''}${SEPARATOR}${facets[k] ?? ''}`);
+    const tells = new Set(next).size;
+    if (tells > told) {
+      kept.push(k);
+      joined = next;
+      told = tells;
     }
   }
 
-  return undefined;
+  return (facets) => kept.map((k) => facets[k] ?? '');
 }
 
 /**
@@ -137,7 +142,8 @@ function identityOf(id: TabId, face: Face, parts: readonly string[]): Identity {
   const qualifier = parts.join(' · ');
   const scope = face.scope?.label ?? '';
   const says = (text: string) => parts.every((part) => text.includes(part));
-  const where = scope !== '' && parts.some((part) => part.includes(scope)) ? parts : [scope, ...parts];
+  // A page's own words do not say the scope, whatever they hold.
+  const where = scope !== '' && parts.some((part) => part !== face.qualifier && part.includes(scope)) ? parts : [scope, ...parts];
   const labels = face.path.map((crumb) => crumb.label).join(' › ');
   const path: Crumb[] = face.path.slice();
   const leaf = path.at(-1);
@@ -209,9 +215,11 @@ export function identities(state: TabsState, previous: ReadonlyMap<TabId, Identi
   if (crowds) {
     qualifiers = new Map();
     for (const members of crowds.values()) {
+      // What the pages said comes first only once each of them said it: the words of one page and an id of another always differ, also where both are about the same.
+      const worded = members.every((i) => faces[i]?.qualifier);
       qualifyGroup(members.flatMap((i) => {
         const face = faces[i];
-        return face === undefined ? [] : [{ id: order[i] ?? '', facets: infoOf(face).facets }];
+        return face === undefined ? [] : [{ id: order[i] ?? '', facets: worded ? [face.qualifier ?? '', ...infoOf(face).facets] : infoOf(face).facets }];
       }), qualifiers);
     }
   }

@@ -152,6 +152,48 @@ describe('the glyph of a plugin\'s page header', () => {
     expect(await headerGlyph('Widgets')).toBe(tile?.icon ?? 'server');
   });
 
+  it('tells two pages of one name apart by the words of their headers, cleaned, and by the address where a header says none', async () => {
+    const wordsOf: Readonly<Record<string, string | undefined>> = { 'repo:one': '\u202eBit\nnami ', 'repo:two': 'Mine' };
+    let quiet = false;
+    const told = new Set<() => void>();
+    const Body = ({ context }: { readonly context: CustomPageContextV1 }) => {
+      const silent = useSyncExternalStore((listener) => {
+        told.add(listener);
+        return () => told.delete(listener);
+      }, () => quiet);
+      const from = context.route.params.from ?? '';
+      return (
+        <>
+          <PageHeader title="redis" qualifier={silent ? undefined : wordsOf[from]} />
+          <PageHeader title="Part" level={2} qualifier="Not the page's" />
+          <button type="button" onClick={() => {
+            context.openPage?.({ page: 'widgets', params: { from: 'repo:two', name: 'redis' } }, { newTab: true });
+          }}>Other</button>
+        </>
+      );
+    };
+
+    const definition = { kind: 'Chart', tile: { icon: 'cloud' as const }, identity: { name: 'name', facets: ['from'] } };
+    mount([ready({ pages: { widgets: { kind: 'custom', title: 'Chart', icon: 'cloud', scope: 'plugin', definition, Body } } })], { plugin: 'acme', page: 'widgets', connection: undefined, params: { from: 'repo:one', name: 'redis' } });
+    await screen.findByRole('heading', { level: 1, name: 'redis' });
+    const names = () => screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label') ?? tab.textContent);
+    expect(names().join()).not.toMatch(/nami/);
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await waitFor(() => {
+      expect(names()).toEqual([expect.stringContaining('Bit nami'), expect.stringContaining('Mine')]);
+    });
+    expect(names().join()).not.toMatch(/repo:|\u202e|Not the page/);
+    act(() => {
+      quiet = true;
+      told.forEach((listener) => {
+        listener();
+      });
+    });
+    await waitFor(() => {
+      expect(names()[1]).toContain('repo:two');
+    });
+  });
+
   it('hears nothing from a header inside the page', async () => {
     const Body = () => (
       <>
