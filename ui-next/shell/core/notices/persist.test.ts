@@ -17,7 +17,6 @@ const record = (extra: Partial<PersistedRecord> = {}): PersistedRecord => ({
   title: 'Snapshot created',
   doneTitle: '',
   detail: '40 GiB in us-east-1',
-  details: '',
   fields: [],
   actions: [],
   count: 1,
@@ -99,10 +98,10 @@ describe('restoreNotices: the way back', () => {
     expect(result.ok && result.records).toHaveLength(3);
   });
 
-  it('cuts diagnostics to what is kept of them, and repairs a count and an attempt that are not numbers', () => {
-    const result = restore(document([record({ details: 'x'.repeat(20_000), count: -3, attempt: 0 })]));
+  it('reads no diagnostics of an earlier build, and repairs a count and an attempt that are not numbers', () => {
+    const result = restore(document([{ ...record({ count: -3, attempt: 0 }), details: 'password: x' }]));
     expect(result.ok && result.records[0]).toMatchObject({ count: 1, attempt: 1 });
-    expect(result.ok && result.records[0]?.details).toHaveLength(LIMITS.storedDetails);
+    expect(JSON.stringify(result)).not.toContain('password');
   });
 
   it('drops a record that is not a record, with a problem that says which, and keeps every other', () => {

@@ -30,10 +30,12 @@ describe('serialise', () => {
     expect(JSON.parse(JSON.stringify(store.serialise()))).toEqual(store.serialise());
   });
 
-  it('keeps diagnostics to what is saved of them', () => {
+  it('saves no diagnostics, also of what was folded, and shows them while the window runs', () => {
     const { store } = makeNotices();
-    store.notify({ title: 'A', details: 'x'.repeat(8000) });
-    expect(store.serialise().records[0]?.details).toHaveLength(LIMITS.storedDetails);
+    store.notify({ title: 'A', details: 'password: x', group: 'g' });
+    store.notify({ title: 'B', details: 'password: y', group: 'g' });
+    expect(store.getSnapshot().recent[0]?.details).toContain('password');
+    expect(JSON.stringify(store.serialise())).not.toContain('password');
   });
 
   it('keeps the raised severity of a restored operation when saving it again', () => {

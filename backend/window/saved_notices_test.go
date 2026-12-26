@@ -24,6 +24,8 @@ func credentials() map[string]string {
 		"URL with password":  "GET https://admin:" + hiddenValue + "@registry.example/v2 failed",
 		"private key":        "-----BEGIN RSA PRIVATE KEY----- " + hiddenValue,
 		"token that was cut": "it said ghp_" + hiddenValue[:6] + "…",
+		"escaped JSON":       `answer {\"password\":\"` + hiddenValue + `\"}`,
+		"short key":          "private_key=" + hiddenValue[:15],
 	}
 }
 
@@ -31,14 +33,15 @@ type notice = map[string]any
 
 func noticeWith(change notice) notice {
 	out := notice{
-		"id": "n1", "title": "Could not read it", "doneTitle": "", "detail": "exit status 1", "details": "line 1\nline 2", "count": 1,
+		"id": "n1", "title": "Could not read it", "doneTitle": "", "detail": "exit status 1", "kind": "message", "source": "acme", "initiator": "user", "severity": "error", "state": "succeeded",
+		"count": 1, "fold": "", "attempt": 1, "createdAt": 5, "updatedAt": 5, "read": false,
 		"fields": []any{notice{"label": "Zone", "value": "eu"}}, "target": notice{"label": "web", "kind": "service"}, "actions": []any{},
 	}
 	maps.Copy(out, change)
 	return out
 }
 
-func savedNotices(t *testing.T, notices ...notice) string {
+func noticesDoc(t *testing.T, notices ...notice) string {
 	t.Helper()
 	doc, err := json.Marshal(map[string]any{"version": 1, "records": notices, "muted": map[string]any{"acme": 1.5e12}})
 	require.NoError(t, err)
@@ -76,7 +79,7 @@ func TestASavedNoticeHoldsNoCredential(t *testing.T) {
 	for field, with := range fields {
 		for kind, text := range credentials() {
 			t.Run(field+" "+kind, func(t *testing.T) {
-				doc := savedNotices(t, noticeWith(with(text)))
+				doc := noticesDoc(t, noticeWith(with(text)))
 				saved := newTestHarness(t, "", time.Second)
 				require.NoError(t, saved.service.SaveState(t.Context(), MainWindowName, noticesSlot, doc))
 				require.NoError(t, saved.service.ServiceShutdown())
@@ -106,40 +109,57 @@ func TestASavedNoticeHoldsNoCredential(t *testing.T) {
 }
 
 func TestANoticeWithoutACredentialIsSavedAsItIs(t *testing.T) {
-	doc := savedNotices(t, noticeWith(notice{
-		"title": "Couldn't read kubeconfig: no such file", "doneTitle": "Loading…", "target": notice{"label": "db-secret", "route": notice{"params": notice{"secret": "db-secret"}}},
+	doc := noticesDoc(t, noticeWith(notice{
+		"title": "Couldn't read kubeconfig: no such file", "doneTitle": "Loading…", "startedAt": 1.5e12, "raised": "warning",
+		"actions": []any{
+			notice{"id": "retry", "kind": "retry", "label": "Retry", "disabled": "Not here", "primary": true},
+			notice{"id": "open", "kind": "custom", "label": "Data sources", "route": notice{"plugin": "host", "contribution": "data-sources", "params": notice{}}},
+		},
 	}))
 	h := newTestHarness(t, "", time.Second)
 	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, noticesSlot, doc))
 	states, err := h.service.GetState(t.Context(), MainWindowName)
 	require.NoError(t, err)
-	assert.Equal(t, doc, states[noticesSlot])
+	assert.JSONEq(t, doc, states[noticesSlot])
 }
 
-func TestTheRestOfANoticeWithACredential(t *testing.T) {
-	link := "https://admin:" + hiddenValue + "@registry.example"
-	doc := savedNotices(t, noticeWith(notice{
-		"details": "-----BEGIN PRIVATE KEY-----\n" + hiddenValue,
-		"fields":  []any{notice{"label": "Access key", "value": hiddenValue}},
-		"target":  notice{"label": "web", "route": notice{"params": notice{"url": link}}},
-		"actions": []any{notice{"id": "a", "label": "Open", "route": notice{"params": notice{"url": link}}}, notice{"id": "b", "label": "Sign in"}},
-	}), noticeWith(notice{"id": "n2", "details": strings.Repeat("word ", (storedDetails-10)/5) + "abcdefg12345"[:storedDetails-((storedDetails-10)/5)*5]}))
+// What a producer gives in any shape is not kept: the diagnostics, and what a button opens or runs.
+func TestASavedNoticeHasNothingOfFreeShape(t *testing.T) {
+	route := func(plugin, page string, params notice) notice {
+		return notice{"plugin": plugin, "contribution": page, "params": params}
+	}
+	button := func(id string, does notice) notice {
+		out := notice{"id": id, "kind": "custom", "label": id}
+		maps.Copy(out, does)
+		return out
+	}
+	doc := noticesDoc(t, noticeWith(notice{
+		"details": "password: |\n  " + hiddenValue, "extra": hiddenValue,
+		"fields": []any{notice{"label": "Access key", "value": hiddenValue}},
+		"target": notice{"label": "web", "kind": "service", "route": route("acme", "service", notice{"password": hiddenValue})},
+		"actions": []any{
+			button("plugin page", notice{"route": route("acme", "service", notice{"name": "web"})}),
+			button("parameter", notice{"route": route("host", "data-sources", notice{"q": hiddenValue})}),
+			button("reveal", notice{"route": route("host", "data-sources", notice{}), "reveal": notice{"apiKey": hiddenValue}}),
+			button("command", notice{"command": notice{"id": "run", "arg": notice{"token": hiddenValue}}}),
+			button("stays", nil),
+		},
+	}))
 	h := newTestHarness(t, "", time.Second)
 	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, noticesSlot, doc))
-	notices := noticesOf(t, h, MainWindowName)
-	require.Len(t, notices, 2)
-	assert.Empty(t, notices[0]["details"], "what cannot be cleaned is dropped")
-	assert.Equal(t, "Could not read it", notices[0]["title"])
-	assert.Equal(t, notice{"label": "web"}, notices[0]["target"])
-	assert.Equal(t, []any{notice{"id": "b", "label": "Sign in"}}, notices[0]["actions"], "a button never opens what was changed")
-	assert.NotContains(t, notices[1]["details"], "abc", "a word that the window cut can be a part of a credential")
 	require.NoError(t, h.service.ServiceShutdown())
 	noSecret(t, h.sessionPath)
+	notices := noticesOf(t, h, MainWindowName)
+	require.Len(t, notices, 1)
+	assert.Equal(t, "Could not read it", notices[0]["title"])
+	assert.NotContains(t, notices[0], "details")
+	assert.Equal(t, notice{"label": "web", "kind": "service"}, notices[0]["target"])
+	assert.Equal(t, []any{notice{"id": "stays", "kind": "custom", "label": "stays"}}, notices[0]["actions"])
 }
 
 func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 	secret := credentials()["token"]
-	doc := savedNotices(t, noticeWith(notice{"title": secret}))
+	doc := noticesDoc(t, noticeWith(notice{"title": secret}))
 	aside := func(text string) string {
 		record, err := json.Marshal(map[string]any{"version": 1, "at": 5, "reason": "unreadable", "detail": secret, "text": text})
 		require.NoError(t, err)
@@ -155,7 +175,7 @@ func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 		noSecret(t, h.sessionPath)
 		states, err := h.service.GetState(t.Context(), MainWindowName)
 		require.NoError(t, err)
-		require.Contains(t, states[noticesAsidePrefix+"1"], "exit status 1")
+		require.Contains(t, states[noticesAsidePrefix+"1"], "unreadable")
 		require.Contains(t, states[noticesAsidePrefix+"2"], "unreadable")
 	})
 	t.Run("given to a new window", func(t *testing.T) {
@@ -179,7 +199,8 @@ func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 	t.Run("backups and what a stopped write left", func(t *testing.T) {
 		session := emptySession()
 		session.States[MainWindowName] = map[string]string{noticesSlot: doc, noticesAsidePrefix + "1": aside(doc), "pages": `{"a":"b"}`}
-		path := filepath.Join(t.TempDir(), SessionFileName)
+		path := filepath.Join(t.TempDir(), "[a", SessionFileName)
+		require.NoError(t, os.Mkdir(filepath.Dir(path), 0o700))
 		require.NoError(t, writeSessionFile(path, session))
 		whole, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -203,17 +224,4 @@ func TestEveryCopyOfSavedNoticesIsClean(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(backup), `\"b\"`)
 	})
-}
-
-func BenchmarkCleanNotices(b *testing.B) {
-	details := strings.Repeat("dial tcp 10.0.0.9:5432: connect: connection refused\n", 78)
-	records := make([]notice, 500)
-	for i := range records {
-		records[i] = noticeWith(notice{"details": details})
-	}
-	doc, err := json.Marshal(map[string]any{"version": 1, "records": records})
-	require.NoError(b, err)
-	for b.Loop() {
-		_, _ = cleanNotices(string(doc))
-	}
 }
