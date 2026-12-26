@@ -262,6 +262,8 @@ export type PluginHostProps = {
   readonly onRetryInventory: () => void;
   /** Closes the window, where the app has one of its own: what Command W does with no tab open, on a Mac. Absent in a browser tab. */
   readonly onCloseWindow?: (() => void) | undefined;
+  /** Quits the app; absent where the window is a browser tab. */
+  readonly onQuit?: (() => void) | undefined;
   /** Shows the host's own Settings window, where the app has native windows: the gear, the palette's Settings and the chord ask it, and a custom page asks it for its own plugin's page (`CustomPageContextV1.settings`), by a target (`/settings?section=plugins&plugin=<id>`). Absent in a browser tab, where Settings is a sheet in the window. */
   readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined;
   /** Shows the host's own Report a problem window, where the app has native windows: the palette's Report a problem and Report slowness ask it. Absent in a browser tab, which has no such window. */
@@ -741,7 +743,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined, problemsService: ProblemsApi | undefined, pageLayouts: PageLayoutStore | undefined, sourceNeeds: HostPaletteDeps['sourceNeeds']): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined, problemsService: ProblemsApi | undefined, pageLayouts: PageLayoutStore | undefined, sourceNeeds: HostPaletteDeps['sourceNeeds'], onQuit: (() => void) | undefined): Host {
   // Where a choice of a row of the panel, or of a sidebar's own, goes.
   const opening = () => ({ tabs: navigation.tabs, resourceRoute: (resource: LinkedResource) => resourceRoute(plugins, resource), contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) });
   const frames = new PageFrames();
@@ -957,7 +959,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+    palette: createHostPalette({ onQuit, tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices: { ...notices, runs },
@@ -2660,7 +2662,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, onQuit, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2671,7 +2673,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // Only the main window of the app owns the update dialog and its notices; a browser has one window.
   const isMainWindow = useCallback(async () => windows === undefined || (await windows.name()) === MAIN_WINDOW, [windows]);
   const pageLayouts = useContext(ColumnLayoutsContext)?.pages;
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates, problemsService, pageLayouts, sourceNeeds));
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates, problemsService, pageLayouts, sourceNeeds, onQuit));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;

@@ -2,6 +2,7 @@
 package appstate
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -17,7 +18,7 @@ func acquireLock(path string) (*flock.Flock, error) {
 		return nil, fmt.Errorf("appstate: failed to acquire lock %q: %w", path, err)
 	}
 	if !ok {
-		return nil, fmt.Errorf("appstate: another instance holds the lock at %q", path)
+		return nil, fmt.Errorf("appstate: %w at %q", ErrHeld, path)
 	}
 	return fl, nil
 }
@@ -30,3 +31,6 @@ func releaseLock(fl *flock.Flock) {
 		}
 	}
 }
+
+// ErrHeld is why a state directory cannot be had: another process has its lock.
+var ErrHeld = errors.New("another instance holds the lock")

@@ -139,6 +139,8 @@ export type HostPaletteDeps = {
   readonly sourceNeeds?: WindowCommand['needs'];
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
+  /** Quits the app. It is offered where the app has no application menu to quit from. */
+  readonly onQuit?: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: ((target?: string) => void) | undefined;
   /** The window's updates (`shell/updates`). Absent: the commands are not offered. */
@@ -542,7 +544,7 @@ type Stacked = { readonly owner: string; readonly sidebar: ShellSidebar };
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQuit, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -847,6 +849,19 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       icon: 'close',
       run: () => {
         onCloseWindow();
+        return true;
+      },
+    });
+  }
+
+  if (platform !== 'mac' && onQuit !== undefined) {
+    commands.push({
+      id: 'host.app.quit',
+      title: 'Quit',
+      context: 'Window',
+      icon: 'close',
+      run: () => {
+        onQuit();
         return true;
       },
     });

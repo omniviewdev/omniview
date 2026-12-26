@@ -14,4 +14,5 @@ func TestSessionsAreCountedByTheirConnection(t *testing.T) {
 		"other plugin":     {pluginID: "q", connectionID: "c"},
 	}}
 	require.Equal(t, 2, c.CountSessions("p", "c"))
+	require.Equal(t, 4, c.CountSessions("", ""), "all that run")
 }

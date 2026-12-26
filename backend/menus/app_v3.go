@@ -418,6 +418,7 @@ func buildAppMenu(
 			})
 		}
 		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
+		addQuit(fileMenu, app.Quit, runtime.GOOS, follow)
 	}
 
 	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
@@ -425,6 +426,12 @@ func buildAppMenu(
 		addHelpMenu(menu, options.ReportProblem)
 	}
 	return menu
+}
+
+// addQuit ends the File menu with Quit, on the systems that have no application menu. It is a quit of the person, and asks as one.
+func addQuit(fileMenu *application.Menu, quit func(), goos string, follow *follower) {
+	fileMenu.AddSeparator()
+	follow.follow(fileMenu.Add("Quit").OnClick(func(*application.Context) { quit() }), "host.app.quit", goos)
 }
 
 // addHelpMenu adds the Help submenu: the two ways into the Report a problem window.

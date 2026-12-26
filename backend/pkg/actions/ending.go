@@ -372,7 +372,8 @@ func (a AlsoEnds) covers(now AlsoEnds) bool {
 }
 
 func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
-	if e.AlsoEnds == nil || scope.ConnectionID == "" {
+	// The end of one plugin ends nothing that is not said as its operations.
+	if e.AlsoEnds == nil || scope.ConnectionID == "" && scope.PluginID != "" {
 		return nil
 	}
 	return e.AlsoEnds(scope.PluginID, scope.ConnectionID)
@@ -437,7 +438,8 @@ func operationsOf(runs []endedRun) []RunningOperation {
 
 // EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
 func (e *Endings) EndIdle() bool {
-	return !e.uncovered(EndScope{PluginID: "", ConnectionID: ""}) && e.runs.holdIdle(EndScope{PluginID: "", ConnectionID: ""}) != nil
+	everything := EndScope{PluginID: "", ConnectionID: ""}
+	return !e.uncovered(everything) && AlsoEnds(nil).covers(e.alsoEnds(everything)) && e.runs.holdIdle(everything) != nil
 }
 
 // ConfirmDiscard asks before a window is closed with unsaved changes in it, and says whether it may close. One call is one attempt: unsaved
@@ -483,7 +485,7 @@ func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, ve
 			return nil, apperror.ForResource(endDeclined(), uuid.NewString()) // A larger end is under way.
 		}
 		if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 {
-			if err := e.confirmAlsoEnds(ctx, ending, now); err != nil {
+			if err := e.confirmAlsoEnds(ctx, ending, now, nil); err != nil {
 				return nil, apperror.ForResource(err, uuid.NewString())
 			}
 			named = now
@@ -516,9 +518,13 @@ func (e *Endings) Raise(pluginID, connectionID string) {
 	}
 }
 
-// confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error.
-func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds) error {
+// confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error, except of an end that must happen where
+// no window can ask.
+func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds, again <-chan struct{}) error {
 	if e.ask == nil {
+		if ending.Certain {
+			return nil
+		}
 		return apperror.ConfirmationUnavailable()
 	}
 	var place *waitingEnd
@@ -542,7 +548,7 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 			continue
 		}
 		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
-		answer := e.present(asked, now.open, nil, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
+		answer := e.present(asked, now.open, again, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
 			c.Title, c.Label, c.AlsoEnds = ending.Verb+"?", "End and "+ending.Do, also.String()
 		})
 		cancel()
@@ -551,6 +557,9 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 		case endApproved:
 			return nil
 		case endUnasked:
+			if ending.Certain {
+				return nil
+			}
 			return apperror.ConfirmationUnavailable()
 		case endDenied, endRestate:
 		}
@@ -672,8 +681,33 @@ func countOfTabs(n int) string {
 // stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
 // that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
 func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
-	release, _, _, err := e.prepare(ctx, ending, again)
-	return release, err
+	var named AlsoEnds
+	for {
+		// The end of everything asks also where nothing runs and something else ends. A yes covers what its question named: where more
+		// would end by now, the person is asked anew.
+		decided, _ := e.runs.decided(ending.Scope)
+		everything := !decided && ending.Scope == (EndScope{PluginID: "", ConnectionID: ""})
+		if everything {
+			if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
+				if err := e.confirmAlsoEnds(ctx, ending, now, again); err != nil {
+					return nil, err
+				}
+				named = now
+				continue
+			}
+		}
+		release, asked, _, err := e.prepare(ctx, ending, again)
+		if err != nil || !everything {
+			return release, err
+		}
+		if asked != nil {
+			named = asked
+		}
+		if named.covers(e.alsoEnds(ending.Scope)) {
+			return release, nil
+		}
+		release()
+	}
 }
 
 // endingWaitLimit is how many ends of one plugin wait for the one that is asked about, and how many join it. A page can ask for ends without

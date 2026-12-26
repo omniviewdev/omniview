@@ -528,10 +528,17 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
+	// comeBack brings a window back for a second start of the app. It is set once there are windows.
+	var comeBack atomic.Pointer[func()]
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "com.omniview." + profile.Descriptor.Channel,
 			ExitCode: 0,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if show := comeBack.Load(); show != nil {
+					(*show)()
+				}
+			},
 		}
 		// Only the native-next task treats an already-running channel as
 		// failure. Normal desktop activation must still exit successfully.
@@ -600,6 +607,10 @@ func main() {
 			_ = stateDir.Close()
 			err = fmt.Errorf("release profile startup guard: %w", releaseErr)
 		}
+	}
+	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
+	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
+		handOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
@@ -931,6 +942,7 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
+	presenter, openQuestions := countQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
@@ -1477,7 +1489,8 @@ func main() {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
-	endings.AlsoEnds = endsWithConnection(execController, networkerController)
+	// macOS keeps what a quit asks about as it was: the operations and the unsaved changes.
+	endings.AlsoEnds = endsWith(execController, networkerController, openQuestions, runtime.GOOS != goosDarwin)
 	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
@@ -2007,11 +2020,18 @@ func main() {
 
 	// The window service keeps main hide-on-close, restores the saved
 	// secondary windows and coordinates cross-window tab drags.
+	// macOS brings a hidden window back from the Dock, and its main window hides on close. Linux and Windows have no such way: there the
+	// close of the last window on screen is a quit, which asks as any quit of a person does.
+	var quitOnLastClose func()
+	if desktopQuit != nil && runtime.GOOS != "darwin" {
+		quitOnLastClose = app.Quit
+	}
 	windowService = window.NewService(app, mainWindow, window.ServiceOptions{
 		WindowTemplate: windowTemplate,
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
 		ReportClosed:   reportService.Discard,
+		Quit:           quitOnLastClose,
 		PageStarted:    resourceUIRealm.StartPage,
 		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
 		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
@@ -2074,6 +2094,12 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
+	showAgain := func() {
+		if failed := window.ComeBack(windowService); failed != nil {
+			log.Warnw(context.Background(), "no window came back for a second start", "errorClass", telemetryutil.ErrorClass(failed))
+		}
+	}
+	comeBack.Store(&showAgain)
 	if desktopQuit != nil {
 		desktopQuit.save = func() {
 			if failed := window.FlushSession(windowService); failed != nil {

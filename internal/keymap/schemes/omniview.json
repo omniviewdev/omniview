@@ -12,6 +12,7 @@
     "host.extensions": "Extensions",
     "host.region": "Regions",
     "host.window": "Window",
+    "host.app": "Application",
     "host.view": "View"
   },
   "commands": {
@@ -49,6 +50,7 @@
     "host.region.previous": "Previous region",
     "host.region.escape": "Leave region",
     "host.window.close": "Close window",
+    "host.app.quit": "Quit",
     "host.window.reload": "Reload",
     "host.window.forceReload": "Force reload",
     "host.view.zoomIn": "Zoom in",
@@ -121,6 +123,7 @@
     { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+`", "platform": "mac", "menuOnly": true, "menu": { "mac": "accelerator" } },
     { "command": "host.terminal.new", "context": "global", "chord": "Control+Shift+T", "platform": "other", "menuOnly": true, "menu": { "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.window.close", "context": "global", "chord": "Mod+Shift+W", "platform": "mac", "menuOnly": true, "menu": { "mac": "accelerator" } },
+    { "command": "host.app.quit", "context": "global", "chord": "Mod+Q", "platform": "other", "menuOnly": true, "menu": { "linux": "accelerator" } },
     { "command": "host.window.reload", "context": "global", "chord": "Mod+R", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.window.forceReload", "context": "global", "chord": "Mod+Shift+F", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.view.zoomIn", "context": "global", "chord": "Mod+Plus", "menuOnly": true, "menu": { "mac": "accelerator", "windows": "accelerator", "linux": "accelerator" } },

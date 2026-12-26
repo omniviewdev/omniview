@@ -296,6 +296,14 @@ type countedSessions int
 func (c countedSessions) CountSessions(string, string) int { return int(c) }
 
 func TestWhatElseADisconnectEnds(t *testing.T) {
-	require.Empty(t, endsWithConnection(countedSessions(0), countedSessions(0))("p", "c").String())
-	require.Equal(t, "2 terminals, 1 port forward", endsWithConnection(countedSessions(2), countedSessions(1))("p", "c").String())
+	none := func() int { return 0 }
+	require.Empty(t, endsWith(countedSessions(0), countedSessions(0), none, true)("p", "c").String())
+	require.Equal(t, "2 terminals, 1 port forward", endsWith(countedSessions(2), countedSessions(1), func() int { return 1 }, true)("p", "c").String())
+}
+
+// A quit counts what a disconnect counts, and the open questions; the system says whether it asks about them.
+func TestWhatElseAQuitEnds(t *testing.T) {
+	asking := func() int { return 1 }
+	require.Equal(t, "2 terminals, 1 port forward, 1 open question", endsWith(countedSessions(2), countedSessions(1), asking, true)("", "").String())
+	require.Empty(t, endsWith(countedSessions(2), countedSessions(1), asking, false)("", "").String(), "a system whose quit asks nothing of them")
 }

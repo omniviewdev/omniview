@@ -38,6 +38,9 @@ type ServiceOptions struct {
 	// ReportClosed is called when the Report a problem window has closed, so
 	// that the draft it held is dropped. Nil is not called.
 	ReportClosed func()
+	// Quit ends the app as a person's quit does, and is called at the close of the last window on screen. It is set where nothing can
+	// bring a hidden window back (Linux, Windows) and nil elsewhere, where the main window hides.
+	Quit func()
 	// PageStarted is called with a native window whose new page has begun, before
 	// that page asks for anything that the one before it could hold too: what the
 	// earlier page held ends in it. began is the time the page began, its mark.
@@ -66,6 +69,7 @@ func NewService(
 		dropTimeout:   dropResponseTimeout,
 		settingsGrace: 0,
 		reportClosed:  options.ReportClosed,
+		quit:          options.Quit,
 		pageStarted:   options.PageStarted,
 	}
 	if host.paint != nil {
@@ -164,7 +168,8 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 		native.kept = func() bool { return sink.keeps(spec.Name) }
 		// A hook runs before the listeners that close the window, and a close it cancels does not reach them.
 		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-			if sink.holdClose(spec.Name) {
+			// A quit comes first: its question names the unsaved changes of every window.
+			if sink.closeQuits(spec.Name) || sink.holdClose(spec.Name) {
 				event.Cancel()
 			}
 		})
@@ -195,6 +200,10 @@ func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*ap
 			return
 		}
 		event.Cancel()
+		if sink.closeQuits(name) {
+			return
+		}
+		sink.windowShut(name)
 		native.Hide()
 		go func() {
 			sink.windowVisibilityChanged(name, false)

@@ -82,13 +82,23 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
-// endsWithConnection counts the terminals and port forwards that the end of a connection ends.
-func endsWithConnection(terminals, forwards interface{ CountSessions(string, string) int }) func(string, string) actions.AlsoEnds {
+// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, and
+// for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
+// quit asks about those.
+func endsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
 	return func(plugin, connection string) actions.AlsoEnds {
-		return actions.AlsoEnds{
+		quit := plugin == "" && connection == ""
+		if quit && !quitAsks {
+			return nil
+		}
+		ends := actions.AlsoEnds{
 			{Noun: "terminal", Count: terminals.CountSessions(plugin, connection)},
 			{Noun: "port forward", Count: forwards.CountSessions(plugin, connection)},
 		}
+		if quit {
+			ends = append(ends, actions.AlsoEnd{Noun: "open question", Count: questions()})
+		}
+		return ends
 	}
 }
 

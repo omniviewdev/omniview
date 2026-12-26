@@ -93,6 +93,10 @@ type windowEventSink interface {
 	windowClosed(name string)
 	// holdClose says that a close of the window is held, for the person is asked about it. It is called on the UI thread.
 	holdClose(name string) bool
+	// closeQuits says that a close of the window is a quit of the app, which it has started. It is called on the UI thread.
+	closeQuits(name string) bool
+	// windowShut says that the person closed a window that is kept, hidden. It is called on the UI thread.
+	windowShut(name string)
 	// keeps says whether such a close would be held, and asks nothing.
 	keeps(name string) bool
 	// windowLoaded says that a page of the window has loaded, again or for the first time.
@@ -131,6 +135,8 @@ type serviceDependencies struct {
 	// reportClosed is called, without the service's lock, when the Report a
 	// problem window has closed. Nil is not called.
 	reportClosed func()
+	// quit is ServiceOptions.Quit.
+	quit func()
 }
 
 // dropResponse is a target's answer to a drop.
@@ -190,6 +196,8 @@ type Service struct {
 	registry     *windowRegistry
 	drags        map[string]*dragSession
 	shuttingDown bool
+	// quit ends the app as a person's quit does. It is set where the app has no way back to a hidden window, and nil elsewhere.
+	quit func()
 	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
 	askDiscard func(window string, unsaved func() []UnsavedTab) (bool, error)
 	// unsavedChanged is told when what the windows hold unsaved may have changed (WatchUnsaved). Nil: no one is.
@@ -221,6 +229,7 @@ func newService(deps serviceDependencies) *Service {
 		registry:        newWindowRegistry(),
 		drags:           map[string]*dragSession{},
 		shuttingDown:    false,
+		quit:            deps.quit,
 		pendingRestores: nil,
 		restoreGate:     "",
 	}
@@ -607,7 +616,7 @@ func (s *Service) windowFocused(name string) {
 		return
 	}
 	back := entry.away || s.applicationAway
-	entry.hidden, entry.away, s.applicationAway = false, false, false
+	entry.hidden, entry.away, entry.shut, s.applicationAway = false, false, false, false
 	if s.registry.focusedName() == name {
 		if back {
 			s.changed()
@@ -627,6 +636,9 @@ func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	defer s.mu.Unlock()
 	if entry, ok := s.registry.get(name); ok {
 		entry.hidden = !visible
+		if visible {
+			entry.shut = false
+		}
 	}
 }
 
