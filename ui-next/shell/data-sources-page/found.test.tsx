@@ -343,6 +343,62 @@ describe('what was found in the connections', () => {
     expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeTruthy();
   });
 
+  it('keeps that something was hidden, and that there is more, of a kind that was not read again', async () => {
+    const ingress = { ...at('Ingress monitoring/metrics'), id: 'i-1', objectKind: 'Ingress' };
+    const service = { ...at('Service other/metrics'), id: 's-1', objectKind: 'Service' };
+    const made = world({ found: HELD });
+    made.client.found.mockImplementation(async () => ({ sources: [ingress, service], more: true, hidden: 0, readKinds: ['Service', 'Ingress'] }));
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    const shown = render(<page.Page {...props} />);
+    await flush();
+    made.client.found.mockImplementation(async () => ({ sources: [service], more: false, hidden: 0, readKinds: ['Service'] }));
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    shown.unmount();
+
+    render(<page.Page {...props} />);
+    await flush();
+    // And once more, when what was said of the kind is only what was carried.
+    cleanup();
+    render(<page.Page {...props} />);
+    await flush();
+
+    expect(within(strip()!).getByRole('button', { name: 'Hidden 1' })).toBeTruthy();
+    expect(within(strip()!).getByText('More were found.')).toBeTruthy();
+  });
+
+  it('asks again after a hide where there is more than was said', async () => {
+    const first = at('Service one/metrics');
+    const next = at('Service two/metrics');
+    const made = world({ found: HELD });
+    let hidden = 0;
+    made.client.found.mockImplementation(async () => (hidden === 0 ? { sources: [first], more: true, hidden, readKinds: [] } : { sources: [next], more: false, hidden, readKinds: [] }));
+    made.client.hideFound.mockImplementation(async () => {
+      hidden += 1;
+    });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    render(<page.Page {...({ connections: { store: fakeConnections([EAST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+    await flush();
+
+    await click('Hide', within(within(strip()!).getByRole('listitem')));
+
+    expect(found()).toHaveLength(1);
+    expect(found()[0]).toContain('Service two/metrics');
+    expect(screen.queryByText('More were found.')).toBeNull();
+  });
+
+  it('cuts to what it shows of a connection after it leaves out what cannot be offered', async () => {
+    const unofferable = Array.from({ length: 70 }, (_, index) => at(`Service logs/${String(index)}`, '', 'logs'));
+    const offerable = Array.from({ length: 65 }, (_, index) => at(`Service metrics/${String(index)}`));
+    await open({ found: { 'beta/east': [...unofferable, ...offerable] } }, [EAST]);
+
+    await click(/^Show all/, within(strip()!));
+
+    expect(found()).toHaveLength(64);
+    expect(found()[63]).toContain('Service metrics/63');
+    expect(within(strip()!).getByText('More were found.')).toBeTruthy();
+  });
+
   it('keeps "Hidden" for what the host could not bring back, and tries all of that again', async () => {
     const made = await open();
     const before = found();

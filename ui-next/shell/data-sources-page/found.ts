@@ -18,15 +18,21 @@ const connected = (readers: readonly HostConnection[]): readonly HostConnection[
 /** One object said twice: by its ID where both have one, else by where it is. */
 const same = (one: FoundSource, other: FoundSource): boolean => one.type === other.type && (one.id !== undefined && other.id !== undefined ? one.id === other.id : one.where === other.where);
 
-/** `next` with what `before` said of the kinds of object that were not read for `next`: what was not read is not gone. */
+/** How many of what one connection holds are offered: the SDK's `signals.MaxFoundSources`. */
+const SHOWN = 64;
+
+/** `next` with what `before` said of the kinds of object that were not read for `next`: what was not read is not gone, nor is what was hidden or left out of it. */
 function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer {
   const read = next.readKinds ?? [];
   if (before === undefined || read.length === 0) {
     return next;
   }
 
+  // The counts are of no kind, so what was counted of a kind that is missing now is kept whole, and the kind with it for the next answer.
+  const missed = (before.readKinds ?? []).filter((kind) => !read.includes(kind));
+  const held = missed.length === 0 ? next : { ...next, hidden: Math.max(next.hidden, before.hidden), more: next.more || before.more, readKinds: [...read, ...missed] };
   const unread = before.sources.filter((each) => (each.objectKind ?? '') !== '' && !read.includes(each.objectKind!) && !next.sources.some((one) => same(one, each)));
-  return unread.length === 0 ? next : { ...next, sources: [...next.sources, ...unread] };
+  return unread.length === 0 ? held : { ...held, sources: [...next.sources, ...unread] };
 }
 
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
@@ -139,6 +145,8 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
   const hide = async (found: Found): Promise<void> => {
     await client.hideFound(targetOf(found.about), [{ type: found.type, where: found.where, ...(found.id === undefined ? {} : { id: found.id }) }]);
     const stamp = stampOf(found.about);
+    // What was left out may now have room, and only the host has it.
+    const behind = kept.get().answers.get(stamp)?.more === true;
     kept.set((held) => {
       const answer = held.answers.get(stamp);
       const at = answer?.sources.findIndex((each) => same(each, found)) ?? -1;
@@ -154,6 +162,9 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
         gone: again ? held.gone : new Map(held.gone).set(stamp, [...held.gone.get(stamp) ?? [], { at, row: answer.sources[at] }]),
       };
     });
+    if (behind) {
+      setAgain((count) => count + 1);
+    }
   };
 
   /** Brings back what was hidden: what was hidden here at once, and the rest of every connection that says it holds some when it is asked again. */
@@ -184,13 +195,17 @@ export function offered({ answers, unread }: Said, readers: readonly HostConnect
     const answer = answers.get(stampOf(about));
     return answer === undefined ? [] : [{ about, answer }];
   });
-  const found = said.flatMap(({ about, answer }) => answer.sources.flatMap((each): Found[] => {
-    const product = products.find((one) => one.type?.id === each.type);
-    return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) ? [] : [{ ...each, key: `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`, about, called: called(about), product }];
+  const offerable = said.map(({ about, answer }) => ({
+    answer,
+    rows: answer.sources.flatMap((each): Found[] => {
+      const product = products.find((one) => one.type?.id === each.type);
+      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) ? [] : [{ ...each, key: `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`, about, called: called(about), product }];
+    }),
   }));
+  // The cut comes last: what cannot be offered takes no place from what can.
   return {
-    found,
-    more: said.some(({ answer }) => answer.more),
+    found: offerable.flatMap(({ rows }) => rows.slice(0, SHOWN)),
+    more: offerable.some(({ answer, rows }) => answer.more || rows.length > SHOWN),
     hidden: said.reduce((sum, { answer }) => sum + answer.hidden, 0),
     notLookedAt: asked.filter((about) => unread.has(stampOf(about)) && !answers.has(stampOf(about))).map(called),
   };

@@ -28,28 +28,35 @@ func places(found hub.FoundAnswer) []string {
 	return out
 }
 
-// The cut to what is shown comes after what a person hid is taken out, so that hiding lets the next one in.
-func TestHidingLetsTheNextFoundSourceIn(t *testing.T) {
+// The hub says all that the plugin sent: the page cuts to what it shows, after it leaves out what cannot be offered. What a person hid is not among it.
+func TestAllThatWasSentIsToldLessWhatWasHidden(t *testing.T) {
 	var many signals.FoundSources
 	for i := range signals.MaxFoundSources + 6 {
 		many.Sources = append(many.Sources, prometheus("Service a/"+strconv.Itoa(i), ""))
 	}
 	h := foundHub(t, &finder{Fake: hubtest.NewFake(), found: many}, memoryStore{})
 	before := finding(t, h)
-	require.Len(t, before.Sources, signals.MaxFoundSources)
-	assert.True(t, before.More)
+	require.Len(t, before.Sources, len(many.Sources))
+	assert.False(t, before.More)
 
 	require.NoError(t, h.HideFound(context.Background(), window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/0"}, {Type: "prometheus", Where: "Service a/1"}}))
 
 	after := finding(t, h)
-	require.Len(t, after.Sources, signals.MaxFoundSources)
+	require.Len(t, after.Sources, len(many.Sources)-2)
 	assert.Equal(t, 2, after.Hidden)
-	assert.Equal(t, "Service a/65", after.Sources[signals.MaxFoundSources-1].Where)
-	assert.True(t, after.More)
-	for i := range 4 {
-		require.NoError(t, h.HideFound(context.Background(), window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/" + strconv.Itoa(i+2)}}))
-	}
-	assert.False(t, finding(t, h).More, "all that is left is shown")
+	assert.False(t, after.More)
+}
+
+// What is left out because it reads as a secret was found all the same: the connection holds more than is said.
+func TestAFoundSourceLeftOutForASecretSaysThatThereIsMore(t *testing.T) {
+	h := foundHub(t, &finder{Fake: hubtest.NewFake(), found: signals.FoundSources{Sources: []signals.FoundSource{
+		prometheus("Service a/k "+secret, ""), prometheus("Service a/good", ""),
+	}}}, memoryStore{})
+
+	found := finding(t, h)
+
+	assert.Equal(t, []string{"Service a/good"}, places(found))
+	assert.True(t, found.More)
 }
 
 // What has an id is hidden by it: the object that is made again under the name is shown, and the same object at another place stays hidden.

@@ -62,7 +62,8 @@ type hiddenDocumentBody struct {
 	Hidden  []hiddenFound `json:"hidden"`
 }
 
-// FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection. The plugin
+// FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection: all that
+// the plugin sent, which the page cuts to what it shows once it has left out what cannot be offered. The plugin
 // answers from what it already reads and contacts nothing; an error says that it is not known, which is not that there is none. Every text is held to what a
 // person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]). It takes no turn of the connection: a change of
 // its settings does not wait for it.
@@ -117,6 +118,7 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	for _, one := range cleaned.Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
 		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) {
+			out.More = true
 			continue
 		}
 		if looksSecret(one.ID) {
@@ -124,11 +126,6 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 		}
 		if hidden.holds(one) {
 			out.Hidden++
-			continue
-		}
-		// The cut to what is shown comes after what a person hid is taken out, so that hiding lets the next one in.
-		if len(out.Sources) == signals.MaxFoundSources {
-			out.More = true
 			continue
 		}
 		// A plugin that says nothing of it names what is inside a cluster by its address there.
