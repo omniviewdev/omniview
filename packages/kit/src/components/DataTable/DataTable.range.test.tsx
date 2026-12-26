@@ -228,6 +228,17 @@ describe('where a range starts', () => {
     expect(press('charlie')).toEqual(['charlie', 'echo']);
   });
 
+  it('gives a key step only the row in hand and the next, where the row in hand has moved since the last one', async () => {
+    const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd', 'e', 'f')} />);
+    box('a').focus();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(checked()).toEqual(['a', 'b']);
+    view.rerender(<Harness unsorted rows={items('a', 'c', 'd', 'e', 'b', 'f')} />);
+    box('b').focus();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(checked()).toEqual(['a', 'b', 'f']);
+  });
+
   it('is the row in hand for the arrows once it has moved', async () => {
     const view = render(<Harness unsorted rows={items('a', 'b', 'c', 'd', 'e')} />);
     fireEvent.click(box('a'));

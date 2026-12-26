@@ -120,7 +120,8 @@ export function useRowRange<TRow>(
     if (Math.abs(next - from) < Math.abs(at - from)) {
       selection.onRange(between(at, at), false);
     } else {
-      selection.onRange(between(from, next), true);
+      // The row in hand and the next: the rows between the start and here were taken on the way, and the row in hand may have moved since.
+      selection.onRange(between(at, next), true);
     }
 
     focusAcross(regionRef.current!, own ? there : there.querySelector<HTMLElement>('[data-ov-select]')!);
