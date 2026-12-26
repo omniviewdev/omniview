@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -726,11 +727,15 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 	return record, nil
 }
 
+// sendAgainWithin is how soon a plugin's refusal must come for its write to go out again: a yes is not for long, and a plugin reads its catalog first.
+const sendAgainWithin = 5 * time.Second
+
 // dispatchOnceMore sends a write that a person said yes to, and sends it a second time where the plugin proves that it did not make it because the catalog
 // had moved, and the same change is offered under another one now. unread is ctx without a revision of the catalog.
 func (c *controller) dispatchOnceMore(ctx, unread context.Context, source actionCatalogSource, mutator resourcev2.Mutator, sent offered, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	first := time.Now()
 	record, err := c.dispatchMutation(ctx, source, mutator, request, sent.descriptor)
-	if !actions.RefusedForCatalog(err) {
+	if !actions.RefusedForCatalog(err) || time.Since(first) > sendAgainWithin {
 		return record, err
 	}
 	digest, digestErr := deleteDescriptorDigest(sent.descriptor)
@@ -739,6 +744,10 @@ func (c *controller) dispatchOnceMore(ctx, unread context.Context, source action
 	}
 	now, lookErr := c.offeredAgain(unread, source, sent.stamp, digest, request)
 	if lookErr != nil || now.stamp.Revision == sent.stamp.Revision || c.finalMutationFence(unread, source, now.stamp) != nil {
+		return record, err
+	}
+	// What ends the write (ctx) does not end the look, and an end that has a yes lets nothing more start.
+	if ctx.Err() != nil || c.Runs().Refuses(source.plugin, request.Route.Connection) != nil {
 		return record, err
 	}
 	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), source, mutator, request, now.descriptor)

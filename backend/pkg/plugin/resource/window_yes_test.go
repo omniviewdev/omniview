@@ -5,9 +5,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -265,4 +271,110 @@ func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 			})
 		})
 	}
+}
+
+// untilStopped waits for an end to stop the write of ctx.
+func untilStopped(ctx context.Context, t *testing.T) {
+	t.Helper()
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Error("the write was not stopped")
+	}
+}
+
+// deleteEndFixture is a delete that is on its way when something ends it.
+type deleteEndFixture struct {
+	ctrl     *controller
+	activity *hostactivity.Service
+	windows  invocation.AuthenticatedWindows
+	call     context.Context
+}
+
+func deleteEnds() map[string]func(context.Context, *testing.T, deleteEndFixture) {
+	return map[string]func(context.Context, *testing.T, deleteEndFixture){
+		"a stop": func(_ context.Context, t *testing.T, f deleteEndFixture) {
+			front := &hostactivity.FrontendService{Service: f.activity, Realm: f.windows.WindowRealm}
+			for _, record := range f.activity.Snapshot().Records {
+				if record.ParentID == "" {
+					_, err := front.RequestCancellation(f.call, record.ID)
+					assert.NoError(t, err)
+				}
+			}
+		},
+		"a quit": func(ctx context.Context, t *testing.T, f deleteEndFixture) {
+			quit, over := context.WithCancel(t.Context())
+			t.Cleanup(over)
+			go actions.NewEndings(f.ctrl.Hub, nil).StopNow(quit)
+			untilStopped(ctx, t)
+		},
+		"a disconnect that was said yes to": func(ctx context.Context, t *testing.T, f deleteEndFixture) {
+			go func() {
+				release, _, err := actions.NewEndings(f.ctrl.Hub, nil).PrepareConnection(t.Context(), "p1", "conn-1", "Disconnect", "disconnect")
+				if err == nil {
+					release()
+				}
+			}()
+			untilStopped(ctx, t)
+		},
+		"a disconnect that is over": func(_ context.Context, t *testing.T, f deleteEndFixture) {
+			_, err := f.ctrl.StopConnection(testInvocationContext(), "p1", "conn-1")
+			assert.NoError(t, err)
+		},
+		"the end of the plugin": func(_ context.Context, _ *testing.T, f deleteEndFixture) { f.ctrl.Runs().StopPlugin("p1") },
+		"a closed window": func(_ context.Context, t *testing.T, f deleteEndFixture) {
+			if window, ok := f.call.Value(application.WindowKey).(*estatePerfWindow); assert.True(t, ok) {
+				window.closing(nil)
+			}
+		},
+	}
+}
+
+// What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the window.
+func TestNoDeleteIsSentAgainAfterAnEnd(t *testing.T) {
+	for name, end := range deleteEnds() {
+		t.Run(name+", in the dialog", func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true) })
+		// The delete of the host's own window has no task to stop.
+		if name != "a stop" {
+			t.Run(name+", in the host's window", func(t *testing.T) { testNoDeleteIsSentAgain(t, end, false) })
+		}
+	}
+}
+
+func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T, deleteEndFixture), dialog bool) {
+	t.Helper()
+	f := deleteEndFixture{}
+	f.ctrl, _ = newTestControllerWithEmitter(t)
+	f.activity = newTestActionRecorder(t, f.ctrl)
+	provider := finiteTestProvider("native")
+	now := catalogMovedAfterwards(provider)
+	var sent atomic.Int32
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
+	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		if sent.Add(1) == 1 {
+			now.Store(catalogWithAnother)
+			end(ctx, t, f)
+			return resourcev2.Record{}, resourcev2.WriteRefused(resourcev2.NewError(scopeCodeResetRequired, "The accepted catalog revision is no longer current."))
+		}
+		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+	}
+	registerMockPlugin(f.ctrl, "p1", provider)
+	f.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	var open func(uint) context.Context
+	f.windows, open = newActionTestWindows(t.Context(), t, nil)
+	f.call = open(1)
+	var err error
+	if dialog {
+		var result actions.DeleteBatchResult
+		result, err = f.ctrl.RunDeleteBatch(f.windows.Context(f.call), "p1", nativeDeleteBatchRequest(t, f.ctrl, "one"))
+		for _, outcome := range result.Outcomes {
+			require.NotEqual(t, "accepted", outcome.Status)
+		}
+	} else {
+		_, err = f.ctrl.Mutate(f.windows.Context(f.call), "p1", deleteConsentRequest(t, f.ctrl))
+		require.Error(t, err)
+	}
+	require.EqualValues(t, 1, sent.Load(), "%v", err)
 }
