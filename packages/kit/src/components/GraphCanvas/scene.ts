@@ -164,7 +164,7 @@ export function sameChips(a: CanvasNode['chips'], b: CanvasNode['chips']): boole
 /** A retained fold can have new observations on both the visible originals and its hidden members. */
 export function sameObservedNode(a: CanvasNode, b: CanvasNode): boolean {
   return a === b || (sameNodeExceptStatus(a, b) && sameStatus(a.status, b.status)
-    && a.fold?.dock === b.fold?.dock && a.fold?.stackAt === b.fold?.stackAt
+    && a.fold?.dock === b.fold?.dock && a.fold?.stackAt === b.fold?.stackAt && a.fold?.stackOnNeighbour === b.fold?.stackOnNeighbour
     && a.findings?.count === b.findings?.count && a.findings?.severity === b.findings?.severity && sameChips(a.chips, b.chips));
 }
 

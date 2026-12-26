@@ -487,6 +487,25 @@ function dock(items: readonly Item[], links: Uint32Array, refold: Refold | undef
   return reopenable;
 }
 
+/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there. A docked leaf has its place already. */
+function adopt(items: readonly Item[], links: Uint32Array): void {
+  for (const leaf of items) {
+    if (leaf.parent !== NO_PARENT || leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
+      continue;
+    }
+
+    const neighbour = otherSlot(links[leaf.start]!);
+    let i = leaf.start + 1;
+    while (i < leaf.end && otherSlot(links[i]!) === neighbour) {
+      i += 1;
+    }
+
+    if (i === leaf.end) {
+      leaf.parent = neighbour * 2 + roleOrder.flow;
+    }
+  }
+}
+
 /** A stack's opening folds the cohort it names, as large as it now is, whatever is open in it. A member with leaves of its own set open has other links and sits in another cohort: the opening's list finds it. */
 function reportStacks(refold: Refold, leaves: readonly Item[], family: Span, name: string, cohorts: ReadonlyMap<string, Span>, reopenable: ReadonlySet<Item>): void {
   const prefix = `stack:${name}:`;
@@ -1205,6 +1224,7 @@ function fold(input: ShapeInput, refold: Refold | undefined): ShapedGraph {
 
   const index = indexEdges(input, items, originals, reserved);
   const reopenable = dock(items, index.links, refold);
+  adopt(items, index.links);
   const requested = input.budget;
   const limit = requested !== undefined && Number.isFinite(requested) ? Math.max(0, Math.floor(requested)) : DRAW_LIMIT;
   const grouped = stackSiblings(items, index.links, reserved, input.expanded, limit, refold, reopenable);
