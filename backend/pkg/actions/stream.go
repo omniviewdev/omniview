@@ -407,6 +407,13 @@ func (s *streamEstablishment) checkOpen(ctx, producerCtx context.Context) error 
 	return nil
 }
 
+// stillOpen reports that nothing has ended the opening, for a second send: a plugin is asked to stop before producerCtx ends.
+func (s *streamEstablishment) stillOpen(ctx, producerCtx context.Context) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkOpen(ctx, producerCtx) == nil
+}
+
 func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, action preparedAction, proof *bulkChildProof) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -494,6 +501,12 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
 	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
+	// The proof is of a stream that the plugin did not begin, so it has sent no event.
+	if again, moved := h.toSendAgain(producerCtx, pluginID, action, err); moved && opening.stillOpen(ctx, producerCtx) {
+		action = again
+		sending := catalogContext(producerCtx, action.Request.Route, action.observation.key.stamp.Revision)
+		err = dispatch.StreamActionPrepared(sending, handedRequest(action.Request), action.Type, events)
+	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}
