@@ -9,7 +9,7 @@ import { deriveSeverity, finishText, isActive, maxSeverity, toastPolicy, urgent 
 import { createRate } from './rate';
 import { equalPlain, factsOf, viewOf, type Handlers, type Rec, type ViewContext } from './record';
 import { activityOf, bellOf, countsOf } from './summary';
-import { block, line, sentenceCase } from './text';
+import { block, line, name, sentenceCase } from './text';
 import { composeStack } from './toasts';
 import {
   FOREVER,
@@ -36,6 +36,8 @@ import {
   type Producer,
   type RecordView,
   type RemoveResult,
+  type RunRow,
+  type RunSource,
   type RunResult,
   type Scheduler,
   type Severity,
@@ -91,6 +93,10 @@ export type NoticesStore = {
   readonly notify: (spec: NoticeInput) => NoticeHandle;
   /** The producer a plugin is handed: its source is baked in. After the plugin leaves, a producer made before is inert. */
   readonly forSource: (source: string) => Producer;
+  /** Draws the runs of a source until the returned function is called. */
+  readonly drawRuns: (source: RunSource) => () => void;
+  /** Raises the toast of a run, as for any record that has just come. */
+  readonly toastRun: (id: string) => void;
   /** Marks a departing plugin's notice callbacks unavailable and fences its producers (S88, PO1). */
   readonly removePlugin: (plugin: string) => boolean;
   /** What the host says changed (a plugin loaded or left, the tab on screen moved): every record is asked again what its actions can do. */
@@ -108,8 +114,6 @@ export type NoticesStore = {
   readonly dismissSummary: () => number;
   readonly read: (ids: string | readonly string[]) => number;
   readonly readAll: () => number;
-  /** The centre closed: what it listed is read when it was open at least a second (S81). */
-  readonly seen: (ids: readonly string[], options: { readonly since: number }) => number;
   readonly remove: (id: string) => RemoveResult;
   readonly clear: (options?: { readonly kind?: Kind | undefined; readonly source?: string | undefined }) => RemoveResult;
   readonly undo: () => boolean;
@@ -130,7 +134,7 @@ export type NoticesStore = {
 };
 
 type ToastState = { readonly id: string; sticky: boolean; remaining: number | null; since: number; timer: unknown };
-type Stash = { readonly items: ReadonlyArray<{ readonly rec: Rec; readonly handlers: Handlers | undefined; readonly at: number }>; readonly until: number };
+type Stash = { readonly runs: readonly string[]; readonly items: ReadonlyArray<{ readonly rec: Rec; readonly handlers: Handlers | undefined; readonly at: number }>; readonly until: number };
 
 const RESTART = 'Not available after restart';
 
@@ -178,6 +182,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const handlers = new Map<string, Handlers>();
   const keyIndex = new Map<string, string>();
   const rateRows = new Map<string, string>();
+  /** The records drawn from runs, by the id of the run. They are not in `order`, so nothing that keeps, saves or trims the history sees them. */
+  const runRecs = new Map<string, Rec>();
+  let runSource: RunSource | undefined;
+  const readRuns = new Set<string>();
   const toastList: ToastState[] = [];
   const toastById = new Map<string, ToastState>();
   const muted = new Map<string, number>();
@@ -335,7 +343,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
 
     activeOrder = buckets.flat();
-    recentOrder = finished;
+    recentOrder = runRecs.size === 0 ? finished : withRuns(finished);
   }
 
   const mutedList = (): ReadonlyArray<NoticesState['muted'][number]> =>
@@ -375,7 +383,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     const activity = reuse(previous?.activity, activityOf(active));
     const toasts = buildToasts(previous?.toasts);
     const list = reuse(previous?.muted, mutedList());
-    const undo = stash === undefined ? undefined : reuse(previous?.undo, Object.freeze({ count: stash.items.length, until: stash.until }));
+    const undo = stash === undefined ? undefined : reuse(previous?.undo, Object.freeze({ count: stash.items.length + stash.runs.length, until: stash.until }));
     if (previous?.active === active && previous.recent === recent && previous.counts === counts && previous.bell === bell && previous.activity === activity && previous.toasts === toasts && previous.muted === list && previous.undo === undo) {
       return previous;
     }
@@ -439,6 +447,12 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     } finally {
       depth -= 1;
       if (depth === 0) {
+        if (readRuns.size > 0) {
+          const ids = [...readRuns];
+          readRuns.clear();
+          runSource?.read(ids);
+        }
+
         settle();
       }
     }
@@ -749,7 +763,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
 
     const input = spec as NoticeInput;
-    const title = line(input.title, LIMITS.title);
+    const title = name(input.title, LIMITS.title);
     if (title === '') {
       return refusedNotice(refuse('A notice needs a title.', 'notify()'));
     }
@@ -842,6 +856,77 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return noticeHandle(rec.id);
   }
 
+  // ---------------------------------------------------------------- runs
+
+  function drawRun(row: RunRow): void {
+    const had = runRecs.get(row.id);
+    if (had?.run === row) {
+      return;
+    }
+
+    const declared = declareActions(row.actions);
+    const source = normSource(row.source);
+    const said = {
+      run: row,
+      title: name(row.title, LIMITS.title),
+      severity: normSeverity(row.severity),
+      detail: line(row.detail, LIMITS.detail),
+      details: block(row.details, LIMITS.details),
+      asks: row.asks,
+      decls: declared.decls,
+      finishedAt: row.at,
+      updatedAt: row.at,
+      read: row.read,
+    };
+    if (had?.source === source && had.createdAt === row.at) {
+      Object.assign(had, said);
+      had.rev += 1;
+      registerRuns(had, declared);
+      touch(had);
+      if (had.read) {
+        dropToast(had.id);
+      }
+    } else {
+      if (had !== undefined) {
+        drop(had);
+      }
+
+      const rec = newRec({ id: `run:${row.id}`, kind: 'message', source, initiator: normInitiator(row.initiator), state: 'succeeded', createdAt: row.at, ...said });
+      runRecs.set(row.id, rec);
+      recs.set(rec.id, rec);
+      registerRuns(rec, declared);
+    }
+
+    shape();
+  }
+
+  function drawRuns(): void {
+    const rows = runSource?.rows() ?? [];
+    const ids = new Set(rows.map((row) => row.id));
+    for (const [id, rec] of runRecs) {
+      if (!ids.has(id)) {
+        runRecs.delete(id);
+        drop(rec);
+      }
+    }
+
+    rows.forEach(drawRun);
+  }
+
+  function toastRun(id: string): void {
+    const rec = runRecs.get(id);
+    if (rec !== undefined && !rec.read) {
+      rec.toastDismissed = false;
+      decide(rec);
+    }
+  }
+
+  /** The list of finished records with the runs among them, the newest first. */
+  function withRuns(finished: readonly Rec[]): Rec[] {
+    const time = (rec: Rec): number => rec.finishedAt ?? rec.createdAt;
+    return [...finished, ...[...runRecs.values()].filter((rec) => rec.run?.toastOnly !== true)].sort((a, b) => time(b) - time(a));
+  }
+
   // ---------------------------------------------------------------- the user
 
   function dismiss(id: string): boolean {
@@ -857,7 +942,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
     rec.toastDismissed = true;
     if (!isActive(rec.state)) {
-      rec.read = true;
+      setRead(rec);
     }
 
     dropToast(id);
@@ -865,12 +950,22 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return true;
   }
 
+  /** The activity service has the read mark of a run. A question has none: it waits until it is answered. */
+  function setRead(rec: Rec): void {
+    if (rec.run === undefined) {
+      rec.read = true;
+    } else if (!rec.run.asks && !rec.read) {
+      readRuns.add(rec.run.id);
+    }
+  }
+
   function markRead(rec: Rec): boolean {
-    if (isActive(rec.state) || rec.read) {
+    // To see a question, or to go to it, is not to answer it: its toast stays.
+    if (isActive(rec.state) || rec.read || rec.run?.asks === true) {
       return false;
     }
 
-    rec.read = true;
+    setRead(rec);
     dropToast(rec.id);
     touch(rec);
     return true;
@@ -997,12 +1092,17 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       return { removed: 0, undo: () => false };
     }
 
-    const items = list.map((rec) => ({ rec, handlers: handlers.get(rec.id), at: order.indexOf(rec.id) })).sort((a, b) => a.at - b.at);
+    const runs = list.flatMap(({ run: row }) => (row === undefined || row.asks ? [] : [row.id]));
+    const items = list.filter((rec) => rec.run === undefined).map((rec) => ({ rec, handlers: handlers.get(rec.id), at: order.indexOf(rec.id) })).sort((a, b) => a.at - b.at);
     for (const { rec } of items) {
       drop(rec);
     }
 
-    const mine: Stash = { items, until: now() + TIMING.undo };
+    if (runs.length > 0) {
+      runSource?.clear(runs);
+    }
+
+    const mine: Stash = { items, runs, until: now() + TIMING.undo };
     stash = mine;
     scheduler.clearTimeout(undoTimer);
     undoTimer = scheduler.setTimeout(() => {
@@ -1013,7 +1113,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       });
     }, TIMING.undo);
     mark();
-    return { removed: items.length, undo: () => undo(mine) };
+    return { removed: items.length + runs.length, undo: () => undo(mine) };
   }
 
   function undo(from: Stash | undefined = stash): boolean {
@@ -1041,6 +1141,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       if (rec.foldKey !== '' && rec.kind === 'message') {
         keyIndex.set(rec.foldKey, rec.id);
       }
+    }
+
+    if (from.runs.length > 0) {
+      runSource?.restore(from.runs);
     }
 
     shape();
@@ -1454,6 +1558,25 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     },
     notify: (spec) => act(() => post(spec, isPlainObject(spec) ? normSource((spec).source) : 'host')),
     forSource,
+    drawRuns: (source) => {
+      runSource = source;
+      const draw = (): void => {
+        act(drawRuns);
+      };
+
+      const stop = source.subscribe(draw);
+      draw();
+      return () => {
+        stop();
+        runSource = undefined;
+        draw();
+      };
+    },
+    toastRun: (id) => {
+      act(() => {
+        toastRun(id);
+      });
+    },
     removePlugin: (plugin) => act(() => removePlugin(plugin)),
     refresh: () => {
       act(refresh);
@@ -1481,7 +1604,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       return true;
     }),
     dismissSummary: () => act(() => {
-      const ids = getSnapshot().toasts.items.find((item) => item.summary !== undefined)?.summary?.ids ?? [];
+      const ids = getSnapshot().toasts.items.find((item) => item.summary?.asks === false)?.summary?.ids ?? [];
       let count = 0;
       for (const id of ids) {
         if (dismiss(id)) {
@@ -1493,12 +1616,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }),
     read: (ids) => act(() => read(ids)),
     readAll: () => act(() => read([...recs.keys()])),
-    seen: (ids, { since }) => act(() => (now() - since >= TIMING.seen ? read(ids) : 0)),
     remove: (id) => act(() => {
       const rec = recs.get(id);
-      return rec === undefined || isActive(rec.state) ? { removed: 0, undo: () => false } : takeOut([rec]);
+      return rec === undefined || isActive(rec.state) || rec.run?.asks === true ? { removed: 0, undo: () => false } : takeOut([rec]);
     }),
-    clear: (clearing = {}) => act(() => takeOut([...recs.values()].filter((rec) => !isActive(rec.state) && (clearing.kind === undefined || rec.kind === clearing.kind) && (clearing.source === undefined || rec.source === clearing.source)))),
+    clear: (clearing = {}) => act(() => takeOut([...recs.values()].filter((rec) => !isActive(rec.state) && rec.run?.asks !== true && rec.run?.toastOnly !== true && (clearing.kind === undefined || rec.kind === clearing.kind) && (clearing.source === undefined || rec.source === clearing.source)))),
     undo: () => act(() => undo()),
     hold: (reason, on) => act(() => {
       if (holds[reason] === on) {

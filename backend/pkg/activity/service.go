@@ -105,6 +105,8 @@ type subscription struct {
 	armed     bool
 	principal invocation.Principal
 	current   func() bool
+	// withText is said once by the page of the app that it belongs to, and is not taken back by a call without it.
+	withText bool
 }
 
 type taskCancellation struct {
@@ -162,7 +164,10 @@ type Service struct {
 	// messageRates is what each source told lately, told the messages of it by their text, and repeats how often each was told.
 	messageRates map[string]*messageRate
 	told         map[[sha256.Size]byte]toldMessage
-	repeats      map[string]int
+	repeats      map[string]repeated
+	// pages are the plugins that pages said they are of, by the message, and newPages says that the file has not all of them.
+	pages    map[string]string
+	newPages bool
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -212,7 +217,8 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
 		asking:        map[string]string{},
 		told:          map[[sha256.Size]byte]toldMessage{},
-		repeats:       map[string]int{},
+		repeats:       map[string]repeated{},
+		pages:         map[string]string{},
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -272,6 +278,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadRuns()
+	s.loadPages()
 	return s, nil
 }
 
@@ -468,12 +475,23 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 		if checkCaller && sub.current != nil && !sub.current() {
 			principal = invocation.Principal{}
 		}
-		s.emit(changeTopic(id), s.viewChangeLocked(principal, records, removed))
+		change := s.viewChangeLocked(principal, records, removed)
+		if sub.withText {
+			s.emit(textTopic(id), change)
+			continue
+		}
+		s.emit(changeTopic(id), Change{Revision: change.Revision, Records: bareRecords(change.Records), RemovedIDs: change.RemovedIDs})
 	}
 }
 
 func changeTopic(subscription string) string {
 	return "activity/change/" + subscription
+}
+
+// textTopic is the topic of a subscription that has the texts of messages. A server host sends every event to every socket, and the
+// audit gateway passes on those of [changeTopic], so this is another name and not another content.
+func textTopic(subscription string) string {
+	return "activity/text/" + subscription
 }
 
 func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
@@ -497,10 +515,14 @@ var errActivityRevisionExhausted = errors.New("activity revision exhausted")
 
 // persistAndPublishLocked returns a record borrowed from the service.
 func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
+	return s.persistAndPublishAtLocked(v, time.Now().UTC())
+}
+
+func (s *Service) persistAndPublishAtLocked(v storedRecord, at time.Time) (sdk.Record, error) {
 	if s.state.Revision == math.MaxUint64 {
 		return sdk.Record{}, errActivityRevisionExhausted
 	}
-	if err := s.prepareCommitLocked(&v, s.state.Revision+1, time.Now().UTC()); err != nil {
+	if err := s.prepareCommitLocked(&v, s.state.Revision+1, at); err != nil {
 		return sdk.Record{}, err
 	}
 	if err := s.commitPreparedLocked(v.Record.ID, &v); err != nil {
@@ -620,15 +642,15 @@ func (s *Service) subscribeFor(owner string, principal invocation.Principal) (Su
 		return Subscription{}, errors.New("producer subscription limit reached")
 	}
 	id := newID()
-	s.subscriptions[id] = subscription{owner: owner, armed: false, principal: principal, current: nil}
+	s.subscriptions[id] = subscription{owner: owner, armed: false, principal: principal, current: nil, withText: false}
 	return Subscription{ID: id, Snapshot: s.snapshotLocked(principal)}, nil
 }
 
 func (s *Service) Attach(owner, id string) (Snapshot, error) {
-	return s.attachFor(owner, id, invocation.Principal{}, nil)
+	return s.attachFor(owner, id, invocation.Principal{}, nil, false)
 }
 
-func (s *Service) attachFor(owner, id string, principal invocation.Principal, current func() bool) (Snapshot, error) {
+func (s *Service) attachFor(owner, id string, principal invocation.Principal, current func() bool, withText bool) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub, ok := s.subscriptions[id]
@@ -636,6 +658,7 @@ func (s *Service) attachFor(owner, id string, principal invocation.Principal, cu
 		return Snapshot{}, errors.New("subscription unavailable")
 	}
 	sub.armed, sub.principal, sub.current = true, principal, current
+	sub.withText = sub.withText || withText
 	s.subscriptions[id] = sub
 	return s.snapshotLocked(principal), nil
 }
@@ -966,7 +989,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		s.dropRunLogLocked(req.ID) // The stream was lost, and its lines go with it.
 		markObservationLost(v.Record.Task)
 	}
-	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why)
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why, time.Now().UTC())
 	if err != nil {
 		if v.isNativeStreamingAttempt() || s.cancellations[req.ID].actionState != "" {
 			durable := s.state.Records[req.ID]

@@ -567,6 +567,16 @@ export function chordKeys(chord: string, platform: KeyboardPlatform): string;
 export function chordName(chord: string, platform: KeyboardPlatform): string;
 
 // @public
+export function closeAfterBlur(input: ClosesAfterBlur): void;
+
+// @public
+export type ClosesAfterBlur = {
+    readonly holdsFocus: () => boolean;
+    readonly isOpen: () => boolean;
+    readonly close: () => void;
+};
+
+// @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
     preload(): Promise<void>;
     supportsPresentation: true;
@@ -894,6 +904,13 @@ export type DataTableLayout = {
     readonly rowButtons?: readonly string[] | undefined;
 };
 
+// @public
+export type DataTableNest<TRow> = {
+    readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
+    readonly open: ReadonlySet<string>;
+    readonly onOpenChange: (open: ReadonlySet<string>) => void;
+};
+
 // @public (undocumented)
 export type DataTableProps<TRow> = {
     readonly label: string;
@@ -903,6 +920,7 @@ export type DataTableProps<TRow> = {
         readonly fontSize: number;
     } | undefined;
     readonly rows: readonly TRow[];
+    readonly nest?: DataTableNest<TRow> | undefined;
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly layout?: DataTableLayout | undefined;

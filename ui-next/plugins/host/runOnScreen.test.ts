@@ -7,13 +7,9 @@ import { runOnScreen, type OnScreen } from './runOnScreen';
 
 const address = (id: string) => ({ provider: 'p', authority: 'core', type: 'service', id, scope: [{ dimension: 'zone', value: 'a' }] });
 const row = { id: 'first', attempt: { id: 'run', number: 2 }, subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', address: address('web') } } as unknown as Operation;
-const NOTHING: OnScreen = { dialog: () => null, records: () => [], told: () => false };
+const NOTHING: OnScreen = { dialog: () => null, records: () => [] };
 
 describe('a run is on screen', () => {
-  it('in the notice of its own delete, which says how it ended', () => {
-    expect(runOnScreen({ ...NOTHING, told: (id) => id === 'run' }, row)).toBe(true);
-  });
-
   it('in the dialog of its own failure, and in the form that it sent back, and in no other', () => {
     const record = { ...task('run'), source: { pluginID: 'alpha', connectionID: 'c-1', resource: { route: { connection: 'c-1' }, reference: { address: address('web') } } }, action: { id: 'restart' } } as unknown as ActivityRecordLike;
     const dialog = (action: string, id: string, kind: 'failure' | 'result' = 'failure', connection = 'c-1') => ({

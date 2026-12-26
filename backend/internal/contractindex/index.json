@@ -2478,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 40,
+      "revision": 42,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:b8df6f7c6cdac06d58f0f9b3f2af7dee61f0155dbbcdeb5b32e6846230eb5254",
+      "digest": "sha256:ee6a0b2fecbeffdcbff2e4b39d65eb558db354fb29d9fda1b35cce0d8de133fa",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2783,6 +2783,10 @@
           "since": 0
         },
         {
+          "key": "export:ClosesAfterBlur",
+          "since": 41
+        },
+        {
           "key": "export:CodeEditor",
           "since": 0
         },
@@ -2965,6 +2969,10 @@
         {
           "key": "export:DataTableLayout",
           "since": 0
+        },
+        {
+          "key": "export:DataTableNest",
+          "since": 42
         },
         {
           "key": "export:DataTableProps",
@@ -5973,6 +5981,10 @@
         {
           "key": "export:chordName",
           "since": 0
+        },
+        {
+          "key": "export:closeAfterBlur",
+          "since": 41
         },
         {
           "key": "export:compactAge",

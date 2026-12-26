@@ -4,6 +4,7 @@ import { addressOf, givesOf, hostOf, keyOf, makerOf, nameOf, needsPerson, proble
 import type { Page } from '../page';
 import type { Target } from '../types';
 import { unsaved } from '../edits';
+import { FoundStrip } from '../parts/Found';
 import { ChoiceCard } from '../parts/ChoiceCard';
 import { takeFocus } from '../parts/focus';
 import { notRunning, Notices } from '../parts/Notices';
@@ -211,6 +212,8 @@ export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Pag
           {cards}
         </Stack>
       ) : null}
+      {/* Last: it comes when the connections answer, and nothing above it moves then. */}
+      <FoundStrip page={page} />
     </Stack>
   );
 }

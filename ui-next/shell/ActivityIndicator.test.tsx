@@ -263,7 +263,7 @@ describe('a failed operation', () => {
     const { clearFailed } = mount([record('web', 'failed'), record('api', 'failed')], false);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
-    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2);
+    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2, 'clear');
     expect(list().getByRole('button', { name: 'Clear 2' })).toBeInTheDocument();
   });
 });

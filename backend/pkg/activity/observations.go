@@ -399,6 +399,18 @@ func (s *Service) stoppable(id string, principal invocation.Principal, current f
 	return s.viewRecordLocked(v, principal, asReply), by, nil
 }
 
+// ended is the record of a run that has ended, for a window that asked to stop it.
+func (s *Service) ended(id string, principal invocation.Principal) (Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.state.Records[id]
+	if !ok || v.Record.Task == nil || active(v.Record) {
+		var none Record
+		return none, false
+	}
+	return s.viewRecordLocked(v, principal, asReply), true
+}
+
 // whileStoppable is ctx until the run has ended or was asked to stop, by whichever window.
 func (s *Service) whileStoppable(ctx context.Context, id string) (context.Context, func()) {
 	ctx, end := context.WithCancel(ctx)
@@ -520,6 +532,7 @@ func (s *Service) retire(owner string) error {
 			pending.stop()
 		}
 	}
+	at := time.Now().UTC() // All of it is lost at once: no member outlives its batch.
 	for id, v := range s.state.Records {
 		if owner != "" && v.Owner != owner {
 			continue
@@ -536,7 +549,7 @@ func (s *Service) retire(owner string) error {
 		default:
 			continue
 		}
-		_, progressErr, err := s.commitObservationEndLocked(v, false, lost)
+		_, progressErr, err := s.commitObservationEndLocked(v, false, lost, at)
 		if err != nil {
 			s.withdrawRetiredActionStopsLocked(owner)
 			return err

@@ -132,6 +132,7 @@ function task(id: string, { title = `Work ${id}`, state = 'running', cancellatio
     severity,
     createdAt: startedAt(index),
     source: { pluginID: plugin, connectionID: connection },
+    via: (plugin ?? '') === '' ? 'host' : 'process',
     presentation: { title, message, progress },
     task: { state, cancellation },
     visibility: { read },

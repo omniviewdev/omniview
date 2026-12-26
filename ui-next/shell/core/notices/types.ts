@@ -135,6 +135,38 @@ export type NoticeInput = {
   readonly source?: string | undefined;
 };
 
+/** A run as the activity service has it, for the toasts and the list. The same object while it says the same. */
+export type RunRow = Pick<NoticeInput, 'title' | 'detail' | 'details' | 'severity' | 'actions' | 'initiator'> & {
+  readonly id: string;
+  /** The plugin whose own work it is, or `host` for what a person or an agent started. */
+  readonly source: string;
+  /** Who told it, where the row says so: drawn with the mark of a plugin or of Omniview. */
+  readonly from?: { readonly name: string; readonly isHost?: true } | undefined;
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
+  /** When it ended, or began to ask. */
+  readonly at: number;
+  readonly read: boolean;
+  /** Its toast stays until it is answered. */
+  readonly asks: boolean;
+  /** Where it stands among what is unread: the lowest first. What a window tells of itself stands with the highest. */
+  readonly rank: 0 | 1 | 2 | 3 | 4;
+  /** It has a toast and no row in the list. */
+  readonly toastOnly: boolean;
+};
+
+/**
+ * The second source of the toasts and the list: rows made from the activity service, which keeps them. The store draws them as its own records, and saves nothing of them; what is read, cleared or brought back is asked of the source, and is so once its rows say it.
+ * They have no limit of rate and may ask whatever their source. The host has this, and no plugin.
+ */
+export type RunSource = {
+  readonly rows: () => readonly RunRow[];
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly read: (ids: readonly string[]) => void;
+  readonly clear: (ids: readonly string[]) => void;
+  readonly restore: (ids: readonly string[]) => void;
+};
+
 /** One record as every rendering reads it. A record that did not change is the same object in the next snapshot. */
 export type RecordView = {
   readonly id: string;
@@ -143,6 +175,10 @@ export type RecordView = {
   /** `host`, or the id of the plugin that owns the record: stamped by the host. */
   readonly source: string;
   readonly sourceName: string;
+  /** Who told it, where the row says so (`RunRow.from`). */
+  readonly from?: RunRow['from'];
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
   readonly initiator: Initiator;
   readonly severity: Severity;
   readonly state: State;
@@ -185,11 +221,18 @@ export type RecordView = {
   readonly urgent: boolean;
   /** A toast was raised for it at some time. */
   readonly toasted: boolean;
+  /** The run it is drawn from, by the id of its record in the activity service. */
+  readonly run?: string | undefined;
+  /** `RunRow.rank`. */
+  readonly rank: 0 | 1 | 2 | 3 | 4;
+  /** It waits for an answer, so it cannot be cleared. */
+  readonly asks?: boolean | undefined;
   /** The page header's slot let it go (its Dismiss, or the clock of its presenter); it stays in the history. */
   readonly inlineDismissed: boolean;
 };
 
-export type ToastSummary = { readonly count: number; readonly severity: Severity; readonly ids: readonly string[] };
+/** `asks`: it stands for questions, so it cannot be dismissed. */
+export type ToastSummary = { readonly count: number; readonly severity: Severity; readonly ids: readonly string[]; readonly asks: boolean };
 
 /** One toast of the stack. `record` is absent for the summary toast ("3 more notifications", whose button Show opens the centre). */
 export type ToastItem = {
@@ -257,7 +300,7 @@ export type NoticesState = {
   readonly version: typeof NOTICES_VERSION;
   /** Operations that have not finished: running first, then paused, then queued; newest first inside a state. */
   readonly active: readonly RecordView[];
-  /** Everything else, newest first: finished operations and messages, bounded. */
+  /** Everything else: finished operations and messages, bounded, the newest first. */
   readonly recent: readonly RecordView[];
   readonly counts: Counts;
   readonly bell: Bell;
@@ -436,8 +479,6 @@ export const TIMING = Object.freeze({
   key: 600_000,
   /** Clear and Dismiss offer Undo this long (S80). */
   undo: 10_000,
-  /** The centre must have been open this long for what it listed to count as read (S81). */
-  seen: 1000,
   /** The listeners are called at most once in this long: one snapshot per frame. */
   frame: 16,
   /** Mute for an hour (S82). */

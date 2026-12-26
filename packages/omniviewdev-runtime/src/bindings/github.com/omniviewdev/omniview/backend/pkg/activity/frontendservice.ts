@@ -42,6 +42,15 @@ export function Attach(id: string): $CancellablePromise<$models.Snapshot> {
     });
 }
 
+/**
+ * AttachWithText is Attach for a page of the app, which then listens to [textTopic].
+ */
+export function AttachWithText(id: string): $CancellablePromise<$models.Snapshot> {
+    return $Call.ByID(3751471515, id).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 export function BeginTask(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(1961134659, sessionID, encoded).then(($result: any) => {
         return $$createType2($result);
@@ -126,15 +135,25 @@ export function ShowQuestion(id: string): $CancellablePromise<$models.QuestionSh
     });
 }
 
+/**
+ * Snapshot, Subscribe and Attach leave out the texts of messages, and so do the events of a subscription that they armed: a plugin
+ * writes them freely, and the audit gateway passes these calls and these events on. A page of the app asks with the calls below.
+ */
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(2308285389).then(($result: any) => {
         return $$createType1($result);
     });
 }
 
+export function SnapshotWithText(): $CancellablePromise<$models.Snapshot> {
+    return $Call.ByID(1326473154).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 /**
  * StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
- * question that the host holds it stops nothing.
+ * question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
  */
 export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
     return $Call.ByID(459196426, id, question).then(($result: any) => {
@@ -144,6 +163,12 @@ export function StopRun(id: string, question: string): $CancellablePromise<$mode
 
 export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+export function SubscribeWithText(): $CancellablePromise<$models.Subscription> {
+    return $Call.ByID(3794758780).then(($result: any) => {
         return $$createType7($result);
     });
 }

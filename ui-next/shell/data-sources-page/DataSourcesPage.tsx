@@ -1,4 +1,4 @@
-import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, TabPanel, Tabs, Text, ViewFrame } from '@omniviewdev/kit';
+import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, TabPanel, Tabs, Text, ViewFrame, ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
@@ -14,9 +14,10 @@ import styles from './cards/Cards.module.css';
 import { Overview } from './cards/Overview';
 import { Coverage } from './coverage/Coverage';
 import { SourceView } from './cards/SourceView';
-import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source } from './model';
+import { addressOf, keyOf, nameOf, productsOf, slotOf, sourceKey, standingOf, typeOf, type Product, type Source, fieldsOf, wholeOf } from './model';
 import { oneAtATime } from './oneAtATime';
 import type { Page, Way } from './page';
+import { createKept, offered, useAnswers, type Found, type Kept } from './found';
 import { draftOf } from './parts/adding';
 import { Scroller } from './parts/Scroller';
 import { Workbench } from './workbench/Workbench';
@@ -24,7 +25,7 @@ import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, NEW_DRAFT, type PageStore, type Tab } from './state';
+import { createPageStore, forgetSecrets, NEW_DRAFT, typedIn, type PageStore, type Tab } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -73,7 +74,7 @@ function destinations(form: Form, source: Source): readonly string[] {
   }
 
   const url = new URL(address);
-  return [`Sent to ${plain(url.origin, BOUNDS.label)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
+  return [`Sent to ${wholeOf(url.origin)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
 }
 
 function createWay(): Way {
@@ -93,11 +94,11 @@ function createWay(): Way {
   };
 }
 
-function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly way: Way; readonly watch: (tabs: TabsStore) => void; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
+function DataSourcesView({ deps, store, way, kept: said, watch, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly way: Way; readonly kept: Kept; readonly watch: (tabs: TabsStore) => void; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
   const [client] = useState(() => oneAtATime(deps.client));
   const [reader] = useState(() => createReader(client));
   const source = connections?.store ?? NO_CONNECTIONS;
-  const { connections: listed } = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  const { connections: listed, loaded } = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const notices = useMaybeNotices();
   const [credentials] = useState(() => createCredentialsStore({
     client: deps.credentials,
@@ -215,6 +216,22 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     return type === undefined || type.icon === '' ? own ?? 'cable' : type.icon;
   };
 
+  const serving = listed.filter((each) => snapshot.providers.some((provider) => provider.pluginId === each.plugin));
+  const answered = useAnswers(client, said, listed, loaded, serving, turn);
+  const offers = offered(answered.said, serving, products, sources);
+  // A draft that is there is not thrown away for one that was found: the person is asked.
+  const [replacing, setReplacing] = useState<Found>();
+  const fill = (each: Found): void => {
+    const draft = draftOf(page, each.product);
+    const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
+    // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
+    const made = {
+      ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
+      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]),
+    };
+    store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
+  };
+
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);
   const heldBy = (of: Source) => (of.datasource.credentialSlot === '' ? undefined : boundTo(held.rows, of.keeper.target.plugin, boundAt(of), of.datasource.credentialSlot)?.row);
   const known = (plugin: string): boolean => held.declared(plugin) !== undefined && !held.statusFailed && !held.problems.some((problem) => problem.plugin === plugin);
@@ -270,6 +287,24 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     signInMissing,
     usersOf,
     way,
+    found: offers.found,
+    foundMore: offers.more,
+    foundHidden: offers.hidden,
+    notLookedAt: offers.notLookedAt,
+    takeFound: (each: Found) => {
+      const { draft } = store.getSnapshot();
+      if (draft === undefined || draft.filled === typedIn(draft)) {
+        fill(each);
+      } else {
+        setReplacing(each);
+      }
+    },
+    hideFound: (each) => {
+      act(async () => answered.hide(each));
+    },
+    showFound: () => {
+      act(async () => answered.show());
+    },
     busy,
     asking: waiting,
     act,
@@ -459,6 +494,24 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
         <TabPanel id="data-sources" selected={state.tab}>{body}</TabPanel>
       </div>
       {sheet}
+      {replacing === undefined ? null : (
+        <ConfirmDialog
+          title="Discard your changes?"
+          icon="pencil"
+          tier="plain"
+          tone="danger"
+          message={`${nameOf(store.getSnapshot().draft?.name ?? '')} is not saved.`}
+          confirmLabel="Discard"
+          onCancel={() => {
+            setReplacing(undefined);
+          }}
+          onConfirm={() => {
+            setReplacing(undefined);
+            forgetSecrets(store);
+            fill(replacing);
+          }}
+        />
+      )}
     </ViewFrame>
   );
 }
@@ -468,6 +521,7 @@ export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefini
   // One for the window: what a person typed is still there when the tab is shown again.
   const store = createPageStore();
   const way = createWay();
+  const kept = createKept();
   const watched = new WeakSet<TabsStore>();
   const watch = (tabs: TabsStore): void => {
     if (watched.has(tabs)) {
@@ -492,6 +546,6 @@ export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefini
     title: 'Data sources',
     icon: 'cable',
     layout: 'frame',
-    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} way={way} watch={watch} connections={connections} plugins={plugins} tabs={tabs} />,
+    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} way={way} kept={kept} watch={watch} connections={connections} plugins={plugins} tabs={tabs} />,
   };
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -750,9 +751,12 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
+	byPerson := stoppedByPerson(parent)
 	switch {
-	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.goesOn == 0:
+	case t.unknown > 0 && t.failed+t.denied == 0 && (byPerson || t.succeeded+t.goesOn == 0):
 		event = sdkaction.EventUnknown
+	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
+		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
 	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
@@ -765,6 +769,11 @@ func (t batchTally) finish(parent Recording, title string) {
 		Sequence: batchTerminalSequence, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: &presentation},
 		Terminal: true, ResultUnavailable: false,
 	})
+}
+
+// stoppedByPerson says whether a person asked to stop the batch, which only a window can.
+func stoppedByPerson(parent Recording) bool {
+	return parent.Current().Task.Cancellation == hostactivity.StopRequested
 }
 
 func markBatchSkipped(child Recording) {

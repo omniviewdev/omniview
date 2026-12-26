@@ -136,12 +136,41 @@ export type DataTableRowButtons<TRow> = {
   readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
 };
 
+/**
+ * A table whose rows have rows under them: an outline of levels, one column set. The identity column (the first with `fit: 'id'`, else the
+ * first) draws the chevron, the indent and the guides; a cell still gets its row alone, and a column with nothing to say for a level
+ * draws nothing. The table is a `treegrid`: rows take the focus, Up and Down move between them, Right opens a row and then goes to its
+ * first child, Left closes it and then goes to its parent, Enter does what a click does (on a table with no `onRowActivate`, it opens).
+ * Home and End go to the first and last row. Tab goes from a row through its own controls and then leaves the table; Left on a control
+ * returns to the row. While the focused row is scrolled or sorted out of sight the region holds the focus, and the arrows go on from the row.
+ *
+ * - `getRowKey` is unique in the whole tree. Two rows that share a key under different parents are both drawn, but they open, close and
+ *   are selected together. A row whose key is that of a row above it (data that holds itself) does not open.
+ * - `open` may hold keys no row has: they are ignored and kept. A row that turns into a leaf draws as one, and opens again if it gets children.
+ * - Selecting a row selects that row alone, never the rows under it.
+ * - A sort orders each set of siblings on its own, with the same key; a level whose rows have no value keeps the order it was given.
+ * - The indent stops growing at the ninth level; `aria-level` stays true.
+ *
+ * Cost: a change of `rows` or `open` walks the rows that are shown once. A sort key is read for the rows of a group only when the group is
+ * opened or its array of children is a new one, so keep an unchanged array (with `rowsAreImmutable`; without it, every new `rows` sorts
+ * every open group again). Keep `children` one function: a new one walks the shown rows again.
+ */
+export type DataTableNest<TRow> = {
+  /** The rows under a row: `'loading'` while they are on their way, `undefined` (or none) for a leaf. */
+  readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
+  /** The keys of the open rows. */
+  readonly open: ReadonlySet<string>;
+  readonly onOpenChange: (open: ReadonlySet<string>) => void;
+};
+
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
   /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
   readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
   readonly rows: readonly TRow[];
+  /** Rows with rows under them: `rows` are then the roots. Without it the table is flat. */
+  readonly nest?: DataTableNest<TRow> | undefined;
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;
   /** The columns the table declares, those the person hid included: `layout` chooses which are drawn, so showing or hiding one does not change this list, and a hidden column still sorts when `sort` names it. */

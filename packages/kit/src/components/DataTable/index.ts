@@ -7,6 +7,7 @@ export type {
   DataTableDirection,
   DataTableFit,
   DataTableLayout,
+  DataTableNest,
   DataTableProps,
   DataTableRowButton,
   DataTableRowButtons,

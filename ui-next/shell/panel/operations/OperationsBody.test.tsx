@@ -216,7 +216,7 @@ describe('the list', () => {
     const at = (hours: number) => (Date.now() - T0) / 1000 - hours * HOUR;
     const ended = (id: string, hours: number): ActivityRecordLike => ({ ...task(id, { title: id, state: 'failed', read: true, at: at(hours) }), finishedAt: new Date(Date.now() - hours * HOUR * 1000).toISOString() });
     mount([ended('yesterday', 20), ended('noon', 3), task('old run', { title: 'old run', at: at(30) }), { ...task('question', { title: 'question', state: 'starting', at: at(2) }), asking: true }, task('new run', { title: 'new run', at: at(1) })]);
-    expect(headings()).toEqual(['Needs an answer1', 'Running2', 'Ended today1', 'Earlier1']);
+    expect(headings()).toEqual(['Needs an answer1', 'Running2', 'Today1', 'Earlier1']);
     expect(titles()).toEqual(['question', 'new run', 'old run', 'noon', 'yesterday']);
     expect(stateOf('question')).toMatchObject({ role: 'attention', word: 'Needs an answer' });
   });
@@ -281,10 +281,10 @@ describe('a run that ended badly', () => {
   it('says what was done before it was stopped', async () => {
     const child = (id: string, state: TaskState): ActivityRecordLike => ({ ...task(id, { title: id, state }), parentId: 'p', batchChild: true });
     const { user } = mount([{ ...task('p', { title: 'Move 5', state: 'cancelled' }), batchSize: 5 }, child('m1', 'succeeded'), child('m2', 'succeeded'), child('m3', 'succeeded'), child('m4', 'cancelled'), task('one', { title: 'Copy', state: 'cancelled', progress: units('3', '5', 'files') })]);
-    expect(cell('Move 5', 'progress')).toHaveTextContent('3 succeeded, 2 left');
+    expect(cell('Move 5', 'progress')).toHaveTextContent('3 of 5 done');
     expect(cell('Copy', 'progress')).toHaveTextContent('3 of 5 files');
     await user.click(screen.getByRole('button', { name: 'Move 5' }));
-    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 succeeded, 2 left');
+    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 of 5 done');
   });
 });
 
@@ -410,6 +410,36 @@ describe('a person in the list', () => {
     await user.click(screen.getByRole('button', { name: '1 new' }));
     expect(titles()).toEqual(['new', 'a', 'c', 'b']);
     expect(document.activeElement).toHaveAttribute('data-run', 'new');
+  });
+
+  it('keeps the rows still through a blur to nothing, and puts them in order a task later unless the focus is back', () => {
+    vi.useFakeTimers();
+    try {
+      const { push } = mount([run('a', 'running', 3), run('b', 'running', 2)]);
+      const row = screen.getByRole('button', { name: 'b' });
+      act(() => {
+        row.focus();
+      });
+      push([run('new', 'running', 9), run('a', 'running', 3), run('b', 'failed', 2)]);
+      act(() => {
+        row.blur();
+      });
+      expect(titles(), 'no row moves in the blur').toEqual(['a', 'b']);
+      act(() => {
+        row.focus();
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['a', 'b']);
+      act(() => {
+        row.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(titles()).toEqual(['new', 'a', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sees the list in its order again when the pointer has left', async () => {

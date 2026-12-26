@@ -868,12 +868,75 @@ describe('delegated MenuHost', () => {
     fireEvent.keyDown(open, { key: 'w', metaKey: true });
     expect(shortcut).toHaveBeenCalledOnce();
 
+    vi.useFakeTimers();
     act(() => {
       open.blur();
+    });
+    act(() => {
+      vi.runAllTimers();
     });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(document.body);
     expect(trigger.hasAttribute('aria-expanded')).toBe(false);
+  });
+
+  // Assistive software that focuses the row that has the focus makes WebKit blur it to nothing and focus it again. The page crashes when the row is removed between the two.
+  it('keeps its rows while a blur to nothing is told, and stays when the focus comes back', () => {
+    vi.useFakeTimers();
+    render(<MenuHost menus={{ root: [action('open', 'Open'), action('close', 'Close')] }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.click(screen.getByRole('button'));
+    const first = item('Open');
+    act(() => {
+      first.focus();
+    });
+    act(() => {
+      first.blur();
+    });
+    expect(first.isConnected, 'the row outlives the blur').toBe(true);
+    act(() => {
+      first.focus();
+    });
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(first.isConnected).toBe(true);
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('closes when the window loses the focus, though the row keeps its place in the document', () => {
+    vi.useFakeTimers();
+    render(<MenuHost menus={{ root: [action('open', 'Open')] }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.click(screen.getByRole('button'));
+    const row = item('Open');
+    act(() => {
+      row.focus();
+    });
+    // The window left: the row is told of a blur, and stays the active element.
+    fireEvent.blur(row);
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(document.activeElement).not.toBe(row);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('does not close the menu that was opened after the one that lost the focus', () => {
+    vi.useFakeTimers();
+    render(<MenuHost menus={{ root: [action('open', 'Open')] }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    const trigger = screen.getByRole('button');
+    fireEvent.click(trigger);
+    const row = item('Open');
+    act(() => {
+      row.focus();
+    });
+    fireEvent.blur(row);
+    key('Escape');
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(trigger);
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(screen.queryByRole('menu')).not.toBeNull();
   });
 
   it('dismisses invokers hidden or made inert and refuses a stale activation while the DOM observer is pending', async () => {

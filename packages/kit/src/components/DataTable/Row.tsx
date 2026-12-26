@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
+import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
@@ -42,13 +43,37 @@ type RowProps<TRow> = {
   readonly rowKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
   readonly start: boolean;
+  /** The row's level in a nested table, from 1; undefined in a flat one, as the three below. */
+  readonly level: number | undefined;
+  readonly setSize: number | undefined;
+  readonly position: number | undefined;
+  /** Whether the row is open; undefined for a row that does not open. */
+  readonly expanded: boolean | undefined;
+  /** The column that draws the chevron and the indent; -1 in a flat table. */
+  readonly identity: number;
 };
+
+/** How deep the indent goes: a row below this stands where the one above it does. */
+const INDENTS = 8;
+
+/** The indent, with its guides, and the chevron's place, before what the identity cell draws. */
+function Nested({ level, expandable, children }: { readonly level: number; readonly expandable: boolean; readonly children: ReactNode }) {
+  return (
+    <div className={styles.nest}>
+      {level > 1 ? <span className={styles.indent} style={{ '--_depth': Math.min(level - 1, INDENTS) }} aria-hidden="true" /> : null}
+      <span className={styles.disclosure} data-ov-toggle={expandable ? '' : undefined} aria-hidden="true">
+        {expandable ? <Icon name="chevron-right" size={12} /> : null}
+      </span>
+      <div className={styles.content}>{children}</div>
+    </div>
+  );
+}
 
 // A controlled checkbox needs a change handler to be valid, and the table has one handler for every row: the body's. One shared function
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonRowName, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonRowName, rowKey, start, level, setSize, position: place, expanded, identity }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const more = menu === undefined || menuLabel === undefined ? null : (
     <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
@@ -96,6 +121,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
+        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{column.cell(row)}</Nested> : column.cell(row);
         return (
           <td
             key={column.id}
@@ -107,7 +133,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
             data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >
-            {sharesMenu && position === columns.length - 1 ? <div className={styles.commands}>{column.cell(row)}{button}</div> : column.cell(row)}
+            {sharesMenu && position === columns.length - 1 ? <div className={styles.commands}>{drawn}{button}</div> : drawn}
           </td>
         );
       })}
@@ -119,8 +145,22 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
     </>
   );
   const group = start ? 'start' : undefined;
+  // A flat row says none of the rest (an undefined attribute is none); a nested one takes the focus itself and says where it stands.
   return menu === undefined ? (
-    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined} data-ov-group={group}>
+    <tr
+      className={styles.row}
+      aria-rowindex={index + 2}
+      data-ov-index={index}
+      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-group={group}
+      tabIndex={level === undefined ? undefined : -1}
+      data-ov-nest={level === undefined ? undefined : ''}
+      aria-level={level}
+      aria-setsize={setSize}
+      aria-posinset={place}
+      aria-expanded={expanded}
+      aria-selected={level === undefined ? undefined : selected}
+    >
       {cells}
     </tr>
   ) : (
@@ -130,9 +170,48 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       data-ov-index={index}
       data-ov-selected={selected === true ? 'true' : undefined}
       data-ov-group={group}
+      tabIndex={level === undefined ? undefined : -1}
+      data-ov-nest={level === undefined ? undefined : ''}
+      aria-level={level}
+      aria-setsize={setSize}
+      aria-posinset={place}
+      aria-expanded={expanded}
+      aria-selected={level === undefined ? undefined : selected}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}
+    </tr>
+  );
+}
+
+/** The one line that stands under an open row while its children load: as tall as a row, with a bar in the identity column. It is no row to focus or press. */
+export function LoadingRow<TRow>({ index, level, identity, columns, pins, selects, menu }: {
+  readonly index: number;
+  readonly level: number;
+  readonly identity: number;
+  readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+  readonly pins: Pins;
+  readonly selects: boolean;
+  readonly menu: boolean;
+}) {
+  const shift = selects ? 1 : 0;
+  return (
+    <tr className={styles.row} aria-rowindex={index + 2} aria-level={level} aria-busy="true" data-ov-loading="">
+      {selects ? <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined} /> : null}
+      {columns.map((column, position) => {
+        const slot = position + shift;
+        return (
+          <td key={column.id} className={styles.cell} data-ov-flexible={column.fit === 'fixed' ? undefined : ''} data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined} data-ov-edge={pins.edge === slot ? '' : undefined}>
+            {position === identity ? (
+              <Nested level={level} expandable={false}>
+                <span className={styles.hidden}>Loading</span>
+                <span className={bars.bar} data-ov-bar="" />
+              </Nested>
+            ) : null}
+          </td>
+        );
+      })}
+      {menu ? <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined} /> : null}
     </tr>
   );
 }

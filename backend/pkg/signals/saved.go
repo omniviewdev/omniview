@@ -100,6 +100,8 @@ type Saved struct {
 	set     routeSet
 	setups  []setup
 	damaged bool
+	// hidden is what a person hid of what was found in connections (found.go).
+	hidden []hiddenFound
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
@@ -217,9 +219,10 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		setups: nil, setupsOwed: false, setupsDamaged: false,
+		setups: nil, setupsOwed: false, setupsDamaged: false, hidden: nil,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
+	hidden := s.loadHidden()
 	set, err := s.loadRoutes()
 	var owed []erasure
 	if err == nil {
@@ -227,7 +230,7 @@ func NewSaved(store SavedStore) (*Saved, error) {
 	}
 	if err != nil {
 		s.damaged = true
-		return s, err
+		return s, errors.Join(err, hidden)
 	}
 	s.set = set
 	// Against the routes as they were saved: an erasure that is owed takes bindings away, which unfinishes nothing.
@@ -238,7 +241,7 @@ func NewSaved(store SavedStore) (*Saved, error) {
 		s.set, _ = set.without(owed)
 		s.version, s.owedClear = 1, true
 	}
-	return s, errors.Join(err, s.flush())
+	return s, errors.Join(err, hidden, s.flush())
 }
 
 // decodeExact reads a document that is exactly what the host writes: anything else, a member that it does not know or knows twice among it, is damage.
@@ -923,9 +926,11 @@ func (s *Saved) erase(erased erasure) []access.Key {
 
 // persistErasure saves an erasure. One that cannot be written at all is kept, and written at the next change or [Hub.FlushSaved].
 func (s *Saved) persistErasure(erased erasure) error {
-	defer s.lockWriting()()
-	s.pending = append(s.pending, erased)
-	return s.flush()
+	return errors.Join(s.forgetHidden(erased), func() error {
+		defer s.lockWriting()()
+		s.pending = append(s.pending, erased)
+		return s.flush()
+	}())
 }
 
 // ErrNoSignals is a binding that could do nothing: the subject's own plugin serves no signals, and the hub reaches further sources through it.

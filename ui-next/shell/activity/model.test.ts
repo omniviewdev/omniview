@@ -4,7 +4,8 @@ import type { ActivityRecordLike, TaskState } from '../panel/activity';
 import { createActivityFeed } from '../panel/activity';
 import { createOperations } from '../panel/operations';
 import { names, stamp, T0, task, units, type TaskOptions } from '../panel/operations/testing';
-import { countOf, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, type ActivityClass } from './model';
+import { classOf, listedAs } from './notice/model';
+import { countOf, endedWhen, faceOf, hold, isOpenFailure, listed, nameOf, reachedOf, segmentsOf, successWhen, SUCCESS_SHOWN_MS, tally, trackOf, whyOf, type ActivityClass } from './model';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -88,6 +89,30 @@ describe('a batch', () => {
     expect(counts(all)).toEqual({ running: 1 });
     expect(said(all)).toEqual(['Restart 300 services north 82 of 300 left']);
     expect(trackOf(all.running[0])).toMatchObject({ total: 300, parts: expect.arrayContaining([{ role: 'good', count: 218, label: 'succeeded' }, { role: 'near', count: 82, label: 'running' }]) as unknown });
+  });
+
+  it('that a person stopped is no failure, and says how much of it was done', () => {
+    const all = read([{ ...parent('cancelled'), batchSize: 9 }, ...Array.from({ length: 9 }, (_, index) => (index < 4 ? member(index, 'succeeded') : { ...member(index, 'cancelled'), batchSkipped: index > 4 }))]);
+    expect(counts(all)).toEqual({ ended: 1 });
+    expect([faceOf(all.ended[0]), reachedOf(all.ended[0]), whyOf(all.ended[0]), classOf(all.ended[0]), listedAs(all.ended[0])]).toEqual([{ role: 'stopped', word: 'Stopped' }, '4 of 9 done', '4 of 9 done', undefined, undefined]);
+  });
+
+  it('that a person stopped says what still goes on', () => {
+    const all = read([{ ...parent('cancelled'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'running'), member(3, 'running')]);
+    expect(whyOf(all.ended.find((row) => row.batch?.kind === 'parent') ?? all.ended[0])).toBe('1 of 9 done, 2 running');
+  });
+
+  it('that failed says first how many of it did', () => {
+    const all = read([{ ...parent('failed'), batchSize: 9 }, member(1, 'succeeded'), member(2, 'failed'), member(3, 'failed')]);
+    expect(reachedOf(all.failed[0])).toBe('2 failed, 1 succeeded, 6 left');
+  });
+
+  it('is counted as failed where a member ran, or where not all are known, and not where none ran', () => {
+    const failed = { ...parent('failed'), batchSize: 2 };
+    const skipped = (index: number) => ({ ...member(index, 'cancelled'), batchSkipped: true });
+    expect(counts(read([failed, skipped(1), skipped(2)]))).toEqual({});
+    expect(counts(read([failed, member(1, 'succeeded'), skipped(2)]))).toEqual({ failed: 1 });
+    expect(counts(read([failed]))).toEqual({ failed: 1 });
   });
 
   it('needs a look while it runs and a member failed', () => {

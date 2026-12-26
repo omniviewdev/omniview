@@ -64,6 +64,14 @@ export type ActivityRecordLike = {
   readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
   readonly run?: { readonly revision: number; readonly phase?: string | undefined; readonly failed?: number | undefined; readonly blocked?: boolean | undefined; readonly stalled?: boolean | undefined; readonly unknown?: boolean | undefined } | undefined;
+  /** How often a message was told, where that is more than once. */
+  readonly count?: number | undefined;
+  /** RFC 3339: when it was told last, where that is more than once. */
+  readonly repeatedAt?: string | undefined;
+  /** Where a message comes from. */
+  readonly via?: 'host' | 'process' | 'page' | undefined;
+  /** The plugin that the page of a message says it is of, which proves nothing. */
+  readonly page?: string | undefined;
   readonly presentation: {
     readonly title: string;
     readonly message?: string | undefined;
@@ -124,6 +132,8 @@ export type ActivityFeed = {
   readonly showQuestion: (id: string) => Promise<QuestionShown>;
   /** Asks which of these runs this window tells of (`TakeNotices`): that they ended or stalled, or that they wait for an answer. Absent: the window tells of none. */
   readonly takeNotices?: ((ids: readonly string[], question: boolean, isVisible: boolean, isFocused: boolean) => Promise<NoticeTurns>) | undefined;
+  /** Asks again for the texts of messages where some are missing. */
+  readonly readTexts?: (() => void) | undefined;
   /** How a run stands, for this window only. Absent: the window reads none. */
   readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
@@ -184,7 +194,7 @@ export type ActivityFeedControl = {
    * Gives the feed what the provider holds now: its records, and `unavailable`, the sentence for why it cannot observe the service right now. A push with no `unavailable` says the service can be observed, so it clears the one before.
    * Listeners hear of it only when the records are not the array the feed already has or the sentence is not the one it has, and once when both are new.
    */
-  readonly push: (records: readonly ActivityRecordLike[], unavailable?: string) => void;
+  readonly push: (records: readonly ActivityRecordLike[], unavailable?: string, readTexts?: () => void) => void;
 };
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
@@ -192,6 +202,7 @@ const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRead' | 'clear' | 'restore' | 'readRun'> & Partial<Pick<ActivityFeed, 'askStop' | 'showQuestion' | 'takeNotices'>>): ActivityFeedControl {
   let records = NONE;
   let failure: string | undefined;
+  let texts: (() => void) | undefined;
   const listeners = new Set<() => void>();
   return {
     feed: {
@@ -210,9 +221,13 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       restore: async (id) => calls.restore(id),
       showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
       readRun: calls.readRun,
+      readTexts: () => {
+        texts?.();
+      },
       takeNotices: calls.takeNotices,
     },
-    push: (next, unavailable) => {
+    push: (next, unavailable, readTexts) => {
+      texts = readTexts;
       if (next === records && unavailable === failure) {
         return;
       }

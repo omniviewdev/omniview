@@ -264,7 +264,9 @@ describe('a plain address with plain HTTP off', () => {
     expect(asked).toEqual([]);
     fireEvent.change(address(), { target: { value: 'http://metrics.example' } });
     await flush();
-    expect(screen.getByText('Turn this on for this address, or change the address.')).toBeTruthy();
+    // At the switch, and as why Test is off; nothing is said at the address.
+    expect(screen.getAllByText('Turn this on for this address, or change the address.').length).toBeGreaterThan(0);
+    expect(address().getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', { name: 'On' }));
     await flush();

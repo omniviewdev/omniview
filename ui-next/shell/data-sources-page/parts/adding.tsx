@@ -1,5 +1,5 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, wholeOf } from '../model';
 import type { Page } from '../page';
 import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
@@ -115,9 +115,9 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
 
     const signIn = product.type?.triesSignIn === true ? signInOf(draft.signIn, draft.material, current.name) : null;
     const tried = signIn === null ? { ...current, credentialSlot: '' } : current;
-    const asked = { host: nameOf(hostOf(address)), signIn: sent ?? '', milliseconds: 0 };
+    const asked = { host: wholeOf(hostOf(address)), signIn: sent ?? '', milliseconds: 0 };
     page.act(async (signal) => {
-      store.write(() => ({ step: 'test', values, tried: { asked, running: true } }));
+      store.write(() => ({ step: 'test', values, tried: { asked, running: true }, filled: undefined }));
       const from = performance.now();
       let outcome: Tried;
       try {
@@ -218,6 +218,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         <Stack gap={12}>
           <Stack gap={12}>
             <Text as="h3" variant="title">Where it is</Text>
+            {draft.from === undefined ? null : <Text as="p" variant="caption" tone="muted">{draft.from}</Text>}
             {fields.filter((field) => field.type === 'url').map((field) => {
               const value = draft.values.get(field.name) ?? '';
               return (
@@ -256,7 +257,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
           )}
           {address === '' ? null : (
             <Text as="p" variant="caption" tone="muted">
-              {`Test contacts ${nameOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}.`}
+              {`Test contacts ${wholeOf(hostOf(address))}${sent !== undefined ? ` and sends \u201c${sent}\u201d` : signInNeeded === undefined ? ' and sends no sign-in' : ''}.`}
             </Text>
           )}
         </Stack>
@@ -324,7 +325,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
       {step === 'use' ? <Button variant="primary" disabledReason={working ?? unsavable} busy={draft.saving} onClick={save}>Save source</Button> : null}
     </>
   );
-  const address_ = nameOf(hostOf(address));
+  const address_ = wholeOf(hostOf(address));
   const signs = product?.type?.triesSignIn === true ? signInWords(page, product, draft) : 'After saving';
   const tested = result === undefined || offers ? undefined : wanted ? 'Sign-in needed' : result.ok ? 'Passed' : 'Failed';
   /** What a step that is done says of itself, and what the whole draft holds so far. */
