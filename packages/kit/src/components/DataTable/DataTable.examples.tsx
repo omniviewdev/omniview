@@ -1,5 +1,5 @@
 import { Button, DataTable, Icon, IconButton, Stack, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
 type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
@@ -304,3 +304,136 @@ export const SelectionHeld = () => (
     selection={{ selected: new Set(['job-1', 'job-2']), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabledReason: 'Wait for the list to finish loading.', all: { state: 'mixed', label: 'Select all rows', onToggle: () => undefined } }}
   />
 );
+
+type Step = {
+  readonly key: string;
+  readonly name: string;
+  readonly state?: string | undefined;
+  /** Only a job has one: the column draws nothing for the levels above. */
+  readonly seconds?: number | undefined;
+  readonly steps?: readonly Step[] | 'loading' | undefined;
+};
+
+const stepColumns: ReadonlyArray<DataTableColumn<Step>> = [
+  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
+  { id: 'state', header: 'State', fit: 'fixed', width: 120, sortKey: (row) => row.state, cell: (row) => row.state ?? null },
+  { id: 'seconds', header: 'Seconds', fit: 'fixed', width: 86, align: 'end', sortKey: (row) => row.seconds, sortKind: 'number', cell: (row) => row.seconds ?? null },
+];
+const stepKey = (row: Step) => row.key;
+const stepsOf = (row: Step) => row.steps;
+
+const job = (flow: string, name: string, index: number): Step => ({ key: `${flow}/${name}`, name, state: STATES[index % STATES.length], seconds: 20 + ((index * 37) % 240) });
+const workflow = (repo: string, name: string, jobNames: readonly string[]): Step => ({ key: `${repo}/${name}`, name, state: 'Running', steps: jobNames.map((entry, index) => job(`${repo}/${name}`, entry, index)) });
+const REPOSITORIES: readonly Step[] = [
+  { key: 'gateway', name: 'gateway', steps: [workflow('gateway', 'release', ['build', 'sign', 'publish']), workflow('gateway', 'checks', ['lint', 'test', 'build'])] },
+  // Its workflows are read when it is first opened.
+  { key: 'console', name: 'console', steps: 'loading' },
+  { key: 'docs', name: 'docs' },
+];
+const CONSOLE_WORKFLOWS: readonly Step[] = [workflow('console', 'preview', ['build', 'deploy'])];
+
+/**
+ * `nest` gives rows rows of their own: repository, workflow, job. The identity column draws the chevron, the indent and the guides; a column with nothing to say for a level draws nothing.
+ * Opening `console` shows one placeholder line until its workflows arrive. Selecting a row selects that row alone.
+ */
+export const Nested = () => {
+  const [rows, setRows] = useState(REPOSITORIES);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(['gateway', 'gateway/release']));
+  const [sort, setSort] = useState<DataTableSort | undefined>();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <DataTable
+      label="Workflows"
+      rows={rows}
+      getRowKey={stepKey}
+      columns={stepColumns}
+      sort={sort}
+      onSortChange={setSort}
+      maxHeight={320}
+      selection={{
+        selected,
+        label: (row) => `Select ${row.name}`,
+        onToggle: (row) => {
+          setSelected((current) => {
+            const next = new Set(current);
+            if (!next.delete(row.key)) {
+              next.add(row.key);
+            }
+
+            return next;
+          });
+        },
+      }}
+      nest={{
+        children: stepsOf,
+        open,
+        onOpenChange: (next) => {
+          setOpen(next);
+          if (next.has('console') && !open.has('console')) {
+            setTimeout(() => {
+              setRows((current) => current.map((row) => (row.key === 'console' && row.steps === 'loading' ? { ...row, steps: CONSOLE_WORKFLOWS } : row)));
+            }, 1200);
+          }
+        },
+      }}
+    />
+  );
+};
+
+/** 50 repositories of 10 workflows of 100 jobs. */
+function manyRepositories(): readonly Step[] {
+  return Array.from({ length: 50 }, (_, repo) => {
+    const name = `repository-${String(repo).padStart(2, '0')}`;
+    return { key: name, name, steps: Array.from({ length: 10 }, (_, flow) => workflow(name, `workflow-${flow}`, Array.from({ length: 100 }, (_, index) => `job-${String(index).padStart(2, '0')}`))) };
+  });
+}
+
+/** The rows with one job a second older: the job, its workflow and its repository are new objects in new arrays, and nothing else is. */
+function tick(rows: readonly Step[], count: number): readonly Step[] {
+  const at = (count * 7919) % 50_000;
+  const repo = Math.floor(at / 1000);
+  const flow = Math.floor(at / 100) % 10;
+  return rows.map((row, position) => (position !== repo ? row : {
+    ...row,
+    steps: (row.steps as readonly Step[]).map((entry, inner) => (inner !== flow ? entry : {
+      ...entry,
+      steps: (entry.steps as readonly Step[]).map((leaf, last) => (last !== at % 100 ? leaf : { ...leaf, seconds: (leaf.seconds ?? 0) + 1 })),
+    })),
+  }));
+}
+
+function allOpen(rows: readonly Step[]): ReadonlySet<string> {
+  return new Set(rows.flatMap((row) => [row.key, ...(row.steps as readonly Step[]).map(stepKey)]));
+}
+
+/** 50,000 jobs, all open, sorted by name; "Live updates" changes one job every 100 ms. */
+export const NestedLarge = () => {
+  const [rows, setRows] = useState(manyRepositories);
+  const [open, setOpen] = useState(() => allOpen(rows));
+  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!live) {
+      return undefined;
+    }
+
+    let count = 0;
+    const timer = setInterval(() => {
+      count += 1;
+      setRows((current) => tick(current, count));
+    }, 100);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [live]);
+  return (
+    <Stack gap={8}>
+      <Stack direction="row" gap={8} align="center">
+        <Button variant="secondary" pressed={live} onClick={() => {
+          setLive(!live);
+        }}>Live updates</Button>
+      </Stack>
+      <DataTable label="Jobs" rows={rows} getRowKey={stepKey} columns={stepColumns} sort={sort} onSortChange={setSort} rowsAreImmutable maxHeight={360} nest={{ children: stepsOf, open, onOpenChange: setOpen }} />
+    </Stack>
+  );
+};
