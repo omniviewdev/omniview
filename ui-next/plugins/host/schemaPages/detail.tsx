@@ -1,4 +1,4 @@
-import { Button, compactAge, isIconName, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
+import { compactAge, isIconName, LoadingRegion, Notice, Text, useAge } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailPageViewV1, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { detailStateOf, exactBody, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -145,7 +145,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     await refresh().catch(() => undefined);
   }, [refreshes, refresh]);
   // The edit of this object is held above the page: the page tells it what it reads.
-  const { open, read, came, release } = useObjectEditor();
+  const { open, read, came, held: saving } = useObjectEditor();
   // The editor is told the values of an object: of one whose values are not read it is told none.
   const edited = withheld === undefined ? record : undefined;
   const gone = record === undefined && state.phase === 'not-found';
@@ -156,7 +156,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     };
   }, [read, edited, gone, type, reread]);
   const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined || unjudged ? undefined : editRefusal(type, record);
-  const editable = uneditable === undefined && release === undefined && !unjudged ? record : undefined;
+  const editable = uneditable === undefined && !saving && !unjudged ? record : undefined;
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
@@ -287,7 +287,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
           <>
             {subject === undefined ? null : <FindingsSlot {...findings} subject={{ plugin, connection, address: subject }} />}
             {came === undefined ? null : (
-              <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
+              <Notice live="status">{came}</Notice>
             )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
