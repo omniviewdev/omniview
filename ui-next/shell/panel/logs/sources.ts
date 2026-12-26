@@ -327,6 +327,30 @@ export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailu
 }
 
 /**
+ * What the list says when it has no line to show and none of the sources it follows has started: what they wait for, as the feed says it on each (the label `waiting`: a container's `ImagePullBackOff`, say). Undefined as soon as one of
+ * them streams or waits for no word of a start, since its lines may come.
+ */
+export function waitingNoticeOf(listing: readonly LogSourceListing[]): string | undefined {
+  const followed = listing.filter((listed) => listed.selected !== false && listed.state !== 'removed' && listed.state !== 'available');
+  const reasons = new Set<string>();
+  for (const listed of followed) {
+    const reason = listed.state === 'streaming' ? undefined : listed.labels?.waiting;
+    if (reason === undefined || reason === '') {
+      return undefined;
+    }
+
+    reasons.add(reason);
+  }
+
+  const only = followed.length === 1 ? followed[0] : undefined;
+  if (followed.length === 0) {
+    return undefined;
+  }
+
+  return `${only === undefined ? `${n(followed.length)} sources are` : `${only.label ?? only.id} is`} waiting to start: ${[...reasons].join(', ')}`;
+}
+
+/**
  * What the list says when it has no line to show and every source the feed lists has ended while the session goes on (a follow leaves it open): nothing more is coming, and the words of a log that waits ("Waiting for lines…") would say
  * the opposite. A source that is only in the catalog or is gone from it is not followed, as the strip counts them, and a source the feed says nothing of is taken to be followed. The feed's own words when the sources that have some all
  * say the same ("No previous instance": a source that has nothing more to give is not a failure), and that every source ended when they differ or there are none. Nothing while a source is still to come, or has failed: that is another

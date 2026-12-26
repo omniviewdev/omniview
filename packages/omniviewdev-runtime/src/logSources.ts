@@ -138,7 +138,14 @@ function passingFailure(failureClass: string): string {
     case 'unavailable':
       return 'The source could not be reached';
     case 'deadline':
+    case 'timeout':
       return 'The source did not answer in time';
+    case 'connection_error':
+      return 'The machine that holds the log does not answer';
+    case 'certificate_error':
+      return 'The certificate of the machine that holds the log was refused';
+    case 'not_found':
+      return 'What the log is read from was not found';
     case 'too_large':
       return 'The answer was too large';
     default:
