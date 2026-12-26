@@ -415,15 +415,15 @@ function DataSourcesView({ deps, store, way, watch, connections, plugins, tabs }
     <ViewFrame label="Data sources" fill header={(
       <div className={styles.headerArea} data-page-top="">
         <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={busyWith ? undefined : {
-          primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
+          primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, tipReason: true, onSelect: () => {
             add();
           } } : undefined,
           utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
         }} />
-        {/* The switch is of the Sources tab's layouts, and stands at the end of the tabs' row, which keeps its height without it. */}
+        {/* The switch is of the Sources tab's layouts, and there is one once there is a source to arrange. It stands at the end of the tabs' row, which keeps its height without it. */}
         <div className={styles.tabRow}>
           <Tabs id="data-sources" label="Data sources" selected={state.tab} onSelect={showTab} tabs={[{ id: 'sources', label: 'Sources', ...(loading ? {} : { count: sources.length }) }, { id: 'coverage', label: 'Coverage' }]} />
-          {covering ? null : <LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />}
+          {covering || sources.length === 0 ? null : <LayoutSwitch page="Data sources" layouts={LAYOUT_OPTIONS} value={layout ?? ''} onValueChange={choose} />}
         </div>
         {/* It lies over the header, so that nothing moves when it comes and goes; its region stays, so that it is read out. */}
         <div role="status" className={styles.waiting}>

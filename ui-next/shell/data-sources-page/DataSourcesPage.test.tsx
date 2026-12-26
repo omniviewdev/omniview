@@ -88,6 +88,25 @@ describe('the Data sources page', () => {
     expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull();
   });
 
+  it('says on the switched-off command why nothing can be added, as its tip and under no title, and offers no layout for nothing', async () => {
+    const { client } = world({ providers: [NATIVE] });
+    await open(client);
+    const add = screen.getByRole('button', { name: 'Add source' });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('data-ov-tip')).toBe('No installed plugin takes one.');
+    expect(document.querySelector('[data-ov-reason]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Layout of Data sources' })).toBeNull();
+  });
+
+  it('offers the choice of layout once there is a source', async () => {
+    const { client } = world();
+    await open(client);
+    expect(screen.queryByRole('radiogroup', { name: 'Layout of Data sources' })).toBeNull();
+    cleanup();
+    await open(world({ saved: [source('ds-1', 'Main')] }).client);
+    expect(screen.getByRole('radiogroup', { name: 'Layout of Data sources' })).toBeTruthy();
+  });
+
   it('draws each source as a card with its address, what is heard of it and who reads it', async () => {
     const health: Health[] = [{ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 1_000_000, since: 0, class: '', stopped: [], unansweredSince: 0 }];
     const { client } = world({ saved: [source('ds-1', 'Main'), source('ds-2', 'Second', 'metrics', 'https://b.example')], health, bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] }] } });
