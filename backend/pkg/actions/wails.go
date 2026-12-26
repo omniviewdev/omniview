@@ -342,6 +342,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	if !asking || !s.windows.HostWindow(scope.Principal()) {
 		return s.dispatch(ctx, scope, pluginID, lane, encoded)
 	}
+	var before *askedQuestion
 	if approval != nil {
 		if *approval != "" {
 			ctx = context.WithValue(ctx, resentKey{}, true)
@@ -352,6 +353,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 			// What the window was told is asked apart is no yes.
 			ctx = context.WithValue(ctx, apartKey{}, true)
 		} else if ok {
+			before = &asked
 			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
 			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
 			ctx = context.WithValue(ctx, askedStampKey{}, asked.stamp)
@@ -361,6 +363,9 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: false}
 	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
 	if slot.question != nil {
+		if before != nil && (before.digest != slot.digest || before.stamp != slot.stamp) {
+			slot.question.Warning = strings.TrimSuffix(askedAnew+". "+slot.question.Warning, ". ")
+		}
 		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
 		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil
 	}

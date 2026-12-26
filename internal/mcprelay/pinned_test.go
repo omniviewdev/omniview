@@ -664,7 +664,7 @@ func TestADisconnectEndsTheQuestionsAboutTheConnection(t *testing.T) {
 	receiveRelay(t, shown.ctx.Done())
 	shown.decide <- true
 	require.Equal(t, errConsentDisconnected.message(), refused(t, object, receiveRelay(t, done)))
-	require.Equal(t, "Disconnected", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
+	require.Equal(t, "Disconnect asked", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
 }
 
 // An action of a connection names no type: what it was asked under is held whole.
