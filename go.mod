@@ -19,7 +19,7 @@ require (
 	github.com/hashicorp/yamux v0.1.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/nxadm/tail v1.4.11
-	github.com/omniviewdev/plugin-sdk v0.74.0
+	github.com/omniviewdev/plugin-sdk v0.75.0
 	github.com/omniviewdev/registry v0.6.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
@@ -137,4 +137,4 @@ require (
 replace cel.dev/cel-go => github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b
 
 // Source-session receive controls require the scoped grpc-go fork.
-replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.1-0.20261221020036-f971715c210a
+replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.2-0.20261226152344-6b9ef6035007

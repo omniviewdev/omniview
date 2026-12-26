@@ -7,20 +7,25 @@ import (
 )
 
 // FoundSource is something in a connection that looks like a data source. Address is empty where a person has to type it, and Inside then says that it is
-// reached only inside the cluster; else it is not known.
+// reached only inside the cluster; else it is not known. ID is what its plugin knows it by, sent back to hide it, and ObjectKind the kind of object that it was
+// found as; each is absent where the plugin says none.
 type FoundSource struct {
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Where   string `json:"where"`
-	Address string `json:"address"`
-	Inside  bool   `json:"inside"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Where      string `json:"where"`
+	Address    string `json:"address"`
+	Inside     bool   `json:"inside"`
+	ID         string `json:"id,omitempty"`
+	ObjectKind string `json:"objectKind,omitempty"`
 }
 
-// FoundAnswer is what was found in a connection. More says that it holds more than are said, and Hidden is how many of them a person hid.
+// FoundAnswer is what was found in a connection. More says that it holds more than are said, Hidden is how many of them a person hid, and ReadKinds are the
+// kinds of object that were read for it: none says nothing of kinds.
 type FoundAnswer struct {
-	Sources []FoundSource `json:"sources"`
-	More    bool          `json:"more"`
-	Hidden  int           `json:"hidden"`
+	Sources   []FoundSource `json:"sources"`
+	More      bool          `json:"more"`
+	Hidden    int           `json:"hidden"`
+	ReadKinds []string      `json:"readKinds,omitempty"`
 }
 
 type hideRequest struct {
@@ -40,9 +45,11 @@ func (s *Service) FoundSources(ctx context.Context, request string) (*FoundAnswe
 	if err != nil {
 		return nil, appError(err)
 	}
-	out := &FoundAnswer{Sources: make([]FoundSource, 0, len(found.Sources)), More: found.More, Hidden: found.Hidden}
+	out := &FoundAnswer{Sources: make([]FoundSource, 0, len(found.Sources)), More: found.More, Hidden: found.Hidden, ReadKinds: found.ReadKinds}
 	for _, one := range found.Sources {
-		out.Sources = append(out.Sources, FoundSource{Type: one.Type, Name: one.Name, Where: one.Where, Address: one.Address, Inside: one.Inside})
+		out.Sources = append(out.Sources, FoundSource{
+			Type: one.Type, Name: one.Name, Where: one.Where, Address: one.Address, Inside: one.Inside, ID: one.ID, ObjectKind: one.ObjectKind,
+		})
 	}
 	return out, nil
 }

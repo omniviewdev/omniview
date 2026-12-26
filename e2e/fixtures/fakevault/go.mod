@@ -3,7 +3,7 @@ module github.com/omniviewdev/fakevault
 go 1.27.0
 
 require (
-	github.com/omniviewdev/plugin-sdk v0.74.0
+	github.com/omniviewdev/plugin-sdk v0.75.0
 	google.golang.org/grpc v1.85.0
 )
 
@@ -53,4 +53,4 @@ require (
 )
 
 // Source-session receive controls require the scoped grpc-go fork.
-replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.1-0.20261221020036-f971715c210a
+replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.2-0.20261226152344-6b9ef6035007
