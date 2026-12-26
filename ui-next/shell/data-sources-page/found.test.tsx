@@ -237,6 +237,28 @@ describe('what was found in the connections', () => {
     expect(screen.queryByText(/Not looked at/)).toBeNull();
   });
 
+  it('goes on saying what it was told of a kind that was not read again', async () => {
+    const ingress = { ...at('Ingress monitoring/metrics', 'https://metrics.east.example'), id: 'i-1', objectKind: 'Ingress' };
+    const service = { ...at('Service other/metrics'), id: 's-1', objectKind: 'Service' };
+    const made = world({ found: HELD });
+    made.client.found.mockImplementation(async (target) => ({ sources: target.connection === 'east' ? [ingress, service] : [], more: false, hidden: 0, readKinds: ['Service', 'Ingress'] }));
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const props = { connections: { store: fakeConnections([EAST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0];
+    const shown = render(<page.Page {...props} />);
+    await flush();
+    shown.unmount();
+    // Only the services are read now, and there is none left.
+    made.client.found.mockImplementation(async () => ({ sources: [], more: false, hidden: 0, readKinds: ['Service'] }));
+
+    render(<page.Page {...props} />);
+    await flush();
+
+    expect(found()).toHaveLength(1);
+    expect(found()[0]).toContain('Ingress monitoring/metrics');
+    await click('Hide', within(within(strip()!).getByRole('listitem')));
+    expect(made.client.hideFound).toHaveBeenCalledWith({ plugin: 'beta', connection: 'east' }, [{ type: 'metrics', where: 'Ingress monitoring/metrics', id: 'i-1' }]);
+  });
+
   it('tells two connections of one name apart by their detail', async () => {
     await open(undefined, [{ ...EAST, name: 'lab', detail: 'eu-west' }, { ...WEST, name: 'lab', detail: 'us-east' }]);
 
