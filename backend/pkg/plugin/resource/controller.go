@@ -1079,11 +1079,22 @@ func (c *controller) Endings(ask actions.EndWindow) *actions.Endings {
 	return actions.NewEndings(c.Hub, ask)
 }
 
-func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
+func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	conn, err := c.stopConnection(ctx, pluginID, connectionID)
+	if err == nil {
+		c.tellStopped(pluginID, connectionID)
+	}
+	return conn, err
+}
+
+// stopConnection is StopConnection, and the end of a connection that moved, which is told as that.
+//
+//nolint:nonamedreturns // Its deferred completion observes the returned error.
+func (c *controller) stopConnection(ctx context.Context, pluginID, connectionID string) (_ types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.StopConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
 	if admissionErr != nil {
-		return _result, admissionErr
+		return types.Connection{}, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	c.retireConnectionCalls(pluginID, connectionID)
@@ -1118,7 +1129,6 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	if stops != nil {
 		stops.ConnectionStopped(pluginID, connectionID)
 	}
-	c.tellStopped(pluginID, connectionID)
 	return conn, nil
 }
 

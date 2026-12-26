@@ -47,6 +47,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp
+	unread := ctx
 	ctx, descriptor, err := c.admitMutation(ctx, source, request, &stamp)
 	if err != nil {
 		return actions.ApplyPlan{}, err
@@ -81,12 +82,17 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 		return actions.ApplyPlan{}, err
 	}
 	plan := actions.ApplyPlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
+		Context: unread, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
 		Privacy: privacy, Covered: coveredPlaces(ctx, schema), ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
-			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
+			now, readErr := c.offeredAgain(ctx, source, stamp, digest, request)
+			if readErr != nil {
+				return resourcev2.Record{}, readErr
+			}
+			stamp = now.stamp
+			record, readErr := c.readApplyBase(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, getter, descriptor, anyRevision)
 			if readErr == nil {
 				// What the plugin's refusal of the write is read against.
 				stored = record
@@ -94,11 +100,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			return record, readErr
 		},
 		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {
-			current, recheckErr := recheckDelete(ctx, source, stamp, digest, sent)
+			now, recheckErr := c.offeredAgain(ctx, source, stamp, digest, sent)
 			if recheckErr != nil {
 				return recheckErr
 			}
-			verified = current
+			stamp, verified = now.stamp, now.descriptor
+			ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
 			// The person may have answered long after the schema was read: a newer one may mark more.
 			var seen []schemaSeen
 			again, lost, why := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, &seen)
@@ -121,14 +128,14 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			if sent.Patch != nil {
 				writer = patchWriter{patcher: modes.patcher}
 			}
-			record, dispatchErr := c.dispatchMutation(ctx, source, writer, sent, verified)
+			record, dispatchErr := c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, writer, sent, verified)
 			return record, applyProviderError(dispatchErr, applyWritten{sent: sent, stored: stored.Body, privacy: privacy})
 		},
 		Release: release,
 	}
 	if modes.previews || modes.previewsPatches {
 		plan.DryRun = func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
-			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, applyWritten{sent: sent, stored: stored.Body, privacy: privacy}, descriptor)
+			record, dryErr := c.dryRunMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, stamp, modes.previewer, applyWritten{sent: sent, stored: stored.Body, privacy: privacy}, descriptor)
 			// The privacy rules are the read representation's: an answer of another cannot be read by them, so none of it is. Its revision is not compared:
 			// it is of the record the write would store, and the expected revision sent with the dry run holds the concurrency.
 			if dryErr == nil && record.Representation != stored.Representation {
