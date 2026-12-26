@@ -28,28 +28,35 @@ func places(found hub.FoundAnswer) []string {
 	return out
 }
 
-// The cut to what is shown comes after what a person hid is taken out, so that hiding lets the next one in.
-func TestHidingLetsTheNextFoundSourceIn(t *testing.T) {
+// The hub says all that the plugin sent: the page cuts to what it shows, after it leaves out what cannot be offered. What a person hid is not among it.
+func TestAllThatWasSentIsToldLessWhatWasHidden(t *testing.T) {
 	var many signals.FoundSources
 	for i := range signals.MaxFoundSources + 6 {
 		many.Sources = append(many.Sources, prometheus("Service a/"+strconv.Itoa(i), ""))
 	}
 	h := foundHub(t, &finder{Fake: hubtest.NewFake(), found: many}, memoryStore{})
 	before := finding(t, h)
-	require.Len(t, before.Sources, signals.MaxFoundSources)
-	assert.True(t, before.More)
+	require.Len(t, before.Sources, len(many.Sources))
+	assert.False(t, before.More)
 
 	require.NoError(t, h.HideFound(context.Background(), window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/0"}, {Type: "prometheus", Where: "Service a/1"}}))
 
 	after := finding(t, h)
-	require.Len(t, after.Sources, signals.MaxFoundSources)
+	require.Len(t, after.Sources, len(many.Sources)-2)
 	assert.Equal(t, 2, after.Hidden)
-	assert.Equal(t, "Service a/65", after.Sources[signals.MaxFoundSources-1].Where)
-	assert.True(t, after.More)
-	for i := range 4 {
-		require.NoError(t, h.HideFound(context.Background(), window(), alphaKey(), []hub.FoundObject{{Type: "prometheus", Where: "Service a/" + strconv.Itoa(i+2)}}))
-	}
-	assert.False(t, finding(t, h).More, "all that is left is shown")
+	assert.False(t, after.More)
+}
+
+// What is left out because it reads as a secret was found all the same: the connection holds more than is said.
+func TestAFoundSourceLeftOutForASecretSaysThatThereIsMore(t *testing.T) {
+	h := foundHub(t, &finder{Fake: hubtest.NewFake(), found: signals.FoundSources{Sources: []signals.FoundSource{
+		prometheus("Service a/k "+secret, ""), prometheus("Service a/good", ""),
+	}}}, memoryStore{})
+
+	found := finding(t, h)
+
+	assert.Equal(t, []string{"Service a/good"}, places(found))
+	assert.True(t, found.More)
 }
 
 // What has an id is hidden by it: the object that is made again under the name is shown, and the same object at another place stays hidden.
@@ -118,4 +125,27 @@ func TestTheKindsThatWereReadAreTold(t *testing.T) {
 
 	assert.Equal(t, []string{"Service", "Ingress"}, found.ReadKinds)
 	assert.Equal(t, "Service", found.Sources[0].ObjectKind)
+}
+
+// An IPv6 address that holds an IPv4 address reaches what that one reaches: where that one is not offered, neither is this.
+func TestAnAddressWrappedInIPv6IsOfferedOnlyWhereTheOneInItIs(t *testing.T) {
+	refused := []string{
+		"[64:ff9b::a9fe:a9fe]", "[64:ff9b::7f00:1]", "[64:ff9b:1::a9fe:a9fe]", "[::127.0.0.1]", "[::a9fe:a9fe]", "[::ffff:127.0.0.1]", "[::ffff:0:a9fe:a9fe]",
+		"[2002:7f00:1::1]", "[2002:a9fe:a9fe::]", "[64:ff9b::6464:64c8]",
+	}
+	offered := []string{"[64:ff9b::808:808]", "[2002:808:808::1]", "[2001:db8::1]"}
+	var found signals.FoundSources
+	for i, host := range append(append([]string{}, refused...), offered...) {
+		found.Sources = append(found.Sources, prometheus("Service a/"+strconv.Itoa(i), "http://"+host+":9090"))
+	}
+
+	got := finding(t, foundHub(t, &finder{Fake: hubtest.NewFake(), found: found}, memoryStore{}))
+
+	require.Len(t, got.Sources, len(refused)+len(offered))
+	for i, host := range refused {
+		assert.Empty(t, got.Sources[i].Address, host)
+	}
+	for i, host := range offered {
+		assert.Equal(t, "http://"+host+":9090", got.Sources[len(refused)+i].Address, host)
+	}
 }

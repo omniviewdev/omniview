@@ -227,7 +227,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
     const made = {
       ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
-      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true, left: true,
+      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true,
     };
     store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
   };

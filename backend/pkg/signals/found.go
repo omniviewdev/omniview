@@ -62,7 +62,8 @@ type hiddenDocumentBody struct {
 	Hidden  []hiddenFound `json:"hidden"`
 }
 
-// FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection. The plugin
+// FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection: all that
+// the plugin sent, which the page cuts to what it shows once it has left out what cannot be offered. The plugin
 // answers from what it already reads and contacts nothing; an error says that it is not known, which is not that there is none. Every text is held to what a
 // person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]). It takes no turn of the connection: a change of
 // its settings does not wait for it.
@@ -117,6 +118,7 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	for _, one := range cleaned.Sources {
 		// The SDK leaves out a text with a control or a format character, a secret as a whole, and what is no URL; the words of a text are the host's to look at.
 		if looksSecret(one.Name) || looksSecret(one.Where) || looksSecret(one.Address) {
+			out.More = true
 			continue
 		}
 		if looksSecret(one.ID) {
@@ -124,11 +126,6 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 		}
 		if hidden.holds(one) {
 			out.Hidden++
-			continue
-		}
-		// The cut to what is shown comes after what a person hid is taken out, so that hiding lets the next one in.
-		if len(out.Sources) == signals.MaxFoundSources {
-			out.More = true
 			continue
 		}
 		// A plugin that says nothing of it names what is inside a cluster by its address there.
@@ -206,9 +203,7 @@ func foundAddress(address string) string {
 	}
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
 	if ip, bad := netip.ParseAddr(host); bad == nil {
-		ip = ip.Unmap()
-		// The last two hand a cloud's machine its own credentials, as a link-local address does.
-		if ip.Zone() != "" || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.String() == "100.100.100.200" || ip.String() == "fd00:ec2::254" {
+		if ip.Zone() != "" || notOffered(ip.Unmap()) || notOffered(heldIn(ip)) || localTranslation(ip) {
 			return ""
 		}
 		return address
@@ -220,6 +215,32 @@ func foundAddress(address string) string {
 		return ""
 	}
 	return address
+}
+
+// notOffered reports an IP address of this machine, of a link or of a metadata service.
+func notOffered(ip netip.Addr) bool {
+	// The last two hand a cloud's machine its own credentials, as a link-local address does.
+	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.String() == "100.100.100.200" || ip.String() == "fd00:ec2::254"
+}
+
+// heldIn is the IPv4 address that an IPv6 address holds and so may reach, and the address itself where it holds none: it stands after the prefix of 6to4, and
+// else in the last four bytes, of an IPv4-compatible (::/96), an IPv4-translated (::ffff:0:0:0/96) or a NAT64 (64:ff9b::/96) address.
+func heldIn(ip netip.Addr) netip.Addr {
+	bytes := ip.As16()
+	if bytes[0] == 0x20 && bytes[1] == 0x02 {
+		return netip.AddrFrom4([4]byte(bytes[2:6]))
+	}
+	switch [12]byte(bytes[:12]) {
+	case [12]byte{}, [12]byte{8: 0xff, 9: 0xff}, [12]byte{1: 0x64, 2: 0xff, 3: 0x9b}: //nolint:mnd // The bytes of a prefix.
+		return netip.AddrFrom4([4]byte(bytes[12:]))
+	}
+	return ip.Unmap()
+}
+
+// localTranslation reports an address of 64:ff9b:1::/48, a network's own translation: where in it the address that it reaches stands is that network's to choose.
+func localTranslation(ip netip.Addr) bool {
+	bytes := ip.As16()
+	return [6]byte(bytes[:6]) == [6]byte{1: 0x64, 2: 0xff, 3: 0x9b, 5: 0x01} //nolint:mnd // The bytes of a prefix.
 }
 
 func notOfAName(r rune) bool {
