@@ -302,7 +302,7 @@ func TestDefaultNeverLiftsAnInheritedBlock(t *testing.T) {
 		asked = nil
 		saves := store.saves.Load()
 		err := r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessInherit)
-		require.ErrorContains(t, err, "choose Allowed to lift it")
+		require.ErrorContains(t, err, "choose Read")
 		require.Empty(t, asked)
 		require.Equal(t, saves, store.saves.Load())
 	}
@@ -497,7 +497,7 @@ func TestTheDefaultPresetNeverLiftsAnInheritedNone(t *testing.T) {
 	r.claim(t, "one<alpha")
 	saves := store.saves.Load()
 	err := r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, "")
-	require.ErrorContains(t, err, "choose another preset to lift it")
+	require.ErrorContains(t, err, "choose Read")
 	require.Equal(t, saves, store.saves.Load())
 }
 

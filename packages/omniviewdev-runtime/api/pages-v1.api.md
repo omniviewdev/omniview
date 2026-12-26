@@ -178,7 +178,10 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
     readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
-    readonly settings?: { readonly open: () => void } | undefined;
+    readonly settings?: {
+        readonly open: () => void;
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+    } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
@@ -249,6 +252,15 @@ export type DetailDonutSection = DetailSectionBase & {
     readonly center?: string | undefined;
     readonly centerNote?: string | undefined;
     readonly legend?: 'column' | 'row' | undefined;
+};
+
+// @public
+export type DetailEvent = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone?: 'info' | 'warning' | 'error' | undefined;
 };
 
 // @public
@@ -388,6 +400,7 @@ export type DetailTabContent =
 | {
     readonly kind: 'overview';
     readonly sections: readonly DetailSection[];
+    readonly events?: readonly DetailEvent[] | undefined;
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }
 | {
@@ -1045,6 +1058,9 @@ export type PanelV1 = {
         readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
     }) | undefined;
 };
+
+// @public
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
 
 // @public
 export type PortForwardEndReasonV1 =

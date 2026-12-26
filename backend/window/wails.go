@@ -316,15 +316,21 @@ func (w wailsWindow) Close() {
 func (w wailsWindow) Hide() {
 	p := w.paint
 	if p == nil {
-		w.window.Hide()
+		hideWindow(w.window)
 		return
 	}
 	p.gate.invoke(func() {
 		if p.live() {
 			p.presentation = firstPaintHide
-			w.window.Hide()
+			hideWindow(w.window)
 		}
 	})
+}
+
+// hideWindow is the one way in which a window of the host is put out of sight. A window that is covered, or on another Space, does not come here.
+func hideWindow(window application.Window) {
+	endPathPanel(window)
+	window.Hide()
 }
 
 func (w wailsWindow) IsVisible() bool {

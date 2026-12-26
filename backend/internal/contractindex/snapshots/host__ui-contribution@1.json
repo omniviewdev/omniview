@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 19,
+  "revision": 21,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
+  "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -99,6 +99,10 @@
     {
       "key": "export:DetailDonutSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailEvent",
+      "since": 20
     },
     {
       "key": "export:DetailIdentity",
@@ -487,6 +491,10 @@
     {
       "key": "export:PanelV1",
       "since": 0
+    },
+    {
+      "key": "export:PickFolderResultV1",
+      "since": 21
     },
     {
       "key": "export:PortForwardEndReasonV1",
@@ -1193,6 +1201,10 @@
       "since": 0
     },
     {
+      "key": "member:CustomPageContextV1.settings.pickFolder",
+      "since": 21
+    },
+    {
       "key": "member:CustomPageV1.Body",
       "since": 0
     },
@@ -1523,6 +1535,26 @@
     {
       "key": "member:DetailDonutSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailEvent.endMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.id",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.label",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.startMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.tone",
+      "since": 20
     },
     {
       "key": "member:DetailIdentity.facets",
@@ -2849,6 +2881,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailTabContent.fill",
       "since": 0
     },
@@ -2875,6 +2911,10 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailTabContent[kind=overview].kind",
@@ -3073,6 +3113,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailView.tabs.fill",
       "since": 0
     },
@@ -3099,6 +3143,10 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailView.tabs[kind=overview].kind",

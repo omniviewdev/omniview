@@ -233,7 +233,7 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.connection != "" {
 		return a.cfg.ConnectionEnabled(c.tool.PluginID, c.connection, c.tool)
 	}
-	return a.cfg.GlobalEnabled(c.tool)
+	return a.cfg.offered(c.tool)
 }
 
 // startsLocked says whether what the call asks for may begin: it is still allowed, and its agent still waits for the answer. A yes to a question of an agent that has gone
@@ -616,6 +616,10 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	}
 	if c.read != nil {
 		// A provider reads host stores as the host and the graph through the hub; the agent's own authority admits nothing for it.
+		// A description is admitted for the reads of the one live catalog that it is built from (authority_describe.go).
+		if c.read.describes.admits(operation, target) {
+			return nil
+		}
 		return errAuthority
 	}
 	if !c.bound {
@@ -632,25 +636,8 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		return errAuthority
 	}
 	if c.dispatched && c.tool.Group != "" && c.resolved == nil {
-		switch operation {
-		case "resource.StartConnection", opResourceCatalog:
-			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID, Connection: c.connection}) {
-				return nil
-			}
-		case "resource.Features":
-			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID}) {
-				return nil
-			}
-		case "resource.ResolveTarget":
-			expected := invocation.Target{Provider: c.tool.PluginID, Connection: c.connection, ResourceType: target.ResourceType}
-			if target.ResourceType != "" && reflect.DeepEqual(target, expected) {
-				return nil
-			}
-		case "resource.GetActions":
-			expected := invocation.Target{Provider: c.tool.PluginID, Connection: c.connection, ResourceType: target.ResourceType, Scope: map[string]string{"resource-scope": "null", "authority": ""}}
-			if target.ResourceType != "" && reflect.DeepEqual(target, expected) {
-				return nil
-			}
+		if liveCatalogRead(c.tool.PluginID, c.connection, operation, target) {
+			return nil
 		}
 		return errAuthority
 	}

@@ -58,6 +58,8 @@ type readBinding struct {
 	subject string
 	// plugin is the plugin whose content is read, [ident.HostPlugin] for the host's own, and empty when the read names no entry.
 	plugin string
+	// describes is the live catalog that a description reads (authority_describe.go); nil for a read of a provider's content.
+	describes *describeRoute
 }
 
 // BoundRead is what a provider is told of the call it serves: the agent's principal, the operation and the relay's
@@ -163,6 +165,21 @@ func (c *Config) contentOn(plugin string) bool {
 // It answers [ErrNotFound] when the content of the plugin, or of any of the others, is switched off, and errAuthority for any
 // other refusal. The others are the plugins of the other entries that the same read can touch (see [providerLists.pluginsOf]).
 func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subject, plugin string, reach *access.Policy, others ...string) (context.Context, BoundRead, error) {
+	read := &readBinding{operation: operation, subject: subject, plugin: plugin, describes: nil}
+	return a.admitRead(ctx, read, "", reach, func(cfg *Config) error {
+		if !cfg.contentOn(plugin) || slices.ContainsFunc(others, func(other string) bool { return !cfg.contentOn(other) }) {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+// admitRead binds read for the session that ctx names, unless refuses says why not under the policy of now, and audits
+// either. connection is what the audit says of a read that is of one connection, once it is admitted: the record of a refusal
+// holds no connection that the client chose. refuses is called under the authority's lock.
+func (a *Authority) admitRead(
+	ctx context.Context, read *readBinding, connection string, reach *access.Policy, refuses func(*Config) error,
+) (context.Context, BoundRead, error) {
 	var refused BoundRead
 	parent, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	session, bound := ctx.Value(authoritySessionKey{}).(*authoritySession)
@@ -174,17 +191,15 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 	//nolint:exhaustruct // A call sets the fields its kind uses; a read has no tool, target, consent or delegation.
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), bound: true,
-		operation: string(operation), sessionLifetime: session.ctx,
-		read: &readBinding{operation: operation, subject: subject, plugin: plugin}}
+		operation: string(read.operation), sessionLifetime: session.ctx, read: read}
 	a.mu.Lock()
 	c.epoch, c.policy, c.config = a.epoch, a.policy, a.cfg
 	revision := a.revisionLocked()
 	var refusal error
-	switch {
-	case !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil:
+	if !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil {
 		refusal = errAuthority
-	case !a.cfg.contentOn(plugin) || slices.ContainsFunc(others, func(other string) bool { return !a.cfg.contentOn(other) }):
-		refusal = ErrNotFound
+	} else {
+		refusal = refuses(&c.config)
 	}
 	if refusal != nil {
 		a.mu.Unlock()
@@ -192,12 +207,13 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 		a.record(c, auditRefused)
 		return ctx, refused, refusal
 	}
+	c.connection = connection
 	a.calls[c.principal.Owner()] = c
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	a.mu.Unlock()
 	a.record(c, auditAdmitted)
 	return context.WithValue(callCtx, authorityContextKey{}, c),
-		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach, policy: revision}, nil
+		BoundRead{principal: c.principal, operation: read.operation, config: &c.config, reach: reach, policy: revision}, nil
 }
 
 // EndRead releases a bound read and audits how it ended. err is what the provider answered. The reply of a read that was

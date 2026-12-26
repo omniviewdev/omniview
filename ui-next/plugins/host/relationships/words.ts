@@ -132,8 +132,8 @@ export const GRAPH = {
   open: 'Open in Graph',
   selected: 'Selected resource',
   nouns: { node: CANVAS.nodes, edge: CANVAS.edges },
-  label: (lens: string, centre: string, nodes: number, edges: number): string =>
-    `Relationship graph, ${lens}, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
+  label: (centre: string, nodes: number, edges: number): string =>
+    `Relationship graph, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
 } as const;
 
 export const MORE = {

@@ -1,3 +1,6 @@
+// What each part's loader has brought.
+const here = new WeakMap<() => Promise<unknown>, unknown>();
+
 /**
  * A part of the app that loads when it is first needed, and can be asked for again after it failed. An engine keeps a module that failed for its address: WebKit, the native app's engine, never requests it again, not even
  * after the window is loaded anew. So an ask that follows a failure asks for the same file under a new address. The window is never reloaded for it, which would drop what is typed elsewhere in it.
@@ -20,13 +23,45 @@ export function lazyPart<M>(load: () => Promise<M>, importFrom: (address: string
     }
   };
 
-  return async () => {
-    part ??= (failures === 0 ? load() : again()).catch((error: unknown) => {
+  const ask = async (): Promise<M> => {
+    part ??= (failures === 0 ? load() : again()).then((module) => {
+      here.set(ask, module);
+      return module;
+    }, (error: unknown) => {
       part = undefined;
       failures += 1;
       throw error;
     });
     return part;
+  };
+
+  return ask;
+}
+
+/**
+ * The loader that `lazy` draws a part's component by. React holds what follows a fallback back for up to 300 ms, so a part that is already here is handed over in the same call, with no fallback before it.
+ */
+export function componentOf<M, C>(load: () => Promise<M>, member: (module: M) => C, failed: C): () => Promise<{ default: C }> {
+  const of = (module: M) => ({ default: member(module) });
+  const lost = () => ({ default: failed });
+  // oxlint-disable-next-line typescript/promise-function-async -- an async function would answer in a later turn, which a part that is here is spared
+  return () => {
+    if (here.has(load)) {
+      let component: { default: C };
+      try {
+        component = of(here.get(load) as M);
+      } catch {
+        component = lost();
+      }
+
+      // React reads a thenable that answers inside `then` without suspending.
+      const answered = { then: (answer: (value: { default: C }) => void) => {
+        answer(component);
+      } };
+      return answered as Promise<{ default: C }>;
+    }
+
+    return load().then(of).catch(lost);
   };
 }
 

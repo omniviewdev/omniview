@@ -136,7 +136,12 @@ export type HostValidation = { readonly valid: boolean; readonly code?: string |
 export type HostCommit = { readonly snapshot: HostSnapshot; readonly applied: boolean; readonly uncertain: boolean; readonly message: string };
 
 /** The host's settings service as Settings needs it: a seam, so that a test and the probe's fixture answer from memory. The production one is `runtime.ts`. */
+/** What came of asking the person for a path of a list setting (`backend/pkg/settings/pick.go`: `PickOutcome`). */
+export type PickOutcome = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
+
 export type SettingsClient = {
+  /** Adds a file or a folder that the person chooses in the window's native dialog to a list setting. Absent: the window has no such dialog. */
+  readonly browse?: ((scope: SettingsScope, id: string) => Promise<PickOutcome>) | undefined;
   readonly snapshot: (scope: SettingsScope) => Promise<HostSnapshot>;
   readonly validate: (scope: SettingsScope, id: string, value: unknown) => Promise<HostValidation>;
   readonly commit: (scope: SettingsScope, values: Readonly<Record<string, unknown>>) => Promise<HostCommit>;

@@ -1156,4 +1156,9 @@ func TestWhatIsLeftOutIsNotedByConnection(t *testing.T) {
 	runs := runsOn{plugin: fixturePlugin, connected: []string{"c2", "c1"}, limit: 1, byOwner: map[string]cutIDs{}}
 	selected := selectActions([][]sdkaction.Descriptor{{kept}}, 1, &runs)
 	assert.Equal(t, gapSet{{Plugin: fixturePlugin, Connection: "c2"}: MissingConnections}, selected.gaps)
+
+	// So is one that is not connected: a caller may be asked about the action by it.
+	runs = runsOn{plugin: fixturePlugin, configured: []string{"c2", "c1"}, limit: 1, byOwner: map[string]cutIDs{}}
+	selected = selectActions([][]sdkaction.Descriptor{{kept}}, 1, &runs)
+	assert.Equal(t, gapSet{{Plugin: fixturePlugin, Connection: "c2"}: MissingConnections}, selected.gaps)
 }

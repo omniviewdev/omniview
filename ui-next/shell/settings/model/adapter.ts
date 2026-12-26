@@ -54,6 +54,8 @@ export type SettingsModel = {
   readonly notDrawn: readonly NotDrawn[];
   /** Only keys the form model cannot take verbatim need a local id. Never send that local id to the provider. */
   readonly wireKeys: Readonly<Record<string, string>>;
+  /** The lists that take a file or a folder from the window's dialog. */
+  readonly browsable: readonly string[];
 };
 
 /** Sorts by declared order, then by label. */
@@ -326,6 +328,7 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
   const stored = snapshot.stored;
   const host = scope.kind === 'host';
   const wireKeys: Record<string, string> = {};
+  const browsable: string[] = [];
   let escaped = 0;
 
   const categories = Object.values(snapshot.categories).filter((entry): entry is HostCategory => entry !== undefined);
@@ -377,6 +380,10 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       if (!host && (id === '' || id.startsWith('~') || id.length > LIMITS.id || /\p{Cc}/u.test(id) || id === 'prototype' || Object.hasOwn(Object.prototype, id))) {
         id = `~${++escaped}`;
         wireKeys[id] = wireKey;
+      }
+
+      if (drawn.kind === 'list' && setting.fileSelection?.enabled === true && setting.fileSelection.multiple && !setting.fileSelection.relative) {
+        browsable.push(id);
       }
 
       if (drawn.kind === 'secret') {
@@ -439,6 +446,7 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
   return Object.freeze({
     schema: { id: host ? 'host-settings' : `plugin-settings/${scope.pluginId}`, sections },
     wireKeys: Object.freeze(wireKeys),
+    browsable: Object.freeze(browsable),
     pages: Object.freeze(pages),
     initial: Object.freeze(initial),
     presence: Object.freeze(presence),
