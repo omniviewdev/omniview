@@ -134,7 +134,7 @@ func validateLiveMetrics(value any) settings.ValidationResult {
 		return settings.ValidationResult{Valid: true, Code: "valid_live_metrics", Message: "Live metrics is valid."}
 	}
 	return settings.ValidationResult{
-		Valid: false, Code: "unknown_live_metrics", Message: "Choose Normal, Slower, or Off.",
+		Valid: false, Code: "unknown_live_metrics", Message: "Choose Every 15 s, Every minute, or Off.",
 	}
 }
 
