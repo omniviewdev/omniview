@@ -965,6 +965,8 @@ export type DataTableRowButtons<TRow> = {
 export type DataTableSelection<TRow> = {
     readonly selected: ReadonlySet<string>;
     readonly onToggle: (row: TRow) => void;
+    readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
+    readonly view?: string | undefined;
     readonly label: (row: TRow) => string;
     readonly all?: {
         readonly state: boolean | 'mixed';
