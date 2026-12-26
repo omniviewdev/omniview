@@ -80,6 +80,7 @@ jobs:
       state-dir: ~/.omniview-nightly
       inject-registry-key: false
       artifact-prefix: nightly-
+      mac-tests: true
 
   check-homebrew:
     needs: build
@@ -222,3 +223,10 @@ jobs:
           git diff --cached --quiet && echo "No changes to commit" && exit 0
           git commit -m "Update omniview-nightly to ${VERSION}"
           git push
+
+      # Said after the publication, so that a red Mac test opens the alarm without holding the nightly back.
+      - name: Fail if the tests on the Mac build failed
+        if: ${{ !cancelled() && needs.build.outputs.mac-tests == 'failure' }}
+        run: |
+          echo "::error::the tests that only run on a Mac failed: see the step 'Test what only a Mac runs' of the macOS build. The nightly is published."
+          exit 1
