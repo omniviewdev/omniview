@@ -221,10 +221,13 @@ func countEach(ctx context.Context, counter DependentCounter, plugin string, tar
 
 // readerCount is how many of the two reads of a question run.
 func readerCount(count, links bool) int32 {
-	if count && links {
-		return 2
+	var readers int32
+	for _, runs := range []bool{count, links} {
+		if runs {
+			readers++
+		}
 	}
-	return 1
+	return readers
 }
 
 // readEach makes n reads one after another on a goroutine of its own, until ctx ends, and sends what each answered, in order. ended is called once when no further read will be made, before the last answer is sent, so that the caller that takes it
