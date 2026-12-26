@@ -110,6 +110,51 @@ func TestAStreamThatFailsToOpenSaysWhatItsRecordSays(t *testing.T) {
 	}
 }
 
+// overTheWire is the client of the host, for a plugin that serves provider.
+func overTheWire(t *testing.T, provider resourcev2.Provider) *resourceplugin.Client {
+	t.Helper()
+	listener := bufconn.Listen(64 << 10)
+	server := grpc.NewServer(resourceplugin.ServerOptions()...)
+	resourceplugin.RegisterServer(server, provider)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	connection, err := grpc.NewClient("passthrough:///plugin", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	return replylimit.NewClient(connection)
+}
+
+// pinnedProvider keeps the descriptor that a run was pinned to.
+type pinnedProvider struct {
+	*pipelineGuardProvider
+	pinned chan *sdkaction.Descriptor
+}
+
+func (p *pinnedProvider) StreamAction(_ context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+	p.pinned <- request.ExpectedDescriptor
+	out <- actionStreamEvent{Type: sdkaction.EventReady}
+	return nil
+}
+
+// The client of the SDK says by itself that the host reads the opposite of an action, so the plugin names it, and refuses a run that is pinned to the action without it.
+func TestARunIsPinnedToTheOppositeThatItsActionNames(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Streaming, fixture.list[0].Effect, fixture.list[0].ReversedBy = true, sdkaction.EffectWrite, "resume"
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	provider := &pinnedProvider{&pipelineGuardProvider{registryTestProvider: &fixture.p}, make(chan *sdkaction.Descriptor, 1)}
+	source := fixture.source(ctx)
+	source.Provider = overTheWire(t, provider)
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
+	t.Cleanup(hub.Runs().StopAll)
+	usePipelineGuardRecorder(t, hub)
+
+	_, err := hub.AdoptStreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(ActionSnapshot) {})
+
+	require.NoError(t, err)
+	require.Equal(t, "resume", receiveConsentTest(t, provider.pinned).ReversedBy)
+}
+
 // A run that streams is judged the same way, and the proof of its error event comes over the wire: this asks a plugin through the client that the host has.
 func TestAStreamThatFailsOverTheWireIsJudgedByItsProof(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -129,23 +174,14 @@ func TestAStreamThatFailsOverTheWireIsJudgedByItsProof(t *testing.T) {
 				out <- actionStreamEvent{Type: sdkaction.EventError, Error: &resourcev2.ResourceOperationError{Code: "RESOURCE_LIMIT", Message: "too many requests", Err: c.proof}}
 				return nil
 			}
-			listener := bufconn.Listen(64 << 10)
-			server := grpc.NewServer(resourceplugin.ServerOptions()...)
-			resourceplugin.RegisterServer(server, provider)
-			go func() { _ = server.Serve(listener) }()
-			t.Cleanup(server.Stop)
-			connection, err := grpc.NewClient("passthrough:///plugin", grpc.WithTransportCredentials(insecure.NewCredentials()),
-				grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = connection.Close() })
 			source := fixture.source(ctx)
-			source.Provider = replylimit.NewClient(connection)
+			source.Provider = overTheWire(t, provider)
 			hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
 			t.Cleanup(hub.Runs().StopAll)
 			usePipelineGuardRecorder(t, hub)
 			ended := make(chan ActionSnapshot, 1)
 
-			_, err = hub.AdoptStreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(snapshot ActionSnapshot) {
+			_, err := hub.AdoptStreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture), func(snapshot ActionSnapshot) {
 				if _, terminal := snapshot.Event.Type.Outcome(); terminal {
 					ended <- snapshot
 				}
