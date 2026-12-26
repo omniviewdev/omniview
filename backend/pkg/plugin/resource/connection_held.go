@@ -18,6 +18,7 @@ func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 		return func() {}
 	}
 	c.emitHeld(key, true)
+	c.tellStopped(pluginID, connectionID)
 	return func() {
 		c.held.Delete(key)
 		c.emitHeld(key, false)

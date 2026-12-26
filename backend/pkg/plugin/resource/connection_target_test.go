@@ -563,4 +563,6 @@ func TestADisconnectIsToldToTheHost(t *testing.T) {
 	_, err = ctrl.StopConnection(testInvocationContext(), "plugin", "route")
 	require.NoError(t, err)
 	require.Equal(t, []string{"plugin/route"}, stopped)
+	ctrl.HoldConnection("plugin", "route")
+	require.Len(t, stopped, 2, "before the stop")
 }

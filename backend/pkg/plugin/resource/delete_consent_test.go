@@ -465,7 +465,8 @@ func TestDeleteApprovalCannotDispatchAcrossCatalogChange(t *testing.T) {
 	provider.setCatalog(func(_ context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := initial
 		if rotated.Load() {
-			catalog.Revision = "replacement"
+			catalog = canonicalTestCatalog("native", "pods")
+			catalog.Revision, catalog.Types[0].DisplayName = "replacement", "Other pods"
 		}
 		return catalog, nil
 	})

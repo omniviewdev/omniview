@@ -86,7 +86,7 @@ func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) e
 	c.targets.mu.Unlock()
 }
 
-// OnConnectionStopped tells of each connection that was disconnected, once it is.
+// OnConnectionStopped tells of each connection that is held or was disconnected, but not of one that the host ended because it moved.
 func (c *controller) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
 	c.targets.mu.Lock()
 	c.targets.stopped = stopped
@@ -610,7 +610,7 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 		if !c.connectionStarted(pluginID, connectionID) {
 			return
 		}
-		if _, err := c.StopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
+		if _, err := c.stopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
 			c.logger.Warnw(quit, "a connection that reaches another system could not be stopped",
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
