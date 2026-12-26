@@ -19,6 +19,10 @@ describe('a run is on screen', () => {
     const form = (refused: unknown) => ({ ...dialog('restart', 'web'), kind: 'parameters', refused }) as unknown as ActionDialog;
     expect([dialog('restart', 'web'), form({ draft: {}, fields: {} })].map(on)).toEqual([true, true]);
     expect(on(form(undefined))).toBe(false);
+    // A form says the refusal of what it sent, from when the run's record holds it; one that only waits says nothing yet.
+    const sent = (more: Record<string, unknown>) => ({ ...dialog('restart', 'web'), kind: 'parameters', ...more }) as unknown as ActionDialog;
+    expect([sent({ failure: 'Refused.' }), sent({ sending: true })].map(on)).toEqual([true, false]);
+    expect(runOnScreen({ dialog: () => sent({ sending: true }), records: () => [{ ...record, refused: true }] }, row)).toBe(true);
     expect([dialog('scale', 'web'), dialog('restart', 'db'), dialog('restart', 'web', 'result'), dialog('restart', 'web', 'failure', 'c-2')].map(on)).toEqual([false, false, false, false]);
   });
 });

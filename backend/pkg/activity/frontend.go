@@ -106,6 +106,8 @@ type Record struct {
 	Unanswered bool `json:"unanswered,omitempty"`
 	// Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
 	Declined bool `json:"declined,omitempty"`
+	// Refused says that the provider answered that it did not make the write, before anything of the run was reported: it can be asked again. Its saved state is "failed". It is held in memory only.
+	Refused bool `json:"refused,omitempty"`
 	// Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
 	Unfollowed bool        `json:"unfollowed,omitempty"`
 	Run        *RunSummary `json:"run,omitempty"`

@@ -226,6 +226,19 @@ describe('Button', () => {
       expect(screen.getByRole('button', { name: 'Refresh' })).toBe(button);
     });
 
+    it('shows the loader over its label where it has no icon, after one second, and the label and the name stay', () => {
+      render(<Button busy>Scale</Button>);
+      const button = screen.getByRole('button', { name: 'Scale' });
+      expect(button.querySelector('svg')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(button.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('loader');
+      expect(button.hasAttribute('data-ov-waiting')).toBe(true);
+      expect(button.textContent).toBe('Scale');
+      expect(screen.getByRole('button', { name: 'Scale' })).toBe(button);
+    });
+
     it('is quiet again when the request ends: the icon returns and aria-busy goes', () => {
       const { rerender } = render(
         <Button icon="refresh" busy>
@@ -256,17 +269,6 @@ describe('Button', () => {
         vi.advanceTimersByTime(2000);
       });
       expect(screen.getByRole('button').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('refresh');
-    });
-
-    it('has no icon to replace without one: only aria-busy, and the face does not change', () => {
-      render(<Button busy>Save</Button>);
-      const button = screen.getByRole('button', { name: 'Save' });
-      const before = button.innerHTML;
-      act(() => {
-        vi.advanceTimersByTime(5000);
-      });
-      expect(button.getAttribute('aria-busy')).toBe('true');
-      expect(button.innerHTML).toBe(before);
     });
 
     it('does not block input: a busy button still takes a click', () => {
