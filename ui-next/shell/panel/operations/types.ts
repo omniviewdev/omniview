@@ -70,7 +70,7 @@ export type Operation = {
    * What Cancel may say (S84: only when the producer says `cancellation: available`, never over-promising): `available` for a task that has not finished and says so, with no request pending; `requested` while
    * a request is pending (the host's own, `requested` or `acknowledged`, or ours that is still in flight); else `none`.
    */
-  readonly cancel: 'none' | 'available' | 'requested';
+  readonly cancel: 'none' | 'available' | /** A window of the host's asks whether to stop it. */ 'asking' | 'requested';
   /**
    * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for an unknown outcome, and either one
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.

@@ -8,7 +8,7 @@ import type { OpenSubject } from '../../panel/subject';
 import { usePageLocation } from '../../tabs/drawn';
 import { runOfBatch } from '../run/model';
 import { RunView } from '../run/RunView';
-import { StopQuestion } from '../run/StopQuestion';
+import { hasEnded, StopQuestion } from '../run/StopQuestion';
 import { useRun } from '../run/useRun';
 import { useRunCommands } from '../run/useRunCommands';
 import { useSeen } from '../useSeen';
@@ -31,7 +31,7 @@ function RunPage({ id, operations, open }: { readonly id: string; readonly opera
   return (
     <div ref={setPage} className={styles.page}>
       <RunView row={row} run={run} commands={commands} />
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={!row.active} operations={operations} onClose={() => {
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, rows)} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>

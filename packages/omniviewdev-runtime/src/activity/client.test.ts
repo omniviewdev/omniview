@@ -329,11 +329,11 @@ describe('activity host bridge', () => {
 
   it('asks before it stops a run, and answers the question the person said yes to', async () => {
     const { askStop, stopRun } = await import('./client');
-    native.invoke.mockResolvedValueOnce({ question: { id: 'q-1' } });
+    native.invoke.mockResolvedValueOnce({ id: 'q-1' });
     expect(await askStop('run')).toEqual({ id: 'q-1' });
     native.invoke.mockResolvedValueOnce({ record: cleanRecord });
     expect(await stopRun('run', 'q-1')).toEqual(cleanRecord);
-    expect(native.invoke.mock.calls.map((call) => call.slice(1))).toEqual([['run', ''], ['run', 'q-1']]);
+    expect(native.invoke.mock.calls.map(([name, ...args]) => [String(name).split('.').at(-1), ...args])).toEqual([['AskStop', 'run'], ['StopRun', 'run', 'q-1']]);
   });
 
   it('answers a new question where the host no longer holds the one of the yes, and hears a no', async () => {

@@ -121,14 +121,14 @@ export type StopQuestion = { readonly id: string; readonly apart?: boolean };
 type StopAnswer = { readonly record?: ActivityRecord; readonly question?: StopQuestion };
 
 /** Asks the host what comes before a stop. Nothing is stopped. Neither this nor `stopRun` is a member of `activityClient`, which a plugin can hold. */
-export const askStop = async (id: string): Promise<StopQuestion | undefined> => (await invoke<StopAnswer>('StopRun', id, '')).question;
+export const askStop = (id: string) => invoke<StopQuestion>('AskStop', id);
 
 /**
  * Stops a run for the person who pressed Stop in the host's own interface, whichever window started it. `question` is the one they said yes to. Without one, or where the host holds it no more, their press is the yes to a new one.
  * `undefined`: they said no in the host's window.
  */
 export async function stopRun(id: string, question?: string): Promise<ActivityRecord | undefined> {
-  const answer = await invoke<StopAnswer>('StopRun', id, question ?? '');
+  const answer = await invoke<StopAnswer>('StopRun', id, question ?? (await askStop(id)).id);
   const { record } = answer.question === undefined ? answer : await invoke<StopAnswer>('StopRun', id, answer.question.id);
   return record === undefined ? undefined : projectActivityRecord(record);
 }

@@ -74,13 +74,12 @@ func TestAnotherWindowStopsARunWhoseWindowClosed(t *testing.T) {
 			id := records.Snapshot().Records[0].ID
 			_, err = front.RequestCancellation(call(second), id)
 			require.Error(t, err)
-			asked, err := front.StopRun(call(second), id, "")
+			asked, err := front.AskStop(call(second), id)
 			require.NoError(t, err)
-			require.NotNil(t, asked.Question)
-			require.False(t, asked.Question.Apart)
+			require.True(t, asked.Apart, "another window started it")
 			require.Empty(t, provider.stops)
 			for range 2 {
-				answer, stopErr := front.StopRun(call(second), id, asked.Question.ID)
+				answer, stopErr := front.StopRun(call(second), id, asked.ID)
 				require.NoError(t, stopErr)
 				require.NotNil(t, answer.Record)
 			}
@@ -88,7 +87,7 @@ func TestAnotherWindowStopsARunWhoseWindowClosed(t *testing.T) {
 			require.Empty(t, provider.stops)
 			close(stopped)
 			requireOneState(t, records, "cancelled")
-			require.Equal(t, hostactivity.StoppedByPerson, records.Snapshot().Records[0].Presentation.Details)
+			require.Equal(t, hostactivity.StoppedByPerson, records.Snapshot().Records[0].Presentation.Message)
 		})
 	}
 }
@@ -98,11 +97,12 @@ type stopsRig struct {
 	stops *Stops
 	other context.Context
 	yes   bool
+	by    hostactivity.StopCaller
 }
 
 func newStopsRig(t *testing.T) *stopsRig {
 	t.Helper()
-	rig := &stopsRig{askedRig: newAskedRig(t, sdkaction.EffectWrite, false), yes: true}
+	rig := &stopsRig{askedRig: newAskedRig(t, sdkaction.EffectWrite, false), yes: true, by: hostactivity.StopCaller{OfHost: true, Elsewhere: false}}
 	rig.stops = rig.hub.Stops()
 	rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
 		rig.apart++
@@ -127,16 +127,14 @@ func stopRecord(id string) *hostactivity.Record {
 // ask is the question of a run, and answer what its yes came to.
 func (r *stopsRig) ask(ctx context.Context, t *testing.T, id string) *hostactivity.StopQuestion {
 	t.Helper()
-	verdict, err := r.stops.JudgeStop(ctx, stopRecord(id), "")
+	question, err := r.stops.AskStop(ctx, stopRecord(id), r.by)
 	require.NoError(t, err)
-	require.False(t, verdict.Yes)
-	require.NotNil(t, verdict.Question)
-	return verdict.Question
+	return &question
 }
 
 func (r *stopsRig) answer(ctx context.Context, t *testing.T, id, question string) hostactivity.StopVerdict {
 	t.Helper()
-	verdict, err := r.stops.JudgeStop(ctx, stopRecord(id), question)
+	verdict, err := r.stops.AnswerStop(ctx, stopRecord(id), r.by, question)
 	require.NoError(t, err)
 	return verdict
 }
@@ -189,8 +187,29 @@ func TestAStopIsAskedApartWhileAPluginWithoutABackendRunsCode(t *testing.T) {
 func TestOnlyAWindowIsAskedAboutAStop(t *testing.T) {
 	rig := newStopsRig(t)
 	for name, scope := range map[string]*invocation.Scope{"agent": invocation.ForAgent("session"), "plugin": invocation.ForPlugin("p1")} {
-		verdict, err := rig.stops.JudgeStop(scope.Context(t.Context()), stopRecord("one"), "")
+		_, err := rig.stops.AskStop(scope.Context(t.Context()), stopRecord("one"), rig.by)
+		require.Error(t, err, name)
+		verdict, err := rig.stops.AnswerStop(scope.Context(t.Context()), stopRecord("one"), rig.by, "")
 		require.Error(t, err, name)
 		require.Equal(t, hostactivity.StopVerdict{Yes: false, Question: nil}, verdict)
 	}
+}
+
+func TestTheRunOfAnotherWindowIsAskedInAWindowOfTheHosts(t *testing.T) {
+	rig := newStopsRig(t)
+	rig.by.Elsewhere = true
+	question := rig.ask(rig.window, t, "one")
+	require.True(t, question.Apart)
+	rig.yes = false
+	require.Equal(t, hostactivity.StopVerdict{Yes: false, Question: nil}, rig.answer(rig.window, t, "one", question.ID))
+	rig.yes = true
+	require.True(t, rig.answer(rig.window, t, "one", rig.ask(rig.window, t, "one").ID).Yes)
+	require.Equal(t, 2, rig.apart, "one question for each press")
+
+	// A served page has no window of the host's: its dialog is what asks.
+	rig.by = hostactivity.StopCaller{OfHost: false, Elsewhere: false}
+	served := rig.ask(rig.window, t, "two")
+	require.False(t, served.Apart)
+	require.True(t, rig.answer(rig.window, t, "two", served.ID).Yes)
+	require.Equal(t, 2, rig.apart)
 }

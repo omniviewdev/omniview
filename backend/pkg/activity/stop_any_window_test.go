@@ -28,14 +28,19 @@ func (w *closableWindow) OnWindowEvent(_ events.WindowEventType, closing func(*a
 const saidYes = "the question of the run"
 
 // judge says yes to the answer of its question, and is told of each stop that it was asked about.
-type judge func(record *Record)
+type judge func(record *Record, by StopCaller)
 
-func (j judge) JudgeStop(_ context.Context, record *Record, question string) (StopVerdict, error) {
+func (j judge) AskStop(_ context.Context, record *Record, by StopCaller) (StopQuestion, error) {
 	if j != nil {
-		j(record)
+		j(record, by)
 	}
+	return StopQuestion{ID: saidYes, Apart: false}, nil
+}
+
+func (j judge) AnswerStop(ctx context.Context, record *Record, by StopCaller, question string) (StopVerdict, error) {
 	if question != saidYes {
-		return StopVerdict{Yes: false, Question: &StopQuestion{ID: saidYes, Apart: false}}, nil
+		again, err := j.AskStop(ctx, record, by)
+		return StopVerdict{Yes: false, Question: &again}, err
 	}
 	return StopVerdict{Yes: true, Question: nil}, nil
 }
@@ -234,55 +239,128 @@ func TestAnyWindowOfTheHostStopsABatch(t *testing.T) {
 
 func TestTheRecordSaysThatAPersonStoppedTheRun(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		stopped bool
-		state   string
-		says    string
+		name                         string
+		stopped                      bool
+		state                        string
+		message, details             string
+		final                        bool
+		wantedMessage, wantedDetails string
 	}{
-		{"stopped", true, stateCancelled, StoppedByPerson},
-		{"ended by itself", false, stateCancelled, "Waiting for 4 objects."},
-		{"done before the stop", true, stateSucceeded, "Waiting for 4 objects."},
+		{"its plugin says what is half done", true, stateCancelled, "3 of 9 objects are new.", "Not rolled back.", true, "Stopped by you. 3 of 9 objects are new.", "Not rolled back."},
+		{"its plugin gives details alone", true, stateCancelled, "", "Not rolled back.", true, StoppedByPerson, "Not rolled back."},
+		{"its plugin says nothing at the end", true, stateCancelled, "Waiting for 4 objects.", "", false, StoppedByPerson, "Last message: Waiting for 4 objects."},
+		{"and had given details", true, stateCancelled, "Waiting.", "Pod a, Pod b", false, "Stopped by you. Waiting.", "Pod a, Pod b"},
+		{"ended by itself", false, stateCancelled, "Waiting.", "", true, "Waiting.", ""},
+		{"done before the stop", true, stateSucceeded, "Done.", "", true, "Done.", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newHostWindowsFixture(t)
 			attempt := f.started(t, func() error { return nil })
+			said := resourcev2.ActivityPresentation{Title: attempt.Presentation.Title, Message: tc.message, Details: tc.details}
+			finish := sdk.FinishTaskRequest{ID: attempt.ID, State: tc.state}
+			if tc.final {
+				finish.Presentation = &said
+			} else {
+				_, err := f.service.ReportOwnedTask(nativeAttemptOwner, sdk.ReportTaskRequest{ID: attempt.ID, Presentation: said, State: stateRunning})
+				require.NoError(t, err)
+			}
 			if tc.stopped {
 				_, err := f.stop(f.other, attempt.ID)
 				require.NoError(t, err)
 			}
-			said := resourcev2.ActivityPresentation{Title: attempt.Presentation.Title, Message: "Waiting for 4 objects."}
-			record, err := f.service.FinishOwnedTask(nativeAttemptOwner, sdk.FinishTaskRequest{ID: attempt.ID, State: tc.state, Presentation: &said})
+			record, err := f.service.FinishOwnedTask(nativeAttemptOwner, finish)
 			require.NoError(t, err)
-			require.Equal(t, tc.says, record.Presentation.Message)
-			if tc.says == StoppedByPerson {
-				require.Equal(t, "Last message: Waiting for 4 objects.", record.Presentation.Details)
-			}
+			require.Equal(t, tc.wantedMessage, record.Presentation.Message)
+			require.Equal(t, tc.wantedDetails, record.Presentation.Details)
 		})
 	}
 }
 
-func TestAStopOfTheHostsInterfaceIsAskedFirst(t *testing.T) {
-	f := newHostWindowsFixture(t)
-	calls, asked := 0, 0
-	f.frontend.Stops = judge(func(*Record) { asked++ })
-	attempt := f.started(t, func() error { calls++; return nil })
-	for _, window := range []context.Context{f.starter, f.other} {
-		answer, err := f.frontend.StopRun(window, attempt.ID, "")
-		require.NoError(t, err)
-		require.Equal(t, StopAnswer{Record: nil, Question: &StopQuestion{ID: saidYes, Apart: false}}, answer)
+// Asking and stopping are two calls in every build: a served page, which is no window of the host, is asked as the host's own windows are.
+func TestAskingStopsNothingInAnyBuild(t *testing.T) {
+	for _, build := range []string{"native", "server"} {
+		t.Run(build, func(t *testing.T) {
+			f := newHostWindowsFixture(t)
+			if build == "server" {
+				f.realm = invocation.NewWindowRealm(nil)
+				f.service.hostWindows, f.frontend.Realm = f.realm, f.realm
+			}
+			calls := 0
+			f.frontend.Stops = judge(func(_ *Record, by StopCaller) {
+				require.Equal(t, StopCaller{OfHost: build == "native", Elsewhere: false}, by)
+			})
+			attempt := f.started(t, func() error { calls++; return nil })
+			question, err := f.frontend.AskStop(f.starter, attempt.ID)
+			require.NoError(t, err)
+			require.Equal(t, StopQuestion{ID: saidYes, Apart: false}, question)
+			_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
+			require.Error(t, err, "a call of the old kind is refused")
+			answer, err := f.frontend.StopRun(f.starter, attempt.ID, "unknown")
+			require.NoError(t, err)
+			require.Nil(t, answer.Record)
+			require.NotNil(t, answer.Question)
+			require.Zero(t, calls)
+			_, err = f.stop(f.starter, attempt.ID)
+			require.NoError(t, err)
+			require.Equal(t, 1, calls)
+			finishNativeAttempt(t, f.service, attempt, stateCancelled)
+			_, err = f.frontend.AskStop(f.starter, attempt.ID)
+			require.Error(t, err, "nobody is asked about a run that has ended")
+		})
 	}
-	require.Zero(t, calls)
-	_, err := f.stop(f.other, attempt.ID)
-	require.NoError(t, err)
-	require.Equal(t, 1, calls)
+}
 
-	before := asked
-	_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
+func TestTheJudgeIsToldThatAnotherWindowStartedTheRun(t *testing.T) {
+	f := newHostWindowsFixture(t)
+	var by StopCaller
+	f.frontend.Stops = judge(func(_ *Record, caller StopCaller) { by = caller })
+	attempt := f.started(t, func() error { return nil })
+	_, err := f.frontend.AskStop(f.other, attempt.ID)
 	require.NoError(t, err)
-	finishNativeAttempt(t, f.service, attempt, stateCancelled)
-	_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
-	require.Error(t, err)
-	require.Equal(t, before, asked, "nobody is asked about a run that is stopping or has ended")
+	require.Equal(t, StopCaller{OfHost: true, Elsewhere: true}, by)
+}
+
+// waiting is a person who does not answer: the question goes when there is nothing more to ask.
+type waiting struct {
+	judge
+	open chan struct{}
+}
+
+func (w waiting) AnswerStop(ctx context.Context, _ *Record, _ StopCaller, _ string) (StopVerdict, error) {
+	close(w.open)
+	<-ctx.Done()
+	return StopVerdict{Yes: false, Question: nil}, ctx.Err()
+}
+
+func TestAnOpenQuestionEndsWithItsRunAndWithAnotherStop(t *testing.T) {
+	for _, how := range []string{"ended", "stopped elsewhere"} {
+		t.Run(how, func(t *testing.T) {
+			f := newHostWindowsFixture(t)
+			attempt := f.started(t, func() error { return nil })
+			open := make(chan struct{})
+			asking := &FrontendService{Service: f.service, Realm: f.realm, Stops: waiting{judge: nil, open: open}}
+			type outcome struct {
+				answer StopAnswer
+				err    error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				answer, err := asking.StopRun(f.other, attempt.ID, saidYes)
+				done <- outcome{answer, err}
+			}()
+			<-open
+			if how == "ended" {
+				finishNativeAttempt(t, f.service, attempt, stateSucceeded)
+				require.Error(t, (<-done).err)
+				return
+			}
+			_, err := f.stop(f.starter, attempt.ID)
+			require.NoError(t, err)
+			out := <-done
+			require.NoError(t, out.err)
+			require.Equal(t, cancellationRequested, out.answer.Record.Task.Cancellation)
+		})
+	}
 }
 
 func TestAHostThatCannotAskStopsNothing(t *testing.T) {

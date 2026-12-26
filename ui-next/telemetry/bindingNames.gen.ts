@@ -198,6 +198,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   1607091306: '_resource_graphhistoryadminservice.ClearHistory',
   1610235441: '_resource_servicewrapper.ResolveEditorSchema',
   1622780198: '_resource_graphqueryservice.Coverage',
+  1627124106: '_activity_frontendservice.AskStop',
   1638302163: 'WindowClient.SettingsRendered',
   1644192689: '_resource_servicewrapper.GetHealth',
   1648687923: 'Diagnostics.GetSnapshot',

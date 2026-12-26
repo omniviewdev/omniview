@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -21,8 +22,9 @@ const (
 	exactStage     = "exact"
 )
 
-// Stops asks the person at a window before a run is stopped, behind the rails of a change of that window: a yes is good for the question of that run in that
-// window, once and while it lives, and a burst of changes, or an enabled plugin with UI code and no backend, is asked in a window of the host's.
+// Stops has the person asked before a run is stopped: by the window's dialog, or in a window of the host's, which script in the window cannot answer. The host
+// asks itself about a run that another window started, in a burst of changes, and while an enabled plugin has UI code and no backend. A yes to the dialog is
+// good for that run in that window, once and while its question lives.
 type Stops struct {
 	hub   *Hub
 	asked askedQuestions
@@ -33,30 +35,58 @@ func (h *Hub) Stops() *Stops {
 	return &Stops{hub: h, asked: askedQuestions{mu: sync.Mutex{}, held: nil, now: nil}}
 }
 
-// JudgeStop answers the question to put to the person, or what became of the one that the window answers. ctx carries the principal of that window.
-func (s *Stops) JudgeStop(ctx context.Context, record *hostactivity.Record, question string) (hostactivity.StopVerdict, error) {
-	none := hostactivity.StopVerdict{Yes: false, Question: nil}
-	target := invocation.Target{
+func (s *Stops) admit(ctx context.Context, record *hostactivity.Record) (context.Context, invocation.Principal, error) {
+	ctx, err := s.hub.host.Admit(ctx, stopOperation, stopTarget(record))
+	if err != nil {
+		return ctx, invocation.Principal{}, err
+	}
+	window, ok := callingWindow(ctx)
+	if !ok {
+		err = resourcev2.NewError(actionForbiddenCode, "Only a window stops a run.")
+		s.hub.host.Finish(ctx, &err)
+	}
+	return ctx, window, err
+}
+
+func stopTarget(record *hostactivity.Record) invocation.Target {
+	return invocation.Target{
 		Provider: record.Source.PluginID, Connection: record.Source.ConnectionID, ResourceType: "", Object: "", Action: laneStop, Scope: nil,
 	}
-	ctx, err := s.hub.host.Admit(ctx, stopOperation, target)
+}
+
+func (s *Stops) question(ctx context.Context, window invocation.Principal, record *hostactivity.Record, by hostactivity.StopCaller) hostactivity.StopQuestion {
+	// A served page has no window of the host's to be asked in: it stops only what it started, on the yes of its dialog.
+	apart := by.OfHost && (by.Elsewhere || s.hub.unbacked() || s.hub.bursting(ctx))
+	id := s.asked.add(window, record.Source.PluginID, laneStop, record.ID, &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: apart})
+	return hostactivity.StopQuestion{ID: id, Apart: apart}
+}
+
+// AskStop answers the question to put to the person. ctx carries the principal of the window.
+func (s *Stops) AskStop(ctx context.Context, record *hostactivity.Record, by hostactivity.StopCaller) (hostactivity.StopQuestion, error) {
+	ctx, window, err := s.admit(ctx, record)
+	if err != nil {
+		return hostactivity.StopQuestion{ID: "", Apart: false}, err
+	}
+	defer s.hub.host.Finish(ctx, &err)
+	return s.question(ctx, window, record, by), nil
+}
+
+// AnswerStop says what became of a question that the window answers, and asks it where the host does.
+func (s *Stops) AnswerStop(ctx context.Context, record *hostactivity.Record, by hostactivity.StopCaller, question string) (hostactivity.StopVerdict, error) {
+	none := hostactivity.StopVerdict{Yes: false, Question: nil}
+	ctx, window, err := s.admit(ctx, record)
 	if err != nil {
 		return none, err
 	}
 	defer func() { s.hub.host.Finish(ctx, &err) }()
-	window, ok := callingWindow(ctx)
-	if !ok {
-		err = resourcev2.NewError(actionForbiddenCode, "Only a window of the host stops a run.")
-		return none, err
-	}
-	held, answered := s.asked.take(window, question, target.Provider, laneStop, record.ID)
+	held, answered := s.asked.take(window, question, record.Source.PluginID, laneStop, record.ID)
 	if !answered {
-		apart := s.hub.unbacked() || s.hub.bursting(ctx)
-		id := s.asked.add(window, target.Provider, laneStop, record.ID, &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: apart})
-		return hostactivity.StopVerdict{Yes: false, Question: &hostactivity.StopQuestion{ID: id, Apart: apart}}, nil
+		again := s.question(ctx, window, record, by)
+		return hostactivity.StopVerdict{Yes: false, Question: &again}, nil
 	}
 	// A stop counts as a change of its window, on whatever lane the others were.
-	if burst := s.hub.burst(ctx); !held.apart && !burst && !s.hub.unbacked() {
+	burst := s.hub.burst(ctx)
+	if !by.OfHost || !held.apart && !by.Elsewhere && !burst && !s.hub.unbacked() {
 		return hostactivity.StopVerdict{Yes: true, Question: nil}, nil
 	}
 	pending, err := s.hub.beginConsent(ctx, context.Background())
@@ -64,9 +94,9 @@ func (s *Stops) JudgeStop(ctx context.Context, record *hostactivity.Record, ques
 		return none, err
 	}
 	defer pending.end()
-	if err = s.hub.askApprover(pending.ctx, s.confirmation(target, record)); err != nil {
+	if err = s.hub.askApprover(pending.ctx, s.confirmation(stopTarget(record), record)); err != nil {
 		var refusal *resourcev2.ResourceOperationError
-		if errors.As(err, &refusal) && refusal.Code == actionDeclinedCode {
+		if pending.ctx.Err() == nil && errors.As(err, &refusal) && refusal.Code == actionDeclinedCode {
 			err = nil // The person said no.
 		}
 		return none, err
@@ -91,7 +121,7 @@ func (s *Stops) confirmation(target invocation.Target, record *hostactivity.Reco
 		address := resource.Reference.Address
 		c.Subject.Name, c.Subject.Kind = address.ID, address.Type
 		for _, part := range address.Scope {
-			c.Subject.Scope = append(c.Subject.Scope, access.SubjectScope{Dimension: part.Dimension, Value: part.Value})
+			c.Subject.Scope = append(c.Subject.Scope, access.SubjectScope{Dimension: part.Dimension, Value: agentout.Redact(part.Value)})
 		}
 	}
 	if target.Connection != "" {

@@ -360,7 +360,7 @@ export class Snapshot {
 }
 
 /**
- * StopAnswer is the record of the run that was asked to stop, or the question that comes first. It has neither when the person said no.
+ * StopAnswer is the record of the run that was asked to stop, or the question that is to be answered instead. It has neither when the person said no.
  */
 export class StopAnswer {
     "record"?: Record | null;

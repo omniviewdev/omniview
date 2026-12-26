@@ -21,7 +21,7 @@ function hasTask(record: ActivityRecordLike): record is TaskRecord {
 }
 
 /** One record as the model last made its row, and what that row was made from: a record that is the same object, asked about the same cancel, is the same row without asking anybody anything. */
-type Entry = { readonly record: TaskRecord; readonly requested: boolean; readonly row: Operation };
+type Entry = { readonly record: TaskRecord; readonly pending: Pending; readonly row: Operation };
 
 const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 
@@ -143,15 +143,18 @@ function unreadOf(record: ActivityRecordLike, state: OperationState, active: boo
   return severity === 'error' || severity === 'warning' ? severity : undefined;
 }
 
+/** What a stop that this window asked for, and the host has not answered, says in its row. */
+type Pending = 'asking' | 'requested' | undefined;
+
 /** S84: Cancel is the producer's word and nothing else. A request that is pending, the host's or this window's, is `requested` for as long as the work is active. */
-function cancelOf(task: Task, active: boolean, requested: boolean): Operation['cancel'] {
+function cancelOf(task: Task, active: boolean, pending: Pending): Operation['cancel'] {
   if (!active) {
     return 'none';
   }
 
   switch (task.cancellation) {
     case 'available':
-      return requested ? 'requested' : 'available';
+      return pending ?? 'available';
     case 'requested':
     case 'acknowledged':
       return 'requested';
@@ -170,7 +173,7 @@ function scopeOf({ source: { resource }, typeTarget }: TaskRecord): string | und
   return values.length === 0 ? undefined : values.join(' / ');
 }
 
-function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
+function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operation['retry'], parent: BatchParent | undefined, dealt: boolean, resolve: SourceResolver): Operation {
   const { task } = record;
   const batch: Operation['batch'] = record.batchChild && record.parentId !== undefined
     ? { kind: 'child', parentId: record.parentId, skipped: record.batchSkipped === true } : parent;
@@ -216,7 +219,7 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
     ...(record.answeredAt === undefined ? {} : { answeredAt: Date.parse(record.answeredAt) }),
     endedAt: active || record.finishedAt === undefined ? undefined : Date.parse(record.finishedAt),
     dealt,
-    cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, requested),
+    cancel: batch?.kind === 'child' ? 'none' : cancelOf(task, active, pending),
     unread: dealt ? undefined : unreadOf(record, state, active),
     subject: subjectOf(record.source, resolve, record.presentation.actions),
     message: cause?.text,
@@ -275,9 +278,9 @@ export function createOperations(deps: OperationsDeps): Operations {
   const { feed, resolve, retry: retryAction } = deps;
   const listeners = new Set<() => void>();
   /** The cancels this window asked for and the host has not answered: while one is here the row says `requested`. */
-  const inflight = new Map<string, Promise<void>>();
+  const inflight = new Map<string, { readonly done: Promise<void>; readonly says: Pending }>();
   /** The host's question for the stop of an attempt, from when the window drew it until the yes. */
-  const questions = new Map<string, Promise<StopAsked | undefined>>();
+  const questions = new Map<string, { readonly answer: Promise<StopAsked | undefined>; apart: boolean }>();
   /** Attempt ID to root ID, from explicit launch through admission until the feed catches up. */
   const openingRetry = new Map<string, string>();
   /** Who is attached to the feed. The feed has one listener of the model's for as long as there is any. */
@@ -338,19 +341,19 @@ export function createOperations(deps: OperationsDeps): Operations {
     const rows: Operation[] = [];
     for (const [id, record] of tasks) {
       const old = entries.get(id);
-      const requested = inflight.has(record.id);
+      const pending = inflight.get(record.id)?.says;
       const parent = batches?.get(id);
       const dealt = isDealt(record, tasks, repairs);
       const canRetry = retryAction !== undefined && failure === undefined && retryableActivity(record) &&
         (!refreshActions && old?.record === record ? old.row.retry !== undefined : retryAction.available(record));
       const retryState = canRetry ? (openingRetry.has(record.id) ? 'requested' : 'available') : undefined;
       let entry: Entry;
-      if (!refreshNames && old?.record === record && old.requested === requested && old.row.retry === retryState && old.row.dealt === dealt &&
+      if (!refreshNames && old?.record === record && old.pending === pending && old.row.retry === retryState && old.row.dealt === dealt &&
           (parent === undefined || same(old.row.batch, parent))) {
         entry = old;
       } else {
-        const row = rowOf(id, record, requested, retryState, parent, dealt, resolve);
-        entry = { record, requested, row: old !== undefined && same(old.row, row) ? old.row : row };
+        const row = rowOf(id, record, pending, retryState, parent, dealt, resolve);
+        entry = { record, pending, row: old !== undefined && same(old.row, row) ? old.row : row };
       }
 
       next.set(id, entry);
@@ -424,9 +427,10 @@ export function createOperations(deps: OperationsDeps): Operations {
 
   async function askStop(id: string, attemptId = id): Promise<boolean> {
     // A question that did not come is asked for again with the yes, and its failure is told then.
-    const question = asked(async () => feed.askStop(attemptId)).catch(() => undefined);
+    const question = { answer: asked(async () => feed.askStop(attemptId)).catch(() => undefined), apart: false };
     questions.set(attemptId, question);
-    return (await question)?.apart === true;
+    question.apart = (await question.answer)?.apart === true;
+    return question.apart;
   }
 
   async function cancel(id: string, attemptId = id): Promise<void> {
@@ -434,7 +438,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     questions.delete(attemptId);
     const pending = inflight.get(attemptId);
     if (pending !== undefined) {
-      return pending;
+      return pending.done;
     }
 
     // A cancel retry can outlive its row. Refresh before asking the producer about this exact attempt.
@@ -451,7 +455,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     const done = new Promise<void>((resolve) => {
       resolveDone = resolve;
     });
-    inflight.set(attemptId, done);
+    inflight.set(attemptId, { done, says: question?.apart === true ? 'asking' : 'requested' });
     derive(false);
     const finish = (failed: { readonly error: unknown } | undefined): void => {
       try {
@@ -468,7 +472,7 @@ export function createOperations(deps: OperationsDeps): Operations {
       }
     };
 
-    void asked(async () => feed.cancel(attemptId, question === undefined ? undefined : (await question)?.id)).then(
+    void asked(async () => feed.cancel(attemptId, question === undefined ? undefined : (await question.answer)?.id)).then(
       () => {
         finish(undefined);
       },

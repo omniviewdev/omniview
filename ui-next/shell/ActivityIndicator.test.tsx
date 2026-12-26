@@ -97,15 +97,40 @@ describe('Stop', () => {
     expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
   });
 
-  it('leaves the question to the host where that asks in a window of its own', async () => {
+  it('leaves the question to the host where that asks in a window of its own, and says so until it is answered', async () => {
     const user = userEvent.setup();
-    const { cancel } = mount(runs('available'), true, undefined, async () => ({ id: 'q-2', apart: true }));
+    const answer = Promise.withResolvers<unknown>();
+    const cancel = vi.fn(async (): Promise<unknown> => answer.promise);
+    const asked = Promise.withResolvers<StopAsked>();
+    mount(runs('available'), true, cancel, async () => asked.promise);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
-    await waitFor(() => {
-      expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
+    expect(screen.queryByRole('dialog', { name: 'Stop Restart web?' }), 'not before it is known who asks').not.toBeInTheDocument();
+    await act(async () => {
+      asked.resolve({ id: 'q-2', apart: true });
     });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
     expect(screen.queryByRole('dialog', { name: 'Stop Restart web?' })).not.toBeInTheDocument();
+    await user.click(trigger());
+    expect(list().getByRole('listitem')).toHaveTextContent('Running');
+    expect(list().getByRole('listitem')).not.toHaveTextContent('Stopping…');
+    expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Waiting for your answer');
+    await act(async () => {
+      answer.resolve(undefined);
+    });
+    expect(list().getByRole('button', { name: 'Stop Restart web' }), 'the person said no').not.toHaveAccessibleDescription('Waiting for your answer');
+  });
+
+  it('is of the attempt it was pressed for', async () => {
+    const user = userEvent.setup();
+    const first = { ...record('web', 'running', { task: { state: 'running', cancellation: 'available' } }), retryRootId: 'web', attempt: 1 };
+    const { push } = mount([first]);
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push([{ ...first, task: { state: 'failed', cancellation: 'unsupported' } }, { ...first, id: 'again', attempt: 2 }]);
+    });
+    expect(question()).toHaveTextContent('It has ended.');
   });
 
   it('says that the run has ended while it asked', async () => {

@@ -3,13 +3,13 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import { activity } from './activity';
 import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { stateOf } from './activity/OperationState';
-import { StopQuestion } from './activity/run/StopQuestion';
+import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { TIMING } from './core/notices';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
 import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
-import { CANCELING } from './panel/operations/words';
+import { stopHeld } from './panel/operations/words';
 import type { OpenSubject } from './panel/subject';
 import styles from './StatusBar.module.css';
 
@@ -91,7 +91,7 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
           }
         }} />
       ) : row.cancel === 'none' ? null : (
-        <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={row.cancel === 'requested' ? CANCELING : undefined} {...tip(row.cancel === 'requested' ? CANCELING : `Stop ${name}…`)} onClick={() => {
+        <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `Stop ${name}…`)} onClick={() => {
           onStop(row);
         }} />
       )}
@@ -374,7 +374,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
           deal(rows, false);
         }} />
       </Popover>
-      {stopping === undefined || binding === undefined ? null : <StopQuestion row={stopping} ended={service.rows.find((row) => row.id === stopping.id)?.active !== true} operations={binding.operations} onClose={() => {
+      {stopping === undefined || binding === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, service.rows)} operations={binding.operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>

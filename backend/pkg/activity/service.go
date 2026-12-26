@@ -127,6 +127,8 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]taskCancellation
+	// stopWaits are the questions of stops that are open in a window of the host's.
+	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
 	asking      map[string]string
 	emit        func(string, Change)
@@ -529,6 +531,7 @@ func (s *Service) pruneLocked() []string {
 
 func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	s.dropRunsLocked(removed)
+	s.endStopWaitsLocked()
 	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
 		s.alertsChanged()
 	}

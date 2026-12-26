@@ -384,14 +384,51 @@ func (s *Service) mayStopLocked(v *storedRecord, cancel taskCancellation, princi
 }
 
 // stoppable is the record that a window of the host may stop, before anybody is asked.
-func (s *Service) stoppable(id string, principal invocation.Principal, current func() bool) (Record, error) {
+func (s *Service) stoppable(id string, principal invocation.Principal, current func() bool) (Record, StopCaller, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.state.Records[id]
-	if !ok || !s.mayStopLocked(&v, s.cancellations[id], principal, current, true) {
-		return Record{}, errCancellationUnavailable
+	cancel := s.cancellations[id]
+	by := StopCaller{
+		OfHost: s.hostWindows != nil && s.hostWindows.HostWindow(principal), Elsewhere: cancel.caller.Owner() != "" && !cancel.matchesWindow(principal),
 	}
-	return s.viewRecordLocked(v, principal, asReply), nil
+	if !ok || !s.mayStopLocked(&v, cancel, principal, current, true) {
+		return Record{}, by, errCancellationUnavailable
+	}
+	return s.viewRecordLocked(v, principal, asReply), by, nil
+}
+
+// whileStoppable is ctx until the run has ended or was asked to stop, by whichever window.
+func (s *Service) whileStoppable(ctx context.Context, id string) (context.Context, func()) {
+	ctx, end := context.WithCancel(ctx)
+	wait := &stopWait{id: id, end: end}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopWaits == nil {
+		s.stopWaits = make(map[*stopWait]struct{})
+	}
+	s.stopWaits[wait] = struct{}{}
+	s.endStopWaitsLocked()
+	return ctx, func() {
+		s.mu.Lock()
+		delete(s.stopWaits, wait)
+		s.mu.Unlock()
+		end()
+	}
+}
+
+type stopWait struct {
+	id  string
+	end context.CancelFunc
+}
+
+func (s *Service) endStopWaitsLocked() {
+	for wait := range s.stopWaits {
+		v, ok := s.state.Records[wait.id]
+		if !ok || !active(v.Record) || v.Record.Task.Cancellation == cancellationRequested || s.cancellations[wait.id].actionState == cancellationRequested {
+			wait.end()
+		}
+	}
 }
 
 // restoreFailedActionStop offers a stop again that the provider refused, whoever asked: that window may have closed, and the others still can.

@@ -25,6 +25,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run", "decision": "deny", "reason": "dispatches a provider action that can mutate resources or reveal sensitive data"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.RunAsking", "decision": "deny", "reason": "dispatches a provider action that can mutate resources, asking the window where a yes is needed"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/actions.Service.RunApproved", "decision": "deny", "reason": "dispatches a provider action with the person's yes, which skips the question of the window"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.AskStop", "decision": "deny", "reason": "opens the question that a person at a window answers before a run is stopped"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.Attach", "decision": "allow", "reason": "in-memory activity feed subscription or snapshot; changes flow as activity/change/* events"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.BeginTask", "decision": "deny", "reason": "creates or updates a persisted activity task record"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ClearHistory", "decision": "deny", "reason": "writes or clears persisted activity messages, alerts or presentation state"},
