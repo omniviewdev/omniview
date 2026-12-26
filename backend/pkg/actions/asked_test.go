@@ -3,6 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -45,7 +49,7 @@ func newAskedRig(t *testing.T, effect sdkaction.Effect, confirms bool) *askedRig
 	})))
 	first := &wailsDeleteWindow{id: 1}
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) { add(first) }))
-	controller := hubLanes{wailsLaneController: &wailsLaneController{Hub: hub}}
+	controller := hubLanes{wailsLaneController: &wailsLaneController{Hub: hub, bulk: hub.RunBulk}}
 	controller.hub = hub
 	rig.service = NewService(&controller, invocation.NewAuthenticatedWindows(realm), nil, NewHostCatalog())
 	rig.window = invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, first), first.ID())
@@ -361,7 +365,12 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 		require.NoError(t, reply.err)
 		require.Equal(t, status, reply.result.Delete.Outcomes[0].Status, code)
 		if status == deleteFailed {
-			require.Contains(t, reply.result.Delete.Outcomes[0].Error.Detail, "may not be deleted", "the reason is the server's")
+			said := "namespace default may not be deleted"
+			// A denial's sentence is shown only as the plugin's own, never as the host's.
+			if code == "FORBIDDEN" {
+				said = wailsTestDeletePlugin + " says: " + said
+			}
+			require.Equal(t, said, reply.result.Delete.Outcomes[0].Error.Detail)
 		}
 	}
 }
@@ -385,6 +394,89 @@ func TestADeleteQuestionWarnsOfAFinalizerThatHoldsIt(t *testing.T) {
 	}
 }
 
+// A rail holds a delete: the window that asks is told so, with nothing else asked yet, so that it takes its own early dialog away before the host's window asks.
+func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	rail := true
+	f.hub.SetUnbackedUI(func() bool { return rail })
+	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
+	said, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+	require.NoError(t, err)
+	require.NotNil(t, said.Question)
+	require.True(t, said.Question.Apart)
+	require.Zero(t, len(f.prompt), "nothing is asked apart while the window still draws its own dialog")
+
+	// The rail has lapsed: nobody saw anything, so it is still asked apart.
+	rail = false
+	done := make(chan RunResult, 1)
+	go func() {
+		result, runErr := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, said.Question.ID)
+		assert.NoError(t, runErr)
+		done <- result
+	}()
+	receiveConsentTest(t, f.prompt)
+	f.decision <- true
+	require.Nil(t, receiveConsentTest(t, done).Question)
+	require.EqualValues(t, 1, f.dispatched.Load())
+}
+
+// The host's own window asks for the word too, where a rail or a window with no dialog of its own has it ask.
+func TestTheHostsWindowTakesTheNameOfAContainerAndTheCountOfMany(t *testing.T) {
+	one := deletedObject
+	many := make([]string, manyTargets+1)
+	for i := range many {
+		many[i] = strings.Replace(deletedObject, `"id":"opaque"`, `"id":"opaque-`+strconv.Itoa(i)+`"`, 1)
+	}
+	for _, asked := range []struct {
+		targets []string
+		holds   bool
+		typed   string
+	}{{[]string{one}, false, ""}, {[]string{one}, true, "opaque"}, {many, false, strconv.Itoa(manyTargets + 1)}} {
+		f := newWailsDeleteFixture(t)
+		f.holds = asked.holds
+		references := make([]string, len(asked.targets))
+		for i, target := range asked.targets {
+			references[i] = `{"reference":` + target + `}`
+		}
+		encoded := `{"route":{"connection":"conn-1"},"targets":[` + strings.Join(references, ",") + `],"token":"` + wailsTestDeleteToken() + `"}`
+		done := make(chan error, 1)
+		go func() {
+			_, runErr := f.service.Run(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+			done <- runErr
+		}()
+		receiveConsentTest(t, f.prompt)
+		require.Equal(t, asked.typed, f.last.Load().TypedName)
+		f.decision <- false
+		require.NoError(t, ignoreDeclined(receiveConsentTest(t, done)))
+	}
+}
+
+// A batch whose values the small dialog cannot list whole is asked apart, as a single run is.
+func TestABatchWithValuesTheDialogCannotListIsAskedApart(t *testing.T) {
+	rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+	rig.fixture.list[0].Scope, rig.fixture.list[0].ParamsSchema, rig.fixture.list[0].Bulk = sdkaction.ScopeInstance, nil, true
+	rig.request = pipelineGuardRequest(rig.fixture)
+	target := rig.request.TypeTarget
+	rig.request.Reference = resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "deployment-1", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}}}
+	rig.request.TypeTarget = nil
+	rig.request.ExpectedDescriptor = &rig.fixture.list[0]
+	rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"script": {Kind: "string", String: "one\ntwo"}}}
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, `{"requests":[`+rig.encoded(t)+`]}`)
+	require.NoError(t, err)
+	require.Nil(t, answer.Question)
+	require.Equal(t, 1, rig.apart)
+}
+
+// An object whose record was not read may be held by something nobody saw: the yes given before the question was read does not stand.
+func TestADeleteQuestionWarnsWhereTheRecordWasNotRead(t *testing.T) {
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{Unrecorded: true}
+	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + deletedObject + `}],"token":"` + wailsTestDeleteToken() + `"}`
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+	require.NoError(t, err)
+	require.Equal(t, "Its record could not be read, so what may keep it is not known.", asked.Question.Warning)
+}
+
 // The small dialog says one line, what depends on it only where the host knows, and takes a typed word past twenty things.
 func TestWindowQuestion(t *testing.T) {
 	confirmation := access.Confirmation{Title: "Delete things?", Message: "This is final.\nMore.", Label: "Delete", Effect: string(sdkaction.EffectDestructive)}
@@ -400,4 +492,12 @@ func TestWindowQuestion(t *testing.T) {
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, nil))
 	three.OmittedTypes = 1
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, named))
+}
+
+func ignoreDeclined(err error) error {
+	var declined *apperror.AppError
+	if errors.As(err, &declined) && declined.Code == apperror.CodeDeclined {
+		return nil
+	}
+	return err
 }

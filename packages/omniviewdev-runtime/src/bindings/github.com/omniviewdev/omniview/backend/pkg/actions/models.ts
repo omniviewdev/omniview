@@ -254,6 +254,11 @@ export class Question {
     "typedName"?: string;
 
     /**
+     * Apart says that the question is asked in a window of the host's and there is nothing here to draw: the caller takes away what it drew itself and sends the yes with [Question.ID] at once.
+     */
+    "apart"?: boolean;
+
+    /**
      * Dependents is one quiet line of what else it takes with it, where the host knows.
      */
     "dependents"?: string;
@@ -287,10 +292,10 @@ export class Question {
      * Creates a new Question instance from a string or object.
      */
     static createFrom($$source: any = {}): Question {
-        const $$createField7_0 = $$createType12;
+        const $$createField8_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("given" in $$parsedSource) {
-            $$parsedSource["given"] = $$createField7_0($$parsedSource["given"]);
+            $$parsedSource["given"] = $$createField8_0($$parsedSource["given"]);
         }
         return new Question($$parsedSource as Partial<Question>);
     }

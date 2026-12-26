@@ -34,10 +34,13 @@ type wailsDeleteFixture struct {
 	replaceOther  func() context.Context
 	activity      *hostactivity.Service
 	prompt        chan struct{}
-	decision      chan bool
-	rechecks      atomic.Int32
-	dispatched    atomic.Int32
-	recheck       func(context.Context) error
+	hub           *Hub
+	// last is the question last asked apart.
+	last       atomic.Pointer[access.Confirmation]
+	decision   chan bool
+	rechecks   atomic.Int32
+	dispatched atomic.Int32
+	recheck    func(context.Context) error
 	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
 	now *DeleteEvidence
 	// reply is what the provider answers a delete with, once it was sent.
@@ -61,9 +64,10 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
 	})
-	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity}
+	f := &wailsDeleteFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity, hub: hub}
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
-	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, asked access.Confirmation) (bool, error) {
+		f.last.Store(&asked)
 		f.prompt <- struct{}{}
 		select {
 		case approved := <-f.decision:

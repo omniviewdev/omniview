@@ -118,6 +118,9 @@ type askedStampKey struct{}
 // resentKey marks a call that answers a question, live or not.
 type resentKey struct{}
 
+// apartKey marks a call that answers a question said to be asked apart.
+type apartKey struct{}
+
 // stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
 func stampKey(stamp Stamp) string {
 	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
@@ -180,6 +183,8 @@ type questionSlot struct {
 	shown []*DeleteEvidence
 	// stamp is the connection the question was about ([stampKey]); empty where the question pins it otherwise.
 	stamp string
+	// apart says that the question is the host's window's to ask.
+	apart bool
 }
 
 // putToWindow hands the question to the window and refuses the run.
@@ -219,17 +224,20 @@ func windowQuestion(confirmation *access.Confirmation, targets int, typeName fun
 	message, _, _ := strings.Cut(strings.TrimSpace(confirmation.Message), "\n")
 	question := &Question{
 		ID: "", Title: confirmation.Title, Message: message, Label: confirmation.Label,
-		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: "", Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil,
+		Destructive: confirmation.Effect == string(sdkaction.EffectDestructive), TypedName: confirmation.TypedName, Dependents: dependentsLine(confirmation.DependentCounts, typeName), Given: nil,
 	}
 	question.Given, _ = showable(confirmation)
 	return question
 }
 
-// heldByFinalizers is one line on the finalizers that keep the targets from going, or nothing where none was named. A record that was not read says nothing.
-func heldByFinalizers(evidence []*DeleteEvidence) string {
-	held := 0
+// keptBy is one line on what may keep the targets from going: the finalizers their records name, else that a record was not read, so that nothing is known of it.
+func keptBy(evidence []*DeleteEvidence) string {
+	held, unread := 0, 0
 	var names []string
 	for _, target := range evidence {
+		if target != nil && target.Unrecorded {
+			unread++
+		}
 		if target == nil || len(target.Finalizers) == 0 {
 			continue
 		}
@@ -241,7 +249,13 @@ func heldByFinalizers(evidence []*DeleteEvidence) string {
 		}
 	}
 	if held == 0 {
-		return ""
+		switch {
+		case unread == 0:
+			return ""
+		case len(evidence) == 1:
+			return "Its record could not be read, so what may keep it is not known."
+		}
+		return strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
 	}
 	line := "It stays until a finalizer has run: "
 	switch {
@@ -337,6 +351,7 @@ type askedQuestion struct {
 	at      time.Time
 	shown   []*DeleteEvidence
 	stamp   string
+	apart   bool
 }
 
 // askedQuestions holds what was asked, so that a yes is good for that and once. The zero value is ready.
@@ -370,7 +385,7 @@ func (q *askedQuestions) add(window invocation.Principal, plugin, lane, encoded 
 		q.held = append(q.held[:oldest], q.held[oldest+1:]...)
 	}
 	id := uuid.NewString()
-	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: slot.digest, shown: slot.shown, stamp: slot.stamp, at: q.clock(), request: sha256.Sum256([]byte(encoded))})
+	q.held = append(q.held, askedQuestion{window: window, id: id, plugin: plugin, lane: lane, digest: slot.digest, shown: slot.shown, stamp: slot.stamp, apart: slot.apart, at: q.clock(), request: sha256.Sum256([]byte(encoded))})
 	return id
 }
 
