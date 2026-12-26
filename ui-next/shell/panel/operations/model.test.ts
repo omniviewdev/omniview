@@ -13,7 +13,7 @@ const deferred = () => Promise.withResolvers<unknown>();
 
 type Options = {
   readonly cancel?: (id: string) => Promise<unknown>;
-  readonly markRead?: (id: string) => Promise<unknown>;
+  readonly markRead?: (ids: readonly string[]) => Promise<unknown>;
   readonly clear?: (id: string) => Promise<unknown>;
   readonly fail?: (failure: CancelFailure) => void;
   readonly retry?: OperationRetry;
@@ -25,7 +25,7 @@ type Options = {
 
 function setup(options: Options = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
-  const markRead = vi.fn<(id: string) => Promise<unknown>>(options.markRead ?? (async () => undefined));
+  const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(options.markRead ?? (async () => undefined));
   const clear = vi.fn<(id: string) => Promise<unknown>>(options.clear ?? (async () => undefined));
   const control = createActivityFeed({ cancel, markRead, clear, restore: async () => undefined });
   const subscriptions = { live: 0, made: 0 };
@@ -153,7 +153,7 @@ describe('linked attempts', () => {
     expect(row('first').state).toBe('failed');
     expect(snapshot().unread.ids).toEqual(['next']);
     await operations.markRead(snapshot().unread.ids);
-    expect(markRead).toHaveBeenCalledExactlyOnceWith('next');
+    expect(markRead).toHaveBeenCalledExactlyOnceWith(['next']);
   });
 
   it('fences a retry across the fresh-input flow and keeps it distinct from Cancel', async () => {
@@ -1260,6 +1260,16 @@ describe('cancelling a task', () => {
     expect(snapshot().unread.ids).toHaveLength(2);
   });
 
+  it('does not deal with a member that ended after its batch: it was not there to be cleared', () => {
+    const { push, snapshot } = setup();
+    const member = { ...task('b', { state: 'failed' }), parentId: 'p', batchChild: true };
+    const batch = { ...task('p', { state: 'failed', read: true }), batchSize: 2, finishedAt: stamp(10), visibility: { read: true, toastDismissed: true } };
+    push([batch, { ...member, finishedAt: stamp(9) }]);
+    expect(snapshot().unread.ids).toEqual([]);
+    push([batch, { ...member, finishedAt: stamp(11) }]);
+    expect(snapshot().unread.ids).toHaveLength(1);
+  });
+
   it('has no unread failure once the same work succeeded: the dot goes with it', () => {
     const { push, snapshot } = setup();
     const failed = task('a', { title: 'Sync', state: 'failed', at: 1 });
@@ -1389,19 +1399,10 @@ describe('cancelling a task', () => {
 });
 
 describe('marking records read', () => {
-  it('asks the feed for each id, once, and answers when all of them did', async () => {
+  it('asks the feed once for all of them', async () => {
     const { operations, markRead } = setup();
     await expect(operations.markRead(['a', 'b', 'c'])).resolves.toBeUndefined();
-    expect(markRead.mock.calls).toEqual([['a'], ['b'], ['c']]);
-  });
-
-  it('asks for every id at once: one that is slow does not hold the others', async () => {
-    const gate = deferred();
-    const { operations, markRead } = setup({ markRead: async (id) => (id === 'a' ? gate.promise : undefined) });
-    const done = operations.markRead(['a', 'b', 'c']);
-    expect(markRead).toHaveBeenCalledTimes(3);
-    gate.resolve(undefined);
-    await done;
+    expect(markRead.mock.calls).toEqual([[['a', 'b', 'c']]]);
   });
 
   it('makes no call for no ids', async () => {
@@ -1410,25 +1411,17 @@ describe('marking records read', () => {
     expect(markRead).not.toHaveBeenCalled();
   });
 
-  it('never rejects: a failure is logged with console.warn, naming the record, the other ids are still asked, and the rows stay unread', async () => {
-    const { operations, push, markRead, row } = setup({
-      markRead: async (id) => {
-        if (id === 'op-bad') {
-          throw new Error('the host did not answer');
-        }
-
-        return undefined;
+  it('never rejects: a failure is logged, and the rows stay unread', async () => {
+    const { operations, push, row } = setup({
+      markRead: async () => {
+        throw new Error('the host did not answer');
       },
     });
-    push([task('op-first', { state: 'failed', at: 3 }), task('op-bad', { state: 'failed', at: 2 }), task('op-last', { state: 'failed', at: 1 })]);
-    await expect(operations.markRead(['op-first', 'op-bad', 'op-last'])).resolves.toBeUndefined();
-    expect(markRead).toHaveBeenCalledTimes(3);
+    push([task('op-first', { state: 'failed', at: 3 }), task('op-last', { state: 'failed', at: 1 })]);
+    await expect(operations.markRead(['op-first', 'op-last'])).resolves.toBeUndefined();
     expect(console.warn).toHaveBeenCalledTimes(1);
-    const logged = vi.mocked(console.warn).mock.calls[0]?.map(String).join(' ');
-    expect(logged).toContain('op-bad');
-    expect(logged).not.toContain('op-first');
     // The model changes a row only on the host's word: it comes back through the feed as a read record.
-    expect(row('op-bad').unread).toBe('error');
+    expect(row('op-last').unread).toBe('error');
   });
 
   it('treats a feed that throws before it returns a promise as a failure like any other', async () => {

@@ -66,6 +66,13 @@ export function Heartbeat(id: string): $CancellablePromise<void> {
     return $Call.ByID(2283730775, id);
 }
 
+/**
+ * MarkRead keeps that a person has seen records, for every window.
+ */
+export function MarkRead(ids: string[]): $CancellablePromise<void> {
+    return $Call.ByID(1789148148, ids);
+}
+
 export function PublishMessage(sessionID: string, encoded: string): $CancellablePromise<activity$0.Record> {
     return $Call.ByID(3135180127, sessionID, encoded).then(($result: any) => {
         return $$createType2($result);

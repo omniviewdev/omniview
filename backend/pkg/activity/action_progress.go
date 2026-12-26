@@ -98,7 +98,11 @@ func (s *Service) flushActionProgress(id string, p *pendingActionProgress) {
 	}
 	p.timer = nil
 	v := s.state.Records[id]
-	_, err := s.commitProgressLocked(applyTaskReport(v, p.report))
+	next := applyTaskReport(v, p.report)
+	err := s.fitReportLocked(&next)
+	if err == nil {
+		_, err = s.commitProgressLocked(next)
+	}
 	if err == nil {
 		delete(s.actionProgress, id)
 	}
@@ -123,8 +127,16 @@ func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentatio
 	id := v.Record.ID
 	v.Record.Presentation = endedPresentation(v.Record.Presentation, explicitPresentation, why)
 	pending := s.actionProgress[id]
+	end := func(v storedRecord, hasNewText bool) (sdk.Record, error) {
+		if hasNewText {
+			if err := s.fitEndLocked(&v); err != nil {
+				return sdk.Record{}, err
+			}
+		}
+		return s.persistAndPublishLocked(v)
+	}
 	if pending == nil {
-		committed, err := s.persistAndPublishLocked(v)
+		committed, err := end(v, explicitPresentation)
 		return committed, nil, err
 	}
 
@@ -137,11 +149,11 @@ func (s *Service) commitObservationEndLocked(v storedRecord, explicitPresentatio
 		next.Record.Presentation = pending.report.Presentation
 		next.Record.Presentation = endedPresentation(next.Record.Presentation, false, why)
 	}
-	committed, err := s.persistAndPublishLocked(next)
+	committed, err := end(next, true)
 	var omitted error
 	if errors.Is(err, errStorageLimit) && (!explicitPresentation || next.Record.ObservedAt != v.Record.ObservedAt) {
 		omitted = err
-		committed, err = s.persistAndPublishLocked(v)
+		committed, err = end(v, explicitPresentation)
 		if err != nil {
 			return sdk.Record{}, nil, err
 		}

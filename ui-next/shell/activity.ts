@@ -29,7 +29,7 @@ export type RecentActivity = RunningActivity & {
   readonly elapsed: number;
   /** A failure a person cleared, or that a later run of the same work repaired. */
   readonly dealt: boolean;
-  /** A person has had the list of it open. */
+  /** It was in sight of a person. */
   readonly seen: boolean;
 };
 
@@ -140,10 +140,11 @@ export function createActivity() {
     restore(id: number) {
       publish({ ...snapshot, recent: snapshot.recent.map(row => (row.id === id ? { ...row, dealt: false } : row)) });
     },
-    /** A person has had the list open. */
-    see() {
-      if (snapshot.recent.some(row => !row.seen)) {
-        publish({ ...snapshot, recent: snapshot.recent.map(row => (row.seen ? row : { ...row, seen: true })) });
+    /** A person has had these in sight. */
+    see(ids: ReadonlySet<number>) {
+      const isNew = (row: RecentActivity) => !row.seen && ids.has(row.id);
+      if (snapshot.recent.some(isNew)) {
+        publish({ ...snapshot, recent: snapshot.recent.map(row => (isNew(row) ? { ...row, seen: true } : row)) });
       }
     },
     getSnapshot: () => snapshot,

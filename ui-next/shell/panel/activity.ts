@@ -114,8 +114,8 @@ export type ActivityFeed = {
   readonly askStop: (id: string) => Promise<StopAsked | undefined>;
   /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the host's answer, rejects with its error. */
   readonly cancel: (id: string, question?: string) => Promise<unknown>;
-  /** Marks a record read (`SetPresentation { read: true }`): the host keeps it, so every window and the next run agree. */
-  readonly markRead: (id: string) => Promise<unknown>;
+  /** Marks records read (`MarkRead`), all with one write: the host keeps it, so every window and the next run agree. */
+  readonly markRead: (ids: readonly string[]) => Promise<unknown>;
   /** Keeps that a person has dealt with a record (`SetPresentation { toastDismissed: true }`): no window asks for a look at it again. */
   readonly clear: (id: string) => Promise<unknown>;
   /** Takes `clear` back. */
@@ -205,7 +205,7 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       },
       askStop: async (id) => calls.askStop?.(id),
       cancel: async (id, question) => (question === undefined ? calls.cancel(id) : calls.cancel(id, question)),
-      markRead: async (id) => calls.markRead(id),
+      markRead: async (ids) => calls.markRead(ids),
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
       showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
