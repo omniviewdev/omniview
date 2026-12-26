@@ -271,30 +271,9 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 	if err := json.Unmarshal(request.Arguments, &args); err != nil || args == nil {
 		return ToolInfo{}, nil, errors.New("arguments must be an object")
 	}
-	var selected *ToolInfo
-	for i := range catalog {
-		tool := &catalog[i]
-		b := tool.Resource
-		if tool.Status != StatusOK || tool.PluginID != pluginID || b == nil || b.PluginID != pluginID || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
-			continue
-		}
-		if b.Operation == opResourceAction && !actions.MCPResourceActionEligible(b.ActionDescriptor) {
-			continue
-		}
-		if b.Types != nil {
-			if _, ok := b.Types[request.ResourceType]; !ok {
-				continue
-			}
-		} else if op.operation != "resource.ScopeValues" && b.Type != request.ResourceType {
-			continue
-		}
-		if op.selector == "language" && b.Language != request.Language || op.selector == "action" && b.Action != request.Action {
-			continue
-		}
-		if selected != nil {
-			return ToolInfo{}, nil, errors.New("ambiguous resource operation in catalog")
-		}
-		selected = tool
+	selected, err := selectResourceTool(catalog, op, pluginID, connectionID, request.ResourceType, request.Language, request.Action)
+	if err != nil {
+		return ToolInfo{}, nil, err
 	}
 	if selected == nil {
 		if languages := queryLanguages(catalog, pluginID, connectionID, request.ResourceType); op.selector == "language" && len(languages) > 0 {
@@ -335,6 +314,43 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		return ToolInfo{}, nil, err
 	}
 	return *selected, encoded, nil
+}
+
+// bindsOperation says whether tool is a binding that runs op as [selectResourceTool] asks for it.
+func bindsOperation(tool *ToolInfo, op resourceGroupOperation, pluginID, connectionID, resourceType, language, action string) bool {
+	b := tool.Resource
+	if tool.Status != StatusOK || tool.PluginID != pluginID || b == nil || b.PluginID != pluginID || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
+		return false
+	}
+	if b.Operation == opResourceAction && !actions.MCPResourceActionEligible(b.ActionDescriptor) {
+		return false
+	}
+	if b.Types != nil {
+		if _, ok := b.Types[resourceType]; !ok {
+			return false
+		}
+	} else if op.operation != "resource.ScopeValues" && b.Type != resourceType {
+		return false
+	}
+	return (op.selector != "language" || b.Language == language) && (op.selector != "action" || b.Action == action)
+}
+
+// selectResourceTool is the binding of a live catalog that runs op on a type of a connection of a plugin, in language or
+// as action where the operation takes one; nil where none does, and an error where more than one does.
+func selectResourceTool(
+	catalog []ToolInfo, op resourceGroupOperation, pluginID, connectionID, resourceType, language, action string,
+) (*ToolInfo, error) {
+	var selected *ToolInfo
+	for i := range catalog {
+		if !bindsOperation(&catalog[i], op, pluginID, connectionID, resourceType, language, action) {
+			continue
+		}
+		if selected != nil {
+			return nil, errors.New("ambiguous resource operation in catalog")
+		}
+		selected = &catalog[i]
+	}
+	return selected, nil
 }
 
 // queryLanguages are the languages in which a resource type of a connection can be queried. Each can be shown as it is: a catalog has no other.
