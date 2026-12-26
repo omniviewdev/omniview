@@ -68,6 +68,7 @@ const (
 	deleteAccepted      = "accepted"
 	deleteFailed        = "failed"
 	deleteUncertain     = "uncertain"
+	uncertainDeletion   = "It is not known whether this was deleted."
 	deleteSkipped       = "skipped"
 	deleteResourceTitle = "Delete resource"
 	deleteIsFinal       = "This cannot be undone."
@@ -1067,6 +1068,13 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		}
 		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = !sent
+		if outcome.Status == deleteUncertain {
+			// The sentence of the class would say that nothing was deleted: there is one for what nobody knows.
+			outcome.Error.Title, outcome.Error.Detail, outcome.Error.Suggestions = "Action outcome unknown", uncertainDeletion, nil
+			if outcome.Error.Code == actionCancelledCode {
+				outcome.Error.Detail = stoppedMayBeDone
+			}
+		}
 	}
 	return outcome, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
