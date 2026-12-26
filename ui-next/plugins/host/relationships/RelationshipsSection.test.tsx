@@ -10,6 +10,7 @@ import { createHostDocument } from '../../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
 import { memoryLayoutHost } from '../layout/testing';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
+import { activity } from '../../../shell/activity';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
@@ -745,6 +746,47 @@ describe('a read that failed', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(section()?.textContent).toBe(shown);
+  });
+
+  // The host says so while it has not listed a kind yet, and tells the window when it has: nothing failed.
+  const notObserved = stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'not_observed', message: 'The graph has no current listing for this resource type.' } });
+  const failedReads = () => activity.getSnapshot().recent.filter((work) => work.outcome === 'failed').length;
+
+  it('says nothing of a kind that is not read yet, and draws the answer the host gives by itself when it is', async () => {
+    const before = failedReads();
+    const double = await open(undefined, { state: notObserved });
+
+    expect(section()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(activity.getSnapshot().running).toEqual([]);
+    expect(failedReads()).toBe(before);
+
+    await act(async () => {
+      double.binding.say(neighbourhood([alpha, ...gadgets(1)], uses(1)), stateOf());
+    });
+    expect(section()).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(double.binding.refreshed()).toBe(0);
+  });
+
+  it('keeps the answer it has while the kind is not read for a moment', async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    const shown = section()?.textContent;
+
+    await act(async () => {
+      double.binding.sayState(notObserved);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(section()?.textContent).toBe(shown);
+  });
+
+  it('says the failure of a kind that the host has stopped reading', async () => {
+    const double = await open(undefined, { state: notObserved });
+
+    await act(async () => {
+      double.binding.sayInfo(info({ recording: recording({ types: [{ type: 'widgets', state: 'stopped', partial: false }] }) }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('not_observed');
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {

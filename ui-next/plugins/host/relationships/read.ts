@@ -1,6 +1,6 @@
 import { dateFromInstant, parseInstant, type Cell } from '@omniviewdev/kit';
 import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
-import type { GraphNeighbourhood, GraphNode } from '@omniviewdev/runtime/models';
+import type { GraphHistoryTypeState, GraphNeighbourhood, GraphNode } from '@omniviewdev/runtime/models';
 import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRecordingActivity } from '../../../graph/recordingActivity';
@@ -64,6 +64,8 @@ const STATE_FACTS = ['statusRole'];
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
   | { readonly kind: 'loading' }
+  /** The host is not reading this kind yet. Nothing failed and nothing is drawn: the host reads again by itself, and tells, once it has a listing. */
+  | { readonly kind: 'waiting' }
   /** The object named by the page is no longer at this address. */
   | { readonly kind: 'missing' }
   /** The hub reads no relationships for objects of this kind: nothing failed, and asking again answers the same. */
@@ -74,6 +76,9 @@ export type RelationshipsState =
 
 /** What stands in for the names of the kinds when the catalog cannot be read: the types name themselves. */
 const NO_NAMES: KindNames = new Map();
+
+/** What the host records of a kind while a listing of it can still come. With any other word it will not come by itself, and a read that finds no listing has failed. */
+const LISTING_TO_COME: Readonly<Partial<Record<GraphHistoryTypeState, true>>> = { starting: true, recording: true, interrupted: true };
 
 /** The failures that asking again cannot change: the request, what the connection supports, and the caller's reach are the same each time. */
 const NOT_ASKED_AGAIN = /^(INVALID_REQUEST|UNSUPPORTED|FORBIDDEN|UNAUTHORIZED|PERMISSION_DENIED|GRANT_DENIED|DELEGATION_NOT_ACTIVE)$/;
@@ -415,7 +420,10 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [present, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
   // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
-  const superseded = shown !== undefined && (asking || drawnBefore !== undefined || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
+  // Nor is a kind that the host has not listed, or is listing again: that is not a failure either. Until the hub has said what the connection records, it is not known to be one that will not be listed.
+  const recording = connection?.recording?.types.find(({ type }) => type === held.reference.address.type)?.state;
+  const unlisted = (state.phase === 'failed' || state.phase === 'unavailable') && state.error?.reason === 'not_observed' && (recording === undefined || LISTING_TO_COME[recording] === true);
+  const superseded = shown !== undefined && (asking || drawnBefore !== undefined || unlisted || (state.error?.reason === 'population_changed' && (state.phase === 'failed' || state.phase === 'unavailable')));
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
     said = { kind: 'failed', problem: failure, busy };
@@ -423,6 +431,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'missing' };
   } else if (state.phase === 'not-found') {
     said = { kind: 'failed', problem: { code: 'NOT_FOUND', detail: FAILED.notFound, retry: true }, busy };
+  } else if (unlisted && shown === undefined) {
+    said = { kind: 'waiting' };
   } else if (!superseded && !asking && (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied')) {
     const problem = problemOf(state);
     said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
