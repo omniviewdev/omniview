@@ -172,6 +172,8 @@ describe('what was found in the connections', () => {
     const list = screen.getByRole('toolbar', { name: 'Sources' });
     expect(within(list).getByRole('heading', { name: /Found in your connections/ }).textContent).toBe('Found in your connections3');
 
+    // The place says whose it is by its end: its line is never cut.
+    expect(within(list).getByText('Ingress monitoring/metrics, metrics.east.example').hasAttribute('data-ov-clip')).toBe(false);
     await click('Metrics server in EastIngress monitoring/metrics, metrics.east.example', within(list));
 
     const shown = screen.getByRole('region', { name: 'Metrics server in East' });

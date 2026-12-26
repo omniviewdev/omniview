@@ -65,7 +65,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
     return role === 'error' || role === 'attention';
   };
 
-  const row = (key: string, open: () => void, mark: ReactNode, name: string, note: string, current: boolean, maker?: string) => (
+  const row = (key: string, open: () => void, mark: ReactNode, name: string, note: string, current: boolean, maker?: string, whole = false) => (
     <button
       key={key}
       type="button"
@@ -83,7 +83,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
       {mark}
       <span className={styles.words}>
         <strong data-ov-clip=""><bdi>{name}</bdi></strong>
-        <small data-ov-clip="">{note}</small>
+        <small className={whole ? styles.whole : undefined} data-ov-clip={whole ? undefined : ''}>{note}</small>
         {maker === undefined ? null : <small data-ov-clip="">{maker}</small>}
       </span>
     </button>
@@ -134,7 +134,7 @@ export function Workbench({ page, actionsFor, onAdd, onSaved, late }: Props) {
               {!saysFound(page) ? null : <h3 className={styles.group}>Found in your connections<span>{page.found.length}</span></h3>}
               {first.shown.map((each) => row(`found-${each.key}`, () => {
                 store.set(() => ({ view: { kind: 'found', key: each.key } }));
-              }, <SourceMark icon={page.iconOf(each.product)} size={24} />, titleOf(each), placeOf(each), offer?.key === each.key, makerOf(each.product)))}
+              }, <SourceMark icon={page.iconOf(each.product)} size={24} />, titleOf(each), placeOf(each), offer?.key === each.key, makerOf(each.product), true))}
               {first.rest}
               <FoundRest page={page} />
             </RovingGroup>
