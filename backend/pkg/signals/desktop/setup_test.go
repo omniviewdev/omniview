@@ -74,10 +74,10 @@ type sources struct {
 
 func newSources(t *testing.T) *sources {
 	t.Helper()
-	return newSourcesWith(t, nil)
+	return newSourcesWith(t, nil, nil)
 }
 
-func newSourcesWith(t *testing.T, front func(context.Context, invocation.Principal) bool) *sources {
+func newSourcesWith(t *testing.T, front func(context.Context, invocation.Principal) bool, tell func(context.Context, hub.SourceChange)) *sources {
 	t.Helper()
 	d := &sources{windows: newRealm(), person: &person{yes: true}, lender: &lender{}, fake: hubtest.NewConfigFake(signals.Form{
 		Fields:          []signals.SettingField{{Name: "url", Display: "URL", Help: "Where", Type: signals.SettingURL}, {Name: "uid", Display: "UID", Type: signals.SettingText}},
@@ -107,7 +107,7 @@ func newSourcesWith(t *testing.T, front func(context.Context, invocation.Princip
 		Names: func(_ context.Context, plugin, connection string) (string, string, error) {
 			return "Grafana " + plugin, connection, nil
 		},
-		Front: front,
+		Front: front, Tell: tell,
 	})
 	require.NoError(t, err)
 	return d

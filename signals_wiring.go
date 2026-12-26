@@ -181,6 +181,16 @@ func signalProviders(list func() ([]string, error), pluginName func(id string) (
 }
 
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
+// sourceChangedTopic is the event that tells a window that a data source it saved was added or sends elsewhere now.
+const sourceChangedTopic = "signals/changed"
+
+// tellWindow tells the window that saved a data source, and no other, what changed of where data goes.
+func tellWindow(ctx context.Context, change hubsignals.SourceChange) {
+	if window, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		window.DispatchWailsEvent(&application.CustomEvent{Name: sourceChangedTopic, Data: change, Sender: ""})
+	}
+}
+
 // formPress says whether a call that a window sends as the press of a form of the host's own may be taken as the person's yes: the window that calls is the focused one,
 // and the rails of an unasked change hold. A window that is not looked at, a remote one among them, is asked as any caller is.
 func formPress(stands func(invocation.Principal) bool) func(context.Context, invocation.Principal) bool {
@@ -210,7 +220,7 @@ func newHostSignals(
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
-		Front: front, Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
+		Front: front, Tell: tellWindow, Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
 		Emit: emit, Retired: retired, Names: names, Providers: signalProviders(providers.ListPlugins, pluginName),
 	})
 	if err != nil {

@@ -97,6 +97,8 @@ type SourceCall struct {
 	Names   ConnectionNames
 	// Front has the meaning of [ConfigCall.Front].
 	Front bool
+	// Changed has the meaning of [ConfigCall.Changed], for a set-up.
+	Changed func(SourceChange)
 }
 
 // Share is a connection that is told the names of its resources to the new source, and the values of the recipes' inputs for it.
@@ -547,6 +549,12 @@ func (h *Hub) formSays(target configTarget, request signals.ConfigureRequest, qu
 	if replaced == nil || replaced.SlotChanged || replaced.TypeChanged || replaced.Incomplete {
 		return false
 	}
+	// A plugin of its own holds its sign-in itself, and may send it wherever any setting says: a destination need not be a URL. Only the built-ins are known to send to
+	// their address alone.
+	changed := func(setting QuestionSetting) bool { return setting.Changed }
+	if !h.lends(target.op.key.Plugin) && (slices.ContainsFunc(question.Settings, changed) || slices.ContainsFunc(replaced.Settings, changed)) {
+		return false
+	}
 	now, before := addressesOf(question.Settings), addressesOf(replaced.Settings)
 	if len(now) != 1 {
 		return false
@@ -698,6 +706,8 @@ type making struct {
 	fence    uint64
 	// unsure is set when the plugin did not say whether it saved the datasource.
 	unsure bool
+	// hosts is where the source sends, as a person is told it once it is set up.
+	hosts string
 }
 
 // SetUpSource saves a source, binds its sign-in and shares it with connections, after one question about all of it: all or none. What is to be undone
@@ -779,7 +789,7 @@ func (h *Hub) setUpSource(ctx context.Context, caller invocation.Principal, call
 	h.settle(target)
 	work := &making{
 		target: target, owed: setup{provider: key, datasource: source.ID, credential: ""}, source: source, signIn: signIn,
-		bindings: bindings, fence: fence, unsure: false,
+		bindings: bindings, fence: fence, unsure: false, hosts: "",
 	}
 	if err = h.askToSetUp(work, call); err != nil {
 		return none, err
@@ -801,6 +811,9 @@ func (h *Hub) setUpSource(ctx context.Context, caller invocation.Principal, call
 	h.retireExcept(key.Plugin, key.Connection, op, source.ID)
 	for _, subject := range subjects {
 		h.retireExcept(subject.Plugin, subject.Connection, op, "")
+	}
+	if call.Changed != nil {
+		call.Changed(SourceChange{Added: true, Name: saved.Name, Address: work.hosts})
 	}
 	return saved, nil
 }
@@ -843,6 +856,7 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if question.Shares, err = h.shareQuestions(target, work.bindings, call.Names); err != nil {
 		return err
 	}
+	work.hosts = hostsOf(addressesOf(question.Settings))
 	// The form's press says the whole of a set-up that sends no sign-in, and of one whose sign-in was allowed to go there, as its test was.
 	said := target.front && work.signIn == nil && source.CredentialSlot == ""
 	var sent allowanceKey

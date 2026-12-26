@@ -228,7 +228,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
 
                   // What was ticked before stays; else what the product starts with.
                   const made = draftOf(page, each);
-                  return { ...made, step: 'type', share: now.share.size === 0 ? made.share : now.share };
+                  return { ...made, step: 'type', share: now.share.size === 0 && now.ticked !== true ? made.share : now.share, ticked: now.ticked };
                 });
               }}
             />
@@ -302,7 +302,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
                     share.delete(key);
                   }
 
-                  return { share };
+                  return { share, ticked: true };
                 });
               }} />
             );

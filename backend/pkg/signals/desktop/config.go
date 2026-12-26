@@ -378,7 +378,7 @@ func (c *datasourceCall) do(ctx context.Context, plugin, connection string, requ
 	if told := c.service.config.Names; told != nil {
 		names = func(key access.Key) (string, string, error) { return told(ctx, key.Plugin, key.Connection) }
 	}
-	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names, Front: c.front})
+	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names, Front: c.front, Changed: c.service.changed(ctx)})
 	if err != nil {
 		return response, datasourceError(err)
 	}

@@ -720,4 +720,24 @@ describe('the form of a new source', () => {
 
     expect(screen.getAllByRole<HTMLInputElement>('checkbox').map((box) => box.checked)).toEqual([false, false]);
   });
+
+  it('keeps a connection unticked, also through another type', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt();
+    await click('Test');
+    await click('Next');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
+    await click('Back');
+    await click('Back');
+    await click('Back');
+    await click('Metrics cloud');
+    await click('Metrics server');
+    await click('Next');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(false);
+  });
 });

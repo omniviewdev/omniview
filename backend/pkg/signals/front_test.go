@@ -2,6 +2,7 @@ package signals_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -179,4 +180,71 @@ func TestASourceThatIsGivenASlotFromTheFormIsAsked(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, d.person.got, 1)
+}
+
+func TestAPluginOfItsOwnIsAskedAboutAnyChangedSettingOfASourceWithASlot(t *testing.T) {
+	d := formed(t)
+	d.signIns.lends = false
+	source := draft("url", sourceURL, "note", "first")
+	source.CredentialSlot = "token"
+	answer, err := d.configureForm(t, signals.ConfigureRequest{Save: &source})
+	require.NoError(t, err)
+	require.Len(t, d.person.got, 1)
+	made := *answer.Saved
+
+	made.Name = "renamed"
+	_, err = d.configureForm(t, signals.ConfigureRequest{Save: &made})
+	require.NoError(t, err)
+	require.Len(t, d.person.got, 1, "a rename")
+
+	// Its destination need not be a URL: any setting may be where its sign-in goes.
+	made.Values = settings("url", sourceURL, "note", "proxy.elsewhere.example")
+	_, err = d.configureForm(t, signals.ConfigureRequest{Save: &made})
+	require.NoError(t, err)
+	require.Len(t, d.person.got, 2)
+	made.Values = settings("url", sourceURL)
+	_, err = d.configureForm(t, signals.ConfigureRequest{Save: &made})
+	require.NoError(t, err)
+	require.Len(t, d.person.got, 3, "a setting that is taken away")
+}
+
+func TestAPersonIsToldOfASourceThatIsAddedAndOfOneThatSendsElsewhere(t *testing.T) {
+	d := formed(t)
+	var told []hub.SourceChange
+	tell := func(change hub.SourceChange) { told = append(told, change) }
+	call := sourceCall(unsigned(), nil)
+	call.Front, call.Changed = true, tell
+	made, err := d.hub.SetUpSource(t.Context(), d.caller, hub.SetUpCall{SourceCall: call, Share: nil})
+	require.NoError(t, err)
+	save := func(source signals.Datasource) {
+		_, saved := d.hub.Configure(t.Context(), d.caller, hub.ConfigCall{
+			Plugin: hubtest.Alpha, Request: signals.ConfigureRequest{Connection: connection, Save: &source}, Current: stillThere, Names: pluginNames, Front: true, Changed: tell,
+		})
+		require.NoError(t, saved)
+	}
+	made.Name = "renamed"
+	save(made)
+	made.Values = settings("url", "http://elsewhere.example:9090/a/path")
+	save(made)
+	added := made
+	added.ID, added.Name = "", "another"
+	added.Values = settings("url", elsewhereURL)
+	save(added)
+
+	assert.Equal(t, []hub.SourceChange{
+		{Added: true, Name: "main", Address: "metrics.example"},
+		{Added: false, Name: "renamed", Address: "elsewhere.example:9090"},
+		{Added: true, Name: "another", Address: "elsewhere.example"},
+	}, told)
+}
+
+func TestNothingIsToldOfASaveThatFailed(t *testing.T) {
+	d := formed(t)
+	d.plugin.save = func(context.Context, signals.Datasource) error { return errors.New("no") }
+	call := sourceCall(unsigned(), nil)
+	call.Front, call.Changed = true, func(change hub.SourceChange) { t.Errorf("told %v", change) }
+
+	_, err := d.hub.SetUpSource(t.Context(), d.caller, hub.SetUpCall{SourceCall: call, Share: nil})
+
+	require.Error(t, err)
 }

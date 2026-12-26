@@ -129,7 +129,7 @@ func (s *Service) SetUpSource(ctx context.Context, request string) (*SaveAnswer,
 		return nil, err
 	}
 	defer wipe(source)
-	source.Front = s.front(ctx, call.caller, in.Front)
+	source.Front, source.Changed = s.front(ctx, call.caller, in.Front), s.changed(ctx)
 	setUp := hub.SetUpCall{SourceCall: source, Share: make([]hub.Share, 0, len(in.Share))}
 	for _, share := range in.Share {
 		setUp.Share = append(setUp.Share, hub.Share{Subject: share.About.key(), Values: share.Values})
