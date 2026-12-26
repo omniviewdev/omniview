@@ -115,6 +115,13 @@ func endNow(report, kill, exit func()) {
 	exit()
 }
 
+// leaving says that a quit is under way that nobody can take back any more.
+func (q *quitGate) leaving() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.state == quitDraining || q.state == quitReady
+}
+
 // at says what the quit is doing now.
 func (q *quitGate) at(doing string) {
 	q.mu.Lock()

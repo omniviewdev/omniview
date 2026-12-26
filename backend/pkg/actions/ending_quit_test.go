@@ -44,3 +44,26 @@ func TestAQuitWithNoWindowToAskInGoesOnOverWhatElseEnds(t *testing.T) {
 
 	require.NoError(t, err)
 }
+
+// "Restart to update" has asked about the terminals before the host ends anything: its yes is carried, and covers no more than it named.
+func TestAnEndAsksNothingThatWasAlreadySaidYesTo(t *testing.T) {
+	for now, asked := range map[int]bool{2: false, 3: true} {
+		f := newTrackedStopFixture(t, "", true)
+		window := newEndWindow()
+		endings := NewEndings(f.hub, window)
+		endings.AlsoEnds = func(string, string) AlsoEnds { return AlsoEnds{{Noun: "terminal", Count: now}} }
+		done := make(chan error, 1)
+
+		go func() {
+			_, err := endings.PrepareNamed(t.Context(), quitting(), AlsoEnds{{Noun: "terminal", Count: 2}})
+			done <- err
+		}()
+
+		if asked {
+			require.Equal(t, "3 terminals", receiveConsentTest(t, window.shown).AlsoEnds)
+			window.answer <- true
+		}
+		require.NoError(t, receiveConsentTest(t, done))
+		require.Empty(t, window.shown, "%d terminals", now)
+	}
+}

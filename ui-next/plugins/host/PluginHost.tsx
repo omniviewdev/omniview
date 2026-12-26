@@ -117,6 +117,7 @@ import { createActionHost, type ActionHost, type WindowActionHost } from './acti
 import { ListActionPublication, useListActionPage } from './actions/pages';
 import { useActionChords } from './actions/project/chords';
 import type { KeymapBindings } from '../../shell/chords/bindings';
+import { useQuitChord } from '../../shell/chords/useQuitChord';
 import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
@@ -2669,6 +2670,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const authority = useContext(ExtensionAuthorityContext);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
+  // Linux and Windows have no application menu to quit from: the palette and Control Q do.
+  useQuitChord(onQuit);
   const [updates] = useState(() => (updateClient === undefined ? undefined : createUpdates(updateClient, { modalOpen: hostModalOpen })));
   // Only the main window of the app owns the update dialog and its notices; a browser has one window.
   const isMainWindow = useCallback(async () => windows === undefined || (await windows.name()) === MAIN_WINDOW, [windows]);

@@ -46,7 +46,6 @@ func (inertSink) windowClosed(string)                  {}
 func (inertSink) keeps(string) bool                    { return false }
 func (inertSink) holdClose(string) bool                { return false }
 func (inertSink) closeQuits(string) bool               { return false }
-func (inertSink) windowShut(string)                    {}
 
 // recordingSink records what the window service would be told: a window that
 // closed, and one that hid. A headless window reports on the caller's

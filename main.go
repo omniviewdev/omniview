@@ -432,6 +432,11 @@ func main() {
 	if profile.Descriptor.Kind == "production" {
 		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
 		if err != nil {
+			var held *devcontract.Error
+			if errors.As(err, &held) && held.Code == "profile_busy" {
+				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
+				os.Exit(1)
+			}
 			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
 			os.Exit(1)
 		}
@@ -528,17 +533,12 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	// comeBack brings a window back for a second start of the app. It is set once there are windows.
-	var comeBack atomic.Pointer[func()]
+	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
-			UniqueID: "com.omniview." + profile.Descriptor.Channel,
-			ExitCode: 0,
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if show := comeBack.Load(); show != nil {
-					(*show)()
-				}
-			},
+			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
+			ExitCode:               0,
+			OnSecondInstanceLaunch: second.heard,
 		}
 		// Only the native-next task treats an already-running channel as
 		// failure. Normal desktop activation must still exit successfully.
@@ -599,15 +599,6 @@ func main() {
 		}
 	}
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
-	if releaseProfile != nil {
-		// The root flock is now held (or New failed without a live service).
-		// Purge may acquire the parent guard only after this handoff and must
-		// then contend on the still-held root flock before deleting anything.
-		if releaseErr := releaseProfile(); releaseErr != nil && err == nil {
-			_ = stateDir.Close()
-			err = fmt.Errorf("release profile startup guard: %w", releaseErr)
-		}
-	}
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
 		handOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
@@ -616,6 +607,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
+	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
+	defer second.launchAgain(func() {
+		launchSelf(func(failed error) {
+			fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
+		})
+	})
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -652,6 +649,14 @@ func main() {
 	perf.Mark("host.wails.new.entry")
 	app := application.New(options)
 	perf.Mark("host.wails.new.return")
+	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
+	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
+	if releaseProfile != nil {
+		if releaseErr := releaseProfile(); releaseErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
+			os.Exit(1)
+		}
+	}
 	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
 		os.Exit(1)
@@ -1496,8 +1501,12 @@ func main() {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
-	updateService.prepareEnd = func(ctx context.Context) (func(), error) {
-		return endings.Prepare(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, nil)
+	updateService.prepareEnd = func(ctx context.Context, confirmed bool) (func(), error) {
+		var said actions.AlsoEnds
+		if confirmed {
+			said = restartNamed(endings.AlsoEnds("", ""))
+		}
+		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 	updateService.focusMain = raiseMainWindow
@@ -2094,12 +2103,11 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
-	showAgain := func() {
+	second.shows(func() {
 		if failed := window.ComeBack(windowService); failed != nil {
 			log.Warnw(context.Background(), "no window came back for a second start", "errorClass", telemetryutil.ErrorClass(failed))
 		}
-	}
-	comeBack.Store(&showAgain)
+	})
 	if desktopQuit != nil {
 		desktopQuit.save = func() {
 			if failed := window.FlushSession(windowService); failed != nil {

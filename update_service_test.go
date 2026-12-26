@@ -702,7 +702,7 @@ func TestCheckIntervalFallsBackToTheDefault(t *testing.T) {
 
 func TestRestartAsksAboutRunningOperationsBeforeItReplacesAnything(t *testing.T) {
 	s := &UpdateService{
-		prepareEnd: func(context.Context) (func(), error) {
+		prepareEnd: func(context.Context, bool) (func(), error) {
 			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
 		},
 		restartApp: func(context.Context) error { t.Error("the app was restarted"); return nil },
@@ -726,7 +726,7 @@ func TestRestartAsksAgainBeforeTheSwapAndKeepsRunningOnNo(t *testing.T) {
 		restarted = true
 		return nil
 	}
-	s.prepareEnd = func(context.Context) (func(), error) {
+	s.prepareEnd = func(context.Context, bool) (func(), error) {
 		if asked++; asked > 1 {
 			return nil, resourcev2.NewError(apperror.CodeDeclined, "")
 		}
@@ -748,7 +748,7 @@ func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
 		t.Run(when, func(t *testing.T) {
 			s, _, _ := newCachedTestService(t)
 			resumed := 0
-			s.prepareEnd = func(context.Context) (func(), error) { return func() { resumed++ }, nil }
+			s.prepareEnd = func(context.Context, bool) (func(), error) { return func() { resumed++ }, nil }
 			s.restartApp = func(context.Context) error {
 				if when == "before the restart call returns" {
 					s.abandonRestart()

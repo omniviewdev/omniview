@@ -286,6 +286,21 @@ func TestAnAbandonedQuitExitsWhateverHangs(t *testing.T) {
 	}
 }
 
+// A quit the person may still take back is not one the app is leaving by.
+func TestTheGateSaysWhenTheAppIsLeaving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q, answers, _, _, resumed := endingGate()
+		require.False(t, q.shouldQuit(false))
+		synctest.Wait()
+		require.False(t, q.leaving(), "the question is open")
+
+		answers <- true
+
+		require.True(t, <-resumed)
+		require.True(t, q.leaving())
+	})
+}
+
 func TestAQuitWithNothingToStopNeedsNoSecondRequest(t *testing.T) {
 	q := &quitGate{idle: func() bool { return true }}
 	require.True(t, q.shouldQuit(false))

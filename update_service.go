@@ -43,7 +43,7 @@ type UpdateService struct {
 	listActiveWork func() []ActiveWork
 	// prepareEnd asks about the operations that a restart would cut off and stops them. An error means that the app must go on running; the
 	// returned function admits operations again when the restart did not happen.
-	prepareEnd        func(context.Context) (func(), error)
+	prepareEnd        func(ctx context.Context, confirmed bool) (func(), error)
 	modeChanged       chan struct{}
 	stopSubscriptions []func()
 	// emit and focusMain reach the windows.
@@ -780,7 +780,8 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		if s.prepareEnd == nil {
 			return nil
 		}
-		allowed, endErr := s.prepareEnd(ctx)
+		// A restart that goes on despite active work was confirmed in a question that named it.
+		allowed, endErr := s.prepareEnd(ctx, restartDespiteActiveWork)
 		if endErr != nil {
 			return apperror.ForResource(endErr, "")
 		}

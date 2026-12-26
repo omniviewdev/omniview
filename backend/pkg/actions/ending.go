@@ -681,7 +681,16 @@ func countOfTabs(n int) string {
 // stopped and waited for, at most endStopLimit. Runs start again only after the returned function, which follows the end. An error means
 // that the scope must not end. A signal on again is a person who asked again: the open window comes to the front.
 func (e *Endings) Prepare(ctx context.Context, ending Ending, again <-chan struct{}) (func(), error) {
-	var named AlsoEnds
+	return e.prepareNaming(ctx, ending, again, nil)
+}
+
+// PrepareNamed is Prepare for an end whose person has said yes to some of what ends beside its operations, in a question of the caller's
+// own: nothing that yes covers is asked about again.
+func (e *Endings) PrepareNamed(ctx context.Context, ending Ending, named AlsoEnds) (func(), error) {
+	return e.prepareNaming(ctx, ending, nil, named)
+}
+
+func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan struct{}, named AlsoEnds) (func(), error) {
 	for {
 		// The end of everything asks also where nothing runs and something else ends. A yes covers what its question named: where more
 		// would end by now, the person is asked anew.

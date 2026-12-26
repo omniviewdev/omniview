@@ -203,7 +203,6 @@ func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*ap
 		if sink.closeQuits(name) {
 			return
 		}
-		sink.windowShut(name)
 		native.Hide()
 		go func() {
 			sink.windowVisibilityChanged(name, false)

@@ -95,8 +95,6 @@ type windowEventSink interface {
 	holdClose(name string) bool
 	// closeQuits says that a close of the window is a quit of the app, which it has started. It is called on the UI thread.
 	closeQuits(name string) bool
-	// windowShut says that the person closed a window that is kept, hidden. It is called on the UI thread.
-	windowShut(name string)
 	// keeps says whether such a close would be held, and asks nothing.
 	keeps(name string) bool
 	// windowLoaded says that a page of the window has loaded, again or for the first time.
