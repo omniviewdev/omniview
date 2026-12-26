@@ -1240,7 +1240,7 @@ describe('an events connection that comes back after a gap', () => {
 });
 
 describe('a window that comes back to a person', () => {
-  it('reads the list again, for what no event says: a tunnel that ended on its own is Failed when somebody looks', async () => {
+  it('reads the list again, for what no event says: a tunnel that ended on its own is Ended when somebody looks', async () => {
     const { fake, store } = await ready([session('a')]);
     fake.woken.fire();
     expect(fake.listed()).toBe(2);
