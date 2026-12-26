@@ -105,13 +105,26 @@ func (h *Hub) readStands(ctx context.Context, key readYesKey) bool {
 	return h.windowFocused != nil && h.windowFocused(ctx) && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
 }
 
+// withEarlierReadYes has a read's question look, when its turn in the line comes, for a yes that was given while it waited, and keeps the yes the person gives
+// to it before the next one's turn. The read was pressed while the person was at the window: the focus is taken as it was then, since the window that asked
+// them may still hold it when the turn comes.
+func (h *Hub) withEarlierReadYes(ctx context.Context, plugin string, key readYesKey, action *preparedAction) context.Context {
+	focused := h.windowFocused != nil && h.windowFocused(ctx)
+	return context.WithValue(ctx, earlierYesKey{}, &earlierYes{
+		stands: func() bool {
+			return focused && h.yeses.stands(key, h.registry.now()) && h.bursts.count(key.window, h.registry.now())
+		},
+		keep: func() { h.keepReadYes(ctx, plugin, key, action) }, stood: false,
+	})
+}
+
 // readYesFacts is what the question of a read says its yes will stand for.
 func readYesFacts(object string) []access.Fact {
 	value := func(text, note string) []access.FactValue {
 		return []access.FactValue{{Text: text, Was: "", Note: note, Help: "", Warn: "", Address: false}}
 	}
 	return []access.Fact{
-		{Label: "Covers", Values: value("Every read like this", "of "+object)},
+		{Label: "Covers", Values: value("all of "+object, "")},
 		{Label: "Until", Values: value("10 minutes", "or a page closes, or the computer sleeps")},
 	}
 }

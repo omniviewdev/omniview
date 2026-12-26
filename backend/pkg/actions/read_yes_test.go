@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -51,7 +52,7 @@ func TestOneYesToAReadStandsForThatObject(t *testing.T) {
 	require.Equal(t, 1, rig.read(t, "first-name"))
 	require.Equal(t, 1, rig.read(t, "second-name"))
 	require.Equal(t, []access.Fact{
-		{Label: "Covers", Values: []access.FactValue{{Text: "Every read like this", Note: "of orders"}}},
+		{Label: "Covers", Values: []access.FactValue{{Text: "all of orders"}}},
 		{Label: "Until", Values: []access.FactValue{{Text: "10 minutes", Note: "or a page closes, or the computer sleeps"}}},
 	}, rig.last.Facts)
 
@@ -125,4 +126,44 @@ func TestAKeptYesHoldsNotPastTheRails(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Empty(t, rig.records.Snapshot().Records)
+}
+
+// Two reads pressed before the first answer wait in one line: the second looks again when its turn comes. A yes given to the first answers it, and a no does not.
+func TestASecondReadInTheLineIsAnsweredByTheFirstsYes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first bool
+		asked int
+	}{"allowed": {true, 1}, "refused": {false, 2}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReadRig(t)
+				answers, asked := make(chan bool), 0
+				rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+					asked++
+					return <-answers, nil
+				})))
+				done := make(chan error, 2)
+				for _, name := range []string{"first-name", "second-name"} {
+					rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+					encoded := rig.encoded(t)
+					go func() {
+						_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+						done <- err
+					}()
+					synctest.Wait()
+				}
+
+				answers <- tc.first
+				synctest.Wait()
+				if !tc.first {
+					answers <- true
+				}
+				first, second := <-done, <-done
+
+				require.Equal(t, tc.asked, asked)
+				require.Equal(t, tc.first, first == nil && second == nil)
+				require.Len(t, rig.records.Snapshot().Records, 1, "one yes, one record")
+			})
+		})
+	}
 }
