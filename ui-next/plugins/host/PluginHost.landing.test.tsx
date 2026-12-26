@@ -490,16 +490,29 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection as Home\'s row does: the host starts it first, and the plugin\'s home opens in it in a new tab, where the landing stays', async () => {
+  it('follows a press as a browser follows a link: the host starts the connection first and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
 
     await user.click(await screen.findByRole('button', { name: 'Open north' }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
     expect(screen.getByRole('tab', { name: /Widgets/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the landing and opens the connection behind it when the command key is held on the press', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+
+    await user.keyboard('{Control>}');
+    await user.click(await screen.findByRole('button', { name: 'Open north' }));
+    await user.keyboard('{/Control}');
+
+    await waitFor(() => {
+      expect(faces()).toEqual(['Acme home', 'Widgets']);
+    });
+    expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has no scope lane and no sidebar while it is on screen, and the plugin\'s rail entry is current; a page of a connection has the sidebar back', async () => {
@@ -545,11 +558,13 @@ describe('a plugin that declares a landing', () => {
 describe('the verbs of a landing', () => {
   it('asks the person in the host\'s own dialog before it stops a connection, naming the connection and the tabs of it that are open: a no stops nothing and the plugin is told so, a yes stops it', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
+    // Opened behind the landing, which the person stays on.
+    await user.keyboard('{Control>}');
     await user.click(await screen.findByRole('button', { name: 'Open south' }));
+    await user.keyboard('{/Control}');
     await waitFor(() => {
       expect(faces()).toEqual(['Acme home', 'Widgets']);
     });
-    await user.click(screen.getByRole('tab', { name: 'Acme home' }));
 
     await user.click(await screen.findByRole('button', { name: 'Disconnect south' }));
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect' });
@@ -646,7 +661,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the plugin\'s home opens in it, in a tab beside the landing', async () => {
+  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -654,7 +669,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });
