@@ -94,10 +94,16 @@ func TestActionsUnlistedIsOfActionsTheCallerMayUse(t *testing.T) {
 	actionsOff, actionsHidden := open(), open()
 	actionsOff.Runs = func(e *Entry, _ string) bool { return !action(e) }
 	actionsHidden.Entry = func(e *Entry) bool { return !action(e) }
+	// A rule that blocks by policy key blocks the actions that are not there as it blocks those that are.
+	keyBlocked := open()
+	keyBlocked.Entry = func(e *Entry) bool { return e.PolicyKey != "fixture-plugin/resource/action" }
 	for name, one := range map[string]struct {
 		access Access
 		want   bool
-	}{"allowed": {open(), true}, "refused on the connection": {actionsOff, false}, "no such tool": {actionsHidden, false}} {
+	}{
+		"allowed": {open(), true}, "refused on the connection": {actionsOff, false}, "no such tool": {actionsHidden, false},
+		"its key is blocked": {keyBlocked, false},
+	} {
 		result, err := Search(snapshot, one.access, Query{Text: "widget"})
 		require.NoError(t, err)
 		require.Len(t, result.Rows, 1, name)

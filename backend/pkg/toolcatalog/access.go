@@ -10,7 +10,8 @@ import "slices"
 // the one entry: what has no room is kept by type, not by entry.
 type Access struct {
 	// Entry says whether the caller may use entry at all. It is also asked about a stand-in for the actions of a resource
-	// type that are not in the index, of which only Plugin, Owner, Lane and Resource are set, and so is Runs.
+	// type that are not in the index, of which only Plugin, Owner, Lane, Resource and PolicyKey (that of every resource
+	// action of the plugin) are set, and so is Runs.
 	Entry func(*Entry) bool
 	// Runs says whether the caller may use entry on connection, which is one that the entry is of.
 	Runs func(entry *Entry, connection string) bool
@@ -105,7 +106,10 @@ func (s *Snapshot) lacks(a Access, entry *Entry) (bool, bool) {
 			continue
 		}
 		if action == nil {
-			action = &Entry{Plugin: entry.Plugin, Owner: entry.Owner, Lane: LaneAction, Resource: entry.Resource} //nolint:exhaustruct // a stand-in: see Access.Entry
+			action = &Entry{ //nolint:exhaustruct // a stand-in: see Access.Entry
+				Plugin: entry.Plugin, Owner: entry.Owner, Lane: LaneAction, Resource: entry.Resource,
+				PolicyKey: policyKey(LaneAction, entry.Plugin, ""),
+			}
 			if !a.Entry(action) {
 				break
 			}
