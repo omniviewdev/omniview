@@ -891,7 +891,9 @@ const CATALOG_TOOLS = [
 const CatalogToolRows: React.FC<{ on: boolean; search: string }> = ({ on, search }) => {
   const wanted = search.trim().toLowerCase();
   const shown = CATALOG_TOOLS.filter((name) => name.includes(wanted));
-  if (shown.length === 0) return null;
+  if (shown.length === 0) {
+    return null;
+  }
   return (
     <div className={styles.PluginGroup} role='group' aria-label='Omniview catalog'>
       <div className={styles.PluginHeader}>
