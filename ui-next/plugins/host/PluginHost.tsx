@@ -154,7 +154,7 @@ import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette, type ReportCategory, type HostPaletteDeps } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
-import { usePageLife } from './pageLife';
+import { usePageLife, type PageLife } from './pageLife';
 import { panelHostsOf, type PanelHosts } from './panelHost';
 import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
@@ -2170,7 +2170,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
-        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
+        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
     <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
@@ -2257,6 +2257,11 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
   return <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
 }
 
+/** A page's own handle of the panel. The plugin's load is one of its inputs: a tab is drawn before its plugin is ready, and the plugin can load again under it. */
+function usePagePanelHost(panelHosts: PanelHosts, plugin: string, connection: string | undefined, entry: PluginEntry | undefined, life: PageLife) {
+  return useMemo(() => panelHosts.forPage(panelHosts(plugin, connection, entry), plugin, connection, life), [panelHosts, plugin, connection, entry, life]);
+}
+
 /**
  * One tab's page: the plugin's, in its own boundary and with its links, or the state the plugin is in. A tab whose plugin the host does not have is pending while the list of plugins is on its
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
@@ -2268,9 +2273,8 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   const life = usePageLife();
-  // The shared handle is another one when what it holds changed.
-  const shared = panelHosts(route.plugin, panelConnection);
-  const panelHost = useMemo(() => panelHosts.forPage(shared, route.plugin, panelConnection, life), [panelHosts, shared, route.plugin, panelConnection, life]);
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const panelHost = usePagePanelHost(panelHosts, route.plugin, panelConnection, entry, life);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
   // The page's links to a RESOURCE find the page that shows it from the plugins the page was drawn with, so the handler is another one when they change, and the links below it are drawn again.
@@ -2316,7 +2320,6 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
     );
   }
 
-  const entry = entries.find((candidate) => candidate.id === route.plugin);
   if (entry?.phase !== 'ready') {
     return <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />;
   }
@@ -3351,7 +3354,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   );
 
   const paneHooks = (tree?: string): SidebarHookProps | undefined => (shown === undefined || railRoute === undefined ? undefined : {
-    plugin: shown.id, route: railRoute, open: host.sidebarOpen, tree, panelHost: panelHosts(shown.id, bare ? undefined : railConnection), graph: host.graphs.page(shown.id), connections: host.connectionsHosts(shown.id),
+    plugin: shown.id, route: railRoute, open: host.sidebarOpen, tree, panelHost: panelHosts(shown.id, bare ? undefined : railConnection, shown), graph: host.graphs.page(shown.id), connections: host.connectionsHosts(shown.id),
     selection: host.scopes?.selection, dimensions: contributed?.scopes, readIn: bare ? undefined : railConnection,
   });
   const sidebarLayouts = shown === undefined ? undefined : layouts?.sidebarOf(shown.id);
@@ -3377,7 +3380,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
           <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
             <Suspense fallback={null}>
-              <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} pages={shown.contribution.pages} bound={bound} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
+              <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} pages={shown.contribution.pages} bound={bound} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection, shown)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
             </Suspense>
           </PlacementBoundary>
         ) : null}
@@ -3385,7 +3388,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {panes.map((pane) => pane.header)}
         {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
           <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
-            panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
+            panelHost={panelHosts(shown.id, bare ? undefined : railConnection, shown)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
         ) : null}
         <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
         <Shell

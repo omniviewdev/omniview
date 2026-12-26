@@ -1,6 +1,7 @@
 import type { LogStreams, LogTarget } from '../../shell';
 import type { LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PageLife } from './pageLife';
+import type { PluginEntry } from './pluginStore';
 import { routeInputOf } from './panel';
 import { MAX_FORWARDS_PER_CONNECTION, MAX_FORWARDS_PER_WINDOW, portsOf, type PortForwarding } from './portForward';
 import { createForwardLedger } from './portLedger';
@@ -48,9 +49,9 @@ function logsOf(plugin: string, streams: LogStreams, contextOf: ContextOf | unde
 /** What the host holds for a plugin: its Logs member, and its handle for each connection a page of it is read in (`''` for none). */
 type PluginHandles = { readonly logs: PanelHostV1['logs']; readonly byConnection: Map<string, PanelHostV1> };
 
-/** The handle of a plugin in a connection, shared by all that ask for it. `forPage` makes a page's own of it: what the page waits for goes with the page. */
+/** The handle of a plugin in a connection, shared by all that ask for it. `entry` is the load of the plugin that runs, which the terminal member is of: with none there is no such member. `forPage` makes a page's own of it: what the page waits for goes with the page. */
 export type PanelHosts = {
-  (plugin: string, connection?: string): PanelHostV1;
+  (plugin: string, connection?: string, entry?: PluginEntry): PanelHostV1;
   readonly forPage: (shared: PanelHostV1, plugin: string, connection: string | undefined, life: PageLife) => PanelHostV1;
 };
 
@@ -63,7 +64,7 @@ export type PanelHosts = {
 export function panelHostsOf(streams: LogStreams, forwarding?: PortForwarding, shells?: ResourceShells, contextOf?: ContextOf): PanelHosts {
   const plugins = new Map<string, PluginHandles>();
   const counted = forwarding === undefined ? undefined : { forwarding, ledger: createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW }) };
-  const hostOf = (plugin: string, connection?: string): PanelHostV1 => {
+  const hostOf = (plugin: string, connection?: string, entry?: PluginEntry): PanelHostV1 => {
     let handles = plugins.get(plugin);
     if (handles === undefined) {
       handles = { logs: logsOf(plugin, streams, contextOf), byConnection: new Map() };
@@ -72,7 +73,7 @@ export function panelHostsOf(streams: LogStreams, forwarding?: PortForwarding, s
 
     const scope = connection ?? '';
     let host = handles.byConnection.get(scope);
-    const terminal = scope === '' ? undefined : shells?.handle(plugin, scope);
+    const terminal = scope === '' ? undefined : shells?.handle(entry, scope);
     if (host === undefined || host.terminal !== terminal) {
       host = Object.freeze({ logs: handles.logs, ...(counted === undefined || scope === '' ? {} : { ports: portsOf(counted.forwarding, counted.ledger, plugin, scope) }), ...(terminal ? { terminal } : {}) });
       handles.byConnection.set(scope, host);
