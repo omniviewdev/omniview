@@ -668,9 +668,13 @@ func (c *controller) emitConnectionSync(pluginID string) {
 
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
-	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
+	// What is noted as told is in the order it is sent: crossed, a late failure would follow a connected that stays noted,
+	// and the next start would not tell the windows.
+	c.statusMu.Lock()
+	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	c.emitter.Emit(EventConnectionStatus, payload)
+	c.statusMu.Unlock()
 	c.connectionsChanged()
 }
 

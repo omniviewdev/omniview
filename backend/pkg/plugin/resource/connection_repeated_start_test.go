@@ -118,3 +118,53 @@ func TestAStartThatJoinsTheClientRunsNoHookOfANewClient(t *testing.T) {
 	start()
 	changed(6, "and the next start makes one")
 }
+
+// A plugin that changes a connection by itself ends its client and says nothing: a start before the host read the new list
+// makes another client, which the host has to see by what the start answers.
+func TestAStartThatAnswersAnotherConfigurationMadeAClient(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	account := "first"
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		StartConnectionFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			answer := lockScopeConnected(id)
+			answer.Connection.Data = map[string]any{"account": account}
+			return answer, nil
+		},
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			return resource.Catalog{Provider: "connections", Revision: "inventory", Types: []resource.ResourceType{}, Coverage: resource.Coverage{Kind: "complete", Paths: []string{}}}, nil
+		},
+	})
+	var changes int
+	ctrl.SetConnectionChangeHook(func(string, string) func() { changes++; return nil })
+	start := func() {
+		t.Helper()
+		require.NoError(t, startCall(ctrl, "p1", "a")())
+	}
+
+	start()
+	start()
+	require.Equal(t, 1, changes)
+
+	account = "second"
+	// A list that a failed load emptied, or one that was read again already, says nothing of the client.
+	start()
+	require.Equal(t, 2, changes, "the start made a client of another configuration")
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2, "the windows drop what they read of the first")
+	start()
+	require.Equal(t, 2, changes, "and a start that joins that one changes nothing")
+}
+
+// What is kept of a client ends before an attach stops the client to replace its sources.
+func TestWhatIsKeptOfAClientEndsBeforeItsSourcesAreReplaced(t *testing.T) {
+	h := newBindingHarness(t, listedConnection("c1", "One", "https://one"))
+	h.ctrl.SetConnectionChangeHook(func(_, id string) func() { h.log.add("change " + id); return nil })
+	h.binds.bind("c1", "cred-1")
+	require.NoError(t, h.startErr("c1"))
+	h.setReadiness(types.ConnectionStatusConnected)
+	h.takeLog()
+
+	h.binds.bind("c1", "cred-2")
+	require.NoError(t, h.startErr("c1"))
+
+	require.Equal(t, []string{"change c1", "readiness c1", "stop c1", "attach c1", "attached c1", "start c1"}, h.takeLog())
+}

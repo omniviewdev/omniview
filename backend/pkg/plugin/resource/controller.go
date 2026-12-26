@@ -234,7 +234,10 @@ type pluginState struct {
 	connectionLifecycleEpoch map[string]uint64
 	// toldConnected holds the connections that the windows were last told are connected. Any other status takes one out
 	// (noteToldStatus). Guarded by pluginsMu.
-	toldConnected            map[string]bool
+	toldConnected map[string]bool
+	// clientConfigs is, by connection, what the plugin answered when it was last taken to have made a client
+	// (clientReplaced). Guarded by pluginsMu.
+	clientConfigs            map[string]types.Connection
 	catalogBindings          map[string]catalogBindingState
 	catalogEpochReservations int
 	crashOnce                sync.Once
@@ -385,6 +388,9 @@ type controller struct {
 	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
 	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
 	syncMu sync.Mutex
+	// statusMu orders what is noted as told of a connection's status with its event (emitConnectionStatus). It is taken
+	// before pluginsMu.
+	statusMu sync.Mutex
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
@@ -1000,12 +1006,14 @@ func (c *controller) startConnection(
 		var attachErr error
 		startEpoch, attachment, attachErr = c.attachCredentialSources(
 			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch, bindingsErr,
+			func() {
+				// The attach is about to stop the client to replace its sources: what is kept of it ends first.
+				if joins {
+					joins = false
+					change()
+				}
+			},
 		)
-		if joins && attachment == CredentialAttachmentReplaced {
-			// The attach stopped the client to replace its sources.
-			joins = false
-			change()
-		}
 		if attachErr != nil {
 			telemetryutil.RecordError(span, attachErr)
 			c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, attachErr)
@@ -1060,6 +1068,14 @@ func (c *controller) startConnection(
 	}
 
 	if conn.Status == types.ConnectionStatusConnected && conn.Connection != nil {
+		// Asked before the answer is written anywhere. A plugin that changes a connection by itself ends its client and says
+		// nothing, so the client that the start was to join may be gone and this one new.
+		if conn.Connection.ID == connectionID && c.clientReplaced(pluginID, connectionID, *conn.Connection, joins) {
+			joins = false
+			// The new client is committed only with the start: one that fails from here leaves the next to make it known.
+			c.forgetRunningClient(pluginID, connectionID)
+			change()
+		}
 		// A start that attached the credential sources of the connection, or found them current, says what the plugin holds
 		// them under: the configuration of the client it made, which the plugin may have changed before the host was told. The
 		// host's own list entry says what the host last heard, and is not that. It is recorded where the host has no record,
@@ -1134,6 +1150,28 @@ func (c *controller) startConnection(
 
 	return c.displayedStatus(pluginID, conn), nil
 
+}
+
+// clientReplaced says that a start that was to join answers a connection configured otherwise than the one its client was
+// made for: the start made another client. A start that joins none, and one whose client was replaced, keep what they
+// answered for the next to compare with. It is kept here and not read from the host's list, which a failed load empties and
+// which may have been read again since the client was made.
+func (c *controller) clientReplaced(pluginID, connectionID string, answered types.Connection, joins bool) bool {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return false
+	}
+	made, known := state.clientConfigs[connectionID]
+	replaced := joins && known && !resource.SameConnectionClientConfig(made, answered)
+	if !joins || replaced {
+		if state.clientConfigs == nil {
+			state.clientConfigs = make(map[string]types.Connection)
+		}
+		state.clientConfigs[connectionID] = resource.CloneConnection(answered)
+	}
+	return replaced
 }
 
 // forgetRunningClient takes a connection out of those the host takes to have a client that runs: the next start makes one.

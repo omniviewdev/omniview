@@ -204,3 +204,33 @@ describe('a connection that holds an error', () => {
     expect(transport.check).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a held error and the words of a start that fails', () => {
+  // A page connects when it is told "disconnected", and a start that fails tells the list again: any answer but CONNECTED
+  // that the error took would go round for ever, with a login program each time.
+  it('keeps the error and its reason when the check answers anything else, and checks at most once in 5 s', async () => {
+    transport.check.mockResolvedValueOnce({ ...status('FAILED'), error: 'The login failed.' }).mockResolvedValue(status('DISCONNECTED'));
+    const { result, phases } = mountPage();
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+    phases.length = 0;
+    const told = async () => {
+      emit('kubernetes/connection/sync', []);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    };
+
+    await told();
+    expect(transport.check).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
+
+    await told();
+    expect(transport.check).toHaveBeenCalledTimes(2);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    transport.check.mockRejectedValueOnce(new Error('no answer'));
+    await told();
+    expect(transport.check).toHaveBeenCalledTimes(3);
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
+    expect(phases.filter((phase) => phase !== 'error')).toEqual([]);
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+});
