@@ -39,6 +39,8 @@ type Observation = Pick<CanvasNode, 'state' | 'stateLabel' | 'activity' | 'mark'
 const PRIORITY: Readonly<Record<Activity, number>> = { healthy: 0, progress: 1, attention: 2, error: 3 };
 const SIGNS: Readonly<Record<GraphMark, string>> = { added: '+', removed: '−', changed: '≠' };
 const GRID_LIMIT = 8 * 3;
+/** A status word takes the room of the third row: the card keeps its height. */
+const GRID_LIMIT_WORDED = 8 * 2;
 
 /** What a block of the overview may be filled with. A thing that only runs, is stopped or informs has no verdict to colour, so it stays neutral, as one without a status does. */
 function blockTone(activity: Activity | undefined, role: StatusRole | undefined): Activity | undefined {
@@ -190,11 +192,31 @@ function Findings({ findings }: { readonly findings: NonNullable<CanvasNode['fin
   );
 }
 
-function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
+/** The members that get a square, in their order. When not all fit, the ones with a problem come first: a card that counts failures shows them. */
+function sampleOf(members: readonly CanvasNode[], limit: number): readonly CanvasNode[] {
+  if (members.length <= limit) {
+    return members;
+  }
+
+  const problems: CanvasNode[] = [];
+  const others: CanvasNode[] = [];
+  for (const member of members) {
+    const tone = blockTone(member.activity, member.status === undefined ? undefined : nodeStatus(member)?.role);
+    const kept = tone === 'error' || tone === 'attention' ? problems : others;
+    if (kept.length < limit) {
+      kept.push(member);
+    }
+  }
+
+  return [...problems, ...others].slice(0, limit);
+}
+
+function MemberGrid({ members, worded }: { readonly members: readonly CanvasNode[]; readonly worded: boolean }) {
   const cells: ReactElement[] = [];
-  const shown = Math.min(members.length, GRID_LIMIT);
+  const sample = sampleOf(members, worded ? GRID_LIMIT_WORDED : GRID_LIMIT);
+  const shown = sample.length;
   for (let i = 0; i < shown; i += 1) {
-    const member = members.at(i)!;
+    const member = sample.at(i)!;
     const status = member.status === undefined ? undefined : nodeStatus(member);
     const state = describe(member);
     const description = [member.label, state, unsaidReason(member.reason, member.stateLabel, status?.label, ...state.split(/, | · /))].filter(Boolean).join(', ');
@@ -346,7 +368,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
             {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
-            {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
+            {full && stack && members !== undefined ? <MemberGrid members={members} worded={observation !== null} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
               <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate)}</span>
             ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}

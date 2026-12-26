@@ -65,6 +65,26 @@ describe('flow cards', () => {
     expect(pill.querySelector('[data-ov-glyph="clock"], [data-ov-icon-motion="spin"]')).toBeNull();
   });
 
+  it('gives the squares two rows beside a status word, and shows the members with a problem first when not all fit', () => {
+    const states = (count: number) => Array.from({ length: count }, (_, index): CanvasNode => ({
+      ...member(index), status: index >= count - 2 ? { role: 'error', label: 'Error' } : { role: 'healthy', label: 'Healthy' },
+    }));
+    const squares = (members: readonly CanvasNode[]) => {
+      const { container, unmount } = render(<FlowCard node={{ ...folded('stack', members), rollup: { role: 'error', affected: 2, observed: members.length, total: members.length } }} zoom="full" onImageError={vi.fn()} />);
+      const ids = [...container.querySelectorAll('[data-ov-member]')].map((each) => each.getAttribute('data-ov-member'));
+      const text = container.textContent;
+      unmount();
+      return { ids, text };
+    };
+
+    const child = (index: number) => `child-${String(index)}`;
+    const all = squares(states(16));
+    expect(all.ids).toEqual(Array.from({ length: 16 }, (_, index) => child(index)));
+    const cut = squares(states(27));
+    expect(cut.ids).toEqual([child(25), child(26), ...Array.from({ length: 14 }, (_, index) => child(index))]);
+    expect(cut.text).toContain('+11');
+  });
+
   it('keeps the first 24 members in order, without treating an unreported state as healthy', () => {
     const members = Array.from({ length: 27 }, (_, i) => member(i, i === 1 ? undefined : 'healthy'));
     const { container } = render(<FlowCard node={folded('stack', members)} zoom="full" onImageError={vi.fn()} />);
