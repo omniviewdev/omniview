@@ -142,13 +142,13 @@ if (mode === 'control-fixture-absent') {
   });
 } else {
   // The Overview (HM3c, plugin #287): the page a connection opens on, reached as a person reaches it (KL3, plugin #289). The window opens as the native app opens it, the plugin's row is pressed and opens the plugin's landing, and the connection of the current context is
-  // pressed there: two tabs, the landing and then the Overview, on screen, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
-  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again from its tab: it lists the
+  // pressed there: one tab, turned into the Overview, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
+  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again after Back: it lists the
   // connection of the current context, Connected, with the version kubectl says the server is (landing.mjs, with its controls in landing.test.mjs: the one assertion about the landing). It comes first: it is the one test that sees the page load on a connection the host has not started yet.
   test('the plugin\'s landing opens the connection: its Overview says what kubectl says, and says no zero while it loads, and the landing then shows it Connected, with the server\'s version', async (t) => {
     const { read, expected, identity, frames, landing } = await checkOverview({ browser, baseURL, kubeconfig });
     t.diagnostic(`the page was sampled every 10 ms from the press: ${String(frames.samples)} samples read ${String(frames.distinct)} distinct pages, ${String(frames.loading.distinct)} of them with a row that was Loading (${String(frames.loading.samples)} samples), and it settled ${String(frames.settledAt)} ms after the press`);
-    assert.deepEqual(read.tabs.map((tab) => tab.title), ['Kubernetes', 'Overview'], 'two tabs: the plugin\'s landing, then the Overview the press on the connection opened');
+    assert.deepEqual(read.tabs.map((tab) => tab.title), ['Overview'], 'one tab: the landing\'s, turned into the Overview by the press on the connection');
     assert.deepEqual(read.headings, [identity.context], 'the one heading is the connection\'s NAME, and not the ID the host lists for it');
     assert.deepEqual(read.current, ['Overview'], 'the sidebar\'s Overview entry is the current one');
     assert.equal(read.attention.count, expected.failingCount, 'Needs attention counts the objects kubectl lists as failing');

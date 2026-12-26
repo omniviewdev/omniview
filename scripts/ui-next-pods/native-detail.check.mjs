@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { DETAIL_DEPLOYMENT, deploymentHref, expectedDeployment, linkTo } from './detail.mjs';
 import { assertObservedResolution, until, WAIT } from './estate-inventory.lib.mjs';
 import { LANDING_TAB } from './landing.mjs';
-import { expectedLane, kubectl, launchBrowser, openConnection, openWindow } from './parity.mjs';
+import { expectedLane, kubectl, launchBrowser, openConnection, openPluginPage, openWindow } from './parity.mjs';
 
 const { OMNIVIEW_CHECK_BASE_URL: baseURL, OMNIVIEW_CHECK_KUBECONFIG: kubeconfig } = process.env;
 assert(baseURL && kubeconfig, 'Set OMNIVIEW_CHECK_BASE_URL and OMNIVIEW_CHECK_KUBECONFIG for the isolated test host');
@@ -97,6 +97,10 @@ test('a Deployment RESOURCE result opens the row’s native object and reuses an
   assert.equal(new URL(href.slice(1), baseURL).searchParams.get('connection'), connection.id, 'Row link uses the wrong connection');
   await link.click();
   const original = await checkRendered(page, strip, connection.context, deployment);
+  // A link turns the tab it is in into its page, the landing's too (#2148): a landing beside the detail is opened from Home.
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  assert(await openPluginPage(page), 'Home has no row for the plugin');
+  await strip.getByRole('tab', { name: LANDING_TAB, exact: true, selected: true }).waitFor();
   const tabCount = await tabs.count();
 
   // Start from the unscoped landing so the result names its connection and the existing tab is not selected.

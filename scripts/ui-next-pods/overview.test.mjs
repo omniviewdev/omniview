@@ -72,9 +72,8 @@ const oracle = (over = {}) => expectedOverview({ pods: PODS, objects: OBJECTS, v
 
 // What the page printed once it had settled (the in-page reading of parity.mjs: the tabs of the strip, the headings, the sidebar's current entries, each section as its rows of text).
 const SETTLED = {
-  // The plugin's landing, where the press on the connection was made and which stays, and the Overview that press opened in a new tab (a tab's name is its title, then the connection's name).
+  // The landing's tab, which the press on the connection turned into its Overview (a tab's name is its title, then the connection's name).
   tabs: [
-    { title: 'Kubernetes', name: 'Kubernetes', selected: false },
     { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true },
   ],
   headings: ['kind-hm3-pin'],
@@ -93,6 +92,18 @@ const SETTLED = {
       ],
     },
     {
+      id: 'cluster',
+      title: 'Cluster',
+      countText: '',
+      kind: 'kv',
+      rows: [
+        ['Kubernetes version', 'v1.35.0'],
+        ['Nodes', '1 · 1 ready'],
+        ['Namespaces', '8'],
+        ['API server', SERVER],
+      ],
+    },
+    {
       id: 'workloads',
       title: 'Workloads',
       countText: '',
@@ -105,18 +116,6 @@ const SETTLED = {
         ['DaemonSets', 'Healthy', '3', 'None failing'],
         ['Jobs', 'Needs attention', '2', '1'],
         ['CronJobs', 'Healthy', '0', 'None failing'],
-      ],
-    },
-    {
-      id: 'cluster',
-      title: 'Cluster',
-      countText: '',
-      kind: 'kv',
-      rows: [
-        ['Kubernetes version', 'v1.35.0'],
-        ['Nodes', '1 · 1 ready'],
-        ['Namespaces', '8'],
-        ['API server', SERVER],
       ],
     },
   ],
@@ -158,7 +157,7 @@ test('readOverview reads a settled page: the tab, the one heading, the current e
   assert.deepEqual(read.tabs, SETTLED.tabs);
   assert.deepEqual(read.headings, ['kind-hm3-pin']);
   assert.deepEqual(read.current, ['Overview']);
-  assert.deepEqual(read.sections, ['attention', 'workloads', 'cluster']);
+  assert.deepEqual(read.sections, ['attention', 'cluster', 'workloads']);
   assert.deepEqual(read.workloads.map((entry) => [entry.kind, entry.status, entry.total.text, entry.failing.kind]), [
     ['Pods', 'Needs attention', '25', 'count'],
     ['Deployments', 'Healthy', '5', 'none'],
@@ -435,30 +434,32 @@ test('control cluster: a row that is not what kubectl and the kubeconfig say is 
 test('control cluster: a row that is missing, one that still says Loading and a section that is not drawn are reported', () => {
   assert.deepEqual(problemsOf(seeded((dom) => (section(dom, 'cluster').rows = section(dom, 'cluster').rows.filter(([label]) => label !== 'Namespaces')))), ['cluster: no row "Namespaces"']);
   assert.deepEqual(problemsOf(seeded((dom) => (row(dom, 'cluster', 'Nodes')[1] = 'Loading'))), ['cluster: Nodes: the page says "Loading", kubectl lists "1 · 1 ready"']);
-  assert.match(problemsOf(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== 'cluster')))).join('\n'), /^sections: the page draws attention, workloads, wanted attention, workloads, cluster$/m);
+  assert.match(problemsOf(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== 'cluster')))).join('\n'), /^sections: the page draws attention, workloads, wanted attention, cluster, workloads$/m);
 });
 
 test('control sections: a Needs attention section where nothing fails, and none where something does, are each reported', () => {
-  assert.match(problemsOf(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== 'attention')))).join('\n'), /^sections: the page draws workloads, cluster, wanted attention, workloads, cluster$/m);
+  assert.match(problemsOf(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== 'attention')))).join('\n'), /^sections: the page draws cluster, workloads, wanted attention, cluster, workloads$/m);
   const quiet = oracle({ pods: PODS.filter((entry) => !['Error', 'ErrImagePull', 'CrashLoopBackOff'].includes(entry.status)), objects: OBJECTS.filter((entry) => entry.metadata.name !== 'broken-migration') });
-  assert.match(problemsOf(SETTLED, quiet).join('\n'), /^sections: the page draws attention, workloads, cluster, wanted workloads, cluster$/m);
+  assert.match(problemsOf(SETTLED, quiet).join('\n'), /^sections: the page draws attention, cluster, workloads, wanted cluster, workloads$/m);
 });
 
-test('control tab: no tab, the landing alone, the Overview alone, another page\'s tab, a third tab, the tabs the other way round and an Overview that is not on screen are each reported by the tab rule', () => {
+test('a blank place of Needs attention, which keeps the section at its height, is no row', () => {
+  assert.deepEqual(problemsOf(seeded((dom) => dom.sections.find((entry) => entry.id === 'attention').rows.push(['', '']))), []);
+});
+
+test('control tab: no tab, the landing still there, another page\'s tab, a second tab and an Overview that is not on screen are each reported by the tab rule', () => {
   const landing = { title: 'Kubernetes', name: 'Kubernetes', selected: false };
   const overview = { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true };
   const pods = { title: 'Pods', name: 'Pods, kind-hm3-pin', selected: false };
-  const wanted = 'wanted two tabs: the plugin\'s landing, titled "Kubernetes", then one titled "Overview", on screen';
+  const wanted = 'wanted one tab, titled "Overview", on screen: the landing\'s tab becomes the connection\'s';
   const tabsProblems = (...tabs) => problemsOf(seeded((dom) => (dom.tabs = tabs)));
   assert.deepEqual(tabsProblems(), [`tab: the window's tabs are [], ${wanted}`]);
-  // The press on the connection opened nothing: the landing is the one tab. Or it opened the Overview in the landing's own tab, and the landing is gone.
+  // The press on the connection opened nothing, or it opened the Overview beside the landing.
   assert.deepEqual(tabsProblems({ ...landing, selected: true }), [`tab: the window's tabs are ["Kubernetes" on screen], ${wanted}`]);
-  assert.deepEqual(tabsProblems(overview), [`tab: the window's tabs are ["Overview" on screen], ${wanted}`]);
-  assert.deepEqual(tabsProblems(landing, { ...pods, selected: true }), [`tab: the window's tabs are ["Kubernetes", "Pods" on screen], ${wanted}`]);
-  assert.deepEqual(tabsProblems(pods, overview), [`tab: the window's tabs are ["Pods", "Overview" on screen], ${wanted}`]);
-  assert.deepEqual(tabsProblems(landing, overview, pods), [`tab: the window's tabs are ["Kubernetes", "Overview" on screen, "Pods"], ${wanted}`]);
-  assert.deepEqual(tabsProblems(overview, landing), [`tab: the window's tabs are ["Overview" on screen, "Kubernetes"], ${wanted}`]);
-  assert.deepEqual(tabsProblems({ ...landing, selected: true }, { ...overview, selected: false }), [`tab: the window's tabs are ["Kubernetes" on screen, "Overview"], ${wanted}`]);
+  assert.deepEqual(tabsProblems(landing, overview), [`tab: the window's tabs are ["Kubernetes", "Overview" on screen], ${wanted}`]);
+  assert.deepEqual(tabsProblems({ ...pods, selected: true }), [`tab: the window's tabs are ["Pods" on screen], ${wanted}`]);
+  assert.deepEqual(tabsProblems(overview, pods), [`tab: the window's tabs are ["Overview" on screen, "Pods"], ${wanted}`]);
+  assert.deepEqual(tabsProblems({ ...overview, selected: false }), [`tab: the window's tabs are ["Overview"], ${wanted}`]);
 });
 
 test('control heading: the connection\'s ID, another name, no heading and two headings are each reported by the heading rule, and the ID is named as the ID', () => {
