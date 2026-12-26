@@ -509,16 +509,20 @@ func BenchmarkCatalogDescribe(b *testing.B) {
 	relay := &Relay{connections: observer, readTimeout: time.Minute}
 	view := &catalogAccess{cfg: DefaultConfig("token")}
 	key := liveKey{plugin: actionBaselinePlugin, connection: actionBaselineConnection, resourceType: typ}
-	entry := &toolcatalog.Entry{Plugin: actionBaselinePlugin, Lane: toolcatalog.LaneOp, Name: "enumerate",
+	action := source.actions[typ][0]
+	digest, err := sdkaction.DescriptorDigest(action)
+	require.NoError(b, err)
+	entry := &toolcatalog.Entry{Plugin: actionBaselinePlugin, Lane: toolcatalog.LaneAction, Name: action.ID, Digest: digest,
 		Resource: &toolcatalog.ResourceFacet{Type: typ}}
+	ctx := invocation.HostContext(b.Context())
 	b.ReportAllocs()
 	for b.Loop() {
-		catalog, err := relay.readLiveCatalog(b.Context(), key, false)
+		catalog, err := relay.readLiveCatalog(ctx, key, false)
 		if err != nil {
 			b.Fatal(err)
 		}
 		var out describedEntry
-		relay.describeBinding(b.Context(), view, key, liveEntry{at: 0, entry: entry, tool: ToolInfo{}}, catalog, &out)
+		relay.describeBinding(ctx, view, key, liveEntry{at: 0, entry: entry, tool: ToolInfo{}}, catalog, &out)
 		if out.InputSchema == nil {
 			b.Fatal(out.Error)
 		}
