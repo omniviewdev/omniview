@@ -24,6 +24,8 @@ export type Draft = {
   readonly signIn: SignInChoice;
   /** What the form was filled from, for a draft of something that was found. */
   readonly from?: string | undefined;
+  /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
+  readonly filled?: string | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
@@ -34,6 +36,9 @@ export type Draft = {
   /** Why the save did not happen, in the host's words. */
   readonly refused?: string | undefined;
 };
+
+/** What a person could have changed of a draft, as one text. */
+export const typedIn = ({ product, name, values, signIn, material, share }: Draft): string => JSON.stringify([product, name, [...values], signIn, [...material], [...share]]);
 
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 

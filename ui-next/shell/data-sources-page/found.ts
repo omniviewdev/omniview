@@ -17,13 +17,16 @@ const connected = (readers: readonly HostConnection[]): readonly HostConnection[
 
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
 
-/** What the connections said, and those of them that could not say: the window's, so that it is there when the page is shown again. */
-type Said = { readonly answers: ReadonlyMap<string, FoundAnswer>; readonly unread: ReadonlySet<string> };
+/** A row that was hidden here, and where it stood. */
+type Gone = { readonly at: number; readonly row: FoundSource };
+
+/** What the connections said, those of them that could not say, and what was hidden here of what they said: the window's, so that it is there when the page is shown again. */
+type Said = { readonly answers: ReadonlyMap<string, FoundAnswer>; readonly unread: ReadonlySet<string>; readonly gone: ReadonlyMap<string, readonly Gone[]> };
 
 export type Kept = ReturnType<typeof createKept>;
 
 export function createKept() {
-  let said: Said = { answers: new Map(), unread: new Set() };
+  let said: Said = { answers: new Map(), unread: new Set(), gone: new Map() };
   const listeners = new Set<() => void>();
   return {
     get: (): Said => said,
@@ -42,6 +45,36 @@ export function createKept() {
   };
 }
 
+/** `held` with what was hidden here back where it stood, the last hidden first. */
+function restored(held: Said): Said {
+  const answers = new Map(held.answers);
+  for (const [stamp, gone] of held.gone) {
+    const answer = answers.get(stamp);
+    if (answer === undefined) {
+      continue;
+    }
+
+    const sources = [...answer.sources];
+    for (const { at, row } of gone.toReversed()) {
+      if (!sources.some((each) => each.type === row.type && each.where === row.where)) {
+        sources.splice(at, 0, row);
+      }
+    }
+
+    answers.set(stamp, { ...answer, sources });
+  }
+
+  return { ...held, answers };
+}
+
+/** `held` once the host brought back all that one connection had hidden. */
+function shown(held: Said, stamp: string): Said {
+  const answer = held.answers.get(stamp);
+  const gone = new Map(held.gone);
+  gone.delete(stamp);
+  return { ...held, answers: answer === undefined ? held.answers : new Map(held.answers).set(stamp, { ...answer, hidden: 0 }), gone };
+}
+
 /**
  * Asks each connected one of `readers` what it holds, and hides what a person hides of it. What a connection said stays until it is no longer connected or has
  * moved (`listed` are all of the window's, once `loaded`), or until it says otherwise: one that cannot say again keeps it, as not known is not none.
@@ -56,7 +89,9 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
     }
 
     const here = new Set(JSON.parse(stamps) as readonly string[]);
-    kept.set(({ answers, unread }) => ({ answers: new Map([...answers].filter(([stamp]) => here.has(stamp))), unread: new Set([...unread].filter((stamp) => here.has(stamp))) }));
+    kept.set(({ answers, unread, gone }) => ({
+      answers: new Map([...answers].filter(([stamp]) => here.has(stamp))), unread: new Set([...unread].filter((stamp) => here.has(stamp))), gone: new Map([...gone].filter(([stamp]) => here.has(stamp))),
+    }));
   }, [kept, loaded, stamps]);
 
   const shape = JSON.stringify(connected(readers).map((each) => [stampOf(each), targetOf(each)]));
@@ -66,13 +101,13 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
       try {
         const answer = await patient(DELAYS, async () => client.found(target));
         if (current) {
-          kept.set(({ answers, unread }) => ({ answers: new Map(answers).set(stamp, answer), unread: new Set([...unread].filter((each) => each !== stamp)) }));
+          kept.set(({ answers, unread, gone }) => ({ answers: new Map(answers).set(stamp, answer), unread: new Set([...unread].filter((each) => each !== stamp)), gone }));
         }
       } catch (error) {
         // A plugin that finds nothing of its kind cannot say, ever: nothing is said of it.
         if (current && parseAppError(error).code !== 'UNSUPPORTED') {
           console.warn('[data-sources] what a connection holds is not known', error);
-          kept.set(({ answers, unread }) => ({ answers, unread: new Set(unread).add(stamp) }));
+          kept.set(({ answers, unread, gone }) => ({ answers, unread: new Set(unread).add(stamp), gone }));
         }
       }
     };
@@ -90,21 +125,31 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
   const hide = async (found: Found): Promise<void> => {
     await client.hideFound(targetOf(found.about), [{ type: found.type, where: found.where }]);
     const stamp = stampOf(found.about);
-    kept.set(({ answers, unread }) => {
-      const answer = answers.get(stamp);
+    kept.set((held) => {
+      const answer = held.answers.get(stamp);
+      const at = answer?.sources.findIndex((each) => each.type === found.type && each.where === found.where) ?? -1;
+      if (answer === undefined || at < 0) {
+        return held;
+      }
+
+      // One that the host would not bring back is on screen again, and still among what is counted and kept.
+      const again = held.gone.get(stamp)?.some(({ row }) => row.type === found.type && row.where === found.where) === true;
       return {
-        unread,
-        answers: answer === undefined ? answers : new Map(answers).set(stamp, {
-          ...answer, hidden: answer.hidden + 1, sources: answer.sources.filter((each) => each.type !== found.type || each.where !== found.where),
-        }),
+        ...held,
+        answers: new Map(held.answers).set(stamp, { ...answer, hidden: answer.hidden + (again ? 0 : 1), sources: answer.sources.toSpliced(at, 1) }),
+        gone: again ? held.gone : new Map(held.gone).set(stamp, [...held.gone.get(stamp) ?? [], { at, row: answer.sources[at] }]),
       };
     });
   };
 
-  /** Brings back what was hidden of every connection that says it holds some, and asks them again. */
+  /** Brings back what was hidden: what was hidden here at once, and the rest of every connection that says it holds some when it is asked again. */
   const show = async (): Promise<void> => {
-    for (const about of connected(readers).filter((each) => (kept.get().answers.get(stampOf(each))?.hidden ?? 0) > 0)) {
+    const behind = connected(readers).filter((each) => (kept.get().answers.get(stampOf(each))?.hidden ?? 0) > 0);
+    kept.set(restored);
+    // Each is counted as hidden until the host has brought it back: what it could not, or was not asked, is tried by the next press.
+    for (const about of behind) {
       await client.showFound(targetOf(about));
+      kept.set((held) => shown(held, stampOf(about)));
     }
 
     setAgain((count) => count + 1);
