@@ -11,11 +11,18 @@
 
 export const units = [
   {
-    id: 'credentials',
-    name: 'Probe the Credentials page in the real window',
+    id: 'credentials-webkit',
+    name: 'Probe the Credentials page in the real window (WebKit)',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
-    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-probe.json' },
-    seconds: 240,
+    env: { ENGINES: 'webkit', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-webkit-probe.json' },
+    seconds: 285,
+  },
+  {
+    id: 'credentials-chromium',
+    name: 'Probe the Credentials page in the real window (Chromium)',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { ENGINES: 'chromium', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-chromium-probe.json' },
+    seconds: 195,
   },
 
   // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds

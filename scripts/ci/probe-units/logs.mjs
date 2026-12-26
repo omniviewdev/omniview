@@ -15,11 +15,18 @@
 
 export const units = [
   {
-    id: 'logs',
-    name: 'Probe the Logs tool in a real engine',
+    id: 'logs-webkit',
+    name: 'Probe the Logs tool in a real engine (WebKit)',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    env: { PART: 'tool', REPORT: '$RUNNER_TEMP/logs-probe.json' },
-    seconds: 420,
+    env: { ENGINES: 'webkit', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-webkit-probe.json' },
+    seconds: 335,
+  },
+  {
+    id: 'logs-chromium',
+    name: 'Probe the Logs tool in a real engine (Chromium)',
+    script: 'ui-next/shell/probes/logs-probe.mjs',
+    env: { ENGINES: 'chromium', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-chromium-probe.json' },
+    seconds: 230,
   },
 
   // The sources of a Logs session (LOGS-MS, S4b, logs-sources.mjs) on the fixture plugin's two sets of sources, `many` (340 sources at a limit of 20) and `few` (six): the strip draws a chip for each source while they fit and the summary

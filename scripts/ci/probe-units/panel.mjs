@@ -10,11 +10,18 @@
 
 export const units = [
   {
-    id: 'panel',
-    name: 'Probe the bottom panel against the pinned mock reference',
+    id: 'panel-webkit',
+    name: 'Probe the bottom panel against the pinned mock reference (WebKit)',
     script: 'ui-next/shell/probes/panel-probe.mjs',
-    env: { REPORT: '$RUNNER_TEMP/panel-probe.json' },
-    seconds: 300,
+    env: { ENGINES: 'webkit', REPORT: '$RUNNER_TEMP/panel-webkit-probe.json' },
+    seconds: 285,
+  },
+  {
+    id: 'panel-chromium',
+    name: 'Probe the bottom panel against the pinned mock reference (Chromium)',
+    script: 'ui-next/shell/probes/panel-probe.mjs',
+    env: { ENGINES: 'chromium', REPORT: '$RUNNER_TEMP/panel-chromium-probe.json' },
+    seconds: 200,
   },
 
   // The frame of the panel: the region's height, the gap between a session's glyph and its name, the toggle's place, a tool tab's padding, the sidebar's place when the panel opens, and a write at the document root during a

@@ -5,11 +5,18 @@
 
 export const units = [
   {
-    id: 'notices',
-    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs',
+    id: 'notices-webkit',
+    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs (WebKit)',
     script: 'ui-next/shell/probes/notices-probe.mjs',
-    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-probe.json' },
+    env: { ENGINES: 'webkit', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-webkit-probe.json' },
     seconds: 370,
+  },
+  {
+    id: 'notices-chromium',
+    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs (Chromium)',
+    script: 'ui-next/shell/probes/notices-probe.mjs',
+    env: { ENGINES: 'chromium', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-chromium-probe.json' },
+    seconds: 255,
   },
 
   // The negative controls of the toast probe, each perturbs one measured value in the page after it loaded and passes only when the probe sees it, on the section that must (Chromium, 1440 x 900); with that assertion
