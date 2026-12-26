@@ -220,6 +220,35 @@ func TestASignalBeforeTheApplicationRunsQuitsWhenItDoes(t *testing.T) {
 	})
 }
 
+// A platform can say twice that the application started: GTK's "activate" comes again from another launch over D-Bus.
+func TestASecondStartEventDoesNothing(t *testing.T) {
+	q := newQuitGate(nil)
+	q.running()
+	require.NotPanics(t, q.running)
+}
+
+// Until the gate stands there is nothing a quit could run, and a start that hangs must not ignore the signal.
+func TestASignalBeforeTheGateStandsExits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q, _, _, stops, resumed := endingGate()
+		var exits atomic.Int32
+		q.exit = func() { exits.Add(1) }
+		q.unready.Store(true)
+		go q.hear()
+
+		q.signals <- syscall.SIGTERM
+		synctest.Wait()
+		require.EqualValues(t, 1, exits.Load())
+		require.Zero(t, stops.Load())
+
+		q.stand()
+		q.signals <- syscall.SIGTERM
+		require.True(t, <-resumed)
+		require.EqualValues(t, 1, exits.Load())
+		close(q.signals)
+	})
+}
+
 // The last words of an abandoned quit have their own limit: a disk that hangs keeps neither the processes alive nor the app.
 func TestAnAbandonedQuitExitsWhateverHangs(t *testing.T) {
 	for _, hung := range []string{"the log line", "ending the processes"} {

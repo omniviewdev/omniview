@@ -2065,8 +2065,8 @@ func main() {
 				log.Warnw(context.Background(), "the session file was not written at the signal", "errorClass", telemetryutil.ErrorClass(failed))
 			}
 		}
-		// Before app.Run: a signal while the plugins load is heard, and quits once the application runs.
-		go desktopQuit.hear()
+		// Before app.Run: a signal while the plugins load quits once the application runs.
+		desktopQuit.stand()
 	}
 	if runErr := app.Run(); runErr != nil {
 		if closeInventory != nil {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -41,8 +42,12 @@ type quitGate struct {
 	doing string
 	// started is closed once the application runs. A signal that comes before waits for it: nothing can quit the application yet.
 	started chan struct{}
+	start   sync.Once
 	// save writes, at a signal, what the ordered way would write at its end.
 	save func()
+	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
+	unready atomic.Bool
+	exit    func()
 	// hurry ends the question or the wait that is open: the system will not wait for a person.
 	hurry context.CancelFunc
 }
@@ -65,14 +70,19 @@ const signalQuitLimit = 20 * time.Second
 // abandonLimit is how long the last words of an abandoned quit may take.
 const abandonLimit = 2 * time.Second
 
-// running says that the application runs.
-func (q *quitGate) running() { close(q.started) }
+// stand says that all a quit runs is there.
+func (q *quitGate) stand() { q.unready.Store(false) }
 
-// takeSignals has the gate, and not Wails, hear SIGTERM and SIGINT: the quit that Wails makes of one looks like a person's. What comes
-// before hear runs is kept for it.
+// running says that the application runs. A platform can say so again: GTK's "activate" comes with another launch too.
+func (q *quitGate) running() { q.start.Do(func() { close(q.started) }) }
+
+// takeSignals has the gate, and not Wails, hear SIGTERM and SIGINT: the quit that Wails makes of one looks like a person's. Until the
+// gate stands, one ends the process: a start that hangs must not ignore it.
 func (q *quitGate) takeSignals(options *application.Options) {
 	options.DisableDefaultSignalHandler = true
+	q.unready.Store(true)
 	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
+	go q.hear()
 }
 
 // endNow says what held a quit, ends what would outlive it and exits, in abandonLimit whether or not the first two came to an end: a disk
@@ -105,6 +115,7 @@ func newQuitGate(approve func() bool) *quitGate {
 	q.approve = approve
 	q.again = make(chan struct{})
 	q.started = make(chan struct{})
+	q.exit = func() { os.Exit(1) }
 	q.signals = make(chan os.Signal, 1)
 	return q
 }
@@ -233,6 +244,10 @@ func (q *quitGate) guard(endings *actions.Endings) {
 func (q *quitGate) hear() {
 	var bound sync.Once
 	for range q.signals {
+		if q.unready.Load() {
+			q.exit()
+			continue
+		}
 		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
 		bound.Do(func() {
 			if q.save != nil {
