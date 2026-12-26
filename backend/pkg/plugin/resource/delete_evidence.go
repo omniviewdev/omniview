@@ -27,8 +27,6 @@ const (
 	// One budget for all targets. Stop opening and waiting for listings early enough to verify the completed snapshots and recheck their roots.
 	deleteReadTimeout = 30 * time.Second
 	deleteProofTime   = 3 * time.Second
-	// deleteYesLinkLimit is how long the read of a target's links may take once the person said yes: it stands between the yes and the DELETE.
-	deleteYesLinkLimit = 10 * time.Second
 	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
 	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
 )
@@ -92,7 +90,6 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 		return record, err
 	}
 	observed, err := getter.Get(ctx, request)
-	actions.Heard(ctx, err)
 	if err != nil {
 		switch apperror.ForResource(err, "").Code {
 		case hostGraphNotFoundCode:
@@ -173,7 +170,10 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 			return actions.DeleteRecheck{}, err
 		}
 	}
-	r.countDependents(proof, previews)
+	// The count and the links are a courtesy of the question: a read for a DELETE, which nothing of them holds, reads neither.
+	if !r.forSend {
+		r.countDependents(proof, previews)
+	}
 	result := actions.DeleteRecheck{Evidence: make([]*actions.DeleteEvidence, len(previews)), Lost: nil}
 	for i := range previews {
 		p := &previews[i]
@@ -266,20 +266,10 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	for i := range previews {
 		targets[i] = actions.DependentTarget{Route: previews[i].request.Route, Reference: previews[i].request.Reference}
 	}
-	// The count is a courtesy: the question waits a moment for it, and a read for a DELETE, which nothing is compared with, does not read it at all.
-	read := r.source.ctrl.EvidenceEach
-	if r.forSend {
-		// The links are part of what the yes was to, so they have the time a read after the yes has.
-		read = r.source.ctrl.LinksEach
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, deleteYesLinkLimit)
-		defer cancel()
-	} else {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, actions.CountWait)
-		defer cancel()
-	}
-	evidence := read(ctx, r.source.plugin, targets)
+	// The question waits a moment for them.
+	ctx, cancel := context.WithTimeout(ctx, actions.CountWait)
+	defer cancel()
+	evidence := r.source.ctrl.EvidenceEach(ctx, r.source.plugin, targets)
 	for i := range previews {
 		previews[i].DependentCounts, previews[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
 	}

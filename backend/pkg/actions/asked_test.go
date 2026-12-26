@@ -685,7 +685,7 @@ func TestTheHostsOwnLimitIsNoWarning(t *testing.T) {
 	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
 	require.NoError(t, err)
 	require.Empty(t, asked.Question.Warning)
-	require.Empty(t, deleteChanges([]*DeleteEvidence{{}}, DeleteRecheck{Evidence: []*DeleteEvidence{{Warnings: []string{limit}, Limited: true}}}, nil))
+	require.Empty(t, deleteChanges([]*DeleteEvidence{{}}, DeleteRecheck{Evidence: []*DeleteEvidence{{Warnings: []string{limit}, Limited: true}}}))
 }
 
 // A delete that has its yes holds no second question back: it may take long, and the other is about other objects.

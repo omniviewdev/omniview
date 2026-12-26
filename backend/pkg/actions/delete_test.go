@@ -300,60 +300,21 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 	})
 }
 
-// A yes does not stand for a linked resource that was not listed. A graph that read no links the first time says nothing of which are new, and neither does what depends on a target, which is a courtesy.
-func TestADeletesYesDoesNotStandForANewLink(t *testing.T) {
-	link := access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}
-	evidence := func(linked *access.LinkedEvidence) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		out.LinkedEvidence = linked
-		return out
-	}
-	links := &access.LinkedEvidence{Items: []access.LinkedResource{link}, Omitted: 0, Partial: false, Reason: ""}
-	changes := func(before, after *DeleteEvidence) string {
-		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string {
-			return map[string]string{"pods": "Pod"}[typ]
-		})
-	}
-	require.Empty(t, changes(evidence(links), evidence(links)))
-	require.Equal(t, "New linked resource: Pod consumer.", changes(evidence(nil), evidence(links)))
-	hidden := access.LinkedResource{Direction: "", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "", Hidden: true}
-	hiddenLinks := func(n int) *access.LinkedEvidence {
-		return &access.LinkedEvidence{Items: slices.Repeat([]access.LinkedResource{hidden}, n), Omitted: 0, Partial: false, Reason: ""}
-	}
-	require.Equal(t, "New linked resource: Pod (hidden).", changes(evidence(hiddenLinks(1)), evidence(hiddenLinks(2))), "a second one like the first")
-	require.Empty(t, changes(evidence(hiddenLinks(2)), evidence(hiddenLinks(1))), "one that left")
+// Neither what depends on a target nor what keys link to it holds a delete: both are a courtesy of the question.
+func TestADeletesYesDoesNotHangOnWhatDependsOrLinks(t *testing.T) {
+	shown, now := new(DeleteEvidence), new(DeleteEvidence)
+	shown.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
+	now.LinkedEvidence = &access.LinkedEvidence{Items: []access.LinkedResource{{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}}}
 
-	cut := func(omitted int, every ...uint64) *DeleteEvidence {
-		return evidence(&access.LinkedEvidence{Items: nil, Omitted: omitted, Partial: false, Reason: "", Every: every})
-	}
-	require.Equal(t, "New linked resource: 1 more.", changes(cut(2, 1, 2), cut(2, 1, 3)))
-	require.Empty(t, changes(cut(2, 1, 2), cut(1, 1)))
-
-	unread := access.LinksNotChecked()
-	require.Empty(t, changes(evidence(&unread), evidence(links)))
-
-	counted := func(n int) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: n, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
-		return out
-	}
-	require.Empty(t, changes(counted(20), counted(21)))
-	require.Empty(t, changes(counted(20), new(DeleteEvidence)))
+	require.Empty(t, deleteChanges([]*DeleteEvidence{shown}, DeleteRecheck{Evidence: []*DeleteEvidence{now}, Lost: nil}))
 }
 
-// The reason names a few of what is new and counts the rest, each name cleaned as a question's names are.
+// The reason names a few of what is new and counts the rest.
 func TestADeletesReasonNamesWhatIsNew(t *testing.T) {
-	evidence := func(names ...string) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		linked := &access.LinkedEvidence{Items: nil, Omitted: 0, Partial: false, Reason: ""}
-		for _, name := range names {
-			linked.Items = append(linked.Items, access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "sets", Connection: "", Name: name, Hidden: false})
-		}
-		out.LinkedEvidence = linked
-		return out
-	}
+	before, after := new(DeleteEvidence), new(DeleteEvidence)
+	after.Finalizers, after.FinalizersDigest = []string{"a/one", "b/two", "c/three", "d/four", "e/five"}, Digest{Count: 5, Sum: 1}
 
-	said := deleteChanges([]*DeleteEvidence{evidence()}, DeleteRecheck{Evidence: []*DeleteEvidence{evidence("web-\u202e7c9f", "b", "c", "d", "e")}, Lost: nil}, func(string) string { return "ReplicaSet" })
+	said := deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil})
 
-	require.Equal(t, "New linked resources: ReplicaSet web-7c9f, ReplicaSet b, ReplicaSet c and 2 more.", said)
+	require.Equal(t, "New finalizers: a/one, b/two, c/three and 2 more.", said)
 }

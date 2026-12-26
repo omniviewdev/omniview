@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -437,20 +436,8 @@ func stillYes(yes, now time.Time) error {
 // How many things of one kind of change a question asked again names; the rest it counts.
 const deleteChangesNamed = 3
 
-// deleteNews is one kind of change: what it can name, and how many more it can only count.
-type deleteNews struct {
-	names []string
-	more  int
-}
-
-// add names one thing, cleaned as the name of the question's subject is.
-func (n *deleteNews) add(kind, name string) {
-	name = agentout.Redact(apperror.CleanDisplayText(name))
-	if kind != "" {
-		name = agentout.Redact(apperror.CleanDisplayText(kind)) + " " + name
-	}
-	n.names = append(n.names, name)
-}
+// deleteNews is one kind of change: what it names.
+type deleteNews struct{ names []string }
 
 // addNew names each value of after that before does not hold, once over all the targets.
 func (n *deleteNews) addNew(before, after []string) {
@@ -462,7 +449,7 @@ func (n *deleteNews) addNew(before, after []string) {
 }
 
 func (n deleteNews) sentence(one, many string) string {
-	count := len(n.names) + n.more
+	count := len(n.names)
 	if count == 0 {
 		return ""
 	}
@@ -471,9 +458,6 @@ func (n deleteNews) sentence(one, many string) string {
 		label = many
 	}
 	named := n.names[:min(len(n.names), deleteChangesNamed)]
-	if len(named) == 0 {
-		return fmt.Sprintf("%s: %d more.", label, count)
-	}
 	text := strings.TrimSuffix(strings.Join(named, ", "), ".")
 	if rest := count - len(named); rest > 0 {
 		text = fmt.Sprintf("%s and %d more", text, rest)
@@ -483,28 +467,26 @@ func (n deleteNews) sentence(one, many string) string {
 
 // deleteDifference is what the targets hold that the last question did not show.
 type deleteDifference struct {
-	links, finalizers, removed, propagation, warnings deleteNews
+	finalizers, removed, propagation, warnings deleteNews
 	// What changed and cannot be named, and what was not read again.
-	finalizersChanged, propagationChanged, warningsChanged, unread, unchecked bool
+	finalizersChanged, propagationChanged, warningsChanged, unread bool
 }
 
-// deleteChanges says what the targets hold now that the question did not show, and that a person has to see first: a linked resource, a finalizer that was added or removed, another propagation, a warning
-// of the provider's, and a read that no longer gives what it gave. Fewer links are not such a thing, and neither is what depends on a target: the graph's count and the ownership walk are a courtesy of the
-// question that holds no delete. It compares all that was read, shown or not, and is empty when there is nothing to say.
-func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
+// deleteChanges says what the targets hold now that the question did not show, and that a person has to see first: a finalizer that was added or removed, another propagation, a warning of the provider's,
+// and a read that no longer gives what it gave. What depends on a target and what keys link to it are no such thing: the graph's count, its links and the ownership walk are a courtesy of the question that
+// holds no delete. It compares all that the records said, shown or not, and is empty when there is nothing to say.
+func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck) string {
 	var difference deleteDifference
 	for i, before := range shown {
 		if i < len(now.Evidence) && now.Lost[i] == nil {
-			difference.add(before, now.Evidence[i], typeName)
+			difference.add(before, now.Evidence[i])
 		}
 	}
 	return difference.said()
 }
 
-func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
-	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
+func (d *deleteDifference) add(before, after *DeleteEvidence) {
 	d.unread = d.unread || after.Unrecorded && !before.Unrecorded
-	d.unchecked = d.unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
 	// An object whose record was not read says nothing of its finalizers, propagation or warnings.
 	if !after.Unrecorded {
 		d.addRecord(before, after)
@@ -537,7 +519,6 @@ func (d *deleteDifference) addRecord(before, after *DeleteEvidence) {
 
 func (d *deleteDifference) said() string {
 	said := []string{
-		d.links.sentence("New linked resource", "New linked resources"),
 		d.finalizers.sentence("New finalizer", "New finalizers"), d.removed.sentence("Finalizer removed", "Finalizers removed"),
 		d.propagation.sentence("Propagation is now", "Propagation is now"), d.warnings.sentence("New warning", "New warnings"),
 	}
@@ -549,7 +530,6 @@ func (d *deleteDifference) said() string {
 		{d.propagationChanged, "Propagation changed."},
 		{d.warningsChanged && len(d.warnings.names) == 0, "Warnings changed."},
 		{d.unread, "The resource could not be read again."},
-		{d.unchecked && len(d.links.names)+d.links.more == 0, "Linked resources could not be checked again."},
 	} {
 		if one.say {
 			said = append(said, one.sentence)
@@ -564,61 +544,6 @@ func (e *DeleteEvidence) recordWarnings() []string {
 		return e.Warnings[:len(e.Warnings)-1]
 	}
 	return e.Warnings
-}
-
-// linksLost says whether the linked resources were read before and are not now, or not all of them.
-func linksLost(before, after *access.LinkedEvidence) bool {
-	if after == nil || (before != nil && before.Reason != "") {
-		return false
-	}
-	return after.Reason != "" || (after.Partial && (before == nil || !before.Partial))
-}
-
-// addLinks adds the linked resources that were not there before. Links that were not read before say nothing of what is new. Which are new is decided over all of
-// them, listed or not; hidden links of one plugin, type and relationship are equal values, so how many there are of each counts.
-func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName func(string) string) {
-	if after == nil || (before != nil && before.Reason != "") {
-		return
-	}
-	var earlier access.LinkedEvidence
-	if before != nil {
-		earlier = *before
-	}
-	unlisted := notAmong(earlier.Items, after.Items)
-	count := len(unlisted) + max(after.Omitted-earlier.Omitted, 0)
-	if after.Every != nil {
-		count = len(notAmong(earlier.Every, after.Every))
-	}
-	// Of a list that was cut, what moved into view is not new: the new ones are counted and not named.
-	if earlier.Omitted > 0 {
-		unlisted = nil
-	}
-	unlisted = unlisted[:min(len(unlisted), count)]
-	for _, one := range unlisted {
-		if one.Name == "" {
-			n.add("", typeName(one.Type)+" (hidden)")
-		} else {
-			n.add(typeName(one.Type), one.Name)
-		}
-	}
-	n.more += count - len(unlisted)
-}
-
-// notAmong is what after holds that before does not, each value as many times as it is there more often.
-func notAmong[T comparable](before, after []T) []T {
-	held := make(map[T]int, len(before))
-	for _, one := range before {
-		held[one]++
-	}
-	var out []T
-	for _, one := range after {
-		if held[one] > 0 {
-			held[one]--
-		} else {
-			out = append(out, one)
-		}
-	}
-	return out
 }
 
 // deleteSends is how many targets of one batch are read and deleted at once: one that is slow holds only itself.
@@ -807,16 +732,20 @@ func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest
 
 // rereadForDelete reads one target right before its DELETE, for as long as the yes and the server's answers allow.
 func (h *Hub) rereadForDelete(ctx context.Context, plan NativeDeletePlan, place int, yes time.Time, run *deleteRun, cancel context.CancelFunc) (DeleteRecheck, error) {
-	checking, checked := context.WithDeadline(context.WithValue(ctx, deleteRunKey{}, run), yes.Add(deleteYesLife))
+	checking, checked := context.WithDeadline(ctx, yes.Add(deleteYesLife))
 	defer checked()
 	defer context.AfterFunc(run.halted, checked)()
 	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 		return plan.Recheck(checking, place)
 	}, nil)
 	// A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
-	// The end of the yes's own time says nothing of the server. What the server did answer was noted as the record was read ([Heard]): what is read after it is no word of the server's.
-	if unanswered(err) && ctx.Err() == nil && stillYes(yes, h.registry.now()) == nil {
+	// The end of the yes's own time says nothing of the server. A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
+	switch {
+	case ctx.Err() != nil || stillYes(yes, h.registry.now()) != nil:
+	case unanswered(err):
 		run.halt()
+	default:
+		run.answered()
 	}
 	return now, err
 }
@@ -909,7 +838,7 @@ func (h *Hub) runNativeDeleteChild(
 		return left(now.Lost[0])
 	}
 	if place < len(shown) {
-		if changed := deleteChanges(shown[place:place+1], now, plan.TypeName); changed != "" {
+		if changed := deleteChanges(shown[place:place+1], now); changed != "" {
 			return left(errDeleteChanged(changed))
 		}
 	}

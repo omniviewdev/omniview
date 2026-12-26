@@ -17,17 +17,22 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// linkingGraph counts nothing and links what a test says to every target, each read taking a moment.
-type linkingGraph struct{ linked func() *access.LinkedEvidence }
+// slowLinks counts nothing, and once the person said yes takes a second to read the links of a target, counting the reads.
+type slowLinks struct {
+	yet   atomic.Bool
+	after atomic.Int32
+}
 
-func (linkingGraph) CountDependents(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+func (*slowLinks) CountDependents(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
 	return access.NotCounted()
 }
 
-func (g linkingGraph) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
-	// Twelve of these fit the moment a question waits, so that each link read of the question is whole.
-	time.Sleep(5 * time.Millisecond)
-	return g.linked()
+func (g *slowLinks) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
+	if g.yet.Load() {
+		g.after.Add(1)
+		time.Sleep(time.Second)
+	}
+	return nil
 }
 
 // deleteRig is a controller over one plugin that reads and deletes what it is asked to, noting what it sent.
@@ -75,43 +80,21 @@ func objects(n int) []string {
 	return ids
 }
 
-// Every object's links are read again after the yes, however many are read at once: one that holds a new one, or whose links cannot be read where they could be, is left.
-func TestEveryObjectsLinksAreReadAgainAfterTheYes(t *testing.T) {
-	consumer := access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}
-	unchecked := access.LinksNotChecked()
-	for said, after := range map[string]*access.LinkedEvidence{
-		"New linked resource":                         {Items: []access.LinkedResource{consumer}},
-		"Linked resources could not be checked again": &unchecked,
-	} {
-		synctest.Test(t, func(t *testing.T) {
-			rig := newDeleteRig(t)
-			var yet atomic.Bool
-			rig.ctrl.SetDependents(linkingGraph{linked: func() *access.LinkedEvidence {
-				if yet.Load() {
-					return after
-				}
-				return nil
-			}})
-			ask, yes := deleteDialog(t, rig.ctrl, objects(12)...)
-			asked := ask()
-			yet.Store(true)
-			_, err := yes(asked)
-			require.Contains(t, requireAppError(t, err).Detail, said, "every one of the twelve is left, so the delete says why")
-			require.Zero(t, rig.sentCount(), said)
-			rig.ctrl.StopConsent()
-		})
-	}
-}
-
-// Nothing is left for want of a place to read its links in: where none changed, every object goes.
-func TestLinksThatDidNotChangeHoldNoObject(t *testing.T) {
+// Links are a courtesy of the question, as the count is: after the yes they are not read, so no object waits for one.
+func TestNoLinkIsReadAfterTheYes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newDeleteRig(t)
-		rig.ctrl.SetDependents(linkingGraph{linked: func() *access.LinkedEvidence { return nil }})
-		ask, yes := deleteDialog(t, rig.ctrl, objects(12)...)
-		_, err := yes(ask())
+		var graph slowLinks
+		rig.ctrl.SetDependents(&graph)
+		ask, yes := deleteDialog(t, rig.ctrl, objects(33)...)
+		asked := ask()
+		graph.yet.Store(true)
+		began := time.Now()
+		_, err := yes(asked)
 		require.NoError(t, err)
-		require.Equal(t, 12, rig.sentCount())
+		require.Equal(t, 33, rig.sentCount())
+		require.Zero(t, graph.after.Load())
+		require.Less(t, time.Since(began), time.Second)
 		rig.ctrl.StopConsent()
 	})
 }
@@ -393,41 +376,6 @@ func TestAProviderThatAnswersOneAtATimeLosesNoObject(t *testing.T) {
 		_, err := yes(asked)
 		require.NoError(t, err)
 		require.Equal(t, 16, rig.sentCount())
-		rig.ctrl.StopConsent()
-	})
-}
-
-// slowLinkGraph reads the links of an object in six seconds once the person said yes.
-type slowLinkGraph struct {
-	linkingGraph
-	yet *atomic.Bool
-}
-
-func (g slowLinkGraph) LinkedResources(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) *access.LinkedEvidence {
-	if g.yet.Load() {
-		time.Sleep(6 * time.Second)
-	}
-	return nil
-}
-
-// The server answers with the record it was asked for: what is read of the links after it is no silence of the server.
-func TestTheRecordsAnswerIsTheServers(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newDeleteRig(t)
-		var yet atomic.Bool
-		rig.ctrl.SetDependents(slowLinkGraph{linkingGraph: linkingGraph{linked: nil}, yet: &yet})
-		rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-			if yet.Load() {
-				time.Sleep(6 * time.Second)
-			}
-			return batchDeleteRecord(req), nil
-		}
-		ask, yes := deleteDialog(t, rig.ctrl, "one")
-		asked := ask()
-		yet.Store(true)
-		_, err := yes(asked)
-		require.NoError(t, err)
-		require.Equal(t, 1, rig.sentCount())
 		rig.ctrl.StopConsent()
 	})
 }
