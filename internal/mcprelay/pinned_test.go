@@ -401,12 +401,20 @@ func TestAnUpdateIsNotTriedAgainWithoutARevision(t *testing.T) {
 
 func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
 	// Nobody knows whether these deleted where the class does not say: the row of the delete says so.
+	// Where the plugin answered that it did not do it, the row says what a person's row says.
 	for code, want := range map[string]struct{ action, deleted string }{
-		"FORBIDDEN":       {"Access denied", "Access denied"},
-		"INVALID_REQUEST": {"Invalid request", "It is not known whether this was deleted. The request is invalid."},
-		"UNAVAILABLE":     {"Action outcome unknown", "It is not known whether this was deleted. The source is unavailable."}, // A plugin with no mark of its own: the action may have run.
+		"FORBIDDEN":       {"The operation is not permitted.", "The operation is not permitted."},
+		"INVALID_REQUEST": {"The server refused this change.", "It is not known whether this was deleted. The request is invalid."},
+		"RESOURCE_LIMIT":  {"A limit was reached.", "A limit was reached."}, // Proven, as a quota is.
+		// An action's plugin says these for reasons of its own: it read nothing that could have changed, and replaced nothing.
+		"CONFLICT":       {"The change conflicts with what is there.", "The resource changed since it was read."},
+		"RESET_REQUIRED": {"The action or its target changed since it was read.", "The resource or its connection changed since it was read."},
+		"UNAVAILABLE":    {"Action outcome unknown", "It is not known whether this was deleted. The source is unavailable."}, // A plugin with no mark of its own: the action may have run.
 	} {
 		failure := resourcev2.NewError(code, "a word of the plugin")
+		if code == "RESOURCE_LIMIT" || code == "CONFLICT" || code == "RESET_REQUIRED" {
+			failure = resourcev2.WriteRefused(failure)
+		}
 		t.Run("action "+code, func(t *testing.T) {
 			h := newGroupHarness(t, func(context.Context, resourcev2.ActionRequest) error { return failure })
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())

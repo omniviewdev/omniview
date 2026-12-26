@@ -267,10 +267,14 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
 		if failure := snapshot.Event.Error; failure != nil {
+			switch {
 			// An end that nobody observed has no class: its row says that the outcome is unknown, and not that the host failed.
-			if failure.Code == observationLostCode {
+			case failure.Code == observationLostCode:
 				r.Explain(failure.Title)
-			} else {
+			// What was sent and failed is said as a person's row says it.
+			case r.dispatched.Load() && snapshotOutcome(snapshot) == sdkaction.OutcomeFailed:
+				r.Say(apperror.WriteSentence("", failure.Code))
+			default:
 				r.Failed(failure.Code)
 			}
 		}
@@ -349,8 +353,8 @@ func (r *AgentRun) Failed(code string) {
 	}
 }
 
-// Untold is [AgentRun.Failed] in the words of why nobody knows how the write ended.
-func (r *AgentRun) Untold(why string) {
+// Say is [AgentRun.Failed] in these words of the host's.
+func (r *AgentRun) Say(why string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.why == "" {

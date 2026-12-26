@@ -45,7 +45,6 @@ const (
 	// refusedNothingWritten follows why a write was refused, where the plugin proved that nothing was written.
 	refusedNothingWritten = " Refused. Nothing was written."
 	nothingWritten        = " Nothing was written."
-	createConflicts       = "The change conflicts with what is there."
 	callTimedOut          = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
@@ -129,7 +128,7 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 			case codeConnectionNotStarted, codeOwnerUnavailable, codeGrantDenied, codeDelegationNotActive:
 				return errorResult(safeToolFailure(code) + nothingWritten), nil
 			}
-			sentence := changeSentence(tool, args, code)
+			sentence := apperror.WriteSentence(writeVerb(tool, args), code)
 			if sentence == apperror.ChangeRefused {
 				// It says already that it was refused.
 				return errorResult(sentence + nothingWritten), nil
@@ -137,19 +136,10 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 			return errorResult(sentence + refusedNothingWritten), nil
 		// A write that the plugin answered says why it was not made.
 		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
-			return errorResult(changeSentence(tool, args, code)), nil
+			return errorResult(apperror.WriteSentence(writeVerb(tool, args), code)), nil
 		}
 		return errorResult(calledFrom(ctx).said(safeToolFailure(code))), nil
 	}
-}
-
-// changeSentence is why a write of tool with args was not made.
-func changeSentence(tool ToolInfo, args []byte, code string) string {
-	// A create read nothing that could have changed since.
-	if code == codeConflict && writeVerb(tool, args) == verbCreate {
-		return createConflicts
-	}
-	return apperror.ChangeSentence(code)
 }
 
 // writeVerb is the write of a resource that the call makes, empty for every other call. The one tool of the resource writes says it in its arguments.

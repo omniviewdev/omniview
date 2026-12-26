@@ -3,7 +3,7 @@ import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/u
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { safeReason } from './connections/words';
 import type { PageLife } from './pageLife';
-import { madeAt, type EndFeed } from './portEnds';
+import { madeAt, reasonWords, type EndFeed } from './portEnds';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
 
@@ -26,7 +26,7 @@ import { MAX_DEPTH, weigh, type Overrun } from './portSize';
 // lives), so nothing here ends it but that stop, and the place it holds in the count is given back when it ends.
 //
 // WHAT THE PAGE IS REFUSED WITH is a `PortForwardError`, and it is a REJECTION: neither call throws into the caller, and a plugin that awaits the answer in a chain of promises hears of a refusal as of any failure. Its code is the
-// host's own when the host's answer has one, read by the runtime's one parser (`parseAppError`, decision R13) and never from a text, and its words are the host's own sentence when that is one plain line, else the words of the code's
+// host's own when the host's answer has one, read by the runtime's one parser (`parseAppError`, decision R13) and never from a text, and its words are those of the reason that the plugin gave, else the host's own sentence when that is one plain line, else the words of the code's
 // class. A sentence that is a dump (a structure, a key and a value: what a refusal looks like when the host's own error was passed on as text) or the runtime's general one is not read out; the error the caller threw is the `cause`.
 
 /** The most forwards a plugin may hold in one connection, counted by the window (those in flight, and those that run until they are stopped). A person can read 64 rows. A plugin's process spends a listener and two descriptors for each connection a forward relays: the review of the first slice measured a plugin that, with a limit of 256 descriptors, ran out at 242 forwards and had none left for its own connections. */
@@ -183,10 +183,10 @@ const CODE_OF_TYPE: Readonly<Record<string, PortForwardErrorCodeV1>> = {
 
 /**
  * The code of the contract for what the runtime read of the host's answer: the code the answer has, when it has one (a code the contract does not list is `UNKNOWN`: it is not guessed from the type), and the class its type names
- * when it has none. An answer that has neither is `UNKNOWN`.
+ * when it has none, or has the reason of a plugin there (`reasonWords`). An answer that has neither is `UNKNOWN`.
  */
 function codeOf(read: AppError): PortForwardErrorCodeV1 {
-  if (read.code !== undefined) {
+  if (read.code !== undefined && reasonWords(read.code) === undefined) {
     const said = lookup(SAID_AS, read.code) ?? read.code;
     return isCode(said) ? said : 'UNKNOWN';
   }
@@ -207,7 +207,7 @@ function plainOf(detail: string): string | undefined {
 function refusalOf(error: unknown): PortForwardError {
   const read = parseAppError(error);
   const code = codeOf(read);
-  return new PortForwardError(code, plainOf(read.detail) ?? WORDS[code], { cause: error });
+  return new PortForwardError(code, reasonWords(read.code ?? '') ?? plainOf(read.detail) ?? WORDS[code], { cause: error });
 }
 
 const isPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;

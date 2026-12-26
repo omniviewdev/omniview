@@ -1,6 +1,6 @@
 import type { HostConnections } from './connections';
 import type { PluginSource } from './contributions';
-import { HomeContent } from './homePage';
+import { HomeContent, type HomeProblems } from './homePage';
 import styles from './NoTabs.module.css';
 
 // What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) with the line that says so (ch16 S8, amended by decision A17: the window is empty,
@@ -14,19 +14,22 @@ type NoTabsProps = {
   readonly connections?: HostConnections | undefined;
   /** A plugin was chosen: its id. The host opens its home page in a tab. */
   readonly onOpen: (id: string) => void;
+  /** What resolved. Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /**
  * The empty window: the Home page with a muted line that says no tab is open. Each plugin is a button that opens the plugin's home page in a tab, each connection one that opens the connection. It is a document the island scrolls.
  * Command W here closes the window on a Mac (`Shell`'s `onCloseWindow`), which the app menu's Close Window does too; on Windows and Linux the chord does nothing for now (a main window that hides has no way back there).
  */
-export function NoTabs({ plugins, connections, onOpen }: NoTabsProps) {
+export function NoTabs({ plugins, connections, onOpen, problems }: NoTabsProps) {
   return (
     <div className={styles.window} data-shell-part="home">
       <HomeContent
         empty
         plugins={plugins}
         connections={connections}
+        problems={problems}
         onOpenPlugin={(id) => {
           onOpen(id);
         }}

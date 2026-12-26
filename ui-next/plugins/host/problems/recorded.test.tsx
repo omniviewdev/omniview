@@ -18,6 +18,7 @@ const NAMES: Readonly<Record<string, string>> = { 'c-eu': 'staging-eu' };
 async function draw(recorded: unknown, connecting: HostProblems['connecting'] = () => []) {
   const api: ProblemsApi = {
     search: async () => recorded as SearchAnswer,
+    resolved: async () => null,
     publish: async () => undefined,
     onChange: () => () => undefined,
     findings: async () => new Promise(() => undefined),

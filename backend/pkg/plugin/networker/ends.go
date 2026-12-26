@@ -2,6 +2,7 @@ package networker
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -192,9 +193,22 @@ func conflict(title, detail string) error {
 }
 
 // inHostWords is a refusal of the plugin for the row of a forward: its class, in the host's words. The error of the plugin is not kept behind it, because its sentence would
-// be read there again; its text belongs in the plugin's own log.
+// be read there again; its text belongs in the plugin's own log. A reason that the plugin states is the code of it: a window has words for each, and those of the class for the rest.
 func inHostWords(refusal error) error {
-	return apperror.ForResource(resourcev2.NewError(apperror.ForResource(refusal, "").Code, ""), "")
+	told := apperror.ForResource(resourcev2.NewError(apperror.ForResource(refusal, "").Code, ""), "")
+	if reason := reasonOf(refusal); reason != networker.ReasonUnspecified {
+		told.Code = string(reason)
+	}
+	return told
+}
+
+// reasonOf is why the plugin says it refused, and none where it does not.
+func reasonOf(refusal error) networker.Reason {
+	var end *networker.EndError
+	if errors.As(refusal, &end) {
+		return end.Reason
+	}
+	return networker.ReasonUnspecified
 }
 
 // RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice,
