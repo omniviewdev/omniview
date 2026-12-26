@@ -474,6 +474,22 @@ func TestOperationsThatEndAreNoYesToTheRest(t *testing.T) {
 	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
 }
 
+// A larger end that is under way covers the operations, and so nobody would be asked about them again and again. The sign in gives way to it.
+func TestARestartGivesWayToAnEndThatIsUnderWay(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	hold := f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin})
+	f.hub.runs.settle(hold)
+	// Ends the loop where the test fails.
+	t.Cleanup(func() { f.hub.runs.unhold(hold)(); ends.terminals.Store(0) })
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+	require.Empty(t, window.shown)
+}
+
 // endOf is the end of the fixture's connection, or without one of its whole plugin.
 func (f *trackedStopFixture) endOf(connection bool, verb, do string) Ending {
 	ending := Ending{Scope: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}

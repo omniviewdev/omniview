@@ -456,6 +456,9 @@ func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, ve
 	ending := Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}
 	var named AlsoEnds
 	for {
+		if decided, _ := e.runs.decided(ending.Scope); decided {
+			return nil, apperror.ForResource(endDeclined(), uuid.NewString()) // A larger end is under way.
+		}
 		if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 {
 			if err := e.confirmAlsoEnds(ctx, ending, now); err != nil {
 				return nil, apperror.ForResource(err, uuid.NewString())

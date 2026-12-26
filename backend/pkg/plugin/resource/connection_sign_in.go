@@ -20,9 +20,10 @@ type signIns struct {
 
 // signIn is one of them. It is let go with the last window that waits for it, until the person said yes: from then on the start is made in any case.
 type signIn struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	waiting int
+	done   chan struct{}
+	cancel context.CancelFunc
+	// waiting are the calls of the windows that wait. After the yes the stop and the start are made for one of them: the first can be closed by then.
+	waiting map[*context.Context]struct{}
 	kept    bool
 
 	status types.ConnectionStatus
@@ -50,14 +51,14 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	joins := run != nil
 	if run == nil {
 		asking, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		run = &signIn{done: make(chan struct{}), cancel: cancel, waiting: 0, kept: false, status: status, err: nil}
+		run = &signIn{done: make(chan struct{}), cancel: cancel, waiting: make(map[*context.Context]struct{}), kept: false, status: status, err: nil}
 		if s.signIns.open == nil {
 			s.signIns.open, s.signIns.made = make(map[connectionKey]*signIn), make(map[connectionKey]uint64)
 		}
 		s.signIns.open[key] = run
 		go s.signIn(asking, key, run)
 	}
-	run.waiting++
+	run.waiting[&ctx] = struct{}{}
 	s.signIns.mu.Unlock()
 	if joins && s.RaiseQuestion != nil {
 		s.RaiseQuestion(pluginID, connectionID) // It can stand behind the window that asks now.
@@ -69,7 +70,7 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	}
 	s.signIns.mu.Lock()
 	defer s.signIns.mu.Unlock()
-	if run.waiting--; run.waiting == 0 && !run.kept {
+	if delete(run.waiting, &ctx); len(run.waiting) == 0 && !run.kept {
 		run.cancel()
 	}
 	return types.ConnectionStatus{}, ctx.Err()
@@ -100,7 +101,10 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 	}
 	defer release()
 	s.signIns.mu.Lock()
-	run.kept = run.waiting > 0
+	for call := range run.waiting {
+		ctx, run.kept = *call, true
+		break
+	}
 	left := !run.kept
 	s.signIns.mu.Unlock()
 	if left {

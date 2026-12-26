@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -259,6 +261,62 @@ func TestASecondPressRaisesTheOpenQuestion(t *testing.T) {
 	require.EqualValues(t, 1, asked.Load())
 	require.EqualValues(t, 1, stops.Load())
 	require.Empty(t, raised, "the first press raised its own question")
+}
+
+type closingWindow struct {
+	application.Window
+	id     uint
+	closed []func(*application.WindowEvent)
+}
+
+func (w *closingWindow) ID() uint { return w.id }
+
+func (w *closingWindow) OnWindowEvent(_ events.WindowEventType, f func(*application.WindowEvent)) func() {
+	w.closed = append(w.closed, f)
+	return func() {}
+}
+
+// The window that asked first can close while another one waits. A yes is then for the one that is there.
+func TestAYesCountsForTheWindowThatStillWaits(t *testing.T) {
+	wrapper, _, stops, starts := refusedLogin(t, 2)
+	wrapper.Realm = invocation.NewWindowRealm(nil)
+	joined, asked, yes := make(chan struct{}), make(chan int, 1), make(chan struct{})
+	wrapper.RaiseQuestion = func(string, string) { close(joined) }
+	wrapper.PrepareRestart = func(ctx context.Context, _, _, _, _ string) (func(), error) {
+		window, _ := ctx.Value(application.WindowKey).(*closingWindow)
+		asked <- int(window.id)
+		<-yes
+		return func() {}, nil
+	}
+	type answer struct {
+		window int
+		status types.ConnectionStatus
+		err    error
+	}
+	windows, said := []*closingWindow{{id: 0}, {id: 1}}, make(chan answer, 2)
+	closes := make([]context.CancelFunc, 2)
+	for i, window := range windows {
+		var ctx context.Context
+		ctx, closes[i] = context.WithCancel(context.WithValue(context.Background(), application.WindowKey, application.Window(window)))
+		defer closes[i]()
+		go func() {
+			status, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+			said <- answer{i, status, err}
+		}()
+	}
+	first := <-asked
+	<-joined
+	for _, f := range windows[first].closed {
+		f(nil)
+	}
+	closes[first]()
+	require.Equal(t, first, (<-said).window)
+	close(yes)
+	got := <-said
+	require.NoError(t, got.err)
+	require.Equal(t, types.ConnectionStatusConnected, got.status.Status)
+	require.EqualValues(t, 1, stops.Load())
+	require.EqualValues(t, 1, starts.Load())
 }
 
 // A window that closes takes its question with it. Once the person said yes, the connection does not stay stopped.
