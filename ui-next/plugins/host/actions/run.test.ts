@@ -522,6 +522,24 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
+  it('does not say that the outcome of a write is unknown where nothing was handed to the host', async () => {
+    const { runner } = setup();
+    const write = item({ effect: 'write' });
+    // What the request's encoding refuses is thrown before there is a call.
+    native.startResourceAction.mockImplementationOnce(() => {
+      throw new TypeError('Invalid action request.');
+    });
+    await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
+    // A question that the window could not put was answered in place of a run: nothing ran.
+    native.startResourceAction.mockImplementationOnce(async (_request: unknown, _observe: unknown, approval: { ask: (question: null) => Promise<boolean> }) => {
+      await approval.ask(null);
+      throw new Error('unreachable');
+    });
+    await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
+
+    runner.dispose();
+  });
+
   it('says why the host refused an object that changed, in the window’s own words', async () => {
     // What the host answers on the tracked lane, which its Go test holds it to.
     const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');

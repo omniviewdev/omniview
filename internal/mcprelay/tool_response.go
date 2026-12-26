@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,6 +27,7 @@ const (
 	codeGrantDenied          = "GRANT_DENIED"
 	codeDelegationNotActive  = "DELEGATION_NOT_ACTIVE"
 	verbCreate               = "create"
+	verbDelete               = "delete"
 	codeUnauthorized         = "UNAUTHORIZED"
 	codeUnavailable          = "UNAVAILABLE"
 	codeCancelled            = "CANCELLED"
@@ -84,7 +86,7 @@ func relayToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Rep
 	return out, nil
 }
 
-func toolResponse(ctx context.Context, tool ToolInfo, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
+func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
 	if err == nil {
 		return result, nil
 	}
@@ -108,6 +110,8 @@ func toolResponse(ctx context.Context, tool ToolInfo, result *mcp.CallToolResult
 		return errorResult(actions.CannotRunActions), nil
 	case errors.Is(err, resource.ErrAgentWriteOnly):
 		return errorResult(resource.AgentWriteOnlySentence), nil
+	case errors.Is(err, resource.ErrConnectionDisconnected):
+		return errorResult(resource.ConnectionDisconnectedSentence), nil
 	case unknownEnd(err):
 		return errorResult(mayBeDone), nil
 	default:
@@ -123,22 +127,44 @@ func toolResponse(ctx context.Context, tool ToolInfo, result *mcp.CallToolResult
 			case codeConnectionNotStarted, codeOwnerUnavailable, codeGrantDenied, codeDelegationNotActive:
 				return errorResult(safeToolFailure(code) + nothingWritten), nil
 			}
-			return errorResult(changeSentence(tool, code) + refusedNothingWritten), nil
+			sentence := changeSentence(tool, args, code)
+			if sentence == apperror.ChangeRefused {
+				// It says already that it was refused.
+				return errorResult(sentence + nothingWritten), nil
+			}
+			return errorResult(sentence + refusedNothingWritten), nil
 		// A write that the plugin answered says why it was not made.
 		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
-			return errorResult(changeSentence(tool, code)), nil
+			return errorResult(changeSentence(tool, args, code)), nil
 		}
 		return errorResult(calledFrom(ctx).said(safeToolFailure(code))), nil
 	}
 }
 
-// changeSentence is why a write of tool was not made.
-func changeSentence(tool ToolInfo, code string) string {
+// changeSentence is why a write of tool with args was not made.
+func changeSentence(tool ToolInfo, args []byte, code string) string {
 	// A create read nothing that could have changed since.
-	if code == codeConflict && tool.Resource != nil && tool.Resource.Verb == verbCreate {
+	if code == codeConflict && writeVerb(tool, args) == verbCreate {
 		return createConflicts
 	}
 	return apperror.ChangeSentence(code)
+}
+
+// writeVerb is the write of a resource that the call makes, empty for every other call. The one tool of the resource writes says it in its arguments.
+func writeVerb(tool ToolInfo, args []byte) string {
+	if tool.Group != resourceWriteGroup {
+		if tool.Resource == nil {
+			return ""
+		}
+		return tool.Resource.Verb
+	}
+	var call struct {
+		Operation string `json:"operation"`
+	}
+	if json.Unmarshal(args, &call) != nil {
+		return ""
+	}
+	return call.Operation
 }
 
 // unknownEnd says that the write of err may have been done. A class by which the plugin answered that it was not says more than the host's mark on every

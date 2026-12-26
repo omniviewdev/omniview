@@ -161,7 +161,7 @@ func TestAPersonReadsOfAStoredSaveThatItMayHaveBeenDone(t *testing.T) {
 	}{
 		"no proof":  {invalid(), "It is not known whether the change was made. The plugin answered that the edit is not valid.", sdkaction.OutcomeUnknown},
 		"a limit":   {resourcev2.NewError("RESOURCE_LIMIT", "a word of the plugin"), "It is not known whether the change was made. A limit was reached.", sdkaction.OutcomeUnknown},
-		"the proof": {resourcev2.WriteRefused(invalid()), plainRefusal, sdkaction.OutcomeFailed},
+		"the proof": {resourcev2.WriteRefused(invalid()), unnamedRefusal, sdkaction.OutcomeFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)

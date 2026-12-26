@@ -331,7 +331,8 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost ||
+			lane == laneTracked || lane == laneBulk || lane == laneRetry)
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()
@@ -582,22 +583,16 @@ func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, p
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 		{name: "chosen", destination: &chosen, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	if input.PluginID != pluginID {
-		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
+		return RunResult{}, classifyRunError(invalidRun("The tracked action plugin does not match the route."), true)
 	}
 	ctx, err := s.borrowedRun(ctx, caller, &input.Request, chosen)
 	if err != nil {
-		return RunResult{}, err
-	}
-	record, err := s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input)
-	// A run is recorded before anything of it is sent: a filled one that was refused with no record sent nothing, and its
-	// window says why only of such a refusal.
-	if chosen != nil && record.ID == "" {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	return admittedRun(record, err)
+	return admittedRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -607,7 +602,7 @@ func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, plug
 		{name: "requests", destination: &input.Requests, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	return admittedRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
@@ -620,7 +615,7 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	return admittedRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }

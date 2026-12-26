@@ -39,6 +39,7 @@ const (
 //nolint:gochecknoglobals // Read-only replacer.
 var untoldWords = strings.NewReplacer(
 	applyRefusalSentence, "The plugin answered that the edit is not valid.",
+	apperror.ChangeRefused, "The plugin answered that the edit is not valid.",
 	"A policy forbids this change.", "It named a policy that forbids it.",
 	"Refused fields that are not named", "Other fields it named",
 	"Refused fields", "Fields it named",
@@ -278,7 +279,7 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 // stored object and the one sent. A refusal by a policy alone names no field: the policy refused the change.
 func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationRequest, fields map[string]string, scope ApplyScope) string {
 	if len(fields) == 0 || len(fields) > resourcev2.MaxConflictFields {
-		return applyRefusalSentence
+		return apperror.ChangeRefused
 	}
 	patch := sent.Patch
 	if patch == nil {
@@ -286,7 +287,7 @@ func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationReque
 	}
 	held := refusedFields(patch, fields, scope)
 	if len(held) == 0 {
-		return applyRefusalSentence
+		return apperror.ChangeRefused
 	}
 	if !slices.ContainsFunc(held, func(field refusedField) bool { return field.said != applyPolicyReason }) {
 		return applyRefusalSentence + " A policy forbids this change."
@@ -310,7 +311,7 @@ func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationReque
 		sentence += " Refused fields that are not named: " + strconv.Itoa(unnamed) + "."
 	}
 	if public, ok := apperror.PublicText(sentence, applyConflictRunes); !ok || public != sentence {
-		return applyRefusalSentence
+		return apperror.ChangeRefused
 	}
 	return sentence
 }
