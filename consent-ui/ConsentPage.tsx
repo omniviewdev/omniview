@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import styles from './ConsentPage.module.css';
 import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
@@ -586,7 +587,7 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
-    return <p role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
+    return <p className={styles.waiting} role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
   }
 
   return <Confirm request={state.prompt.request} refusedNos={refusedNos} onContentHeight={signals.height} onDecision={isApproved => {

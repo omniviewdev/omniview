@@ -84,7 +84,7 @@ func (failure consentError) message() string {
 	case errConsentTimedOut:
 		return "nobody answered the confirmation in time"
 	case errConsentUnavailable:
-		return "confirmation window is unavailable"
+		return errQuestionUnshown.Error()
 	case errConsentMoved:
 		return "the connection now points at another cluster, so a yes can no longer work"
 	case errConsentBusy:

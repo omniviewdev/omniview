@@ -196,7 +196,7 @@ func askToInstall(ctx context.Context, ask InstallApproval, question access.Conf
 			"Another approval is waiting", "Answer it, then choose the file again. Nothing was installed.")
 	default:
 		return apperror.New(apperror.TypePluginInstallFailed, http.StatusServiceUnavailable,
-			"Omniview could not ask you", "The confirmation window did not open. Nothing was installed.")
+			"Omniview could not ask you", "The question could not be shown. Nothing was installed.")
 	}
 }
 
