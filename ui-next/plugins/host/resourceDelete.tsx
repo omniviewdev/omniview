@@ -474,6 +474,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           // Before the yes, nothing has failed and nothing is said: the question is on its way, or with the person.
           if (isRunning(origin.owner, origin.connection, target.key)) {
             refuse('A selected resource is still being deleted.');
+          } else {
+            actions.runner.raise(origin.owner.id);
           }
 
           return;

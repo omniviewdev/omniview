@@ -56,12 +56,18 @@ it('brings the open question to the front at a second press, which says nothing'
     triggerAction(runner, confirmed);
   });
   const dialog = await screen.findByRole('dialog', { name: 'Reveal it?' });
+  // A sheet that was open before the question stands under it, with a Cancel of its own.
+  const under = document.createElement('dialog');
+  under.open = true;
+  under.innerHTML = '<button data-ov-part="cancel">Cancel the sheet</button>';
+  document.body.prepend(under);
   (document.activeElement as HTMLElement | null)?.blur();
   await act(async () => {
     triggerAction(runner, confirmed);
   });
   expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(screen.getAllByRole('dialog')).toHaveLength(2);
+  under.remove();
   act(() => {
     runner.dispose();
   });

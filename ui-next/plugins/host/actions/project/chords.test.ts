@@ -35,6 +35,7 @@ function observingRunner() {
     pending: () => false,
     busy: () => false,
     front: () => false,
+    raise: () => undefined,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }

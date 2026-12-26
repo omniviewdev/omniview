@@ -16,6 +16,8 @@ import { ConnectionStatus, ConnectionStatusCode } from '../../../packages/omnivi
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import type { TabsStore } from '../../shell';
+import { createActivityFeed, type ActivityFeed } from '../../shell/panel/activity';
+import { task } from '../../shell/panel/operations/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
@@ -164,6 +166,8 @@ type ScenarioOptions = {
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
   readonly rowMenu?: ListPageDefinition<Widget>['rowMenu'];
   readonly headerOutlet?: boolean;
+  /** The window's records of runs. */
+  readonly activity?: ActivityFeed;
   /** What the list vouches for a row with, in place of the record its fields describe. */
   readonly recordOf?: (row: Row) => HostRecord | undefined;
   /** A further condition of the list's `delete` predicate, on top of a row not being `unavailable`. */
@@ -305,7 +309,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   };
   const props: PluginHostProps = {
     plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
-    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
+    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, activity: options.activity,
   };
   // The host's question draws what the window's catalogs name.
   const client = new QueryClient();
@@ -843,6 +847,26 @@ describe('host resource deletion', () => {
       native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
     });
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+  });
+
+  it('raises the host’s own window at a second Delete while the question is asked there', async () => {
+    const native = pendingDelete();
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined, showQuestion });
+    const { user } = scenario(route('widget', { name: 'alpha' }), [ALPHA, BETA], { activity: feed });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await act(async () => {
+      await submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true, apart: true });
+      push([task('run-1', { source: { pluginID: 'acme' } })].map((one) => ({ ...one, asking: true })));
+    });
+    expect(showQuestion).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'Delete' }));
+    expect(showQuestion).toHaveBeenCalledExactlyOnceWith('run-1');
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
+    await act(async () => {
+      native.finish(accepted(openedDelete()));
+    });
   });
 
   it('says nothing is running again while the question is asked a second time, and leaves the page as it was on a No', async () => {

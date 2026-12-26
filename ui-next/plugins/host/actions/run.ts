@@ -151,8 +151,10 @@ export type ActionRunner = {
   /** Whether this exact action on this exact target waits on the host. */
   readonly pending: (item: ActionItemV1) => boolean;
   readonly busy: () => boolean;
-  /** Where a question of this window's is open, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
+  /** Where the question of the run in hand is open, here or in a window of the host's, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
   readonly front: () => boolean;
+  /** Raises the window of the host's that asks about a run of the plugin's, where one does; it answers nothing. */
+  readonly raise: (plugin: string) => void;
   readonly dispose: () => void;
 };
 
@@ -778,6 +780,8 @@ function displayResult(item: ActionItemV1, value: Value | undefined): { message:
 type Active = {
   readonly abort: AbortController;
   readonly changed: () => void;
+  /** The plugin of a run whose question the host asks in a window of its own. */
+  elsewhere?: string;
 };
 type Intent = {
   readonly id: number;
@@ -854,13 +858,35 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
   let afterwards: (() => void) | undefined;
 
+  const showAsked = async (id: string) => {
+    const told = await runs?.showQuestion?.(id);
+    // The question in front may be another run's: it is the one to answer first.
+    if (told?.shown === false && told.another && told.other !== undefined) {
+      await runs?.showQuestion?.(told.other);
+    }
+  };
+
+  const raise = (plugin: string) => {
+    const asked = runs?.getSnapshot().find((record) => record.asking === true && record.source.pluginID === plugin);
+    if (asked !== undefined) {
+      void showAsked(asked.id).catch((error: unknown) => {
+        console.warn('The question could not be shown', error);
+      });
+    }
+  };
+
   const front = () => {
     if (dialog?.kind !== 'question') {
-      return false;
+      if (active?.elsewhere === undefined) {
+        return false;
+      }
+
+      raise(active.elsewhere);
+      return true;
     }
 
-    // Its Cancel, unless the person is already in it.
-    const cancel = document.querySelector<HTMLElement>('dialog [data-ov-part="cancel"]');
+    // Its Cancel, unless the person is already in it. It is the question's: a sheet under it has one of its own.
+    const cancel = document.querySelector<HTMLElement>('[data-ov-question] [data-ov-part="cancel"]');
     if (cancel?.closest('dialog')?.contains(document.activeElement) === false) {
       cancel.focus();
     }
@@ -1087,6 +1113,10 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           // A question the host puts itself takes no place here.
           if (!question.apart) {
             await take();
+          }
+
+          if (question.apart) {
+            run.elsewhere = asked.about.items[0]?.ref.target.pluginID;
           }
 
           // While the person is asked, nothing runs: no control says that it waits on the host.
@@ -1713,6 +1743,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     getPending: () => pending,
     pending: item => pending?.has(actionPendingKey(item)) === true,
     front,
+    raise,
     busy: () => active !== undefined,
     dispose: () => {
       if (disposed) {
