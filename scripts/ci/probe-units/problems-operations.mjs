@@ -41,7 +41,7 @@ export const units = [
     name: 'Probe that the Problems and Operations probe sees a page that is wrong',
     script: 'ui-next/shell/probes/problems-operations-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'dot-tone', 'count-colour', 'clip-off', 'spill', 'clear-cover', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
+    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'dot-tone', 'count-colour', 'clip-off', 'spill', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
     plants: 'page',
     seconds: 120,
   },

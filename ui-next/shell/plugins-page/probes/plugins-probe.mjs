@@ -418,15 +418,16 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   check('keyboard.stop', stopsInList.length === 4 && source?.role === 'radio' && search?.tag === 'INPUT' && filter?.text === 'Filter' && row?.part === 'row' && row.current === 'true', `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`);
   const rowAt = stops.findIndex((stop) => stop?.part === 'row');
   const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.role ?? stop.part ?? stop.text);
-  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
+  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Open', 'Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
   const last = stops.reduce((at, stop, index) => (stop?.inPage ? index : at), -1);
   check('keyboard.free', last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false, 'the next Tab after the last stop of the page did not leave the page: the page holds the focus');
-  // And back: Shift+Tab from the More button goes to Reload and then to the selected row, and leaves.
+  // And back: Shift+Tab from the More button goes to Reload, Open and then to the selected row, and leaves.
   await page.locator('[data-pl-part="head-more"]').focus();
   const reverse = [];
-  for (let press = 0; press < 6; press += 1) {
+  for (let press = 0; press < 10; press += 1) {
     await page.keyboard.press(back);
     reverse.push(await focused());
+    if (!reverse.at(-1)?.inPage) break;
   }
 
   // Shift+Tab from the More button: Reload first, then the list (whatever stops it has: how many is keyboard.stop's), and out of the page right after it.

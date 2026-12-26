@@ -131,7 +131,16 @@ if (HOST === 'held') {
 
 /** Core snapshot faults must not replace a plugin's own scoped answer. */
 const AGENTS = params.get('agents') === 'demo';
-const keyed: SettingsClient = KEYMAP ? withKeymap(host.client) : host.client;
+// The page the probe measures the heading of says something under its title. In the product only Privacy & Diagnostics does (#2097), which is not among these six.
+const described: SettingsClient = {
+  ...host.client,
+  snapshot: async (scope) => {
+    const answer = await host.client.snapshot(scope);
+    const terminal = scope.kind === 'host' ? answer.categories.terminal : undefined;
+    return terminal === undefined ? answer : { ...answer, categories: { ...answer.categories, terminal: { ...terminal, description: 'Customize the behavior of the terminal' } } };
+  },
+};
+const keyed: SettingsClient = KEYMAP ? withKeymap(described) : described;
 const base: SettingsClient = AGENTS ? withAgentAccess(keyed) : keyed;
 const client: SettingsClient = HOST === 'down' || HOST === 'empty' ? {
   ...base,
