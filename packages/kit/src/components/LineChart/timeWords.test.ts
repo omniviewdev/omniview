@@ -26,5 +26,6 @@ describe('the time of an event', () => {
 
   it('is the date alone where everything is at midnight', () => {
     expect(words('2026-12-01T00:00Z', '2026-12-14T00:00Z', 'UTC', ['2026-12-03T00:00Z'], ['2026-12-05T00:00Z', '2026-12-07T00:00Z'])).toEqual(['Dec 3', 'Dec 5–Dec 7']);
+    expect(words('2025-12-01T00:00Z', '2026-12-20T00:00Z', 'UTC', ['2025-12-14T00:00Z', '2026-12-14T00:00Z'])).toEqual(['Dec 14, 2025–Dec 14, 2026']);
   });
 });

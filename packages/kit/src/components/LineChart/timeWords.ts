@@ -7,9 +7,9 @@ const two = (value: number) => String(value).padStart(2, '0');
 /** The part of a moment's words before its time of day: "Dec 14, ", or nothing without one. */
 const dayIn = (words: string) => /^.*, /.exec(words)?.[0] ?? '';
 
-/** The words of a stretch from those of its ends, the day once when both are in it. */
-export function spanText(from: string, to: string): string {
-  const day = dayIn(from);
+/** The words of a stretch from those of its ends, the day once when both are in it. `daily`: the words are dates alone. */
+export function spanText(from: string, to: string, daily = false): string {
+  const day = daily ? '' : dayIn(from);
   return from === to ? from : `${from}–${day !== '' && to.startsWith(day) ? to.slice(day.length) : to}`;
 }
 
@@ -21,7 +21,7 @@ export function eventWords(events: ReadonlyArray<{ readonly startMs: number; rea
   const day = daily ? '' : dayIn(text(minute(start)));
   const short = times.every((time) => text(time).startsWith(day)) ? day.length : 0;
   const words = (time: number) => text(minute(time)).slice(short);
-  return ({ startMs, endMs = startMs }) => spanText(words(startMs), words(endMs));
+  return ({ startMs, endMs = startMs }) => spanText(words(startMs), words(endMs), daily);
 }
 
 /**

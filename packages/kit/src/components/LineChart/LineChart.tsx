@@ -336,7 +336,7 @@ function Readings({ chart, bucketMs, sort, onSortChange }: TimeChartProps & { re
   // A new answer brings a new `series`: the columns stay while its names do.
   const heads = JSON.stringify(series.map(({ id, label: name }) => ({ id, label: name })));
   const names = useMemo(() => JSON.parse(heads) as ReadonlyArray<{ readonly id: string; readonly label: string }>, [heads]);
-  const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone);
+  const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone, { id: undefined, hold: () => undefined });
   const context: LegendItem[] = [
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
     ...(marks?.visible ?? []).map((event): LegendItem => ({ label: event.label, tone: event.tone, mark: event.endMs === undefined ? 'dashed' : 'ring' })),
@@ -373,7 +373,8 @@ function Drawing({ chart, bucketMs }: TimeChartProps) {
     [label, series, range, format, min, max, thresholds, height, legend, zone, bucketMs, inspected, summary]);
   const { start, end } = plot;
   const timeZone = resolveZone(zone ?? 'local', undefined);
-  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone), [label, annotations, start, end, timeZone]);
+  const [held, hold] = useState<string>();
+  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone, { id: held, hold }), [label, annotations, start, end, timeZone, held]);
   const given = inspection?.stops;
   const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local', bucketMs) : undefined), [inspected, given, series, start, end, format, zone, bucketMs]);
   // Given readings are each checked. Of the chart's own a sample is enough to know the room they need.
