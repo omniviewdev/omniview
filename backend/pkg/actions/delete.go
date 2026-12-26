@@ -136,6 +136,8 @@ type DeleteEvidence struct {
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
 	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
+	// Users is who was read to use the target. Only the window's dialog says it, and no yes is held to it.
+	Users Users `json:"-"`
 
 	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
 
@@ -409,6 +411,7 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	slot.shown = plan.Evidence
 	asked := putToWindow(ctx, &confirmation, plan.TypeName)
 	slot.question.Warning = deleteWarning(plan.Evidence)
+	slot.question.UsedBy, slot.question.UsedByNames = usedBy(plan.Evidence)
 	// The yes that came with this call was not to this: the delete waits for another.
 	if actsOnYes(ctx) {
 		if err := h.deletions.reopen(key); err != nil {
@@ -416,6 +419,41 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 		}
 	}
 	return asked
+}
+
+// usedByListed is the most users a delete's question names.
+const usedByListed = 20
+
+// usedBy is how many use what a delete's targets are, each counted once, and their names; empty where none was read to, which is said neither as none nor as unknown.
+func usedBy(evidence []*DeleteEvidence) (string, []string) {
+	counted := make(map[User]bool)
+	var names []string
+	more := false
+	for _, target := range evidence {
+		if target == nil {
+			more = true
+			continue
+		}
+		more = more || target.Users.More
+		for _, user := range target.Users.Read {
+			if !counted[user] {
+				counted[user] = true
+				names = append(names, user.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	total := strconv.Itoa(len(names))
+	if more {
+		total = "at least " + total
+	}
+	slices.Sort(names)
+	if omitted := len(names) - usedByListed; omitted > 0 {
+		names = append(names[:usedByListed], fmt.Sprintf("and %d more", omitted))
+	}
+	return "Used by " + total, names
 }
 
 // YesHolds reports whether a delete came with a yes to the window's dialog for the declaration of that digest. No question is asked then, so nothing is read before the yes is acted on: each target is read
