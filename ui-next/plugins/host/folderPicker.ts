@@ -20,7 +20,7 @@ export type FolderPicker = (plugin: string, setting: string) => Promise<PickFold
 /** The one picker of a window. Null: the window has none. */
 export const FolderPickerContext = createContext<FolderPicker | null>(null);
 
-const OUTCOMES: readonly PickFolderResultV1[] = ['added', 'saved', 'there', 'cancelled', 'failed', 'unavailable'];
+const OUTCOMES: readonly PickFolderResultV1[] = ['added', 'saved', 'there', 'cancelled', 'failed', 'busy', 'unavailable'];
 
 export const pickFolder: FolderPickerDeps['pick'] = async (plugin, setting) => SettingsService.PickFolder(plugin, setting);
 
@@ -39,7 +39,7 @@ export function createFolderPicker({ pick, userActivation, lastPress, focused }:
   return async (plugin, setting) => {
     // A second press while the dialog is open is for the same dialog.
     if (open !== undefined) {
-      return open.plugin === plugin && open.setting === setting ? open.answer : 'failed';
+      return open.plugin === plugin && open.setting === setting ? open.answer : 'busy';
     }
 
     const press = lastPress();

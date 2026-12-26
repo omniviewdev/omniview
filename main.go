@@ -1531,7 +1531,7 @@ func main() {
 		appearanceService.ChoosePath = pathChooser(func(ctx context.Context) bool {
 			_, _, admitErr := authenticatedWindows.AdmitCaller(ctx)
 			return admitErr == nil
-		}, promptForPath)
+		}, window.Present, promptForPath)
 	}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager

@@ -782,8 +782,8 @@ export type ConnectionSettingsResultV1 =
 
 export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
 
-/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have: the page says so), it was there already, the person chose none, it could not be added, or the window has no dialog for it. */
-export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'unavailable';
+/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have: the page says so), it was there already, the person chose none, it could not be added, another dialog is open, or the window has no dialog for it. */
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
 
 /** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`, or with `clearAll` clears everything the connection holds and does nothing else. `resetAll` empties EVERY connection's values of the plugin and never refuses as `invalid`. `subscribe` takes no key: its listener is called after any change of the plugin's connection settings. */
 export type ConnectionSettingsV1 = {
@@ -858,7 +858,7 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly open: () => void;
     /**
      * Asks the person, in the native dialog of this window, for a folder to add to the setting `setting` of THIS plugin, which must be declared as a list with `AllowFolders`. The host adds the folder; the page is told what came of it and never
-     * the path, so it asks its own plugin for what it may show. It opens for a person's press, once for each, and one dialog is open at a time. It never rejects. `unavailable`: the window has no such dialog, as in a browser; `open` shows the
+     * the path, so it asks its own plugin for what it may show. It opens for a person's press, once for each, and one dialog is open at a time: a press for another folder meanwhile is answered `busy`. It never rejects. `unavailable`: the window has no such dialog, as in a browser; `open` shows the
      * setting, where a path is typed. No agent is offered it. Absent on a host that predates it: a plugin tests for it.
      */
     readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;

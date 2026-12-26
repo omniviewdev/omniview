@@ -27,7 +27,7 @@ afterEach(() => {
 
 describe('a page that asks for a folder', () => {
   it.each([
-    ['added', 'added'], ['saved', 'saved'], ['busy', 'failed'], ['there', 'there'], ['cancelled', 'cancelled'], ['failed', 'failed'], ['unavailable', 'unavailable'],
+    ['added', 'added'], ['saved', 'saved'], ['busy', 'busy'], ['there', 'there'], ['cancelled', 'cancelled'], ['failed', 'failed'], ['unavailable', 'unavailable'],
     ['/Users/ada/secret', 'failed'], ['', 'failed'],
   ])('hears of the answer %j as %j, and no other word', async (word, heard) => {
     const answer = picker()('acme', 'folders');
@@ -72,8 +72,8 @@ describe('a page that asks for a folder', () => {
     const first = ask('acme', 'folders');
     press = 2;
     const again = ask('acme', 'folders');
-    expect(await ask('acme', 'others')).toBe('failed');
-    expect(await ask('other', 'folders')).toBe('failed');
+    expect(await ask('acme', 'others')).toBe('busy');
+    expect(await ask('other', 'folders')).toBe('busy');
     answers[0]?.resolve('added');
     expect(await Promise.all([first, again])).toEqual(['added', 'added']);
     expect(pick).toHaveBeenCalledTimes(1);

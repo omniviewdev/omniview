@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -19,10 +20,14 @@ type dialogWindow interface {
 	OnWindowEvent(eventType events.WindowEventType, callback func(event *application.WindowEvent)) func()
 }
 
-// pathChooser asks for a path in the native dialog of the window that called. admitted says whether the call came from a window of the host; a browser's page
+// windowLook is how often a dialog looks whether its window is still there.
+const windowLook = 250 * time.Millisecond
+
+// pathChooser asks for a path in the native dialog of the window that called. there says whether a window is there for a person, which one is that another covers.
+// admitted says whether the call came from a window of the host; a browser's page
 // is none that has a dialog. prompt opens the dialog and blocks until it is answered.
 func pathChooser(
-	admitted func(ctx context.Context) bool, prompt func(window application.Window, request settingsservice.PathRequest) (string, error),
+	admitted func(ctx context.Context) bool, there func(window application.Window) bool, prompt func(window application.Window, request settingsservice.PathRequest) (string, error),
 ) func(ctx context.Context, request settingsservice.PathRequest) (string, error) {
 	return func(ctx context.Context, request settingsservice.PathRequest) (string, error) {
 		window, ok := ctx.Value(application.WindowKey).(dialogWindow)
@@ -43,16 +48,30 @@ func pathChooser(
 		}
 		answered := make(chan answer, 1)
 		go func() {
-			path, err := prompt(window, request)
-			answered <- answer{path, err}
+			var got answer
+			if there(window) {
+				got.path, got.err = prompt(window, request)
+			}
+			answered <- got
 		}()
-		select {
-		case got := <-answered:
-			return got.path, got.err
-		case <-closed:
-			return "", nil
-		case <-ctx.Done():
-			return "", nil
+		look := time.NewTicker(windowLook)
+		defer look.Stop()
+		for missed := false; ; {
+			select {
+			case got := <-answered:
+				return got.path, got.err
+			case <-closed:
+				return "", nil
+			case <-ctx.Done():
+				return "", nil
+			case <-look.C:
+				// Hiding a window ends its dialog, which answers above. This is for one that does not answer. A window may be away for one look, as while the app is shown again.
+				gone := !there(window)
+				if gone && missed {
+					return "", nil
+				}
+				missed = gone
+			}
 		}
 	}
 }

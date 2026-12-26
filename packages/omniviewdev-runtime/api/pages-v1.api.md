@@ -1060,7 +1060,7 @@ export type PanelV1 = {
 };
 
 // @public
-export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'unavailable';
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
 
 // @public
 export type PortForwardEndReasonV1 =
