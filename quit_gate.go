@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/signal"
@@ -10,10 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Wails maps false to NSTerminateCancel, and on the other platforms goes on running. Ask it again after the drain
@@ -171,7 +171,7 @@ func (q *quitGate) guard(endings *actions.Endings) {
 		if err != nil && ctx.Err() == nil && q.declined != nil {
 			q.declined()
 		}
-		if ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
+		if err != nil && ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
 			// A message that cannot be kept changes nothing: the app stays open all the same.
 			_ = q.tell(notQuit(endings.Unsaved()))
 		}
@@ -186,7 +186,7 @@ const namedTabs = 5
 func notQuit(unsaved []actions.Draft) resourcev2.ActivityPresentation {
 	titles := make([]string, 0, namedTabs)
 	for _, draft := range unsaved[:min(len(unsaved), namedTabs)] {
-		titles = append(titles, draft.Title)
+		titles = append(titles, cmp.Or(strings.TrimSpace(draft.Title), "A tab with no title"))
 	}
 	where := strings.Join(titles, ", ")
 	if more := len(unsaved) - namedTabs; more > 0 {

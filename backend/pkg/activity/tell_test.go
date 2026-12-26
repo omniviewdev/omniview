@@ -5,9 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/internal/appstate"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The host's own message is kept as an error of its own, which the app shows at once.

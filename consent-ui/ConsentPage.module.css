@@ -1,10 +1,12 @@
-/* A page with no question has one sentence: in the middle of the window, clear of the close button that an empty window has at its top left. */
-.waiting {
-  box-sizing: border-box;
-  display: grid;
-  place-content: center;
-  min-block-size: 100dvh;
-  margin: 0;
-  padding: 40px 24px;
-  text-align: center;
+@layer ov.shell {
+  /* A page with no question has one sentence: in the middle of the window, clear of the close button that an empty window has at its top left. */
+  .waiting {
+    box-sizing: border-box;
+    display: grid;
+    place-content: center;
+    min-block-size: 100dvh;
+    margin: 0;
+    padding: 40px 24px;
+    text-align: center;
+  }
 }
