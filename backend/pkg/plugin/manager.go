@@ -1286,7 +1286,7 @@ func (pm *pluginManager) HasUnbackedUI() bool {
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
 	for _, record := range pm.records {
-		if record.Enabled && record.Metadata.HasUICapabilities() && !record.Metadata.HasBackendCapabilities() {
+		if record.Enabled && runsInWindows(record.Metadata) && !record.Metadata.HasBackendCapabilities() {
 			pm.unbackedSeen.Store(true)
 			return true
 		}

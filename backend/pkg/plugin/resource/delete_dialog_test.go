@@ -120,3 +120,18 @@ func TestAnObjectGoneUnderTheQuestionDoesNotHoldBackTheRest(t *testing.T) {
 		ctrl.StopConsent()
 	})
 }
+
+// Facts that are not taken cannot say what they warned of: that something warned is not lost with them.
+func TestWarningsInFactsThatAreNotTakenAreSaidToBeThere(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	for said, facts := range map[bool]map[string]resourcev2.FactValue{
+		true:  {"delete.warnings": resourcev2.StringsFact([]string{"Data is lost."})},
+		false: {"delete.finalizers": resourcev2.StringsFact([]string{"example.org/wait"})},
+	} {
+		preview := &deletePreview{}
+		// A type that declares no fact takes none.
+		ctrl.addDerivedDeleteEvidence(resourcev2.ResourceType{}, &resourcev2.DerivedFacts{Facts: facts}, preview)
+		require.Equal(t, said, preview.WarningsCut)
+		require.Empty(t, preview.Warnings)
+	}
+}

@@ -834,3 +834,18 @@ func TestATurnOffThatWaitedForATurnOnStillRemembersIt(t *testing.T) {
 	require.NoError(t, <-done)
 	require.True(t, pm.HasUnbackedUI())
 }
+
+// The window loads a plugin whose manifest lists no capability, so its script is there as much as one that declares a UI.
+func TestAPluginThatDeclaresNothingCountsAsCodeInTheWindow(t *testing.T) {
+	for _, tc := range []struct {
+		capabilities []string
+		unbacked     bool
+	}{{nil, true}, {[]string{}, true}, {[]string{"ui"}, true}, {[]string{"resource"}, false}, {[]string{"resource", "ui"}, false}} {
+		pm := newTestManager(t)
+		pm.recordsMu.Lock()
+		pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: tc.capabilities}}
+		pm.recordsMu.Unlock()
+		require.Equal(t, tc.unbacked, pm.HasUnbackedUI(), "%v", tc.capabilities)
+		require.Equal(t, tc.unbacked || len(tc.capabilities) == 2, ShowsPages(pm, "script"), "%v", tc.capabilities)
+	}
+}

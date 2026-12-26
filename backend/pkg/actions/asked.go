@@ -234,7 +234,7 @@ func windowQuestion(confirmation *access.Confirmation, typeName func(string) str
 // deleteWarning is what a delete's question warns of: what the evidence of its targets says, and that a record was not read, so that nothing is known of what may keep its object from going. Empty where
 // there is neither. The finalizers a record names are no warning: claims and containers of a kind always have some.
 func deleteWarning(evidence []*DeleteEvidence) string {
-	unread := 0
+	unread, hidden := 0, false
 	var said []string
 	for _, target := range evidence {
 		switch {
@@ -243,6 +243,7 @@ func deleteWarning(evidence []*DeleteEvidence) string {
 			// The host's note that not all was shown says less of such a target than the line below.
 			unread++
 		default:
+			hidden = hidden || target.WarningsCut
 			// The host's note that not all was listed is about its own limit or a graph not yet read, and no warning.
 			for _, warning := range target.recordWarnings() {
 				if !slices.Contains(said, warning) {
@@ -251,24 +252,35 @@ func deleteWarning(evidence []*DeleteEvidence) string {
 			}
 		}
 	}
-	notRead := ""
+	// What the host says itself is never cut: the provider's words have what is left.
+	var own []string
+	if hidden {
+		own = append(own, hiddenWarning)
+	}
 	switch {
 	case unread == 0:
 	case len(evidence) == 1:
-		notRead = "Its record could not be read, so what may keep it is not known."
+		own = append(own, "Its record could not be read, so what may keep it is not known.")
 	default:
-		notRead = strconv.Itoa(unread) + " of " + strconv.Itoa(len(evidence)) + " records could not be read, so what may keep them is not known."
+		own = append(own, strconv.Itoa(unread)+" of "+strconv.Itoa(len(evidence))+" records could not be read, so what may keep them is not known.")
 	}
+	host := strings.Join(own, " ")
 	if len(said) == 0 {
-		return notRead
+		return host
 	}
-	// The line on what was not read is the host's own and is never cut: the provider's words have what is left.
-	line, shown := apperror.PublicText(strings.Join(said, " "), warningRunes-len(notRead)-1)
-	if !shown {
-		line = "The provider warned about this deletion, in words that cannot be shown."
+	line, shown := apperror.PublicText(strings.Join(said, " "), warningRunes-len(host)-1)
+	switch {
+	case shown:
+	case hidden:
+		return host
+	default:
+		line = hiddenWarning
 	}
-	return strings.TrimSpace(line + " " + notRead)
+	return strings.TrimSpace(line + " " + host)
 }
+
+// hiddenWarning is said where the provider warned of more than can be shown.
+const hiddenWarning = "The provider warned about this deletion, in words that cannot be shown."
 
 const warningRunes = 300
 

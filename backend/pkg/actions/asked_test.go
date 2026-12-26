@@ -697,3 +697,13 @@ func TestAnUnreadRecordIsSaidBesideAnyWarning(t *testing.T) {
 		require.LessOrEqual(t, len([]rune(said)), warningRunes)
 	}
 }
+
+// A warning that cannot be shown is said to be there, whatever else the targets warn of.
+func TestAWarningThatCannotBeShownIsSaidToBeThere(t *testing.T) {
+	const hidden = "The provider warned about this deletion, in words that cannot be shown."
+	require.Equal(t, hidden, deleteWarning([]*DeleteEvidence{{WarningsCut: true}}))
+	said := deleteWarning([]*DeleteEvidence{{Warnings: []string{strings.Repeat("a long warning ", 40)}}, {WarningsCut: true}})
+	require.Contains(t, said, "a long warning")
+	require.Contains(t, said, hidden)
+	require.LessOrEqual(t, len([]rune(said)), warningRunes)
+}

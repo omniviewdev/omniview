@@ -21,10 +21,10 @@ import (
 // says that the graph gave no count, and asks. The review of a deletion counts after its verified evidence is read, under what is left of its own deadline, and ends at whichever is sooner.
 const dependentsReadBound = 5 * time.Second
 
-// linkReadMargin is how far inside the bound of a question its link reads are told to stop, and the question stops waiting for them, so that they never cost a count.
 // CountWait is how long a delete's question waits for what the graph says depends on its targets: the count is a courtesy, and the question goes out without it.
 const CountWait = 300 * time.Millisecond
 
+// linkReadMargin is how far inside the bound of a question its link reads are told to stop, and the question stops waiting for them, so that they never cost a count.
 const linkReadMargin = 500 * time.Millisecond
 
 // shortWaitMarginShare keeps a short wait from being all margin: the link reads of one stop no earlier than a fifth of what is left of it.

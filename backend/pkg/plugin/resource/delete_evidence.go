@@ -315,6 +315,8 @@ func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType
 	if err := resourcev2.ValidateDerivedFacts(descriptor, *derived); err != nil {
 		c.logDeleteGap(descriptor.Type, "invalid derived facts", err)
 		preview.limited = true
+		// What they warned of is not taken with them, and that something warned is said.
+		preview.WarningsCut = preview.WarningsCut || len(derived.Facts[deleteWarningsFact].Strings) > 0
 		return
 	}
 	preview.addFacts(derived.Facts)
