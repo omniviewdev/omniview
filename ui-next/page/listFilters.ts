@@ -196,15 +196,9 @@ function storedFilter<TRow>(value: ScopedFilterRecord, catalog: ListFilterCatalo
   return value as StoredListFilter;
 }
 
-/** Whether a kept record holds exactly the query `clauses`, under another scope than `contextKey`: what was asked for, to be taken again where the list is now. */
-function askedElsewhere(kept: unknown, clauses: unknown, contextKey: unknown): boolean {
-  const stored = isPlainObject(kept) ? kept[FILTER_MEMBER] : undefined;
-  return isPlainObject(stored) && stored.contextKey !== contextKey && stored.text === '' && JSON.stringify(stored.clauses) === JSON.stringify(clauses);
-}
-
 /**
  * The page's record with what its route asks the list to show (`{"state":["failed"]}`: values of its choice and text fields) taken into it as the applied filter, which the person sees and can clear. It is taken
- * once for a visit of the page, and again when the list moves to another scope while the filter is still that one; nothing where there is nothing to take, or the words are no filter of this list. A route is
+ * once for a visit of the page; nothing where there is nothing to take, or the words are no filter of this list. A route is
  * anybody's text: it is held to the catalog like a kept filter.
  */
 export function takenFilter<TRow>(kept: unknown, asked: string | undefined, catalog: ListFilterCatalog<TRow>, contextKey: string | undefined): Record<string, unknown> | undefined {
@@ -214,7 +208,7 @@ export function takenFilter<TRow>(kept: unknown, asked: string | undefined, cata
 
   try {
     const clauses = Object.entries(JSON.parse(asked) as Record<string, unknown>).map(([field, values]) => ({ field, values: values as readonly string[] }));
-    if ((isPlainObject(kept) && kept[PAGE_ASKED_FILTER] === asked && !askedElsewhere(kept, clauses, contextKey)) || clauses.length === 0 || clauses.some(({ values }) => !Array.isArray(values) || values.length === 0)) {
+    if ((isPlainObject(kept) && kept[PAGE_ASKED_FILTER] === asked) || clauses.length === 0 || clauses.some(({ values }) => !Array.isArray(values) || values.length === 0)) {
       return undefined;
     }
 
@@ -233,7 +227,7 @@ export function keepTaken(memory: { read: () => unknown; write: (value: Record<s
   }
 
   const kept = memory?.read();
-  if (!isPlainObject(kept) || kept[PAGE_ASKED_FILTER] !== asked || askedElsewhere(kept, filter.clauses, filter.contextKey)) {
+  if (!isPlainObject(kept) || kept[PAGE_ASKED_FILTER] !== asked) {
     memory?.write({ ...taken, ...(isPlainObject(kept) ? kept : {}), [FILTER_MEMBER]: filter, [PAGE_ASKED_FILTER]: asked });
   }
 }
