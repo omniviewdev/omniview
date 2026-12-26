@@ -71,15 +71,6 @@ func callNow(t *testing.T, session *mcp.ClientSession, params *mcp.CallToolParam
 	return toolText(t, result, err)
 }
 
-func silent(t *testing.T, h *harness) {
-	t.Helper()
-	select {
-	case asked := <-h.presenter.shown:
-		t.Fatalf("a person was asked: %s", asked.request.Title)
-	default:
-	}
-}
-
 func cleanArguments() map[string]any {
 	return map[string]any{"input": map[string]any{
 		"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": agentTestInput}},

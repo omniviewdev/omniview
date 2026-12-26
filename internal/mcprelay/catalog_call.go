@@ -17,8 +17,8 @@ import (
 // no provider, hub or host family itself.
 
 const (
-	argEntryID, argDigest, argArguments = "id", "digest", "arguments"
-	argResourceType                     = "resource_type"
+	argEntryID, argDigest = "id", "digest"
+	argResourceType       = "resource_type"
 
 	digestBytes = 2 * sha256.Size
 

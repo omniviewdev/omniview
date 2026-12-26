@@ -212,7 +212,7 @@ func (r *Relay) askToLook(ctx context.Context, req *mcp.CallToolRequest, discove
 		return false
 	}
 	result, err := r.callTool(context.WithValue(ctx, askOnlyKey{}, true), req, discover, raw,
-		calledAs{name: discover.MCPName, connections: connectionsToolName})
+		calledAs{name: discover.MCPName, connections: connectionsToolName, digest: ""})
 	return err == nil && result != nil && !result.IsError
 }
 
