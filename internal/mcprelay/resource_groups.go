@@ -422,8 +422,12 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	if err != nil {
 		return errorFitting(err.Error(), size), nil
 	}
-	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
-		return nil, err
+	attempt, _ := ctx.Value(agentAttemptKey{}).(*agentAttempt)
+	up := attempt != nil && attempt.up
+	if !up {
+		if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
+			return nil, err
+		}
 	}
 	var selection resourceActionSelection
 	var left notOffered
@@ -449,6 +453,9 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	tool, args, err := resolveResourceGroupTool(op, t.PluginID, connection.ID, argsJSON, catalog)
 	if err != nil {
+		if up {
+			attempt.unresolved = false // Refused for its arguments, with nobody asked: there is no run to tell of.
+		}
 		return errorFitting(err.Error(), size), nil
 	}
 	return r.dispatchResolvedResource(ctx, tool, args)
