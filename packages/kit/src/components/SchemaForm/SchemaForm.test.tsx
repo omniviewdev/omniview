@@ -1049,8 +1049,9 @@ describe('SchemaForm with what is true now', () => {
       ]}
       seen={seen} unsetLabel="Default"
     />);
+    // The control shows the default itself: no word beside it says so again.
     expect(spin('Retries').placeholder).toBe('3');
-    expect(described(spin('Retries')).trim()).toBe('default');
+    expect(screen.queryByText('default')).toBeNull();
     expect(input('Mode').placeholder).toBe('Default (fast)');
     const force = screen.getByRole('switch', { name: 'Force' });
     expect(force.getAttribute('aria-checked')).toBe('true');
@@ -1097,18 +1098,17 @@ describe('what a field is for, and what it is when nothing is sent', () => {
     expect([described(control).trim(), screen.getAllByText('Seconds to wait.').every((copy) => copy.closest('[hidden]') !== null)]).toEqual(['Seconds to wait.', true]);
   });
 
-  it('stands a yes or no with a default on it, marked so, sends nothing for it, and takes it back when it is pressed back', async () => {
+  it('stands a yes or no with a default on it without a word beside it, sends nothing for it, and takes it back when it is pressed back', async () => {
     const seen = vi.fn();
     render(<Draft fields={[{ name: 'skip', label: 'Skip', types: ['boolean'], default: true }]} seen={seen} unsetLabel="Default" />);
     const control = screen.getByRole('switch', { name: 'Skip' });
-    const mark = screen.getByText('default');
-    const at = () => [control.getAttribute('aria-checked'), mark.hasAttribute('data-ov-unsaid'), described(control).trim()];
+    const at = () => [control.getAttribute('aria-checked'), screen.queryByText('default'), described(control).trim()];
 
-    expect(at()).toEqual(['true', false, 'default']);
+    expect(at()).toEqual(['true', null, '']);
     await userEvent.click(control);
-    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', true, ''], { skip: false }]);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', null, ''], { skip: false }]);
     await userEvent.click(control);
-    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', false, 'default'], {}]);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', null, ''], {}]);
   });
 });
 

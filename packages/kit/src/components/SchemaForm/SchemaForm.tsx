@@ -467,37 +467,22 @@ function Described({ by, children }: { readonly by: string | undefined; readonly
   return <FieldContext.Provider value={context}>{children}</FieldContext.Provider>;
 }
 
-/** A control with the word for what it shows beside it. The word's room is kept while it is not said, so that nothing moves; while it is, the control is described by it. */
-function Stands({ word, shown, children }: { readonly word: string; readonly shown: boolean; readonly children: ReactNode }) {
-  const id = useId();
-  return (
-    <div className={styles.stands}>
-      <Described by={shown ? id : undefined}>{children}</Described>
-      <span id={id} className={styles.word} data-ov-unsaid={shown ? undefined : ''}>{word}</span>
-    </div>
-  );
-}
-
 /** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
 function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
   const unsetLabel = useContext(UnsetLabel);
   const status = useContext(Live)?.[pointerOf(path)]?.status;
   const fallback = node.placeholder === 'true' ? true : node.placeholder === 'false' ? false : undefined;
   const optional = !node.required && !element;
-  // With a default the switch shows it until it is pressed. A form whose unset value has a word (`unsetLabel`) says which it is: the word stands beside the switch while nothing is sent for it, and pressing back to the default takes it away again.
+  // With a default the switch shows it until it is pressed. In a form whose unset value has a word (`unsetLabel`), nothing is sent for it then, and pressing back to the default takes it out of the draft again.
   if (fallback !== undefined) {
-    const stands = value === undefined && unsetLabel !== undefined;
-    const toggle = (
-      <Toggle
-        checked={typeof value === 'boolean' ? value : fallback}
-        onCheckedChange={(next) => {
-          actions.set(path, next === fallback && optional && unsetLabel !== undefined ? REMOVE : next);
-        }}
-      />
-    );
     return (
       <Slot node={node} label={label} message={message} status={status}>
-        {unsetLabel === undefined ? toggle : <Stands word={unsetLabel.toLowerCase()} shown={stands}>{toggle}</Stands>}
+        <Toggle
+          checked={typeof value === 'boolean' ? value : fallback}
+          onCheckedChange={(next) => {
+            actions.set(path, next === fallback && optional && unsetLabel !== undefined ? REMOVE : next);
+          }}
+        />
       </Slot>
     );
   }
@@ -531,9 +516,8 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
   }
 
   const toldId = useId();
-  // In a form whose unset value has a word, an empty number shows the default itself with the word beside it: a number is too narrow for both.
-  const marked = useContext(UnsetLabel);
-  const stated = marked === undefined ? undefined : node.placeholder;
+  // In a form whose unset value has a word, an empty number shows the default itself: a number is too narrow for both.
+  const stated = useContext(UnsetLabel) === undefined ? undefined : node.placeholder;
   const input = (
     <NumberInput
       value={text}
@@ -548,8 +532,7 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
       onEnter={actions.submit}
     />
   );
-  const described = <Described by={told && toldId}>{input}</Described>;
-  const field = stated === undefined ? described : <Stands word={marked!.toLowerCase()} shown={value === undefined}>{described}</Stands>;
+  const field = <Described by={told && toldId}>{input}</Described>;
   return (
     // What stands is a mark where there is a slider to put it on: the field's line then says only that a number is outside the bounds.
     <Slot node={node} label={label} message={message} status={statusAt(told ? { ...live, status: undefined } : live, value)} info={told && live?.note}>
