@@ -335,8 +335,7 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel.run == nil || !cancel.allowed(v.NativeAction.isBatch(), principal, current) &&
-		(!byHost || !s.offeredLocked(cancel, principal) || !current()) {
+	if !ok || !s.mayStopLocked(&v, cancel, principal, current, byHost) {
 		s.mu.Unlock()
 		return Record{}, errCancellationUnavailable
 	}
@@ -377,6 +376,22 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 		}
 	}
 	return r, stopErr
+}
+
+func (s *Service) mayStopLocked(v *storedRecord, cancel taskCancellation, principal invocation.Principal, current func() bool, byHost bool) bool {
+	return active(v.Record) && cancel.run != nil &&
+		(cancel.allowed(v.NativeAction.isBatch(), principal, current) || byHost && s.offeredLocked(cancel, principal) && current())
+}
+
+// stoppable is the record that a window of the host may stop, before anybody is asked.
+func (s *Service) stoppable(id string, principal invocation.Principal, current func() bool) (Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.state.Records[id]
+	if !ok || !s.mayStopLocked(&v, s.cancellations[id], principal, current, true) {
+		return Record{}, errCancellationUnavailable
+	}
+	return s.viewRecordLocked(v, principal, asReply), nil
 }
 
 // restoreFailedActionStop offers a stop again that the provider refused, whoever asked: that window may have closed, and the others still can.

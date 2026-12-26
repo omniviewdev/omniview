@@ -221,10 +221,11 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
           await callback.onClick();
         } else if (action.kind === 'cancel-task') {
           // A card stops its own run from any window. What a plugin wrote in it about another run gets no more than the plugin has.
-          if (action.taskId === record.id) store.applyRecord(await stopRun(record.id));
-          else await requestCancellation(action.taskId);
-        }
-        else {
+          if (action.taskId === record.id) {
+            const stopped = await stopRun(record.id);
+            if (stopped) store.applyRecord(stopped);
+          } else await requestCancellation(action.taskId);
+        } else {
           if (!onAction) throw new Error('Activity action handler is not mounted');
           await onAction(action, record);
         }

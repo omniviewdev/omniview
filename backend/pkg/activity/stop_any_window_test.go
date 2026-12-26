@@ -25,6 +25,21 @@ func (w *closableWindow) OnWindowEvent(_ events.WindowEventType, closing func(*a
 	return func() {}
 }
 
+const saidYes = "the question of the run"
+
+// judge says yes to the answer of its question, and is told of each stop that it was asked about.
+type judge func(record *Record)
+
+func (j judge) JudgeStop(_ context.Context, record *Record, question string) (StopVerdict, error) {
+	if j != nil {
+		j(record)
+	}
+	if question != saidYes {
+		return StopVerdict{Yes: false, Question: &StopQuestion{ID: saidYes, Apart: false}}, nil
+	}
+	return StopVerdict{Yes: true, Question: nil}, nil
+}
+
 type hostWindowsFixture struct {
 	service  *Service
 	frontend *FrontendService
@@ -47,8 +62,17 @@ func newHostWindowsFixture(t *testing.T) *hostWindowsFixture {
 		return invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
 	}
 	return &hostWindowsFixture{
-		service: s, frontend: &FrontendService{Service: s, Realm: realm}, realm: realm, first: first, starter: call(first), other: call(second),
+		service: s, frontend: &FrontendService{Service: s, Realm: realm, Stops: judge(nil)}, realm: realm, first: first, starter: call(first), other: call(second),
 	}
+}
+
+// stop is a stop that the person at a window said yes to.
+func (f *hostWindowsFixture) stop(ctx context.Context, id string) (Record, error) {
+	answer, err := f.frontend.StopRun(ctx, id, saidYes)
+	if err != nil {
+		return Record{}, err
+	}
+	return *answer.Record, nil
 }
 
 // started is a run that the first window started, with the stop of its plugin.
@@ -75,7 +99,7 @@ func TestAnyWindowOfTheHostStopsARunOnce(t *testing.T) {
 	require.Equal(t, cancellationAvailable, f.cancellation(f.other, t, attempt.ID))
 
 	for _, window := range []context.Context{f.other, f.starter, f.other} {
-		record, err := f.frontend.StopRun(window, attempt.ID)
+		record, err := f.stop(window, attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, cancellationRequested, record.Task.Cancellation)
 	}
@@ -83,7 +107,7 @@ func TestAnyWindowOfTheHostStopsARunOnce(t *testing.T) {
 	require.Equal(t, cancellationRequested, f.cancellation(f.starter, t, attempt.ID))
 
 	finishNativeAttempt(t, f.service, attempt, stateSucceeded)
-	_, err := f.frontend.StopRun(f.other, attempt.ID)
+	_, err := f.stop(f.other, attempt.ID)
 	require.Error(t, err, "a run that has ended has nothing to stop")
 	require.Equal(t, 1, calls)
 }
@@ -101,7 +125,7 @@ func TestAnyWindowOfTheHostHearsThatARunCanBeStopped(t *testing.T) {
 		}
 	}
 	attempt := f.started(t, func() error { return nil })
-	_, err = f.frontend.StopRun(f.starter, attempt.ID)
+	_, err = f.stop(f.starter, attempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{cancellationUnsupported, cancellationAvailable, cancellationRequested}, heard)
 }
@@ -113,7 +137,7 @@ func TestTwoWindowsThatStopAtTheSameMomentStopOnce(t *testing.T) {
 	answers := make(chan error, 2)
 	for _, window := range []context.Context{f.starter, f.other} {
 		go func() {
-			_, err := f.frontend.StopRun(window, attempt.ID)
+			_, err := f.stop(window, attempt.ID)
 			answers <- err
 		}()
 	}
@@ -139,10 +163,10 @@ func TestAClosedWindowLeavesItsRunToTheOthers(t *testing.T) {
 				f.first.closing(nil)
 			}
 			require.Equal(t, cancellationAvailable, f.cancellation(f.other, t, attempt.ID))
-			_, err := f.frontend.StopRun(f.starter, attempt.ID)
+			_, err := f.stop(f.starter, attempt.ID)
 			require.Error(t, err, "a closed window stops nothing")
 			require.Zero(t, calls)
-			_, err = f.frontend.StopRun(f.other, attempt.ID)
+			_, err = f.stop(f.other, attempt.ID)
 			require.NoError(t, err)
 			require.Equal(t, 1, calls)
 		})
@@ -157,7 +181,7 @@ func TestARefusedStopIsOfferedAgainAfterItsWindowClosed(t *testing.T) {
 		f.first.closing(nil)
 		return refusal
 	})
-	_, err := f.frontend.StopRun(f.starter, attempt.ID)
+	_, err := f.stop(f.starter, attempt.ID)
 	require.ErrorIs(t, err, refusal)
 	require.Equal(t, cancellationAvailable, f.cancellation(f.other, t, attempt.ID))
 }
@@ -170,15 +194,15 @@ func TestOnlyTheHostsInterfaceStopsTheRunOfAnotherWindow(t *testing.T) {
 	require.Error(t, err, "what a plugin reaches stops no run of another window")
 
 	agent := invocation.ForAgent(actorTestSession).Context(t.Context())
-	_, err = f.frontend.StopRun(agent, attempt.ID)
+	_, err = f.stop(agent, attempt.ID)
 	require.Error(t, err, "an agent has no window")
 	fallback := context.WithValue(agent, application.WindowKey, application.Window(f.first))
-	_, err = f.frontend.StopRun(fallback, attempt.ID)
+	_, err = f.stop(fallback, attempt.ID)
 	require.Error(t, err, "the window that Wails falls back to is not the caller's")
 
 	elsewhere := invocation.NewWindowRealm(nil)
 	page := &FrontendService{Service: f.service, Realm: elsewhere}
-	_, err = page.StopRun(f.other, attempt.ID)
+	_, err = page.StopRun(f.other, attempt.ID, saidYes)
 	require.Error(t, err, "a window that this host did not make is not its own")
 
 	_, err = f.service.RequestCancellation(attempt.ID)
@@ -193,10 +217,10 @@ func TestAnyWindowOfTheHostStopsABatch(t *testing.T) {
 		[]sdk.Spec{taskSpec("First")}, func() error { calls++; return nil })
 	require.NoError(t, err)
 	require.Equal(t, cancellationAvailable, f.cancellation(f.other, t, parent.ID))
-	_, err = f.frontend.StopRun(f.other, children[0].ID)
+	_, err = f.stop(f.other, children[0].ID)
 	require.Error(t, err)
 	for _, window := range []context.Context{f.other, f.starter} {
-		_, err = f.frontend.StopRun(window, parent.ID)
+		_, err = f.stop(window, parent.ID)
 		require.NoError(t, err)
 	}
 	require.Equal(t, 1, calls)
@@ -204,7 +228,7 @@ func TestAnyWindowOfTheHostStopsABatch(t *testing.T) {
 	unowned, _, err := f.service.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("First")}, func() error { return nil })
 	require.NoError(t, err)
 	require.Equal(t, cancellationUnsupported, f.cancellation(f.other, t, unowned.ID))
-	_, err = f.frontend.StopRun(f.other, unowned.ID)
+	_, err = f.stop(f.other, unowned.ID)
 	require.Error(t, err, "a batch that no window started has no stop for one")
 }
 
@@ -223,7 +247,7 @@ func TestTheRecordSaysThatAPersonStoppedTheRun(t *testing.T) {
 			f := newHostWindowsFixture(t)
 			attempt := f.started(t, func() error { return nil })
 			if tc.stopped {
-				_, err := f.frontend.StopRun(f.other, attempt.ID)
+				_, err := f.stop(f.other, attempt.ID)
 				require.NoError(t, err)
 			}
 			said := resourcev2.ActivityPresentation{Title: attempt.Presentation.Title, Message: "Waiting for 4 objects."}
@@ -235,4 +259,36 @@ func TestTheRecordSaysThatAPersonStoppedTheRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAStopOfTheHostsInterfaceIsAskedFirst(t *testing.T) {
+	f := newHostWindowsFixture(t)
+	calls, asked := 0, 0
+	f.frontend.Stops = judge(func(*Record) { asked++ })
+	attempt := f.started(t, func() error { calls++; return nil })
+	for _, window := range []context.Context{f.starter, f.other} {
+		answer, err := f.frontend.StopRun(window, attempt.ID, "")
+		require.NoError(t, err)
+		require.Equal(t, StopAnswer{Record: nil, Question: &StopQuestion{ID: saidYes, Apart: false}}, answer)
+	}
+	require.Zero(t, calls)
+	_, err := f.stop(f.other, attempt.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+
+	before := asked
+	_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
+	require.NoError(t, err)
+	finishNativeAttempt(t, f.service, attempt, stateCancelled)
+	_, err = f.frontend.StopRun(f.starter, attempt.ID, "")
+	require.Error(t, err)
+	require.Equal(t, before, asked, "nobody is asked about a run that is stopping or has ended")
+}
+
+func TestAHostThatCannotAskStopsNothing(t *testing.T) {
+	f := newHostWindowsFixture(t)
+	f.frontend.Stops = nil
+	attempt := f.started(t, func() error { t.Error("a stop that nobody was asked about ran"); return nil })
+	_, err := f.frontend.StopRun(f.other, attempt.ID, saidYes)
+	require.Error(t, err)
 }

@@ -143,6 +143,8 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
+  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: a window of the host's asks it, and nothing is drawn here. Never rejects. */
+  readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;
   /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */

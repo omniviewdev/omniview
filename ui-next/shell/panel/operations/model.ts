@@ -1,5 +1,5 @@
 import type { RunAnswer } from '../../activity/run/types';
-import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver } from '../activity';
+import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver, type StopAsked } from '../activity';
 import type { ToolBadge } from '../badge';
 import { failureText } from '../../core/failure';
 import { cleanText } from '../../core/fields/text';
@@ -276,6 +276,8 @@ export function createOperations(deps: OperationsDeps): Operations {
   const listeners = new Set<() => void>();
   /** The cancels this window asked for and the host has not answered: while one is here the row says `requested`. */
   const inflight = new Map<string, Promise<void>>();
+  /** The host's question for the stop of an attempt, from when the window drew it until the yes. */
+  const questions = new Map<string, Promise<StopAsked | undefined>>();
   /** Attempt ID to root ID, from explicit launch through admission until the feed catches up. */
   const openingRetry = new Map<string, string>();
   /** Who is attached to the feed. The feed has one listener of the model's for as long as there is any. */
@@ -420,7 +422,16 @@ export function createOperations(deps: OperationsDeps): Operations {
     }
   }
 
+  async function askStop(id: string, attemptId = id): Promise<boolean> {
+    // A question that did not come is asked for again with the yes, and its failure is told then.
+    const question = asked(async () => feed.askStop(attemptId)).catch(() => undefined);
+    questions.set(attemptId, question);
+    return (await question)?.apart === true;
+  }
+
   async function cancel(id: string, attemptId = id): Promise<void> {
+    const question = questions.get(attemptId);
+    questions.delete(attemptId);
     const pending = inflight.get(attemptId);
     if (pending !== undefined) {
       return pending;
@@ -457,7 +468,7 @@ export function createOperations(deps: OperationsDeps): Operations {
       }
     };
 
-    void asked(async () => feed.cancel(attemptId)).then(
+    void asked(async () => feed.cancel(attemptId, question === undefined ? undefined : (await question)?.id)).then(
       () => {
         finish(undefined);
       },
@@ -548,6 +559,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     refresh: () => {
       derive(true);
     },
+    askStop,
     cancel,
     answer,
     retry,

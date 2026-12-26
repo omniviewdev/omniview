@@ -31,9 +31,7 @@ function RunPage({ id, operations, open }: { readonly id: string; readonly opera
   return (
     <div ref={setPage} className={styles.page}>
       <RunView row={row} run={run} commands={commands} />
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={!row.active} onStop={() => {
-        void operations.cancel(stopping.id, stopping.attempt?.id ?? stopping.id);
-      }} onClose={() => {
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={!row.active} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>

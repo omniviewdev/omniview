@@ -406,9 +406,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
         </div>
         {shown === undefined ? null : <div className={styles.detail}><RunView key={shown.id} row={shown} run={detail} commands={commands} onClose={close} /></div>}
       </div>
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={asked?.active !== true} onStop={() => {
-        void operations.cancel(stopping.id, stopping.attempt?.id ?? stopping.id);
-      }} onClose={() => {
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={asked?.active !== true} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>,

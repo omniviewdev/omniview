@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityBinding } from './ActivityIndicator';
 import { activity } from './activity';
 import { installPopover, teardown } from './notices/testing';
-import { createActivityFeed, type ActivityRecordLike, type TaskState } from './panel/activity';
+import { createActivityFeed, type ActivityRecordLike, type StopAsked, type TaskState } from './panel/activity';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID } from './panel/operations';
 import { names } from './panel/operations/testing';
 import { staticPanel } from './panel/testing';
@@ -33,13 +33,14 @@ function record(id: string, state: TaskState, over: Partial<ActivityRecordLike> 
   };
 }
 
-function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<unknown> => undefined)) {
+function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<unknown> => undefined), askStop = async (_id: string): Promise<StopAsked | undefined> => ({ id: 'q-1' })) {
   installPopover();
   const change = (id: string, visibility: ActivityRecordLike['visibility']) => {
     control.push(control.feed.getSnapshot().map((row) => (row.id === id ? { ...row, visibility } : row)));
   };
 
   const control = createActivityFeed({
+    askStop,
     cancel,
     markRead: async (id) => {
       change(id, { read: true });
@@ -87,13 +88,24 @@ describe('Stop', () => {
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
     await user.click(within(question()).getByRole('button', { name: 'Stop' }));
-    expect(cancel).toHaveBeenCalledExactlyOnceWith('web');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-1');
     act(() => {
       push(runs('requested'));
     });
     await user.click(trigger());
     expect(list().getByRole('listitem')).toHaveTextContent('Stopping…');
     expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
+  });
+
+  it('leaves the question to the host where that asks in a window of its own', async () => {
+    const user = userEvent.setup();
+    const { cancel } = mount(runs('available'), true, undefined, async () => ({ id: 'q-2', apart: true }));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
+    });
+    expect(screen.queryByRole('dialog', { name: 'Stop Restart web?' })).not.toBeInTheDocument();
   });
 
   it('says that the run has ended while it asked', async () => {

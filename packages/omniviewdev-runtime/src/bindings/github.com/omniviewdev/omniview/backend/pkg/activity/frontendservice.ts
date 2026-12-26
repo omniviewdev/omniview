@@ -116,17 +116,18 @@ export function Snapshot(): $CancellablePromise<$models.Snapshot> {
 }
 
 /**
- * StopRun stops a run for a person who pressed Stop in the host's own interface, in whichever window of the host that is.
+ * StopRun stops a run for a person who pressed Stop in the host's own interface, in whichever window of the host that is. Without the question that the person
+ * said yes to it answers one and stops nothing. Script in a window can call it as the window can, which is why the rails of a change stand before it.
  */
-export function StopRun(id: string): $CancellablePromise<$models.Record> {
-    return $Call.ByID(459196426, id).then(($result: any) => {
-        return $$createType3($result);
+export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
+    return $Call.ByID(459196426, id, question).then(($result: any) => {
+        return $$createType5($result);
     });
 }
 
 export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -135,7 +136,7 @@ export function Subscribe(): $CancellablePromise<$models.Subscription> {
  */
 export function TakeNotices(ids: string[], question: boolean, visible: boolean, focused: boolean): $CancellablePromise<$models.NoticeTurns> {
     return $Call.ByID(2380225135, ids, question, visible, focused).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -158,5 +159,6 @@ const $$createType1 = activity$0.Record.createFrom;
 const $$createType2 = $models.RunDetail.createFrom;
 const $$createType3 = $models.Record.createFrom;
 const $$createType4 = $models.QuestionShown.createFrom;
-const $$createType5 = $models.Subscription.createFrom;
-const $$createType6 = $models.NoticeTurns.createFrom;
+const $$createType5 = $models.StopAnswer.createFrom;
+const $$createType6 = $models.Subscription.createFrom;
+const $$createType7 = $models.NoticeTurns.createFrom;

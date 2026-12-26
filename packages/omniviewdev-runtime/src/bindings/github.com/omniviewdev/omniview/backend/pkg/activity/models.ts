@@ -359,6 +359,62 @@ export class Snapshot {
     }
 }
 
+/**
+ * StopAnswer is the record of the run that was asked to stop, or the question that comes first. It has neither when the person said no.
+ */
+export class StopAnswer {
+    "record"?: Record | null;
+    "question"?: StopQuestion | null;
+
+    /** Creates a new StopAnswer instance. */
+    constructor($$source: Partial<StopAnswer> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StopAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StopAnswer {
+        const $$createField0_0 = $$createType22;
+        const $$createField1_0 = $$createType24;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField0_0($$parsedSource["record"]);
+        }
+        if ("question" in $$parsedSource) {
+            $$parsedSource["question"] = $$createField1_0($$parsedSource["question"]);
+        }
+        return new StopAnswer($$parsedSource as Partial<StopAnswer>);
+    }
+}
+
+/**
+ * StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
+ * question is asked in a window of the host's: the window draws none and answers with ID at once.
+ */
+export class StopQuestion {
+    "id": string;
+    "apart"?: boolean;
+
+    /** Creates a new StopQuestion instance. */
+    constructor($$source: Partial<StopQuestion> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StopQuestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StopQuestion {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StopQuestion($$parsedSource as Partial<StopQuestion>);
+    }
+}
+
 export class Subscription {
     "id": string;
     "snapshot": Snapshot;
@@ -379,7 +435,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType22;
+        const $$createField1_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -411,4 +467,7 @@ const $$createType18 = resourcev2$0.ActivityRun.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
 const $$createType20 = Record.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = Snapshot.createFrom;
+const $$createType22 = $Create.Nullable($$createType20);
+const $$createType23 = StopQuestion.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Snapshot.createFrom;

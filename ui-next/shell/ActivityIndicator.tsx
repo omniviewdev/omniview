@@ -15,7 +15,7 @@ import styles from './StatusBar.module.css';
 
 /** What the bar reads of the host's activity service, and how a row opens what it is about. */
 export type ActivityBinding = {
-  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'cancel'>;
+  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'>;
   readonly open: OpenSubject;
   /** Told how many records the host did not clear, or did not bring back. */
   readonly clearFailed: (count: number) => void;
@@ -374,9 +374,7 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
           deal(rows, false);
         }} />
       </Popover>
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={service.rows.find((row) => row.id === stopping.id)?.active !== true} onStop={() => {
-        void binding?.operations.cancel(stopping.id, recordOf(stopping));
-      }} onClose={() => {
+      {stopping === undefined || binding === undefined ? null : <StopQuestion row={stopping} ended={service.rows.find((row) => row.id === stopping.id)?.active !== true} operations={binding.operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>
