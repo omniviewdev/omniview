@@ -104,6 +104,8 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 		return errorResult(refusal.message()), nil
 	case errors.Is(err, errAuthority), errors.Is(err, errResultRetired):
 		return errorResult(toolAuthorizationExpired), nil
+	case errors.Is(err, errContinuationGone):
+		return errorResult(continuationGone), nil
 	case errors.Is(err, errAgentRecordUnavailable):
 		return errorResult(agentRecordUnavailable), nil
 	case errors.Is(err, actions.ErrCannotRunActions):

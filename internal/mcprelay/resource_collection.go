@@ -38,7 +38,23 @@ type resourceContinuation struct {
 	next        *string
 	metadata    resource.SourcePageMetadata
 	size        int
+	// owner is the session whose read it is the rest of.
+	owner string
 }
+
+// continuationGone answers a continuation that is not held, or is not of the read that brings it: one sentence, which says
+// nothing of the continuations of others.
+const continuationGone = "This page is gone, or is not of this read. Read it again from the start, without a cursor."
+
+var errContinuationGone = errors.New("the continuation is gone")
+
+// What is kept of pages that were not read to their end: of at most this many reads, and at most this many bytes. Where a
+// new one does not fit, the session that holds the most gives up its oldest, so that a session that holds no more than an
+// equal share of the two keeps what it holds, whatever another reads.
+const (
+	maxResourceCursors     = 128
+	maxResourceCursorBytes = 8 << 20
+)
 
 var resourceCursors = struct {
 	sync.Mutex
@@ -76,22 +92,57 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 	defer resourceCursors.Unlock()
 	for key, value := range resourceCursors.entries {
 		if time.Now().After(value.expires) {
-			delete(resourceCursors.entries, key)
-			resourceCursors.bytes -= value.size
+			dropResourceCursorLocked(key)
 		}
 	}
-	if len(resourceCursors.entries) >= 128 || resourceCursors.bytes+state.size > 8<<20 {
-		return nil, errors.New("resource continuation capacity reached")
+	if state.size > maxResourceCursorBytes {
+		// The records of this page are given; the rest is too much to keep, so there is no continuation.
+		return nil, nil //nolint:nilnil // No continuation is no failure: the records that were read are given.
+	}
+	for len(resourceCursors.entries) >= maxResourceCursors || resourceCursors.bytes+state.size > maxResourceCursorBytes {
+		dropResourceCursorLocked(resourceCursorToDropLocked(state.owner, state.size))
 	}
 	resourceCursors.entries[token] = state
 	resourceCursors.bytes += state.size
 	return &token, nil
 }
 
+// resourceCursorToDropLocked is the continuation that makes room for one of size bytes of owner: the oldest of the session
+// that would hold the most with it, by pages where the pages are full and by bytes otherwise. Of two that hold as much,
+// owner gives up its own.
+func resourceCursorToDropLocked(owner string, size int) string {
+	full := len(resourceCursors.entries) >= maxResourceCursors
+	weight := func(size int) int {
+		if full {
+			return 1
+		}
+		return size
+	}
+	held := map[string]int{owner: weight(size)}
+	for _, state := range resourceCursors.entries {
+		held[state.owner] += weight(state.size)
+	}
+	var drop string
+	var most int
+	var own bool
+	var expires time.Time
+	for token, state := range resourceCursors.entries {
+		holds, mine := held[state.owner], state.owner == owner
+		if drop == "" || holds > most || holds == most && (mine && !own || mine == own && state.expires.Before(expires)) {
+			drop, most, own, expires = token, holds, mine, state.expires
+		}
+	}
+	return drop
+}
+
 // forgetResourceCursor drops a continuation that no reply carries.
 func forgetResourceCursor(token string) {
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()
+	dropResourceCursorLocked(token)
+}
+
+func dropResourceCursorLocked(token string) {
 	if state, ok := resourceCursors.entries[token]; ok {
 		delete(resourceCursors.entries, token)
 		resourceCursors.bytes -= state.size
@@ -102,11 +153,10 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()
 	state, ok := resourceCursors.entries[token]
-	if !ok || time.Now().After(state.expires) || state.binding != binding || state.observation != observation {
-		return resourceContinuation{}, errors.New("stale or mismatched resource continuation; discover tools again")
+	if !ok || time.Now().After(state.expires) || state.binding != binding || !state.observation.Same(observation) {
+		return resourceContinuation{}, errContinuationGone
 	}
-	delete(resourceCursors.entries, token)
-	resourceCursors.bytes -= state.size
+	dropResourceCursorLocked(token)
 	return state, nil
 }
 
@@ -122,7 +172,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		return result, fmt.Errorf("resource limit exceeds %d", agentout.ListMax)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
-	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation}
+	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation, owner: AuthorityCursorOwner(ctx)} //nolint:exhaustruct // The pages fill the rest.
 	if args.Cursor != nil {
 		var err error
 		state, err = loadResourceCursor(*args.Cursor, binding, tool.Resource.Observation)
