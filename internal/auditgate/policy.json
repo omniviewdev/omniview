@@ -691,6 +691,7 @@
     {"match": "exact", "name": "activity/observation-error", "decision": "allow", "reason": "activity center error signal"},
     {"match": "exact", "name": "core/networker/portforward/created", "decision": "allow", "reason": "port-forward list refresh"},
     {"match": "exact", "name": "core/networker/portforward/closed", "decision": "allow", "reason": "port-forward list refresh"},
+    {"match": "exact", "name": "core/networker/portforward/ended", "decision": "allow", "reason": "port-forward list refresh"},
     {"match": "prefix", "name": "core/logs/", "decision": "allow", "reason": "log viewer lines and session events (Q1)"},
     {"match": "prefix", "name": "core/logs2/", "decision": "allow", "reason": "log viewer lines and session events, contract v2 (Q1)"},
     {"match": "prefix", "name": "problems:", "decision": "deny", "reason": "says that the list of problems changed, which the audit gateway serves none of"},
