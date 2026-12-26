@@ -1459,6 +1459,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
 
       return proven.get(row) ?? row;
     };
+
     return {
       actions,
       scope: selectionScope,

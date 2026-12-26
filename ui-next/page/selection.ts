@@ -178,6 +178,7 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
     const name = nameOf(row);
     return key === name || key === twin(name, getRowKey(row));
   };
+
   if (!verify && saved.rowsKey === rowsKey && saved.settled === settled && saved.view === view && saved.identify === getRowIdentity) {
     return saved;
   }
