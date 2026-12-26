@@ -234,16 +234,13 @@ func TestADeletesYesIsHeldToWhatWasShown(t *testing.T) {
 	require.NotNil(t, form.Question, "a delete has no form")
 	require.Equal(t, "3 resources depend on it.", form.Question.Dependents)
 
-	f.shows = &DeleteEvidence{Dependents: []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{Provider: "native", Authority: "bound", Type: "members", ID: "member"}, Incarnation: new("uid-member")}}}
-	changed, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
-	require.NoError(t, err)
-	require.NotNil(t, changed.Question, "what the delete takes with it changed")
+	f.now = &DeleteEvidence{Finalizers: []string{"example.org/wait"}}
+	f.now.FinalizersDigest.Add("example.org/wait")
+	_, err = f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, form.Question.ID)
+	var refused *apperror.AppError
+	require.ErrorAs(t, err, &refused, "the object holds what the question did not show")
+	require.Equal(t, "Changed since you were asked: New finalizer: example.org/wait. It was not deleted.", refused.Detail)
 	require.Zero(t, f.dispatched.Load())
-
-	done, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, changed.Question.ID)
-	require.NoError(t, err)
-	require.Nil(t, done.Question)
-	require.EqualValues(t, 1, f.dispatched.Load())
 }
 
 // The shell that draws no question calls Run as it always did: it is asked in the host's own window, and never answered with a question it would drop.
@@ -510,8 +507,7 @@ func TestAYesInTheWindowReadsOnceAndIsNotTakenBack(t *testing.T) {
 		result := <-done
 		require.NotNil(t, result.Delete, "the delete was dropped")
 		require.Equal(t, deleteAccepted, result.Delete.Outcomes[0].Status)
-		require.EqualValues(t, 2, f.reads.Load(), "one read for the question and one after its yes")
-		require.Zero(t, f.rechecks.Load())
+		require.EqualValues(t, 1, f.rechecks.Load(), "the object is read once after the yes, before its DELETE")
 	})
 }
 
@@ -706,4 +702,40 @@ func TestAWarningThatCannotBeShownIsSaidToBeThere(t *testing.T) {
 	require.Contains(t, said, "a long warning")
 	require.Contains(t, said, hidden)
 	require.LessOrEqual(t, len([]rune(said)), warningRunes)
+}
+
+// The count of what depends on a target is a courtesy of a question: it waits a moment in the window's dialog, and a yes waits for none.
+func TestAnActionsCountNeverHoldsItsYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneBulk} {
+		t.Run(lane, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newBulkAskedRig(t)
+				rig.request.Input = resourcev2.Value{Kind: "null"}
+				var counts atomic.Int32
+				rig.hub.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) access.DependentCounts {
+					counts.Add(1)
+					<-ctx.Done()
+					return access.NotCounted()
+				}))
+				encoded := rig.encoded(t)
+				if lane == laneBulk {
+					encoded = `{"requests":[` + encoded + `]}`
+				}
+				began := time.Now()
+				asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, lane, encoded)
+				require.NoError(t, err)
+				require.NotNil(t, asked.Question)
+				require.Equal(t, CountWait, time.Since(began))
+				require.EqualValues(t, 1, counts.Load())
+				began = time.Now()
+				ran, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, encoded, asked.Question.ID)
+				require.NoError(t, err)
+				require.Nil(t, ran.Question)
+				require.Zero(t, time.Since(began))
+				require.EqualValues(t, 1, counts.Load(), "nothing is counted for a yes")
+				synctest.Wait()
+				rig.hub.Runs().StopAll()
+			})
+		})
+	}
 }

@@ -72,8 +72,14 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		return sdkactivity.Record{}, err
 	}
 	var evidence []TargetEvidence
-	if asksDependents(admitted, first.ExpectedDescriptor) {
-		counting, stop := countingContext(admitted)
+	// Nothing is counted for a yes that stands: the count is a courtesy of a question, and none follows.
+	stamp := stampKey(pin.key.stamp)
+	if asksDependents(admitted, first.ExpectedDescriptor) && !h.batchYesStands(admitted, stamp, first.ExpectedDescriptor) {
+		count := countingContext
+		if hasDialog(admitted) {
+			count = dialogCountingContext
+		}
+		counting, stop := count(admitted)
 		targets := make([]DependentTarget, len(requests))
 		for i := range requests {
 			targets[i] = DependentTarget{Route: requests[i].Route, Reference: requests[i].Reference}
@@ -87,7 +93,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	}
 	// Where a rail holds, the batch is asked once, apart; else the window's dialog asks it.
 	if hasDialog(admitted) {
-		if admitted, err = h.askBatchInDialog(admitted, stampKey(pin.key.stamp), first.ExpectedDescriptor, confirmation, evidence); err != nil {
+		if admitted, err = h.askBatchInDialog(admitted, stamp, first.ExpectedDescriptor, confirmation, evidence); err != nil {
 			return sdkactivity.Record{}, err
 		}
 	}
@@ -324,6 +330,17 @@ func (p bulkPreparation) discard() {
 	}
 }
 
+// yesIsFor reports whether the call's yes is to this declaration on this connection, as its question was about.
+func yesIsFor(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
+	asked, _ := ctx.Value(askedStampKey{}).(string)
+	return approvedFor(ctx, descriptor) && (asked == "" || asked == stamp)
+}
+
+// batchYesStands reports whether a batch came with a yes that no rail takes back: no question follows it.
+func (h *Hub) batchYesStands(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
+	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && yesIsFor(ctx, stamp, descriptor)
+}
+
 // askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
 // apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
 func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
@@ -331,9 +348,7 @@ func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sd
 	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
 		return apart, nil
 	}
-	// A yes is to the declaration and the connection its question was about.
-	asked, _ := ctx.Value(askedStampKey{}).(string)
-	if !approvedFor(ctx, descriptor) || asked != "" && asked != stamp {
+	if !yesIsFor(ctx, stamp, descriptor) {
 		if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
 			slot.stamp = stamp
 		}

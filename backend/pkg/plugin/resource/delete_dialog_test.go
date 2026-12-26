@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -58,8 +59,11 @@ func TestADeletesCountNeverHoldsItsSend(t *testing.T) {
 			gets.Add(1)
 			return batchDeleteRecord(req), nil
 		}
+		var sending sync.Mutex
 		var first time.Time
 		provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sending.Lock()
+			defer sending.Unlock()
 			if first.IsZero() {
 				first = time.Now()
 			}
@@ -103,8 +107,11 @@ func TestAnObjectGoneUnderTheQuestionDoesNotHoldBackTheRest(t *testing.T) {
 			}
 			return batchDeleteRecord(req), nil
 		}
+		var sending sync.Mutex
 		var sent []string
 		provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sending.Lock()
+			defer sending.Unlock()
 			sent = append(sent, req.Reference.Address.ID)
 			return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 		}
@@ -114,7 +121,7 @@ func TestAnObjectGoneUnderTheQuestionDoesNotHoldBackTheRest(t *testing.T) {
 		gone.Store(true)
 		result := yes(asked)
 		require.Nil(t, result.Question)
-		require.Equal(t, []string{"one", "three"}, sent)
+		require.ElementsMatch(t, []string{"one", "three"}, sent)
 		require.Equal(t, "skipped", result.Delete.Outcomes[1].Status)
 		require.Equal(t, "This resource is gone. It was not deleted.", result.Delete.Outcomes[1].Error.Detail)
 		ctrl.StopConsent()

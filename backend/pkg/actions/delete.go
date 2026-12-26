@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -140,10 +139,6 @@ type DeleteEvidence struct {
 
 	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
 
-	// Owned holds a [DependentFingerprint] of every dependent the ownership walk found, the ones Dependents leaves out included.
-	Owned []uint64 `json:"-"`
-	// DependentsCut says that the walk met its bound: what it holds can then change while nothing is new.
-	DependentsCut bool `json:"-"`
 	// FinalizersDigest, WarningsDigest and PropagationDigest stand for all that the record named, shown or not.
 	FinalizersDigest  Digest `json:"-"`
 	WarningsDigest    Digest `json:"-"`
@@ -153,10 +148,8 @@ type DeleteEvidence struct {
 	WarningsCut   bool `json:"-"`
 	// Limited says that the last of Warnings is the host's own, that not everything could be shown.
 	Limited bool `json:"-"`
-	// Unrecorded says that no read of the object gave its record, RecheckFailed that a later one did not, and DependentsUnread that the ownership walk did not end.
-	Unrecorded       bool `json:"-"`
-	RecheckFailed    bool `json:"-"`
-	DependentsUnread bool `json:"-"`
+	// Unrecorded says that no read of the object gave its record.
+	Unrecorded bool `json:"-"`
 }
 
 // Digest stands for a whole list of which a question may show a part: the same values in any order give the same digest, and it holds none of them.
@@ -174,16 +167,6 @@ func (d *Digest) Add(value string) {
 // reviewSeed makes the fingerprints of the reviews of one process comparable with each other, and with nothing else.
 var reviewSeed = maphash.MakeSeed() //nolint:gochecknoglobals // one seed for the process, never written again.
 
-// DependentFingerprint stands for one incarnation of a dependent in the comparison of two reviews. A dependent with no address key or incarnation has one too.
-func DependentFingerprint(reference resourcev2.ResourceReference) uint64 {
-	key, _ := resourcev2.AddressKey(reference.Address)
-	var incarnation string
-	if reference.Incarnation != nil {
-		incarnation = *reference.Incarnation
-	}
-	return maphash.Comparable(reviewSeed, [2]string{key, incarnation})
-}
-
 // NativeDeletePlan is assembled by the resource controller, not decoded from a
 // window. Context retains the admitted source for consent and run evidence.
 // Dispatch calls its single-use gate with the final source fence before sending
@@ -197,12 +180,12 @@ type NativeDeletePlan struct {
 	// DeletesContents says that the type is a container of separate things, which deleting one deletes with it ([resourcev2.ResourceType]): the person types a name before such a delete.
 	DeletesContents bool
 	Revision        uint64
-	Evidence        []*DeleteEvidence
-	// Lost says why a target is no longer there to delete, where the targets were read after the yes and others are.
-	Lost map[int]error
+	// Evidence is what a question shows of each target. It is empty where no question is to be asked ([YesHolds]): each target is then read on its own, right before its DELETE.
+	Evidence []*DeleteEvidence
 	// TypeName is the name a person knows a resource type of the provider by; a type it has none for keeps its own text.
 	TypeName func(string) string
-	Recheck  func(context.Context) (DeleteRecheck, error)
+	// Recheck reads the one target in that place of the batch after the yes, right before its DELETE. It is called for several targets at once.
+	Recheck  func(context.Context, int) (DeleteRecheck, error)
 	Dispatch func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
 	Release  func()
 }
@@ -390,17 +373,13 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
-	// Where the yes came with this call, the targets were read after it and hold nothing it did not show. A yes given in the host's window came after the read, so they are read again.
-	lost := plan.Lost
+	// Where the yes came with this call it was to the window's dialog, and is as old as the call; one given in the host's window was given just now, to what was read before it.
+	yes, shown := time.Now(), plan.Evidence
 	if given, dialog := ctx.Value(afterYesKey{}).(time.Time); dialog && approved(ctx) {
-		err = stillYes(given)
-	} else {
-		lost, err = h.settleDelete(approval, plan, requests, key, cancel)
+		yes = given
+		shown, _ = ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
 	}
-	var runCtx context.Context
-	if err == nil {
-		runCtx, err = approval.commit()
-	}
+	runCtx, err := approval.commit()
 	if err == nil {
 		err = h.deletions.commit(ctx, key)
 	}
@@ -409,67 +388,13 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		result.Record = parent.Current()
 		return result, err
 	}
-	return h.runNativeDeleteChildren(runCtx, approval, plan, requests, lost, parent, children), nil
+	return h.runNativeDeleteChildren(runCtx, approval, plan, requests, everyEvidence(shown), yes, parent, children)
 }
 
-// settleDelete reads the targets after each yes, and asks again while they hold something the last question did not show. It returns why each target that is no longer
-// there to delete is not deleted; when none is left, the first of those reasons ends the delete.
-func (h *Hub) settleDelete(
-	approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc,
-) (map[int]error, error) {
-	// A target once lost stays lost for this delete, whatever a later read says of it.
-	lost := make(map[int]error)
-	for {
-		// The read is the whole review again: it is not charged the time the person took to answer.
-		approval.renew()
-		yes := time.Now()
-		checking := afterYes(approval.ctx, yes)
-		now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
-			return plan.Recheck(checking)
-		}, nil)
-		if late := stillYes(yes); late != nil || errors.Is(err, context.DeadlineExceeded) {
-			return nil, ErrNoAnswer()
-		}
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(lost, now.Lost)
-		now.Lost = lost
-		if len(now.Lost) == len(requests) {
-			return nil, now.Lost[0]
-		}
-		changed := deleteChanges(plan.Evidence, now, plan.TypeName)
-		if changed == "" {
-			return now.Lost, nil
-		}
-		for i, reason := range now.Lost {
-			now.Evidence[i] = new(DeleteEvidence)
-			now.Evidence[i].Warnings = []string{apperror.ForResource(reason, "").Detail}
-		}
-		plan.Evidence = now.Evidence
-		caller, _ := invocation.FromContext(plan.Context)
-		confirmation, _, err := deleteBatchConfirmation(caller.Target(), plan, requests, changed)
-		if err != nil {
-			return nil, err
-		}
-		approval.renew()
-		if err = h.askDeleteAgain(approval.ctx, key, confirmation); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// askInDialog holds a window's yes to what its dialog showed, and answers the call with the question where it has none for that: a delete's yes is to its question, a form's button is none, and what has
-// changed since is asked again.
+// askInDialog holds a window's yes to the declaration its dialog was asked under, and answers the call with the question where it has none for that: a delete's yes is to its question, and a form's button is
+// none. What each target holds by the time of its DELETE is compared with what the question showed of it, one by one.
 func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDeletePlan, confirmation access.Confirmation, targets int, key deleteFlightKey) error {
-	shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
-	changed := ""
-	if shown != nil {
-		changed = deleteChanges(everyEvidence(shown), DeleteRecheck{Evidence: everyEvidence(plan.Evidence), Lost: plan.Lost}, plan.TypeName)
-	}
-	// The declaration decides what a delete takes with it and what its question asks to be typed, so a yes holds only for the one it was asked under.
-	digest, _ := ctx.Value(approvedDigestKey{}).(string)
-	if approved(ctx) && shown != nil && changed == "" && digest == plan.Digest {
+	if YesHolds(ctx, plan.Digest) {
 		return nil
 	}
 	counts := make([]*access.DependentCounts, targets)
@@ -479,13 +404,10 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 		}
 	}
 	confirmation.DependentCounts = totalDependents(counts)
-	if changed != "" {
-		confirmation.Message = changed + " " + confirmation.Message
-	}
 	slot.shown = plan.Evidence
 	asked := putToWindow(ctx, &confirmation, plan.TypeName)
 	slot.question.Warning = deleteWarning(plan.Evidence)
-	// Something is new, so a yes that came with this call was not to it: the delete waits for another.
+	// The yes that came with this call was not to this: the delete waits for another.
 	if AfterYes(ctx) {
 		if err := h.deletions.reopen(key); err != nil {
 			return err
@@ -494,28 +416,20 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	return asked
 }
 
+// YesHolds reports whether a delete came with a yes to the window's dialog for the declaration of that digest. No question is asked then, so nothing is read before the yes is acted on: each target is read
+// right before its own DELETE. A declaration that has changed asks again, and needs the targets read for that question.
+func YesHolds(ctx context.Context, digest string) bool {
+	shown, _ := ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
+	asked, _ := ctx.Value(approvedDigestKey{}).(string)
+	return approved(ctx) && shown != nil && asked == digest
+}
+
 // stillYes refuses a delete whose yes is older than a delete may be sent after.
 func stillYes(yes time.Time) error {
 	if time.Since(yes) > deleteYesLife {
 		return ErrNoAnswer()
 	}
 	return nil
-}
-
-// askDeleteAgain asks about what changed since the yes. Until this question is answered the window takes it back as it takes the first one back.
-func (h *Hub) askDeleteAgain(ctx context.Context, key deleteFlightKey, confirmation access.Confirmation) error {
-	if err := h.deletions.reopen(key); err != nil {
-		return err
-	}
-	asking, answered, err := whileCalling(ctx)
-	if err != nil {
-		return err
-	}
-	defer answered()
-	if err = h.askApprover(asking, confirmation); err != nil {
-		return err
-	}
-	return h.deletions.approve(key)
 }
 
 // How many things of one kind of change a question asked again names; the rest it counts.
@@ -567,14 +481,14 @@ func (n deleteNews) sentence(one, many string) string {
 
 // deleteDifference is what the targets hold that the last question did not show.
 type deleteDifference struct {
-	dependents, links, finalizers, removed, propagation, warnings deleteNews
+	links, finalizers, removed, propagation, warnings deleteNews
 	// What changed and cannot be named, and what was not read again.
-	finalizersChanged, propagationChanged, warningsChanged, unread, unlisted bool
+	finalizersChanged, propagationChanged, warningsChanged, unread bool
 }
 
-// deleteChanges says what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
-// that was added or removed, another propagation, a warning of the provider's, and a read that no longer gives what it gave. Fewer dependents or links are not such a thing. It
-// compares all that was read, shown or not, and is empty when there is nothing to ask about.
+// deleteChanges says what the targets hold now that the question did not show, and that a person has to see first: a linked resource, a finalizer that was added or removed, another propagation, a warning
+// of the provider's, and a read that no longer gives what it gave. Fewer links are not such a thing, and neither is what depends on a target: the graph's count and the ownership walk are a courtesy of the
+// question that holds no delete. It compares all that was read, shown or not, and is empty when there is nothing to say.
 func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
 	var difference deleteDifference
 	for i, before := range shown {
@@ -586,10 +500,8 @@ func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(str
 }
 
 func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
-	d.dependents.addDependents(before, after, typeName)
 	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
-	d.unread = d.unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
-	d.unlisted = d.unlisted || (after.DependentsUnread && !before.DependentsUnread)
+	d.unread = d.unread || after.Unrecorded && !before.Unrecorded
 	// An object whose record was not read says nothing of its finalizers, propagation or warnings.
 	if !after.Unrecorded {
 		d.addRecord(before, after)
@@ -622,7 +534,7 @@ func (d *deleteDifference) addRecord(before, after *DeleteEvidence) {
 
 func (d *deleteDifference) said() string {
 	said := []string{
-		d.dependents.sentence("New dependent", "New dependents"), d.links.sentence("New linked resource", "New linked resources"),
+		d.links.sentence("New linked resource", "New linked resources"),
 		d.finalizers.sentence("New finalizer", "New finalizers"), d.removed.sentence("Finalizer removed", "Finalizers removed"),
 		d.propagation.sentence("Propagation is now", "Propagation is now"), d.warnings.sentence("New warning", "New warnings"),
 	}
@@ -634,7 +546,6 @@ func (d *deleteDifference) said() string {
 		{d.propagationChanged, "Propagation changed."},
 		{d.warningsChanged && len(d.warnings.names) == 0, "Warnings changed."},
 		{d.unread, "The resource could not be read again."},
-		{d.unlisted, "The dependents could not be read again."},
 	} {
 		if one.say {
 			said = append(said, one.sentence)
@@ -649,33 +560,6 @@ func (e *DeleteEvidence) recordWarnings() []string {
 		return e.Warnings[:len(e.Warnings)-1]
 	}
 	return e.Warnings
-}
-
-// addDependents adds the dependents of a target that were not known. Of a walk that met its bound, what moved into it is not new. What the graph only counts is no part of this: the count is a courtesy
-// that a yes is never held to.
-func (n *deleteNews) addDependents(before, after *DeleteEvidence, typeName func(string) string) {
-	unlisted := 0
-	if !before.DependentsCut {
-		known := make(map[uint64]bool, len(before.Owned)+len(before.Dependents))
-		for _, one := range before.Owned {
-			known[one] = true
-		}
-		for _, reference := range before.Dependents {
-			known[DependentFingerprint(reference)] = true
-		}
-		for _, reference := range after.Dependents {
-			if one := DependentFingerprint(reference); !known[one] {
-				n.add(typeName(reference.Address.Type), reference.Address.ID)
-				known[one] = true
-			}
-		}
-		for _, one := range after.Owned {
-			if !known[one] {
-				unlisted++
-			}
-		}
-	}
-	n.more += unlisted
 }
 
 // addLinks adds the linked resources that were not there before. Links that were not read before say nothing of what is new. Which are new is decided over all of
@@ -725,28 +609,54 @@ func notAmong[T comparable](before, after []T) []T {
 	return out
 }
 
-func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
+// deleteSends is how many targets of one batch are read and deleted at once: one that is slow holds only itself.
+const deleteSends = 8
+
+// errDeleteChanged is why a target that holds something its question did not show is left: the others are not asked about again for it.
+func errDeleteChanged(changed string) error {
+	return &resourcev2.ResourceOperationError{
+		Code: actionResetRequired, Title: "Resource changed", Message: "Changed since you were asked: " + changed + " It was not deleted.", Suggestions: nil, Fields: nil, Err: nil,
+	}
+}
+
+// runNativeDeleteChildren reads and deletes each target on its own, [deleteSends] at once. Where nothing was sent because of what was read, the first reason ends the delete.
+func (h *Hub) runNativeDeleteChildren(
+	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, parent Recording, children []Recording,
+) (DeleteBatchResult, error) {
 	ctx, stop := context.WithTimeout(ctx, ExecutionDeadline)
 	defer stop()
 	recordActionSnapshot(parent, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil},
 		Terminal: false, ResultUnavailable: false,
 	})
+	results := make([]deleteSent, len(requests))
+	var sends sync.WaitGroup
+	free := make(chan struct{}, deleteSends)
+	for i, request := range requests {
+		// A delete that was stopped sends no more; each one left is recorded as it is found.
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+		}
+		sends.Go(func() {
+			results[i] = h.runNativeDeleteChild(ctx, approval, plan, i, request, shown, yes, children[i], stop)
+			recordDeleteChild(children[i], results[i].outcome, results[i].snapshot)
+			select {
+			case <-free:
+			default:
+			}
+		})
+	}
+	sends.Wait()
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
-	for i, request := range requests {
-		var outcome DeleteBatchOutcome
-		var snapshot ActionSnapshot
-		if reason := lost[i]; reason != nil {
-			var none resourcev2.ResourceReference
-			caller, _ := invocation.FromContext(ctx)
-			outcome, snapshot = deleteChildOutcome(request, none, caller.ID(), false, reason)
-			outcome.Status = deleteSkipped
-		} else {
-			outcome, snapshot = h.runNativeDeleteChild(ctx, approval, plan, request, children[i], stop)
+	held := 0
+	for i, one := range results {
+		outcomes[i] = one.outcome
+		if one.held != nil {
+			held++
 		}
-		outcomes[i] = outcome
-		switch outcome.Status {
+		switch one.outcome.Status {
 		case deleteAccepted:
 			tally.succeeded++
 		case deleteUncertain:
@@ -754,19 +664,28 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 		case deleteSkipped:
 			tally.skipped++
 		case deleteFailed:
-			if outcome.Error.Code == actionForbiddenCode {
+			if one.outcome.Error.Code == actionForbiddenCode {
 				tally.denied++
 			} else {
 				tally.failed++
 			}
 		}
-		if outcome.Status == deleteFailed && tally.reason == "" {
-			tally.reason = outcome.Error.Detail
+		if tally.reason == "" && one.outcome.Error != nil && one.outcome.Status != deleteUncertain {
+			tally.reason = requests[i].Reference.Address.ID + ": " + one.outcome.Error.Detail
 		}
-		recordDeleteChild(children[i], outcome, snapshot)
 	}
-	tally.finish(parent, parent.Current().Presentation.Title)
-	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}
+	title := parent.Current().Presentation.Title
+	// Where each was left for what was read of it, the delete as a whole was refused, and says why.
+	if held == len(requests) {
+		request, _ := invocation.FromContext(approval.ctx)
+		snapshot := predispatchSnapshot(results[0].held, request.ID())
+		presentation := tally.presentation(title)
+		snapshot.Event.Activity = &presentation
+		recordPredispatchSnapshot(parent, snapshot)
+		return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, results[0].held
+	}
+	tally.finish(parent, title)
+	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, nil
 }
 
 func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot ActionSnapshot) {
@@ -872,11 +791,51 @@ func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest
 	return deleteTarget("", input).Request(DeleteActionID, input.Input)
 }
 
-func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, recording Recording, cancel context.CancelFunc) (DeleteBatchOutcome, ActionSnapshot) {
+type deleteSent struct {
+	outcome  DeleteBatchOutcome
+	snapshot ActionSnapshot
+	// held is why the target was left alone for what the read after the yes said of it, or did not say.
+	held error
+}
+
+// runNativeDeleteChild reads one target after the yes and deletes it where it holds nothing its question did not show.
+func (h *Hub) runNativeDeleteChild(
+	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, place int, request resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, recording Recording, cancel context.CancelFunc,
+) deleteSent {
 	caller, _ := invocation.FromContext(ctx)
+	var none resourcev2.ResourceReference
+	unsent := func(err, held error) deleteSent {
+		outcome, snapshot := deleteChildOutcome(request, none, caller.ID(), false, err)
+		return deleteSent{outcome: outcome, snapshot: snapshot, held: held}
+	}
+	// left is a target that is not deleted for what it is now, or for want of an answer.
+	left := func(err error) deleteSent {
+		one := unsent(err, err)
+		one.outcome.Status = deleteSkipped
+		return one
+	}
 	if err := h.consentLifetime.Err(); err != nil {
-		var noReply resourcev2.ResourceReference
-		return deleteChildOutcome(request, noReply, caller.ID(), false, err)
+		return unsent(err, err)
+	}
+	if err := stillYes(yes); err != nil {
+		return left(err)
+	}
+	checking := afterYes(ctx, yes)
+	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
+		return plan.Recheck(checking, place)
+	}, nil)
+	switch {
+	case stillYes(yes) != nil || errors.Is(err, context.DeadlineExceeded):
+		return left(ErrNoAnswer())
+	case err != nil:
+		return unsent(err, err)
+	case now.Lost[0] != nil:
+		return left(now.Lost[0])
+	}
+	if place < len(shown) {
+		if changed := deleteChanges(shown[place:place+1], now, plan.TypeName); changed != "" {
+			return left(errDeleteChanged(changed))
+		}
 	}
 	var gate nativeDeleteGate
 	gate.requestID = caller.ID()
@@ -903,7 +862,7 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 		}
 		outcome.Error.Detail = reason
 	}
-	return outcome, snapshot
+	return deleteSent{outcome: outcome, snapshot: snapshot, held: nil}
 }
 
 // speaker is what a plugin is called where its words are quoted: its name, else its id.

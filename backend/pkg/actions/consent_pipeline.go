@@ -778,7 +778,7 @@ func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAc
 		confirmation.Label = action.Request.ExpectedDescriptor.Label
 	}
 	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
-		counting, stop := countingContext(ctx)
+		counting, stop := dialogCountingContext(ctx)
 		defer stop()
 		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
 		confirmation.DependentCounts = &evidence.Counts

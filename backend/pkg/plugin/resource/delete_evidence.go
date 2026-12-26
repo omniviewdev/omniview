@@ -1,10 +1,12 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -146,6 +148,8 @@ type deleteReview struct {
 	catalog     resourcev2.Catalog
 	descriptor  resourcev2.ResourceType
 	observation Observation
+	// forSend says that the read is of one target right before its DELETE: what is a courtesy of the question (the count, the dependents) is not read again.
+	forSend bool
 }
 
 type deletePreview struct {
@@ -218,18 +222,47 @@ func deleteScopes(requests []resourcev2.MutationRequest, previews []deletePrevie
 	return groups
 }
 
-func (r *deleteReview) readScope(proof, read context.Context, group []*deletePreview) error {
-	roots := group[:0]
-	for _, preview := range group {
-		if read.Err() != nil {
-			preview.limited, preview.Unrecorded = true, true
-			continue
-		}
-		graph, err := r.record(read, preview)
+// deleteReads is how many targets of a review are read at once: one that is slow holds none of the others.
+const deleteReads = 8
+
+// readAtOnce runs read for each preview, [deleteReads] at once, and gives the first error in their order.
+func readAtOnce(previews []*deletePreview, read func(int, *deletePreview) error) error {
+	errs := make([]error, len(previews))
+	var reads sync.WaitGroup
+	free := make(chan struct{}, deleteReads)
+	for i, preview := range previews {
+		free <- struct{}{}
+		reads.Go(func() {
+			defer func() { <-free }()
+			errs[i] = read(i, preview)
+		})
+	}
+	reads.Wait()
+	for _, err := range errs {
 		if err != nil {
 			return err
 		}
-		if graph {
+	}
+	return nil
+}
+
+func (r *deleteReview) readScope(proof, read context.Context, group []*deletePreview) error {
+	listed := make([]bool, len(group))
+	if err := readAtOnce(group, func(i int, preview *deletePreview) error {
+		if read.Err() == nil {
+			var err error
+			listed[i], err = r.record(read, preview)
+			return err
+		}
+		// Out of time: the target is not read, which the question says of it.
+		preview.limited, preview.Unrecorded = true, true
+		return nil
+	}); err != nil {
+		return err
+	}
+	roots := group[:0]
+	for i, preview := range group {
+		if listed[i] && !r.forSend {
 			roots = append(roots, preview)
 		}
 	}
@@ -246,9 +279,9 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	for i := range previews {
 		targets[i] = actions.DependentTarget{Route: previews[i].request.Route, Reference: previews[i].request.Reference}
 	}
-	// The count is a courtesy: the question waits a moment for it, and after the yes, when nothing is compared with it, it is not read at all.
+	// The count is a courtesy: the question waits a moment for it, and a read for a DELETE, which nothing is compared with, does not read it at all.
 	read := r.source.ctrl.EvidenceEach
-	if actions.AfterYes(ctx) {
+	if r.forSend {
 		read = r.source.ctrl.LinksEach
 	} else {
 		var cancel context.CancelFunc
@@ -397,8 +430,10 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	if live != nil && r.observation.admission.generation != nil && read.Err() == nil {
 		proof = WithObservation(proof, r.observation)
 		var err error
-		// The walk holds all it can, past what the review lists: the next review is compared with all of it.
-		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, graphquery.MaxNeighbourhoodNodes-1)
+		// The walk holds no delete: its sources have a moment to answer, as the count has, and what they did not say in it is left out.
+		moment, done := context.WithTimeout(read, cmp.Or(r.source.ctrl.ownershipWait, actions.CountWait))
+		walk, err = live.ownership(proof, WithObservation(moment, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, graphquery.MaxNeighbourhoodNodes-1)
+		done()
 		if err == nil {
 			defer walk.close()
 		} else {
@@ -407,12 +442,21 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	} else {
 		r.source.ctrl.logDeleteGap(r.descriptor.Type, "ownership read unavailable", read.Err())
 	}
-	for _, p := range roots {
-		if walk == nil || proof.Err() != nil {
-			p.limited, p.DependentsUnread = true, true
-			continue
+	if walk == nil || proof.Err() != nil {
+		for _, p := range roots {
+			p.limited = true
 		}
-		if err := r.checkRoot(proof, walk, p); err != nil {
+		return nil
+	}
+	// Each root is read again, several at once, before what the walk holds of it is taken.
+	again := make([]resourcev2.Record, len(roots))
+	failed := make([]error, len(roots))
+	_ = readAtOnce(roots, func(i int, p *deletePreview) error {
+		again[i], failed[i] = r.source.ctrl.observeDeleteRecord(proof, r.source, r.catalog, r.descriptor, *p.request)
+		return nil
+	})
+	for i, p := range roots {
+		if err := r.checkRoot(proof, walk, p, again[i], failed[i]); err != nil {
 			return err
 		}
 	}
@@ -420,12 +464,11 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 }
 
 // A replacement can have members under the same name. Do not show those as the selected object's dependents.
-func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deletePreview) error {
+func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deletePreview, again resourcev2.Record, err error) error {
 	c := r.source.ctrl
-	again, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	if missingDeleteRead(ctx, err) || (err == nil && again.SourceRevision == nil) {
 		c.logDeleteGap(r.descriptor.Type, "root recheck unavailable", err)
-		p.limited, p.RecheckFailed, p.DependentsUnread = true, true, true
+		p.limited = true
 		return nil
 	}
 	if p.loses(err) {
@@ -438,13 +481,6 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	c.readDeleteRoot(r.descriptor, again, p)
 	owned, complete := walk.owned(ctx, again.Reference)
 	p.limited = p.limited || !complete
-	// The walk holds so many nodes, the root included: a full one that is not complete has more behind it, and any other that is not complete was not read.
-	p.DependentsCut = !complete && len(owned) >= graphquery.MaxNeighbourhoodNodes-1
-	p.DependentsUnread = !complete && !p.DependentsCut
-	p.Owned = make([]uint64, len(owned))
-	for i, reference := range owned {
-		p.Owned[i] = actions.DependentFingerprint(reference)
-	}
 	for _, reference := range owned {
 		if !c.addDeleteDependent(ctx, r.source, r.catalog, p, reference, "") {
 			break

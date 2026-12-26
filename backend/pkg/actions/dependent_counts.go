@@ -322,6 +322,16 @@ func countingContext(ctx context.Context) (context.Context, func()) {
 	}
 }
 
+// dialogCountingContext is [countingContext] of the window's dialog, which goes out without a count that does not come in a moment.
+func dialogCountingContext(ctx context.Context) (context.Context, func()) {
+	counting, stop := countingContext(ctx)
+	counting, cancel := context.WithTimeout(counting, CountWait)
+	return counting, func() {
+		cancel()
+		stop()
+	}
+}
+
 // asksDependents says whether the confirmation of this run carries the count of what depends on its target: a destructive action on one resource instance that a window started. The
 // window is the one caller that is a person; an agent's question is the relay's own, and an automation's is put to the approver of its grant.
 func asksDependents(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
