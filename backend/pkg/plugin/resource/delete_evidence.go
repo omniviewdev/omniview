@@ -27,7 +27,7 @@ const (
 	// One budget for all targets. Stop opening and waiting for listings early enough to verify the completed snapshots and recheck their roots.
 	deleteReadTimeout = 30 * time.Second
 	deleteProofTime   = 3 * time.Second
-	// deleteYesReadLimit is how long the read of a target may take once the person said yes: what is read then stands between the yes and the DELETE.
+	// deleteYesReadLimit is how long the read of a target may go unanswered once the person said yes: what is read then stands between the yes and the DELETE.
 	deleteYesReadLimit = 10 * time.Second
 	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
 	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
@@ -66,10 +66,11 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	if !actions.AfterYes(ctx) {
 		return c.readDeleteTarget(ctx, source, catalog, descriptor, mutation)
 	}
-	limited, cancel := context.WithTimeout(ctx, deleteYesReadLimit)
-	defer cancel()
+	limited, done := actions.WhileAnswering(ctx, deleteYesReadLimit)
 	record, err := c.readDeleteTarget(limited, source, catalog, descriptor, mutation)
-	if errors.Is(limited.Err(), context.DeadlineExceeded) {
+	late := errors.Is(context.Cause(limited), context.DeadlineExceeded)
+	done(!late)
+	if late {
 		return resourcev2.Record{}, actions.ErrNoAnswer()
 	}
 	return record, err
@@ -282,7 +283,11 @@ func (r *deleteReview) countDependents(ctx context.Context, previews []deletePre
 	// The count is a courtesy: the question waits a moment for it, and a read for a DELETE, which nothing is compared with, does not read it at all.
 	read := r.source.ctrl.EvidenceEach
 	if r.forSend {
+		// The links are part of what the yes was to, so they have the time a read after the yes has.
 		read = r.source.ctrl.LinksEach
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, deleteYesReadLimit)
+		defer cancel()
 	} else {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, actions.CountWait)

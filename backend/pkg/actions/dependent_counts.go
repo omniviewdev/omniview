@@ -44,6 +44,28 @@ type countSlots struct {
 	mu      sync.Mutex
 	total   int
 	byOwner map[invocation.Principal]int
+	// freed is closed when a place is given back, for who waits for one.
+	freed chan struct{}
+}
+
+// wait takes a place for a read of owner as soon as there is one, while ctx lasts.
+func (s *countSlots) wait(ctx context.Context, owner invocation.Principal) bool {
+	for {
+		s.mu.Lock()
+		if s.freed == nil {
+			s.freed = make(chan struct{})
+		}
+		freed := s.freed
+		s.mu.Unlock()
+		if s.take(owner) {
+			return true
+		}
+		select {
+		case <-freed:
+		case <-ctx.Done():
+			return false
+		}
+	}
 }
 
 // take reserves a place for a read of owner, and says whether there was one.
@@ -66,6 +88,10 @@ func (s *countSlots) give(owner invocation.Principal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.total--
+	if s.freed != nil {
+		close(s.freed)
+		s.freed = nil
+	}
 	if s.byOwner[owner]--; s.byOwner[owner] <= 0 {
 		delete(s.byOwner, owner)
 	}
@@ -128,7 +154,8 @@ func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []Depende
 	return evidence
 }
 
-// LinksEach reads what keys link to each of the targets and counts nothing, for a delete that has its yes: the count is no part of what the yes was to, and is not waited for.
+// LinksEach reads what keys link to each of the targets and counts nothing, for a delete that has its yes: the count is no part of what the yes was to, and is not waited for. What the question showed of the
+// links is part of it, so the read waits for a place among the outstanding ones, for as long as ctx lasts.
 func (h *Hub) LinksEach(ctx context.Context, plugin string, targets []DependentTarget) []TargetEvidence {
 	evidence := make([]TargetEvidence, len(targets))
 	_, links := h.dependents.(LinkReader)
@@ -141,8 +168,6 @@ func (h *Hub) LinksEach(ctx context.Context, plugin string, targets []DependentT
 	if !links {
 		return evidence
 	}
-	ctx, cancel := context.WithTimeout(ctx, CountWait)
-	defer cancel()
 	h.readTargets(ctx, plugin, targets, evidence, false)
 	return evidence
 }
@@ -153,7 +178,11 @@ func (h *Hub) LinksEach(ctx context.Context, plugin string, targets []DependentT
 func (h *Hub) readTargets(ctx context.Context, plugin string, targets []DependentTarget, evidence []TargetEvidence, count bool) {
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal()
-	if len(targets) == 0 || !h.countSlots.take(owner) {
+	if len(targets) == 0 {
+		return
+	}
+	// A count that finds no place is the word that the graph gave none; links that a yes is held to wait for one.
+	if placed := h.countSlots.take(owner); !placed && (count || !h.countSlots.wait(ctx, owner)) {
 		return
 	}
 	counter := h.dependents

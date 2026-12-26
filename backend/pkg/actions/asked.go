@@ -289,9 +289,17 @@ func apartQuestion() *Question {
 	return &Question{ID: "", Title: "", Message: "", Label: "", Destructive: false, TypedName: "", Dependents: "", Given: nil, Warning: "", Apart: true}
 }
 
-// dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where it gave no count or counted none. "Not known" is never said as none.
+// dependentsNotKnown stands where a count was tried and did not come, or counted none of not all. It stops nothing and is no warning.
+const dependentsNotKnown = "Dependents not known."
+
+// dependentsLine is what else a destructive action takes with it, where the graph counted it; empty where nothing was counted or none depends. "Not known" is never said as none.
 func dependentsLine(counts *access.DependentCounts, typeName func(string) string) string {
-	if counts == nil || counts.Total == nil || counts.Total.N <= 0 {
+	switch {
+	case counts == nil:
+		return ""
+	case counts.Total == nil || counts.Total.N <= 0 && (counts.Partial || counts.Total.AtLeast):
+		return dependentsNotKnown
+	case counts.Total.N <= 0:
 		return ""
 	}
 	n, total := counts.Total.N, strconv.Itoa(counts.Total.N)
@@ -349,7 +357,13 @@ func totalDependents(counts []*access.DependentCounts) *access.DependentCounts {
 			byType[of.Type] = access.DependentNumber{N: sum.N + of.N, AtLeast: sum.AtLeast || of.AtLeast}
 		}
 	}
-	if !counted {
+	switch {
+	case counted:
+	case slices.ContainsFunc(counts, func(one *access.DependentCounts) bool { return one != nil }):
+		// Tried, and none came.
+		notKnown := access.NotCounted()
+		return &notKnown
+	default:
 		return nil
 	}
 	sum := &access.DependentCounts{Total: &access.DependentNumber{N: total, AtLeast: atLeast}, ByType: nil, Partial: partial, OmittedTypes: omitted, Reason: "", EveryType: nil}

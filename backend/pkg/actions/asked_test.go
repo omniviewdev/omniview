@@ -565,7 +565,7 @@ func TestWindowQuestion(t *testing.T) {
 	require.Empty(t, windowQuestion(&confirmation, nil).Dependents)
 
 	none := access.NotCounted()
-	require.Empty(t, dependentsLine(&none, nil), "not known is not said as none")
+	require.Equal(t, "Dependents not known.", dependentsLine(&none, nil), "not known is not said as none")
 	named := func(string) string { return "Entry" }
 	three := &access.DependentCounts{Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{{Type: "a::v1::Entry", DependentNumber: access.DependentNumber{N: 3}}}}
 	require.Equal(t, "3 Entries depend on it.", dependentsLine(three, named))
@@ -738,4 +738,20 @@ func TestAnActionsCountNeverHoldsItsYes(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A count that was tried and did not come is said not to be known; where none was tried, or none depends, nothing is said.
+func TestACountThatDidNotComeIsSaidNotToBeKnown(t *testing.T) {
+	none := access.NotCounted()
+	require.Equal(t, "Dependents not known.", dependentsLine(totalDependents([]*access.DependentCounts{&none, &none}), nil))
+	require.Empty(t, dependentsLine(totalDependents([]*access.DependentCounts{nil}), nil))
+	require.Empty(t, dependentsLine(&access.DependentCounts{Total: &access.DependentNumber{N: 0}}, nil))
+	require.Equal(t, "Dependents not known.", dependentsLine(&access.DependentCounts{Total: &access.DependentNumber{N: 0}, Partial: true}, nil))
+
+	f := newWailsDeleteFixture(t)
+	f.shows = &DeleteEvidence{DependentCounts: &none}
+	asked, err := f.service.RunAsking(f.caller, wailsTestDeletePlugin, laneDelete, deleteOfOne())
+	require.NoError(t, err)
+	require.Equal(t, "Dependents not known.", asked.Question.Dependents)
+	require.Empty(t, asked.Question.Warning, "it is no warning")
 }

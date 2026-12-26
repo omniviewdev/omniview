@@ -323,7 +323,7 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		if err := h.deletions.approve(key); err != nil {
 			return DeleteBatchResult{}, err
 		}
-		ctx = afterYes(ctx, yes)
+		ctx = afterYes(ctx, yes, nil)
 	}
 	plan, err := observeDeleteCall(ctx, h.runs, cancel, func(*actionReservation) (NativeDeletePlan, error) {
 		return prepare(ctx, requests)
@@ -375,8 +375,8 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	defer approval.end()
 	// Where the yes came with this call it was to the window's dialog, and is as old as the call; one given in the host's window was given just now, to what was read before it.
 	yes, shown := time.Now(), plan.Evidence
-	if given, dialog := ctx.Value(afterYesKey{}).(time.Time); dialog && approved(ctx) {
-		yes = given
+	if since, dialog := ctx.Value(afterYesKey{}).(sinceYes); dialog && approved(ctx) {
+		yes = since.given
 		shown, _ = ctx.Value(shownEvidenceKey{}).([]*DeleteEvidence)
 	}
 	runCtx, err := approval.commit()
@@ -483,7 +483,7 @@ func (n deleteNews) sentence(one, many string) string {
 type deleteDifference struct {
 	links, finalizers, removed, propagation, warnings deleteNews
 	// What changed and cannot be named, and what was not read again.
-	finalizersChanged, propagationChanged, warningsChanged, unread bool
+	finalizersChanged, propagationChanged, warningsChanged, unread, unchecked bool
 }
 
 // deleteChanges says what the targets hold now that the question did not show, and that a person has to see first: a linked resource, a finalizer that was added or removed, another propagation, a warning
@@ -502,6 +502,7 @@ func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(str
 func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
 	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
 	d.unread = d.unread || after.Unrecorded && !before.Unrecorded
+	d.unchecked = d.unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
 	// An object whose record was not read says nothing of its finalizers, propagation or warnings.
 	if !after.Unrecorded {
 		d.addRecord(before, after)
@@ -546,6 +547,7 @@ func (d *deleteDifference) said() string {
 		{d.propagationChanged, "Propagation changed."},
 		{d.warningsChanged && len(d.warnings.names) == 0, "Warnings changed."},
 		{d.unread, "The resource could not be read again."},
+		{d.unchecked && len(d.links.names)+d.links.more == 0, "Linked resources could not be checked again."},
 	} {
 		if one.say {
 			said = append(said, one.sentence)
@@ -560,6 +562,14 @@ func (e *DeleteEvidence) recordWarnings() []string {
 		return e.Warnings[:len(e.Warnings)-1]
 	}
 	return e.Warnings
+}
+
+// linksLost says whether the linked resources were read before and are not now, or not all of them.
+func linksLost(before, after *access.LinkedEvidence) bool {
+	if after == nil || (before != nil && before.Reason != "") {
+		return false
+	}
+	return after.Reason != "" || (after.Partial && (before == nil || !before.Partial))
 }
 
 // addLinks adds the linked resources that were not there before. Links that were not read before say nothing of what is new. Which are new is decided over all of
@@ -630,6 +640,7 @@ func (h *Hub) runNativeDeleteChildren(
 		Terminal: false, ResultUnavailable: false,
 	})
 	results := make([]deleteSent, len(requests))
+	answers := new(deleteAnswers)
 	var sends sync.WaitGroup
 	free := make(chan struct{}, deleteSends)
 	for i, request := range requests {
@@ -639,7 +650,7 @@ func (h *Hub) runNativeDeleteChildren(
 		case <-ctx.Done():
 		}
 		sends.Go(func() {
-			results[i] = h.runNativeDeleteChild(ctx, approval, plan, i, request, shown, yes, children[i], stop)
+			results[i] = h.runNativeDeleteChild(ctx, approval, plan, i, request, shown, yes, answers, children[i], stop)
 			recordDeleteChild(children[i], results[i].outcome, results[i].snapshot)
 			select {
 			case <-free:
@@ -791,6 +802,43 @@ func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest
 	return deleteTarget("", input).Request(DeleteActionID, input.Input)
 }
 
+// errYesExpired is a send that did not pass its gate before the time of its yes ran out.
+var errYesExpired = errors.New("the time to send after the yes ran out")
+
+// sendDelete puts one DELETE to the provider through its gate, and says whether it passed it. What stands before the gate ends with the time of the yes; what has passed it does not.
+func (h *Hub) sendDelete(
+	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, yes time.Time, recording Recording, cancel context.CancelFunc,
+) (resourcev2.ResourceReference, string, bool, error) {
+	caller, _ := invocation.FromContext(ctx)
+	var gate nativeDeleteGate
+	gate.requestID, gate.yes = caller.ID(), yes
+	gate.runFence = approval.childFence(recording.ID())
+	var reference resourcev2.ResourceReference
+	send, answered, err := h.AwaitWrite(ctx, caller.Target().Provider, "", "Delete "+request.Reference.Address.ID, recording)
+	defer answered()
+	sending, unreached := context.WithCancel(send)
+	defer unreached()
+	defer time.AfterFunc(time.Until(yes.Add(deleteYesLife)), func() {
+		if gate.expire() {
+			unreached()
+		}
+	}).Stop()
+	if err == nil {
+		reference, err = observeDeleteCall(sending, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
+			return plan.Dispatch(sending, request, func(child context.Context, fence func() error) error {
+				return gate.commit(child, approval, request, reservation, fence)
+			})
+		}, nil)
+	}
+	sent, requestID := gate.seal()
+	if sent {
+		markDispatched(recording)
+	} else if err != nil && time.Until(yes.Add(deleteYesLife)) <= 0 {
+		err = errYesExpired
+	}
+	return reference, requestID, sent, err
+}
+
 type deleteSent struct {
 	outcome  DeleteBatchOutcome
 	snapshot ActionSnapshot
@@ -800,7 +848,8 @@ type deleteSent struct {
 
 // runNativeDeleteChild reads one target after the yes and deletes it where it holds nothing its question did not show.
 func (h *Hub) runNativeDeleteChild(
-	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, place int, request resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, recording Recording, cancel context.CancelFunc,
+	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, place int, request resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, answers *deleteAnswers, recording Recording,
+	cancel context.CancelFunc,
 ) deleteSent {
 	caller, _ := invocation.FromContext(ctx)
 	var none resourcev2.ResourceReference
@@ -817,10 +866,15 @@ func (h *Hub) runNativeDeleteChild(
 	if err := h.consentLifetime.Err(); err != nil {
 		return unsent(err, err)
 	}
-	if err := stillYes(yes); err != nil {
-		return left(err)
+	if stillYes(yes) != nil {
+		// Where the provider answered nothing at all the time went into waiting for it; else the other objects took it.
+		if answers.none() {
+			return left(ErrNoAnswer())
+		}
+		return left(errNotReached())
 	}
-	checking := afterYes(ctx, yes)
+	checking, checked := context.WithDeadline(afterYes(ctx, yes, answers), yes.Add(deleteYesLife))
+	defer checked()
 	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 		return plan.Recheck(checking, place)
 	}, nil)
@@ -837,22 +891,11 @@ func (h *Hub) runNativeDeleteChild(
 			return left(errDeleteChanged(changed))
 		}
 	}
-	var gate nativeDeleteGate
-	gate.requestID = caller.ID()
-	gate.runFence = approval.childFence(recording.ID())
-	var reference resourcev2.ResourceReference
-	send, answered, err := h.AwaitWrite(ctx, caller.Target().Provider, "", "Delete "+request.Reference.Address.ID, recording)
-	defer answered()
-	if err == nil {
-		reference, err = observeDeleteCall(send, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
-			return plan.Dispatch(send, request, func(child context.Context, fence func() error) error {
-				return gate.commit(child, approval, request, reservation, fence)
-			})
-		}, nil)
-	}
-	sent, requestID := gate.seal()
+	reference, requestID, sent, err := h.sendDelete(ctx, approval, plan, request, yes, recording, cancel)
 	if sent {
-		markDispatched(recording)
+		answers.note()
+	} else if errors.Is(err, errYesExpired) {
+		return left(ErrNoAnswer())
 	}
 	outcome, snapshot := deleteChildOutcome(request, reference, requestID, sent, err)
 	if reason := refusalReason(err); sent && reason != "" {
@@ -882,6 +925,17 @@ type nativeDeleteGate struct {
 	sealed    bool
 	requestID string
 	runFence  *consentDispatchFence
+	// yes is when the person said yes; late says that nothing may be sent for it any more.
+	yes  time.Time
+	late bool
+}
+
+// expire ends the wait for a delete that has not passed its gate, and reports whether it had not.
+func (g *nativeDeleteGate) expire() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.late = !g.sent
+	return g.late
 }
 
 func (g *nativeDeleteGate) begin(requestID string) error {
@@ -929,6 +983,10 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// The last thing before the send: what stood before it may have answered late.
+	if g.late || stillYes(g.yes) != nil {
+		return ErrNoAnswer()
 	}
 	if err := approval.commitChild(g.runFence); err != nil {
 		return err
