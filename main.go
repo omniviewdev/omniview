@@ -370,6 +370,10 @@ func main() {
 	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
 		os.Exit(exit)
 	}
+	// A picture of a stranger is drawn in a process of its own, which must never start the application.
+	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
+		os.Exit(exit)
+	}
 	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (telemetry_catalog_cli.go).
 	if handled, exit := telemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(exit)
@@ -1066,6 +1070,7 @@ func main() {
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
 	app.OnShutdown(signals.close)
+	app.OnShutdown(visualArtwork.Close)
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
 	var checkDatabase checksettings.Database
 	if settingsStore != nil {

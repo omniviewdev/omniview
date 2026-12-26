@@ -1,0 +1,114 @@
+package visualassets
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"runtime/metrics"
+	"time"
+)
+
+// An SVG of a stranger is drawn in a process of its own. The library that reads it cannot be stopped, and a file of a few
+// kilobytes can keep it busy for minutes or make it take gigabytes. A bitmap of many pixels is decoded there too. That process is this same program, started with one
+// argument. It gets the file and gives back a PNG; it is ended when it takes too long or too much.
+
+const (
+	drawingArgument = "--omniview-draw-svg"
+	drawingTime     = 3 * time.Second
+	drawingMemory   = 256 << 20
+	drawingWatch    = 2 * time.Millisecond
+	// Two at once at most, whoever asks.
+	drawingPlaces = 2
+	// A picture of Side by Side pixels is far smaller.
+	drawingOutput = 64 << 10
+
+	exitDrawn   = 0
+	exitRefused = 1
+	exitLimit   = 3
+)
+
+//nolint:gochecknoglobals // It guards the processors and the memory of the computer.
+var drawings = make(chan struct{}, drawingPlaces)
+
+// DrawChild draws the image on in when the program was started for that, and answers with which code it ends. The program
+// asks it before it starts anything else.
+func DrawChild(args []string, in io.Reader, out io.Writer) (bool, int) {
+	if len(args) != 1 || args[0] != drawingArgument {
+		return false, 0
+	}
+	const processors = 2 // one draws, one watches
+	runtime.GOMAXPROCS(processors)
+	go watchDrawing(time.Now().Add(drawingTime))
+	data, err := io.ReadAll(io.LimitReader(in, maxBitmapBytes))
+	if err != nil {
+		return true, exitRefused
+	}
+	drawn, err := drawHere(data)
+	if err != nil {
+		return true, exitRefused
+	}
+	if _, err = out.Write(drawn); err != nil {
+		return true, exitRefused
+	}
+	return true, exitDrawn
+}
+
+func drawHere(data []byte) ([]byte, error) {
+	for _, kind := range bitmaps {
+		if kind.begins(data) {
+			return normalizeBitmap(kind, data, maxApartSide)
+		}
+	}
+	return rasterizeSVG(data)
+}
+
+// watchDrawing ends the process at its limits, also when the one that started it is gone.
+func watchDrawing(until time.Time) {
+	used := []metrics.Sample{{Name: "/memory/classes/total:bytes"}} //nolint:exhaustruct // Read fills the value.
+	for time.Now().Before(until) {
+		if metrics.Read(used); used[0].Value.Uint64() > drawingMemory {
+			break
+		}
+		time.Sleep(drawingWatch)
+	}
+	os.Exit(exitLimit)
+}
+
+// drawApart is drawHere in a process of its own.
+func drawApart(ctx context.Context, data []byte) ([]byte, error) {
+	select {
+	case drawings <- struct{}{}:
+		defer func() { <-drawings }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	ctx, stop := context.WithTimeout(ctx, drawingTime)
+	defer stop()
+	child := exec.CommandContext(ctx, program, drawingArgument)
+	child.Env = []string{} // It needs nothing of this process.
+	child.WaitDelay = time.Second
+	child.Stdin = bytes.NewReader(data)
+	var out limitedBuffer
+	child.Stdout = &out
+	if err = child.Run(); err != nil {
+		return nil, fmt.Errorf("%w: image could not be drawn: %w", ErrInvalidImage, err)
+	}
+	return normalizeBitmap(bitmaps[0], out.Bytes(), Side)
+}
+
+type limitedBuffer struct{ bytes.Buffer }
+
+func (b *limitedBuffer) Write(data []byte) (int, error) {
+	if b.Len()+len(data) > drawingOutput {
+		return 0, ErrTooLarge
+	}
+	return b.Buffer.Write(data)
+}

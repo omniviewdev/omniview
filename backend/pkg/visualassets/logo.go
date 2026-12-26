@@ -2,6 +2,7 @@ package visualassets
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -25,14 +26,17 @@ const (
 	drawnAlpha = 0x40
 	// A picture with less than this drawn is what is left of an SVG whose parts the rasterizer does not know.
 	drawnShare = 0.03
+	// A picture this many times as wide as it is high (or the other way round) is a written name. In a row it would be a
+	// line of 4 pixels, so it gives way to the icon of the product or of the kind.
+	wordShare = 4
 )
 
 //nolint:gochecknoglobals,mnd // Two constant colours.
 var darkSurface, lightSurface = color.NRGBA{R: 0x1b, G: 0x1d, B: 0x21, A: 0xff}, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
 
 // logoOf is the stored PNG of a logo that somebody else published.
-func logoOf(data []byte) ([]byte, error) {
-	normal, err := normalize("", data)
+func logoOf(ctx context.Context, data []byte) ([]byte, error) {
+	normal, err := Untrusted(ctx, "", data)
 	if err != nil {
 		return nil, err
 	}
@@ -45,6 +49,8 @@ func logoOf(data []byte) ([]byte, error) {
 	switch {
 	case drawn < drawnShare:
 		return nil, fmt.Errorf("%w: next to nothing is drawn", ErrInvalidImage)
+	case max(drawing.Bounds().Dx(), drawing.Bounds().Dy()) >= wordShare*min(drawing.Bounds().Dx(), drawing.Bounds().Dy()):
+		return nil, fmt.Errorf("%w: a word, not a mark", ErrUnsupported)
 	case hasBackground(decoded):
 		return normal, nil
 	case onDark < seenShare:

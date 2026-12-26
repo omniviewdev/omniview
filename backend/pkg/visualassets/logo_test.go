@@ -2,6 +2,7 @@ package visualassets
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -10,20 +11,30 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-// A lossless WebP of 1x1, and a header that says the canvas is one pixel while its frame has 16383 on each side.
+func TestMain(m *testing.M) {
+	if handled, exit := DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
+		os.Exit(exit)
+	}
+	os.Exit(m.Run())
+}
+
+// A lossless WebP of 1x1.
 const onePixelWebP = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
 
-func webpWhoseFrameIsLarger() []byte {
+func webpOf(canvasWidth, canvasHeight, width, height int) []byte {
 	var out bytes.Buffer
-	extended := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-	frame := []byte{0x10, 0x00, 0x00, 0x9d, 0x01, 0x2a, 0xff, 0x3f, 0xff, 0x3f, 0, 0, 0, 0}
+	extended := []byte{0x10, 0, 0, 0, byte(canvasWidth - 1), byte((canvasWidth - 1) >> 8), 0, byte(canvasHeight - 1), byte((canvasHeight - 1) >> 8), 0}
+	frame := []byte{0x10, 0x00, 0x00, 0x9d, 0x01, 0x2a, byte(width), byte(width >> 8), byte(height), byte(height >> 8), 0, 0, 0, 0}
 	chunk := func(id string, data []byte) {
 		out.WriteString(id)
 		_ = binary.Write(&out, binary.LittleEndian, uint32(len(data)))
@@ -59,7 +70,10 @@ func TestNormalizeReadsTheTypeFromTheBytes(t *testing.T) {
 }
 
 func TestNormalizeRefusesBombsOfEveryType(t *testing.T) {
-	_, err := normalize("", webpWhoseFrameIsLarger())
+	// 104 bytes that take more than a gigabyte: a frame of one pixel on a canvas of 16384 on each side.
+	_, err := normalize("", webpOf(16384, 16384, 1, 1))
+	require.ErrorIs(t, err, ErrTooLarge, "the transparency has the size of the canvas")
+	_, err = normalize("", webpOf(1, 1, 16383, 16383))
 	require.ErrorIs(t, err, ErrTooLarge, "the frame counts, not the canvas")
 
 	var small bytes.Buffer
@@ -87,7 +101,7 @@ func TestSVGOfExtremeGeometryEndsSoon(t *testing.T) {
 		"not a number":     `<rect width="NaN" height="Inf"/>`,
 	} {
 		began := time.Now()
-		_, _ = logoOf([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` + body + `</svg>`))
+		_, _ = logoOf(t.Context(), []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`+body+`</svg>`))
 		require.Less(t, time.Since(began), 5*time.Second, name)
 	}
 }
@@ -98,7 +112,7 @@ func TestALogoIsSeenOnBothSurfaces(t *testing.T) {
 		data := []byte(fmt.Sprintf(drawing, fill))
 		plain, err := normalize("", data)
 		require.NoError(t, err)
-		logo, err := logoOf(data)
+		logo, err := logoOf(t.Context(), data)
 		require.NoError(t, err)
 		require.NotEqual(t, plain, logo, "trimmed or plated")
 		picture, err := png.Decode(bytes.NewReader(logo))
@@ -117,10 +131,102 @@ func TestALogoIsSeenOnBothSurfaces(t *testing.T) {
 	boxed := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#fff"/><circle cx="4" cy="4" r="1"/></svg>`)
 	plain, err := normalize("", boxed)
 	require.NoError(t, err)
-	logo, err := logoOf(boxed)
+	logo, err := logoOf(t.Context(), boxed)
 	require.NoError(t, err)
 	require.Equal(t, plain, logo)
 
-	_, err = logoOf([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text>Logo</text><circle cx="4" cy="4" r="1"/></svg>`))
+	_, err = logoOf(t.Context(), []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text>Logo</text><circle cx="4" cy="4" r="1"/></svg>`))
 	require.ErrorIs(t, err, ErrInvalidImage, "a dot is left of it")
+}
+
+func svgOf(body string) []byte {
+	return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` + body + `</svg>`)
+}
+
+// Files that keep the library busy or make it take a gigabyte while it only reads them.
+func TestAnSVGThatTakesTooMuchIsEndedSoon(t *testing.T) {
+	uses := func(inner string, levels int) string {
+		var out strings.Builder
+		out.WriteString(`<defs><g id="u0">` + inner + `</g>`)
+		for i := range levels {
+			fmt.Fprintf(&out, `<g id="u%d"><use href="#u%d"/></g>`, i+1, i)
+		}
+		fmt.Fprintf(&out, `</defs><use href="#u%d"/>`, levels)
+		return out.String()
+	}
+	stops := `<linearGradient id="g">` + strings.Repeat(`<stop/>`, maxSVGStops) + `</linearGradient>`
+	for name, body := range map[string]string{
+		"stops and shapes": stops + uses(strings.Repeat(`<rect width="1" height="1" fill="url(#g)"/>`, 3700), 6),
+		"many stops":       `<linearGradient id="g">` + strings.Repeat(`<stop/>`, 1900) + `</linearGradient>` + strings.Repeat(`<rect width="1" height="1" fill="url(#g)"/>`, 1900),
+		"long styles":      `<style>.a{transform:` + strings.Repeat(`scale(1)`, 24000) + `}</style>` + strings.Repeat(`<g class="a"/>`, 4000),
+		"styles":           `<style>.a{transform:` + strings.Repeat(`scale(1)`, 2000) + `}</style>` + uses(strings.Repeat(`<g class="a"/>`, 4000), 6),
+		"transforms":       `<g transform="` + strings.Repeat(`scale(1)`, 25000) + `">` + strings.Repeat(`<rect width="1" height="1"/>`, 1000) + `</g>`,
+	} {
+		began := time.Now()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, _ = Untrusted(t.Context(), "", svgOf(body))
+		runtime.ReadMemStats(&after)
+		require.Less(t, time.Since(began), drawingTime+4*time.Second, name)
+		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "%s: none of it is taken here", name)
+	}
+}
+
+// Twenty at once: no more than the places there are, and none of it in this process.
+func TestManyHeavySVGsShareTheirPlaces(t *testing.T) {
+	heavy := svgOf(`<linearGradient id="g">` + strings.Repeat(`<stop/>`, maxSVGStops) + `</linearGradient>` + strings.Repeat(`<rect width="1" height="1" fill="url(#g)" stroke="url(#g)"/>`, 2040))
+	most := 0
+	var group sync.WaitGroup
+	for range 20 {
+		group.Go(func() { _, _ = Untrusted(t.Context(), "", heavy) })
+	}
+	ended := make(chan struct{})
+	go func() { group.Wait(); close(ended) }()
+	for {
+		most = max(most, len(drawings))
+		select {
+		case <-ended:
+			require.LessOrEqual(t, most, drawingPlaces)
+			require.Equal(t, 2, cap(drawings))
+			return
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+func TestDrawingApartEndsWithTheOneThatAsked(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	_, err := Untrusted(ctx, "", svgOf(`<rect width="9" height="9"/>`))
+	require.Error(t, err)
+	drawn, err := Untrusted(t.Context(), "a.svg", svgOf(`<rect width="9" height="9"/>`))
+	require.NoError(t, err)
+	here, err := normalize("a.svg", svgOf(`<rect width="9" height="9"/>`))
+	require.NoError(t, err)
+	require.Equal(t, here, drawn, "drawn as it is drawn here")
+	require.Empty(t, drawings)
+
+	handled, _ := DrawChild([]string{"workspace"}, nil, nil)
+	require.False(t, handled)
+}
+
+func TestAWrittenNameIsNoIcon(t *testing.T) {
+	_, err := logoOf(t.Context(), svgOf(`<rect y="10" width="24" height="5" fill="#f60"/>`))
+	require.ErrorIs(t, err, ErrUnsupported)
+	_, err = logoOf(t.Context(), svgOf(`<rect y="8" width="24" height="8" fill="#f60"/>`))
+	require.NoError(t, err)
+}
+
+func TestALargeBitmapIsDecodedApart(t *testing.T) {
+	// The size of the logo of cert-manager.
+	large := solidPNG(t, 3063, 3063)
+	_, err := normalize("", large)
+	require.ErrorIs(t, err, ErrTooLarge)
+	drawn, err := Untrusted(t.Context(), "", large)
+	require.NoError(t, err)
+	config, err := png.DecodeConfig(bytes.NewReader(drawn))
+	require.NoError(t, err)
+	require.Equal(t, Side, config.Width)
+	_, err = Untrusted(t.Context(), "", pngOf(t, image.NewGray(image.Rect(0, 0, maxApartSide+1, 1))))
+	require.ErrorIs(t, err, ErrTooLarge)
 }

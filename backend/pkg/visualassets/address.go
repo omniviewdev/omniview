@@ -9,13 +9,22 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 )
 
-// Where artwork may come from. The address is whatever a chart's author wrote, so it is hostile until it has passed every
-// check here: approvedArtworkURL before each request, a redirect's included, and the address of the server when it is dialled.
+// Where artwork may come from. The address is whatever a chart's author wrote, so it is hostile. canonicalArtwork makes the
+// one form of it that is checked, asked for and dialled: before each request, a redirect's included. What the name leads
+// to is checked once more when the connection is made.
+//
+// Behind a proxy that last check is not possible: the proxy looks the name up and connects. A name that this computer
+// finds to be private is refused, and so is every name that is not under a public suffix. Where any other name leads is
+// the proxy's decision.
 
 const (
 	artworkMaxURLBytes = 512
@@ -32,14 +41,35 @@ const (
 
 var errArtworkDestination = errors.New("artwork destination is not permitted")
 
-// approvedArtworkURL admits the https address of a file on a named host: no login, no port, no fragment, no bare address of
-// a machine, and no name that only a local network answers.
-func approvedArtworkURL(raw string) bool {
+// canonicalArtwork answers the one form of an artwork address, or nothing for an address that is never asked: only https
+// at its usual port, no login, no fragment, and a host that is a name of the internet, never a number.
+func canonicalArtwork(raw string) (*url.URL, bool) {
 	if len(raw) > artworkMaxURLBytes || strings.ContainsAny(raw, "#\\") {
-		return false
+		return nil, false
 	}
-	u, err := url.Parse(raw)
-	return err == nil && approvedArtwork(u)
+	u, err := url.Parse(fileOf(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || len(u.RawQuery) > artworkMaxQueryBytes || len(u.Path) < 2 {
+		return nil, false
+	}
+	if port := u.Port(); port != "" && port != artworkPort {
+		return nil, false
+	}
+	// The transport would turn other digits and letters into these itself, after every check of the name as it was written.
+	name, err := idna.Lookup.ToASCII(u.Hostname())
+	if err != nil {
+		return nil, false
+	}
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if !publicName(name) {
+		return nil, false
+	}
+	u.Host = name
+	return u, true
+}
+
+func approvedArtworkURL(raw string) bool {
+	_, approved := canonicalArtwork(raw)
+	return approved
 }
 
 // fileOf is the address of the file that a page of GitHub shows: charts often name the page.
@@ -52,30 +82,26 @@ func fileOf(raw string) string {
 	return raw
 }
 
-func approvedArtwork(u *url.URL) bool {
-	if u.Scheme != "https" || u.User != nil || u.Opaque != "" || len(u.RawQuery) > artworkMaxQueryBytes || len(u.Path) < 2 {
-		return false
-	}
-	if port := u.Port(); port != "" && port != artworkPort {
-		return false
-	}
-	return publicName(u.Hostname())
-}
-
-// publicName reports whether name can be a host of the internet: it has a dot, its last label is no number (which is how
-// every spelling of an IPv4 address ends) and it is under no name that is reserved for a local network.
+// publicName reports whether a canonical name is one below a public suffix: `harbor.corp`, `vault.internal`, a single
+// word, a number and every other name that only a local network answers are under none.
 func publicName(name string) bool {
-	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	dot := strings.LastIndexByte(name, '.')
-	if dot <= 0 || dot == len(name)-1 || strings.ContainsAny(name, ":%") {
+	for i := range len(name) {
+		if c := name[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '.' {
+			return false
+		}
+	}
+	// Every spelling of an IPv4 address ends with a number, and no name of the internet does.
+	top := name[strings.LastIndexByte(name, '.')+1:]
+	if top == "" || (top[0] >= '0' && top[0] <= '9') {
 		return false
 	}
-	switch last := name[dot+1:]; last {
-	case "local", "localhost", "internal", "lan", "home", "corp", "intranet", "test", "invalid", "example", "onion":
+	suffix, icann := publicsuffix.PublicSuffix(name)
+	// A suffix of a company, as `s3.amazonaws.com`, is a server itself. One word that is on no list is no suffix.
+	if private := !icann && strings.IndexByte(suffix, '.') > 0; !private && (!icann || suffix == name) {
 		return false
-	default:
-		return last[0] < '0' || last[0] > '9'
 	}
+	// Two that are on the list and are not of the internet's servers: `home.arpa` is a home network, `onion` another network.
+	return top != "arpa" && top != "onion"
 }
 
 //nolint:gochecknoglobals // Fixed address blocks, read only.
@@ -112,13 +138,38 @@ func publicIP(ip netip.Addr) bool {
 // answer of a name server leads around it.
 func publicOnly(_, address string, _ syscall.RawConn) error {
 	at, err := netip.ParseAddrPort(address)
-	if err != nil || !publicIP(at.Addr().Unmap()) || at.Port() != 443 {
+	if err != nil || strconv.Itoa(int(at.Port())) != artworkPort || !publicIP(at.Addr().Unmap()) || ofThisNetwork(at.Addr().Unmap()) {
 		return errArtworkDestination
 	}
 	return nil
 }
 
+// ofThisNetwork reports whether an address is in a network that this computer is in: at home and in an office those of
+// IPv6 are public ones.
+func ofThisNetwork(ip netip.Addr) bool {
+	own, err := net.InterfaceAddrs()
+	return err != nil || slices.ContainsFunc(own, func(address net.Addr) bool {
+		network, unread := netip.ParsePrefix(address.String())
+		return unread == nil && network.Contains(ip)
+	})
+}
+
 type lookupFunc func(ctx context.Context, network, host string) ([]netip.Addr, error)
+
+// chosenProxy is the key of the proxy that was chosen for a request. The transport asks for it again, and by then the
+// settings can say another one, or none.
+// A name server that is silent about names of the internet is usual behind a proxy, and must not use up the time of the request.
+const proxiedLookup = 2 * time.Second
+
+type chosenProxy struct{}
+
+func proxyOf(request *http.Request) (*url.URL, error) {
+	proxy, _ := request.Context().Value(chosenProxy{}).(*url.URL)
+	if proxy == nil {
+		return nil, errArtworkDestination // never direct from here
+	}
+	return proxy, nil
+}
 
 // artworkTransport sends each request, a redirect's included, the way the network settings say. Without a proxy the
 // connection is made here and only to a public address. A proxy makes the connection itself, so a name that this machine
@@ -130,7 +181,7 @@ type artworkTransport struct {
 }
 
 func (t artworkTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if !approvedArtwork(request.URL) {
+	if canonical, approved := canonicalArtwork(request.URL.String()); !approved || canonical.String() != request.URL.String() {
 		return nil, errArtworkDestination
 	}
 	var proxy *url.URL
@@ -143,11 +194,13 @@ func (t artworkTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	if proxy == nil {
 		return t.direct.RoundTrip(request)
 	}
-	addresses, err := t.lookup(request.Context(), "ip", request.URL.Hostname())
+	ctx, stop := context.WithTimeout(request.Context(), proxiedLookup)
+	addresses, err := t.lookup(ctx, "ip", request.URL.Hostname())
+	stop()
 	if err == nil && slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !publicIP(ip.Unmap()) }) {
 		return nil, errArtworkDestination
 	}
-	return t.proxied.RoundTrip(request)
+	return t.proxied.RoundTrip(request.WithContext(context.WithValue(request.Context(), chosenProxy{}, proxy)))
 }
 
 // newArtworkClient takes the proxy and the certificate authorities of base (the host's own transport, which follows the
@@ -176,16 +229,18 @@ func newArtworkClient(base *http.Transport) *http.Client {
 	way := artworkTransport{proxy: nil, lookup: net.DefaultResolver.LookupNetIP, direct: direct, proxied: proxied}
 	if base != nil {
 		way.proxy = base.Proxy
-		proxied.Proxy = base.Proxy
+		proxied.Proxy = proxyOf
 	}
 	return &http.Client{Timeout: remoteTimeout, Transport: way, CheckRedirect: followArtwork}
 }
 
-// followArtwork lets a redirect through when it is short, and the address it names passes the check of a first address.
+// followArtwork lets a redirect through when it is short, and asks the canonical form of the address it names.
 func followArtwork(next *http.Request, via []*http.Request) error {
-	if len(via) > artworkMaxRedirects || !approvedArtwork(next.URL) {
+	canonical, approved := canonicalArtwork(next.URL.String())
+	if len(via) > artworkMaxRedirects || !approved {
 		return errArtworkDestination
 	}
+	next.URL, next.Host = canonical, ""
 	next.Header.Del("Referer")
 	return nil
 }

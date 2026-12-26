@@ -2,6 +2,7 @@ package visualassets
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -36,8 +37,9 @@ const (
 	Side = 64
 	// A bitmap is decoded only within these dimensions (decompression bombs inflate
 	// a few kilobytes into gigabytes of pixels).
-	maxBitmapSide   = 4096
-	maxBitmapPixels = 12 << 20
+	maxBitmapSide = 2048
+	// One of a stranger may have these, and is then decoded in a process of its own. The logo of cert-manager has 3063.
+	maxApartSide = 4096
 	// One SVG may cost this many lines and rows, and this much time from the first shape to the start of the last.
 	maxDrawingWork = 1 << 24
 	maxDrawing     = 500 * time.Millisecond
@@ -50,6 +52,7 @@ var (
 	ErrTooLarge = errors.New("image is too large")
 	// ErrInvalidImage is returned for undecodable, empty or malformed images.
 	ErrInvalidImage = errors.New("image is invalid")
+	errForApart     = fmt.Errorf("%w for this process", ErrTooLarge)
 	// ErrUnsafe is returned for an SVG with active or external content.
 	ErrUnsafe = errors.New("SVG contains active or external content")
 )
@@ -82,17 +85,37 @@ var bitmaps = [...]bitmap{
 	}, []string{".webp"}, webpFrameConfig, webp.Decode},
 }
 
+// Untrusted turns an image of a stranger, which a person chose or a server sent,
+// into a PNG as normalize does. An SVG is drawn in a process of its own, and so is a large bitmap.
+func Untrusted(ctx context.Context, name string, data []byte) ([]byte, error) {
+	out, err := normalizeWith(name, data, func(svg []byte) ([]byte, error) {
+		// What is refused by its form needs no process.
+		if _, err := sanitizeSVG(svg); err != nil {
+			return nil, err
+		}
+		return drawApart(ctx, svg)
+	})
+	if errors.Is(err, errForApart) {
+		return drawApart(ctx, data)
+	}
+	return out, err
+}
+
 // normalize turns an image into the stored PNG: decoded, bounded, scaled to at
 // most Side and re-encoded, so no publisher bytes or ancillary chunks survive.
 // The bytes say the type; the name's extension, when it has one, must agree.
 func normalize(name string, data []byte) ([]byte, error) {
+	return normalizeWith(name, data, rasterizeSVG)
+}
+
+func normalizeWith(name string, data []byte, draw func([]byte) ([]byte, error)) ([]byte, error) {
 	ext := strings.ToLower(path.Ext(name))
 	for _, kind := range bitmaps {
 		if kind.begins(data) {
 			if ext != "" && !slices.Contains(kind.extensions, ext) {
 				return nil, ErrUnsupported
 			}
-			return normalizeBitmap(kind, data)
+			return normalizeBitmap(kind, data, maxBitmapSide)
 		}
 	}
 	if !looksLikeSVG(data) || (ext != "" && ext != ".svg") {
@@ -101,29 +124,40 @@ func normalize(name string, data []byte) ([]byte, error) {
 	if len(data) > MaxInputBytes {
 		return nil, ErrTooLarge
 	}
-	return rasterizeSVG(data)
+	return draw(data)
 }
 
-// webpFrameConfig answers the size of the frame that is decoded. The size of an extended file's canvas, which is what
-// webp.DecodeConfig answers, may be another one than its frame has.
+// webpFrameConfig answers the largest size that is decoded: that of the canvas or that of the frame, which a file can say
+// differently.
 func webpFrameConfig(from io.Reader) (image.Config, error) {
 	_, chunks, err := riff.NewReader(from)
 	if err != nil {
 		return image.Config{}, err
 	}
+	var canvas image.Point
 	for {
 		id, size, chunk, end := chunks.Next()
 		if end != nil {
 			return image.Config{}, end
 		}
 		switch string(id[:]) {
+		case "VP8X":
+			// The decoder unpacks the transparency at the size of the canvas, whatever size the frame has.
+			var extended [10]byte
+			if _, wrong := io.ReadFull(chunk, extended[:]); wrong != nil {
+				return image.Config{}, wrong
+			}
+			side := func(low []byte) int { return 1 + int(low[0]) + int(low[1])<<8 + int(low[2])<<16 }
+			canvas = image.Pt(side(extended[4:]), side(extended[7:]))
 		case "VP8 ":
 			decoder := vp8.NewDecoder()
 			decoder.Init(chunk, int(size))
 			header, wrong := decoder.DecodeFrameHeader()
-			return image.Config{ColorModel: color.YCbCrModel, Width: header.Width, Height: header.Height}, wrong
+			return image.Config{ColorModel: color.YCbCrModel, Width: max(header.Width, canvas.X), Height: max(header.Height, canvas.Y)}, wrong
 		case "VP8L":
-			return vp8l.DecodeConfig(chunk)
+			config, wrong := vp8l.DecodeConfig(chunk)
+			config.Width, config.Height = max(config.Width, canvas.X), max(config.Height, canvas.Y)
+			return config, wrong
 		}
 	}
 }
@@ -146,7 +180,8 @@ func looksLikeSVG(data []byte) bool {
 	return bytes.HasPrefix(trimmed, []byte("<"))
 }
 
-func normalizeBitmap(kind bitmap, data []byte) ([]byte, error) {
+//nolint:nonamedreturns // The deferred recover replaces the result of a decoder that panicked.
+func normalizeBitmap(kind bitmap, data []byte, limit int) (out []byte, err error) {
 	if len(data) > maxBitmapBytes {
 		return nil, ErrTooLarge
 	}
@@ -157,12 +192,19 @@ func normalizeBitmap(kind bitmap, data []byte) ([]byte, error) {
 	if config.Width <= 0 || config.Height <= 0 {
 		return nil, ErrInvalidImage
 	}
-	if config.Width > maxBitmapSide || config.Height > maxBitmapSide || config.Width*config.Height > maxBitmapPixels {
+	if side := max(config.Width, config.Height); side > maxApartSide {
 		return nil, ErrTooLarge
+	} else if side > limit {
+		return nil, errForApart
 	}
 	// The largest ones take tens of megabytes while they are decoded, so there is one at a time.
 	decoding.Lock()
 	defer decoding.Unlock()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			out, err = nil, fmt.Errorf("%w: image could not be decoded", ErrInvalidImage)
+		}
+	}()
 	decoded, err := kind.decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidImage, err)

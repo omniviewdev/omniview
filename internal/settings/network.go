@@ -19,7 +19,7 @@ const (
 	orderNetwork int32 = 20
 )
 
-// Network holds how the host reaches the network: the proxy its own requests go through (marketplace, updates, telemetry export) and the extra certificate authorities it trusts. Plugins are separate programs and make their own
+// Network holds how the host reaches the network: the proxy its own requests go through (marketplace, updates, chart icons, telemetry export) and the extra certificate authorities it trusts. Plugins are separate programs and make their own
 // connections; these settings do not reach them.
 //
 //nolint:gochecknoglobals // host setting declaration
@@ -36,7 +36,7 @@ var Network = settings.Category{
 			ID:    settingProxyMode,
 			Type:  settings.Text,
 			Label: "Proxy",
-			Description: "The proxy the app's own requests go through (marketplace, updates, telemetry export). Chart icons use their own connection and are not affected. System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
+			Description: "The proxy the app's own requests go through (marketplace, updates, telemetry export). System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
 				"variables the app was started with. Plugins make their own connections and are not affected. Connections already open keep their route until they close.",
 			Default: netconfig.ModeSystem,
 			Options: []settings.SettingOption{

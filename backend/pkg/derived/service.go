@@ -286,14 +286,17 @@ func (s *ResourceVisuals) PutAsset(ctx context.Context, name string, data string
 	if err != nil {
 		return visualassets.Asset{}, resourcev2.NewError("INVALID_REQUEST", "The image data is not base64.")
 	}
-	asset, err := s.assets.Put(ctx, name, raw)
+	var asset visualassets.Asset
+	if raw, err = visualassets.Untrusted(ctx, name, raw); err == nil {
+		asset, err = s.assets.Put(ctx, "", raw)
+	}
 	switch {
 	case err == nil:
 		return asset, nil
 	case errors.Is(err, visualassets.ErrTooLarge):
 		return asset, resourcev2.NewError("RESOURCE_LIMIT", "The image is too large.")
 	case errors.Is(err, visualassets.ErrUnsupported):
-		return asset, resourcev2.NewError("INVALID_REQUEST", "Only PNG and SVG images are accepted.")
+		return asset, resourcev2.NewError("INVALID_REQUEST", "Only PNG, JPEG, WebP, GIF and SVG images are accepted.")
 	case errors.Is(err, visualassets.ErrUnsafe):
 		return asset, resourcev2.NewError("INVALID_REQUEST", "The SVG has scripts, links or other active content.")
 	case errors.Is(err, visualassets.ErrInvalidImage):

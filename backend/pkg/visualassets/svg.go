@@ -18,6 +18,9 @@ const (
 	maxSVGDepth    = 32
 	// A <use> may reference a group of further uses; with at most 8 the expansion product stays small.
 	maxSVGUses = 8
+	// The rasterizer copies every stop of a gradient for each shape that it fills, and reads the rules of a class again for each element that has it.
+	maxSVGStops  = 256
+	maxSVGStyles = 16 << 10
 
 	// The root element, the style element and attribute, and the reference attribute.
 	svgName   = "svg"
@@ -80,7 +83,7 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 	gradient := 0      // the depth of the outermost gradient that is open
 	var stack []string // element names, "" when dropped
 	dropped := 0       // depth inside a dropped subtree
-	elements, uses := 0, 0
+	elements, uses, stops, styles := 0, 0, 0, 0
 	sawRoot := false
 	for {
 		token, err := decoder.Token()
@@ -136,6 +139,12 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 					return nil, fmt.Errorf("%w: too many <use> elements", ErrTooLarge)
 				}
 			}
+			if name == "stop" {
+				stops++
+				if stops > maxSVGStops {
+					return nil, fmt.Errorf("%w: too many gradient stops", ErrTooLarge)
+				}
+			}
 			stack = append(stack, name)
 			if gradient == 0 && strings.HasSuffix(name, "Gradient") {
 				gradient = len(stack)
@@ -180,6 +189,9 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 				continue
 			}
 			if stack[len(stack)-1] == styleName {
+				if styles += len(t); styles > maxSVGStyles {
+					return nil, fmt.Errorf("%w: style sheet is too long", ErrTooLarge)
+				}
 				if err = refusedStyleSheet(string(t)); err != nil {
 					return nil, err
 				}

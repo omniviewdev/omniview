@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -48,6 +50,8 @@ func TestArtworkURLPolicy(t *testing.T) {
 		"https://github.com/kubernetes/kubernetes/blob/master/logo/logo.png?raw=true",
 		"https://avatars.githubusercontent.com/u/13629408?s=200&v=4",
 		"https://charts.example.org:443/logo%20big.svg",
+		"https://s3.amazonaws.com/bucket/logo.png",
+		"https://bücher.de/logo.png",
 	} {
 		require.True(t, approvedArtworkURL(raw), raw)
 	}
@@ -62,6 +66,9 @@ func TestArtworkURLPolicy(t *testing.T) {
 		"https://127.0.0.1/logo.png", "https://127.1/logo.png", "https://0x7f000001/logo.png", "https://2130706433/logo.png",
 		"https://169.254.169.254/latest/meta-data", "https://[::1]/logo.png", "https://[fe80::1%25en0]/logo.png",
 		"https://localhost/logo.png", "https://printer.local/logo.png", "https://metadata.google.internal/logo.png", "https://harbor.corp./logo.png",
+		"https://10.0.0.７/a.png", "https://169.254.169.２54/latest", "https://１0.0.0.7/a.png", "https://8.8.8.8/a.png", "https://1。1。1。1/a.png",
+		"https://vault.ｉnternal/a.png", "https://vault.interna\u00adl/a.png", "https://vault.internal./a.png", "https://vault%2einternal/a.png",
+		"https://nas.home.arpa/a.png", "https://api.default.svc/a.png", "https://a.onion/a.png", "https://com/a.png", "https://co.uk/a.png", "https://evil_.dev/a.png",
 		"https://server/logo.png", "https:///logo.png", "https:logo.png", "//evil.dev/logo.png",
 		"file:///etc/passwd", "data:image/png;base64,AAAA", "ftp://evil.dev/logo.png", "javascript:alert(1)", "",
 		"https://evil.dev/" + strings.Repeat("a", artworkMaxURLBytes),
@@ -360,7 +367,7 @@ func TestRemoteFetchesEveryResolvedURLWithoutDropping(t *testing.T) {
 		_, ok := remote.Resolve(t.Context(), fmt.Sprintf("https://raw.githubusercontent.com/a/b/main/icon-%d.svg", i))
 		require.False(t, ok)
 	}
-	require.Eventually(t, func() bool { return reported.Load() == urls }, 10*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return reported.Load() == urls }, time.Minute, 5*time.Millisecond)
 	require.Equal(t, int32(urls), server.calls.Load(), "each URL is fetched once")
 }
 
@@ -427,26 +434,297 @@ func TestRemoteAsksNothingOfAnEarlierRunAndStopsWhenTurnedOff(t *testing.T) {
 			remote.Resolve(t.Context(), fmt.Sprintf("https://icons.dev/icon-%d.svg", i))
 		}
 	}
-	require.Eventually(t, func() bool { return calls.Load() == remoteWorkers }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return calls.Load() == remotePerHost }, 5*time.Second, time.Millisecond)
 	time.Sleep(20 * time.Millisecond)
-	require.Equal(t, int32(remoteWorkers), calls.Load(), "a few at a time")
+	require.Equal(t, int32(remotePerHost), calls.Load(), "a few at a time")
 	enabled.Store(false)
 	close(release)
 	time.Sleep(50 * time.Millisecond)
-	require.Equal(t, int32(remoteWorkers), calls.Load(), "what waited its turn is not sent any more")
+	require.Equal(t, int32(remotePerHost), calls.Load(), "what waited its turn is not sent any more")
 }
 
-func TestRemoteKeepsTheMostRecentlyShown(t *testing.T) {
+// What is asked for is what was checked, whatever way the name was written.
+func TestArtworkIsAskedForInOneForm(t *testing.T) {
+	for raw, asked := range map[string]string{
+		"https://ICONS.Dev.:443/A.png":  "https://icons.dev/A.png",
+		"https://ｉcons.dev/a.png":       "https://icons.dev/a.png",
+		"https://ico\u00adns.dev/a.png": "https://icons.dev/a.png",
+		"https://bücher.de/a.png":       "https://xn--bcher-kva.de/a.png",
+	} {
+		var seen []*http.Request
+		_, err := fetchArtwork(t.Context(), leading(nil, &seen), raw)
+		require.NoError(t, err, raw)
+		require.Equal(t, asked, seen[0].URL.String())
+		require.Equal(t, seen[0].URL.Host, seen[0].Host)
+		again, ok := canonicalArtwork(asked)
+		require.True(t, ok)
+		require.Equal(t, asked, again.String())
+		// And a redirect to it.
+		seen = nil
+		_, err = fetchArtwork(t.Context(), leading(map[string]string{"https://icons.dev/first.png": raw}, &seen), "https://icons.dev/first.png")
+		require.NoError(t, err, raw)
+		require.Equal(t, asked, seen[1].URL.String())
+	}
+	var seen []*http.Request
+	_, err := fetchArtwork(t.Context(), leading(map[string]string{"https://icons.dev/first.png": "https://icons.dev/" + strings.Repeat("a", artworkMaxURLBytes)}, &seen), "https://icons.dev/first.png")
+	require.ErrorIs(t, err, errArtworkDestination, "a redirect has the limits of a first address")
+}
+
+// A real proxy on this computer sees every name that leaves, as the transport writes it.
+func TestAProxyIsAskedOnlyForPublicNames(t *testing.T) {
+	var asked []string
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.Host)
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+	proxy, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	client := newArtworkClient(&http.Transport{Proxy: http.ProxyURL(proxy)})
+	way, ok := client.Transport.(artworkTransport)
+	require.True(t, ok)
+	way.lookup = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	client.Transport = way
+	for _, raw := range []string{
+		"https://10.0.0.７/x.png", "https://169.254.169.２54/latest", "https://vault.ｉnternal/x.png", "https://vault.interna\u00adl/x.png", "https://metadata/x.png", "https://8.8.8.8/x.png",
+	} {
+		_, err = fetchArtwork(t.Context(), client, raw)
+		require.ErrorIs(t, err, errArtworkDestination, raw)
+	}
+	require.Empty(t, asked)
+	_, err = fetchArtwork(t.Context(), client, "https://ｉcons.dev/x.png")
+	require.Error(t, err)
+	require.Equal(t, []string{"CONNECT icons.dev:443"}, asked)
+}
+
+func TestTheProxyThatWasChosenIsTheOneThatIsAsked(t *testing.T) {
+	answers := 0
+	client := newArtworkClient(&http.Transport{Proxy: func(*http.Request) (*url.URL, error) {
+		answers++
+		if answers == 1 {
+			return &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, nil
+		}
+		return nil, nil // the person chose none meanwhile
+	}})
+	way, ok := client.Transport.(artworkTransport)
+	require.True(t, ok)
+	way.lookup = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }
+	dialled := ""
+	proxied, ok := way.proxied.(*http.Transport)
+	require.True(t, ok)
+	proxied.DialContext = func(_ context.Context, _, address string) (net.Conn, error) {
+		dialled = address
+		return nil, errors.New("not here")
+	}
+	client.Transport = way
+	_, err := fetchArtwork(t.Context(), client, "https://icons.dev/x.png")
+	require.Error(t, err)
+	require.Equal(t, "127.0.0.1:1", dialled)
+	require.Equal(t, 1, answers)
+}
+
+func TestTurnedOffMeansNoFurtherRequest(t *testing.T) {
 	assets, err := Open(t.TempDir())
 	require.NoError(t, err)
 	defer assets.Close()
-	now := time.Now()
-	r := &Remote{entries: map[string]remoteEntry{}}
-	for i := range remoteEntries + 1 {
-		r.entries[fmt.Sprintf("https://icons.dev/%d.svg", i)] = remoteEntry{Used: now.Add(time.Duration(i) * time.Second)}
+	var enabled atomic.Bool
+	enabled.Store(true)
+	var asked atomic.Int32
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked.Add(1)
+		enabled.Store(false) // while the first host answers
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"https://second.dev/end.svg"}}, Body: http.NoBody, Request: r}, nil
+	})
+	remote, err := NewRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: enabled.Load, Client: client})
+	require.NoError(t, err)
+	remote.Resolve(t.Context(), "https://first.dev/a.svg")
+	require.Eventually(t, func() bool { return asked.Load() == 1 }, 5*time.Second, time.Millisecond)
+	time.Sleep(30 * time.Millisecond)
+	require.Equal(t, int32(1), asked.Load(), "the second host learns nothing")
+	remote.Close()
+	require.Zero(t, remote.entries["https://first.dev/a.svg"].Failures, "and it is no failure of the address")
+}
+
+func TestASlowHostHoldsUpNoOther(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var slow atomic.Int32
+	good := make(chan struct{})
+	client := newArtworkClient(nil)
+	client.Timeout = 100 * time.Millisecond
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "slow.dev" {
+			slow.Add(1)
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		close(good)
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+	})
+	remote, err := NewRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: func() bool { return true }, Client: client})
+	require.NoError(t, err)
+	defer remote.Close()
+	for i := range 100 {
+		remote.Resolve(t.Context(), fmt.Sprintf("https://slow.dev/%d.svg", i))
 	}
-	r.evictLocked()
-	require.LessOrEqual(t, len(r.entries), remoteEntries)
-	require.NotContains(t, r.entries, "https://icons.dev/0.svg")
-	require.Contains(t, r.entries, fmt.Sprintf("https://icons.dev/%d.svg", remoteEntries))
+	require.Eventually(t, func() bool { return slow.Load() == remotePerHost }, 5*time.Second, time.Millisecond)
+	remote.Resolve(t.Context(), "https://good.dev/a.svg")
+	select {
+	case <-good:
+	case <-time.After(80 * time.Millisecond):
+		t.Fatal("the good host waits for the slow one")
+	}
+	time.Sleep(300 * time.Millisecond)
+	require.LessOrEqual(t, slow.Load(), int32(2*remotePerHost), "a host that does not answer rests")
+}
+
+func TestAFullTableForgetsNoFailure(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var calls atomic.Int32
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+	})
+	dir := t.TempDir()
+	remote, err := NewRemote(RemoteOptions{Store: assets, Dir: dir, Enabled: func() bool { return true }, Client: client})
+	require.NoError(t, err)
+	ask := func() {
+		for i := range remoteEntries + 200 {
+			remote.Resolve(t.Context(), fmt.Sprintf("https://host%d.dev/a.svg", i))
+		}
+	}
+	ask()
+	require.Eventually(t, func() bool { return calls.Load() == remoteEntries }, 30*time.Second, 5*time.Millisecond)
+	ask()
+	ask()
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, int32(remoteEntries), calls.Load(), "each address is asked for once")
+	remote.Close()
+
+	// Nor does a restart.
+	again, err := NewRemote(RemoteOptions{Store: assets, Dir: dir, Enabled: func() bool { return true }, Client: client})
+	require.NoError(t, err)
+	defer again.Close()
+	for i := range 100 {
+		again.Resolve(t.Context(), fmt.Sprintf("https://host%d.dev/a.svg", i))
+	}
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, int32(remoteEntries), calls.Load())
+}
+
+func TestAFullTableLetsGoOfWhatNobodyLooksAt(t *testing.T) {
+	now := time.Now()
+	r := &Remote{entries: map[string]remoteEntry{}, started: now.Add(-3 * time.Hour)}
+	for i := range remoteEntries {
+		r.entries[fmt.Sprintf("https://host%d.dev/a.svg", i)] = remoteEntry{Used: now}
+	}
+	require.False(t, r.roomLocked(now))
+	r.entries["https://host0.dev/a.svg"] = remoteEntry{Used: now.Add(-2 * time.Hour)}
+	require.True(t, r.roomLocked(now))
+	require.NotContains(t, r.entries, "https://host0.dev/a.svg")
+	require.Len(t, r.entries, remoteEntries-1)
+}
+
+func TestIconsComeBackSoonAfterTheNetwork(t *testing.T) {
+	assets, err := Open(t.TempDir())
+	require.NoError(t, err)
+	defer assets.Close()
+	var online atomic.Bool
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if !online.Load() {
+			return nil, &net.DNSError{Err: "no such host", Name: r.URL.Host, IsNotFound: true}
+		}
+		if r.URL.Host == "gone.dev" {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(svgOf(`<rect width="9" height="9"/>`))))}, nil
+	})
+	var enabled atomic.Bool
+	enabled.Store(true)
+	remote, err := newRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: enabled.Load, Client: client}, time.Hour, time.Hour)
+	require.NoError(t, err)
+	defer remote.Close()
+	remote.mu.Lock()
+	remote.awayTTL = 30 * time.Millisecond
+	remote.mu.Unlock()
+	entry := func(raw string) remoteEntry {
+		remote.mu.Lock()
+		defer remote.mu.Unlock()
+		return remote.entries[raw]
+	}
+	const good, gone = "https://good.dev/a.svg", "https://gone.dev/a.svg"
+	remote.Resolve(t.Context(), good)
+	remote.Resolve(t.Context(), gone)
+	require.Eventually(t, func() bool { return entry(good).Away > 0 && entry(gone).Away > 0 }, 5*time.Second, time.Millisecond)
+	require.Zero(t, entry(good).Failures)
+	online.Store(true)
+	require.Eventually(t, func() bool { _, ok := remote.Resolve(t.Context(), good); return ok }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return entry(gone).Failures == 1 && entry(gone).Away == 0 }, 5*time.Second, time.Millisecond, "an answer that says no is the fault of the address")
+
+	// To turn it off and on is to ask for a new try.
+	checked := entry(gone).Checked
+	enabled.Store(false)
+	remote.Resolve(t.Context(), gone)
+	enabled.Store(true)
+	remote.Resolve(t.Context(), gone)
+	require.Eventually(t, func() bool { return entry(gone).Checked.After(checked) }, 5*time.Second, time.Millisecond)
+}
+
+func TestADamagedImageIsFetchedAgain(t *testing.T) {
+	dir := t.TempDir()
+	assets, err := Open(dir)
+	require.NoError(t, err)
+	defer assets.Close()
+	client := newArtworkClient(nil)
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(svgOf(`<rect width="9" height="9"/>`))))}, nil
+	})
+	remote, err := NewRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: func() bool { return true }, Client: client})
+	require.NoError(t, err)
+	defer remote.Close()
+	const raw = "https://good.dev/a.svg"
+	var asset Asset
+	shown := func() bool { a, ok := remote.Resolve(t.Context(), raw); asset = a; return ok }
+	serve := func() int {
+		w := httptest.NewRecorder()
+		assets.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, asset.URL, nil))
+		return w.Code
+	}
+	require.Eventually(t, shown, 5*time.Second, time.Millisecond)
+	require.Equal(t, http.StatusOK, serve())
+	for _, damage := range []func() error{
+		func() error { return os.WriteFile(assets.path(asset.ID), []byte("rubbish"), 0o600) },
+		func() error { return os.Remove(assets.path(asset.ID)) },
+	} {
+		require.NoError(t, damage())
+		require.Equal(t, http.StatusNotFound, serve())
+		require.Eventually(t, shown, 5*time.Second, time.Millisecond)
+		require.Equal(t, http.StatusOK, serve())
+	}
+}
+
+func TestASilentNameServerDoesNotStopTheProxy(t *testing.T) {
+	client := newArtworkClient(nil)
+	way, ok := client.Transport.(artworkTransport)
+	require.True(t, ok)
+	asked := false
+	way.proxy = func(*http.Request) (*url.URL, error) { return &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, nil }
+	way.proxied = roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = r.Context().Err() == nil
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+	})
+	way.lookup = func(ctx context.Context, _, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
+	client.Transport = way
+	_, err := fetchArtwork(t.Context(), client, "https://icons.dev/a.png")
+	require.Error(t, err)
+	require.True(t, asked)
 }
