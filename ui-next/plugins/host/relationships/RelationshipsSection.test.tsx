@@ -305,6 +305,23 @@ describe('the one-step relationship graph', () => {
     expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
   });
 
+  it('stacks the resources of one kind that a neighbour owns, once there are enough of them', async () => {
+    // An owner and what it owns all use the object.
+    const owned = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
+      link(1, 0, 'uses'), ...Array.from({ length: count }, (_, index) => link(index + 2, 0, 'uses')), ...Array.from({ length: count }, (_, index) => link(1, index + 2, 'owns')),
+    ]);
+    const { user, binding } = await open(owned(20));
+    await user.click(showGraph());
+    const cards = () => graph().querySelectorAll('[data-ov-form][data-ov-id]').length;
+    expect(cards()).toBe(3);
+
+    act(() => {
+      binding.say(owned(3));
+    });
+    expect(cards()).toBe(5);
+    expect(graph()).toHaveAccessibleName(/5 resources and 4 relationships/);
+  });
+
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
