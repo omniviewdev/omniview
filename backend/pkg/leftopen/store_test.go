@@ -640,7 +640,9 @@ func TestARunThatEndsWhileWhatWasHeldIsReadOpensItsEntry(t *testing.T) {
 		observer, _ := h.bind("suspend", "nightly")
 		release := make(chan struct{})
 		h.reading = func() { <-release }
-		go dispatch(t, observer)
+		told, ok := observer.(interface{ Dispatched() })
+		require.True(t, ok)
+		go told.Dispatched()
 		synctest.Wait()
 		go observer.Finish(sdkaction.OutcomeSucceeded)
 		synctest.Wait()
