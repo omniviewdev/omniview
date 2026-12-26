@@ -2478,13 +2478,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 41,
+      "revision": 42,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:712abe3441bfcf90e94394ca29c743244c1f9a5c0210c76329a8ebd47caf718d",
+      "digest": "sha256:ee6a0b2fecbeffdcbff2e4b39d65eb558db354fb29d9fda1b35cce0d8de133fa",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2969,6 +2969,10 @@
         {
           "key": "export:DataTableLayout",
           "since": 0
+        },
+        {
+          "key": "export:DataTableNest",
+          "since": 42
         },
         {
           "key": "export:DataTableProps",
