@@ -28,7 +28,15 @@ export function SessionRename({ title, onDone }: { readonly title: string; reado
           finish(value, true);
         }}
         onBlur={() => {
-          finish(draft, false);
+          // One task later, and not when the focus is back: the page crashes when the field is removed while assistive software focuses it again (the kit's menu, `panelBlur`).
+          const inside = () => ref.current?.contains(document.activeElement) === true;
+          // Where the window loses the focus, the field stays the active element.
+          const windowLeft = inside();
+          setTimeout(() => {
+            if (ref.current !== null && (windowLeft || !inside())) {
+              finish(draft, false);
+            }
+          });
         }}
         onRevert={() => {
           onDone(null, true);

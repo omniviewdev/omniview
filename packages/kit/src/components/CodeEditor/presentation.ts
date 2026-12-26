@@ -368,13 +368,22 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
       fit(widget.getLayoutInfo());
       resizeDetails = widget.onDidLayoutChange(fit);
-      overlay = {
+      const shownNow: editor.IOverlayWidget = {
         getId: () => 'ov-line-annotations',
         getDomNode: () => node,
         getPosition: () => ({ preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER }),
       };
 
-      node.addEventListener('blur', closeDetails, { once: true });
+      overlay = shownNow;
+      node.addEventListener('blur', () => {
+        // One task later, and not when the focus is back: the page crashes when the node is removed while assistive software focuses it again (the menu, `panelBlur`).
+        const windowLeft = document.activeElement === node;
+        setTimeout(() => {
+          if (overlay === shownNow && (windowLeft || document.activeElement !== node)) {
+            closeDetails();
+          }
+        });
+      });
       node.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !event.isComposing) {
           event.preventDefault();

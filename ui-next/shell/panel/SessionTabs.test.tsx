@@ -243,6 +243,35 @@ describe('the menu of a session tab', () => {
     expect(names()).toEqual(['build', 'b']);
   });
 
+  it('commits the name a task after the focus went, and keeps the field when the focus is back by then', () => {
+    vi.useFakeTimers();
+    try {
+      mountMenu(['a', 'b']);
+      const edit = (): HTMLInputElement => screen.getByRole<HTMLInputElement>('textbox', { name: 'Session name' });
+      fireEvent.click(within(openOn('a')).getByRole('menuitem', { name: 'Rename session…' }));
+      const field = edit();
+      fireEvent.change(field, { target: { value: 'build' } });
+      act(() => {
+        field.blur();
+      });
+      expect(field.isConnected, 'the field outlives the blur').toBe(true);
+      act(() => {
+        field.focus();
+        vi.advanceTimersByTime(1);
+      });
+      expect(edit()).toBe(field);
+      act(() => {
+        field.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(names()).toEqual(['build', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('pins the name the person gave, so that the session\'s owner no longer names it, and does not pin a name they left as it was', () => {
     const store = createPanelStore();
     mountMenu(['a', 'b'], store);
