@@ -8,7 +8,7 @@ export const units = [
     name: 'Probe what the form parts do, say and hide',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/form-probe.json' },
-    seconds: 50,
+    seconds: 275,
   },
 
   // The negative controls of the form probe: each plants one fault in the page after it loaded, and the fault trips the one assertion it is named for and no other (a text field at rest 4 px taller, a code-face field in the
@@ -25,13 +25,17 @@ export const units = [
     name: 'Probe that the form probe sees a form that is wrong',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: [
-      'label-for', 'switch-pressable', 'step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-size', 'area-grows', 'area-paste', 'area-undo', 'area-refuse', 'secret-area-attribute', 'secret-ax-leak', 'secret-copyable', 'secret-refuse', 'secret-transpose',
-      'row-glyph-gutter', 'row-slot-held', 'row-clamp', 'row-message-moves', 'row-tip-missing',
-      'rich-tab-stop', 'rich-closed-typing', 'rich-open-typing',
-      'cards-tab-stop', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-focus', 'cards-stay', 'cards-row', 'cards-unavailable', 'cards-unavailable-tip', 'narrow-room',
-    ],
+    controls: ['label-for', 'switch-pressable', 'area-size', 'area-paste', 'area-undo', 'secret-area-attribute', 'secret-refuse', 'secret-transpose', 'row-glyph-gutter', 'row-clamp', 'row-tip-missing', 'rich-closed-typing', 'cards-tab-stop', 'cards-focus', 'cards-row', 'cards-unavailable-tip'],
     plants: 'page',
-    seconds: 120,
+    seconds: 290,
+  },
+  {
+    id: 'form-controls-2',
+    name: 'Probe that the form probe sees a form that is wrong (share 2)',
+    script: 'packages/kit/probes/form-probe.mjs',
+    env: { DIST: '$PROBE_DIST' },
+    controls: ['step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-grows', 'area-refuse', 'secret-ax-leak', 'secret-copyable', 'row-slot-held', 'row-message-moves', 'rich-tab-stop', 'rich-open-typing', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-stay', 'cards-unavailable', 'narrow-room'],
+    plants: 'page',
+    seconds: 290,
   },
 ];

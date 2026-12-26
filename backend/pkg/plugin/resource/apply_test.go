@@ -395,6 +395,25 @@ func TestApplyDoesNotSendAgainAConflictOfAnObjectThatDidNotMove(t *testing.T) {
 	require.Len(t, f.mutations, 1)
 }
 
+// A conflict or a denial that the plugin marks as of an unknown outcome says nothing of the write: it is not sent again, and it is not told as refused.
+func TestApplyBelievesAnUnknownOutcomeOverItsClass(t *testing.T) {
+	for _, code := range []string{"CONFLICT", "FORBIDDEN"} {
+		f := newApplyFixture(t)
+		f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+			f.mutations = append(f.mutations, request)
+			// The object moved under the write, which would settle a conflict again.
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			return resourcev2.Record{}, actions.MarkOutcomeUnknown(resourcev2.NewError(code, "another owner"))
+		}
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		problem := requireAppError(t, err)
+		require.Len(t, f.mutations, 1, code)
+		require.False(t, problem.NotDispatched, code)
+		require.Equal(t, "PROVIDER_ERROR", problem.Code, "neither that another wrote first, nor that it was refused: "+code)
+		require.True(t, actions.OutcomeUnknown(err), code)
+	}
+}
+
 // A connection that died while the person was asked does not hold the yes: the second read has the bound of a dry run.
 func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

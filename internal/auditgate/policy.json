@@ -475,6 +475,7 @@
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.RotateToken", "decision": "deny", "reason": "rotates the MCP relay bearer token"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SaveUserPreset", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetAgentContent", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetAgentReach", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetBlockConnectionsByDefault", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetConnectionAccess", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},
     {"fqn": "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper.SetContextSearchText", "decision": "deny", "reason": "changes the MCP relay listener, policy or presets"},

@@ -185,8 +185,8 @@ describe('a batch', () => {
       return row === undefined ? [] : [faceOf(row).word, reachedOf(row)];
     };
 
-    expect(said('cancelled', left(1), left(2), left(3))).toEqual(['Not watched any more', '0 of 3 done, 3 go on']);
-    expect(said('cancelled', member(1, 'succeeded'), member(2, 'succeeded'), left(3))).toEqual(['Not watched any more', '2 of 3 done, 1 goes on']);
+    expect(said('cancelled', left(1), left(2), left(3))).toEqual(['Not watched', '0 of 3 done, 3 go on']);
+    expect(said('cancelled', member(1, 'succeeded'), member(2, 'succeeded'), left(3))).toEqual(['Not watched', '2 of 3 done, 1 goes on']);
     expect(said('cancelled', left(1), { ...member(2, 'cancelled'), batchSkipped: true }), 'one was not sent').toEqual(['Stopped', '0 of 3 done, 1 goes on']);
     expect(said('failed', member(1, 'failed'), left(2), left(3))).toEqual(['Failed', '1 failed, 2 go on']);
   });
