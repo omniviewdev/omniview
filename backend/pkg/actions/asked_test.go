@@ -834,3 +834,20 @@ func TestAReadThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
 		})
 	}
 }
+
+// An action of the access group hands out a credential or widens who holds one, as the token request does: a write with no form, which a page's "yes" with no
+// question behind it ran unasked.
+func TestAnAccessActionThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+			rig.request.Input = resourcev2.Value{Kind: "null"}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
