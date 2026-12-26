@@ -74,6 +74,8 @@ export interface ActionPresentation {
   primary?: boolean;
   palette?: boolean;
   agent?: boolean;
+  /** Offered to agents and to no person: no menu, button, palette, batch or shortcut of the host lists it. */
+  agentOnly?: boolean;
 }
 export interface ActionDescriptor {
   id: string;

@@ -292,6 +292,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2342139492: '_resource_plugingraphservice.Changes',
   2345572845: '_viewdata_service.Open',
   2352399502: 'UiInspection.GetStatus',
+  2359478992: '_actions_service.ForgetPageReads',
   2366942716: 'WindowClient.MoveToPointer',
   2377770278: '_metric_servicewrapper.SaveMetricViewSourceSelection',
   2380225135: '_activity_frontendservice.TakeNotices',

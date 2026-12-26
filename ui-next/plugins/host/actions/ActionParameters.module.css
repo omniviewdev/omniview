@@ -3,6 +3,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* The server's words are as long as it likes: they take no more of the window than leaves the buttons in it. */
+  .refusal {
+    max-block-size: 30dvh;
+    overflow: auto;
+  }
+
   /* A line about what the action would hit: the value and, muted beside it, what it is of. */
   .fact {
     display: flex;

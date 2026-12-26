@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -63,7 +64,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 		diagnostic.finish(ctx, "admission", retErr)
 	}()
 
-	var pin ActionObservation
+	var pin bulkPin
 	var release func()
 	var displayName string
 	admitted, pin, displayName, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
@@ -73,12 +74,12 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	defer release()
 	// Before the batch's question: every armed child is put to the provider in one bounded pass, and a denial of any of
 	// them refuses the whole batch. Nobody is asked to confirm a batch that the provider says its credential cannot do.
-	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin); err != nil {
+	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin.ActionObservation); err != nil {
 		return sdkactivity.Record{}, err
 	}
 	var evidence []TargetEvidence
 	// Nothing is counted for a yes that stands: the count is a courtesy of a question, and none follows.
-	stamp := stampKey(pin.key.stamp)
+	stamp := stampKey(pin.key.stamp, &first)
 	if asksDependents(admitted, first.ExpectedDescriptor) && !h.batchYesStands(admitted, stamp, first.ExpectedDescriptor) {
 		count := countingContext
 		if hasDialog(admitted) {
@@ -284,7 +285,7 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	return ctx, nil
 }
 
-func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (_ context.Context, _ ActionObservation, _ string, _ func(), retErr error) {
+func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin bulkPin) (_ context.Context, _ bulkPin, _ string, _ func(), retErr error) {
 	first := ctx
 	var displayName string
 	var release func()
@@ -297,7 +298,7 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 	for i, request := range requests {
 		admitted, err := h.admitBulkChild(ctx, pluginID, request)
 		if err != nil {
-			return admitted, ActionObservation{}, "", nil, err
+			return admitted, bulkPin{}, "", nil, err
 		}
 		action, cleanup, err := h.prepareBulkAction(admitted, pluginID, request, pin, func(action preparedAction) error {
 			if approved {
@@ -307,24 +308,32 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 			return h.checkStart(action.Context, pluginID, action)
 		})
 		if err != nil {
-			return admitted, ActionObservation{}, "", nil, err
+			return admitted, bulkPin{}, "", nil, err
 		}
 		if pin.registry == nil {
-			pin = action.observation
+			pin = bulkPin{ActionObservation: action.observation, plan: action.Plan}
 		}
 		if pin.key.stamp.Generation == nil || action.source.Lifetime != pin.key.stamp.Generation {
 			cleanup()
-			return admitted, ActionObservation{}, "", nil, errRegistryChanged
+			return admitted, bulkPin{}, "", nil, errRegistryChanged
 		}
 		if i == 0 && !approved {
 			// The initial acquisition pins the source for all child recordings
 			// without detaching consent from the original caller.
-			first, displayName, release = action.Context, action.Type.DisplayName, cleanup
+			// It observes no revision of the catalog: each member is held to the one that offers it.
+			first, displayName, release = action.source.Context, action.Type.DisplayName, cleanup
 		} else {
 			cleanup()
 		}
 	}
 	return first, pin, displayName, release, nil
+}
+
+// bulkPin is what a batch was shown of its action. The members after the yes are held to it.
+type bulkPin struct {
+	ActionObservation
+
+	plan Plan
 }
 
 type bulkPreparation struct {
@@ -347,14 +356,14 @@ func yesIsFor(ctx context.Context, stamp string, descriptor *sdkaction.Descripto
 
 // batchYesStands reports whether a batch came with a yes that no rail takes back: no question follows it.
 func (h *Hub) batchYesStands(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor) bool {
-	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && yesIsFor(ctx, stamp, descriptor)
+	return hasDialog(ctx) && !h.unbacked() && !h.bursting(ctx) && !mustAskApart(descriptor) && yesIsFor(ctx, stamp, descriptor)
 }
 
 // askBatchInDialog holds a window's yes to what its dialog was asked about, and answers the call with the question where it has none for that. The context it returns has no yes where the batch is asked
-// apart: by a rail, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
+// apart: by a rail, by an action that hands something out, by values the small dialog cannot list whole, or by a burst that another change completed meanwhile.
 func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sdkaction.Descriptor, confirmation access.Confirmation, evidence []TargetEvidence) (context.Context, error) {
 	apart := context.WithValue(ctx, approvedKey{}, false)
-	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) {
+	if _, whole := showable(&confirmation); !whole || h.unbacked() || h.bursting(ctx) || mustAskApart(descriptor) {
 		return apart, nil
 	}
 	if !yesIsFor(ctx, stamp, descriptor) {
@@ -375,10 +384,54 @@ func (h *Hub) askBatchInDialog(ctx context.Context, stamp string, descriptor *sd
 	return ctx, nil
 }
 
-// prepareBulkAction keeps a blocked catalog read in the run quota until it
+// prepareBulkAction resolves one member as the batch was shown it. Where the catalog moved since, the member goes on as it is offered now if its action
+// and its type are the same.
+func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, pin bulkPin, validate func(preparedAction) error) (preparedAction, func(), error) {
+	var action preparedAction
+	var cleanup func()
+	var changed atomic.Bool
+	observed := pin.ActionObservation
+	err := LookUntilStill(ctx, func() (bool, error) {
+		var err error
+		action, cleanup, err = h.prepareBulkMember(ctx, pluginID, input, observed, func(action preparedAction) error {
+			if pin.registry != nil && (!samePlan(action.Plan, pin.plan) || !sameSource(pin.key.stamp, action.observation.key.stamp, &input)) {
+				changed.Store(true)
+				return errRegistryChanged
+			}
+			return validate(action)
+		})
+		var unpinned ActionObservation
+		observed = unpinned
+		return resourcev2.ErrorCode(err) == actionResetRequired && !changed.Load(), err
+	})
+	return action, cleanup, err
+}
+
+// The host takes over a new catalog once for all who read it: the others, such as the next members of a batch, look again when that is done.
+const (
+	catalogLooks = 5
+	catalogWait  = 20 * time.Millisecond
+)
+
+// LookUntilStill looks at a catalog, and again a few times for as long as look says that it was moving meanwhile. Then the last answer stands.
+func LookUntilStill(ctx context.Context, look func() (moving bool, err error)) error {
+	for try := 1; ; try++ {
+		moving, err := look()
+		if !moving || try == catalogLooks {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(try) * catalogWait):
+		}
+	}
+}
+
+// prepareBulkMember keeps a blocked catalog read in the run quota until it
 // returns, but lets the caller revoke or time out the read immediately.
 // The worker can return only evidence. It never owns a dispatch proof.
-func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, pin ActionObservation, validate func(preparedAction) error) (preparedAction, func(), error) {
+func (h *Hub) prepareBulkMember(ctx context.Context, pluginID string, input resourcev2.ActionRequest, pin ActionObservation, validate func(preparedAction) error) (preparedAction, func(), error) {
 	if pin.registry != nil {
 		ctx = WithActionObservation(ctx, pin)
 	}
@@ -465,9 +518,11 @@ func (p *bulkChildProof) dispatched() bool {
 	return p.used
 }
 
-func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation, approval *batchApproval, parent Recording, children []Recording, title string) {
+//nolint:gocognit // One loop, as the members end the batch and each other.
+func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin bulkPin, approval *batchApproval, parent Recording, children []Recording, title string) {
 	defer approval.end()
 	var tally batchTally
+	reasons := batchReasons{total: len(requests), names: nil, order: nil}
 	stop := false
 	for i, request := range requests {
 		child := children[i]
@@ -494,21 +549,24 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		} else {
 			tally.add(outcome)
 		}
-		if tally.reason == "" && (outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied) {
+		if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
 			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
 			said := child.Current().Presentation
-			tally.reason = cmp.Or(said.Message, said.Details)
+			if why := cmp.Or(said.Message, said.Details); why != "" {
+				reasons.add(request.Reference.Address.ID, why)
+			}
 		}
 		// A lost reply may still represent running work, and cancellation
 		// after dispatch does not roll back any effects. Skip the rest.
 		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
 		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
 	}
+	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
-func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin ActionObservation, approval *batchApproval) (ActionSnapshot, bool) {
+func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin bulkPin, approval *batchApproval) (ActionSnapshot, bool) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
 	if err != nil {
 		return finishBulkChildPredispatch(ctx, recording, err), false
@@ -711,7 +769,7 @@ type batchTally struct {
 	skipped   int
 	goesOn    int // Without the batch.
 	stopped   bool
-	// reason is why the first of them that failed did, where the run's record says it.
+	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
 
@@ -733,18 +791,30 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	goesOn := ""
-	if t.goesOn > 0 {
-		goesOn = fmt.Sprintf(" %d still running when the batch ended.", t.goesOn)
+	// Where some failed, the headline says how many of how many, and the run lists each: neither that number nor the rest that succeeded is said again. The others are said, and where none failed, all.
+	var counts []string
+	for _, count := range []struct {
+		n        int
+		word     string
+		headline bool
+	}{{t.succeeded, "succeeded", true}, {t.failed, "failed", true}, {t.denied, "denied", false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, "skipped", false}} {
+		if count.n > 0 && (!count.headline || t.failed == 0) {
+			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
+		}
 	}
-	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.%s",
-		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, goesOn)
+	var said []string
 	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
-		message = t.reason + " " + message
+		said = append(said, t.reason)
+	}
+	if len(counts) > 0 {
+		said = append(said, strings.Join(counts, ", ")+".")
+	}
+	if t.goesOn > 0 {
+		said = append(said, fmt.Sprintf("%d still running when the batch ended.", t.goesOn))
 	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: message,
+		Title: title, Message: strings.Join(said, " "),
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }

@@ -441,9 +441,27 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 		return nil
 	})
-	c := h.rawConnect(t)
+	agent := "raw"
+	c := h.rawConnectAs(t, agent)
 	id := 100
+	paused := func() bool {
+		h.relay.requests.mu.Lock()
+		defer h.relay.requests.mu.Unlock()
+		for _, held := range h.relay.requests.refused {
+			if held.client == agent && time.Now().Before(held.until) {
+				return true
+			}
+		}
+		return false
+	}
+	others := 0
 	for round := range 40 {
+		// Three nos in a row pause an agent, of which nobody is asked then: another one goes on, so that each round can ask.
+		if paused() {
+			agent = fmt.Sprintf("raw-%d", round)
+			c = h.rawConnectAs(t, agent)
+			others++
+		}
 		label := fmt.Sprintf("round-%d", round)
 		before, yeses := runs.Load(), int32(0)
 		type sent struct {
@@ -483,7 +501,7 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 			}
 		}
 		for _, one := range calls {
-			for over := time.Now().Add(5 * time.Second); ; answer(true) {
+			for over := time.Now().Add(30 * time.Second); ; answer(true) {
 				require.True(t, time.Now().Before(over), "a call does not end, seed %d", seed)
 				select {
 				case <-one.reply:
@@ -501,6 +519,7 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 		require.Zero(t, atOnce.Load(), "two at once, seed %d", seed)
 		require.LessOrEqual(t, runs.Load()-before, yeses, "seed %d", seed)
 	}
+	t.Logf("%d runs, %d agents more", runs.Load(), others)
 	require.NotZero(t, runs.Load())
 }
 

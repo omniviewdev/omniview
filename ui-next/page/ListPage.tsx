@@ -1,5 +1,5 @@
 import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -12,6 +12,7 @@ import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
+import { failureAction, SignInContext } from './signIn';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
 import { pageButtons } from './pageButtons';
@@ -199,6 +200,8 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
+const outOfDate = (title: string): string => `${title} may be out of date. Showing the last results received. Refresh to update.`;
+
 function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -224,6 +227,9 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
     focusList(event.currentTarget);
   };
 
+  // A read that failed beside its rows leaves them as the last that was read: the page says so, and nothing is done to them until a read answers.
+  const old = source.state.kind === 'failed' && source.rows.length > 0;
+
   return (
     <ListLayout
       {...shell}
@@ -232,9 +238,11 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       memory={memory}
       opened={opened}
       rows={view.rows}
-      actionRows={source.rows}
+      actionRows={old ? undefined : source.rows}
       state={view.state}
-      footer={view.footer}
+      stale={old ? { label: outOfDate(definition.title) } : undefined}
+      staleReply={old}
+      footer={old && view.footer !== undefined ? { ...view.footer, status: { text: 'Load failed' } } : view.footer}
       lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
@@ -512,7 +520,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
-    ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
+    ? { label: outOfDate(definition.title) }
     : undefined;
   const list = (
     <ListLayout
@@ -740,6 +748,7 @@ function ListCollection<TRow>({
   state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
+  const signIn = useContext(SignInContext);
   const menuScope = actionRows === undefined ? undefined : scope;
   const hasOptions = options !== undefined && actionRows !== undefined;
   const enabled = hasOptions && options.actions.length !== 0;
@@ -807,10 +816,16 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
+    view,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {
         selected.toggle(row);
+      }
+    },
+    onRange: (some: readonly TRow[], checked: boolean) => {
+      if (canSelect()) {
+        selected.set(some, checked);
       }
     },
     all: allState === undefined ? undefined : {
@@ -1063,7 +1078,8 @@ function ListCollection<TRow>({
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : {
+        // Rows that are kept beside a refused login are read again only after a sign-in.
+        status: signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: 'Sign in', onSelect: signIn } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
           text: selectionStatus,
           // One press drops the search and the filters that keep selected rows out of sight.
           action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
@@ -1074,7 +1090,7 @@ function ListCollection<TRow>({
         }),
       }}
       hideFooter={footer === undefined}
-      state={state}
+      state={state.kind === 'error' && state.action === undefined ? { ...state, ...failureAction(signIn, state.onRetry) } : state}
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>

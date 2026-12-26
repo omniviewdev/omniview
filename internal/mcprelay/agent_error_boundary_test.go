@@ -85,6 +85,7 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 			controller, source := generatedController(t)
 			source.gets = true
 			failing := &failingEventsService{laneService: newLaneService(t, controller), err: tc.err}
+			h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 			h.relay.connections = &laneHTTPConnections{
 				fakeConnections: &fakeConnections{
 					Service:     failing,
@@ -122,6 +123,8 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 //
 //   - dispatchResourceGroup: the host's validation of the agent's own
 //     arguments against descriptors the host built (three sites).
+//   - searchPage: the errors of toolcatalog.Search, which are sentinels whose
+//     texts are fixed and hold nothing of the query (toolcatalog/search.go).
 //
 // A new site that passes an error's text would be the path by which a plugin's
 // sentence, which the host now keeps, reaches an agent; this fails until it is
@@ -129,6 +132,7 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 func TestErrorResultCarriesFixedTextOnly(t *testing.T) {
 	reviewed := map[string]int{
 		"resource_groups.go:dispatchResourceGroup": 3,
+		"catalog_search.go:searchPage":             1,
 	}
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)

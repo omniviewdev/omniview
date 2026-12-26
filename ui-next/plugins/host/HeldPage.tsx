@@ -1,4 +1,5 @@
-import { Activity, use, useEffect, useReducer, useSyncExternalStore, type ReactNode } from 'react';
+import { Activity, use, useCallback, useEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { SignInContext } from '../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../shell/tabs/modals';
 import type { HostConnections } from './connections';
 import type HeldView from './Held';
@@ -24,6 +25,20 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   'use no memo'; // One read and one comparison: the compiler's cache is more of the entry bundle than it saves.
   const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () => connections?.store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection));
   const held = entry?.held === true ? entry : undefined;
+  const store = connections?.store;
+  // It stays needed while a start runs: the host can ask first, and a login takes its time.
+  const [needed, setNeeded] = useState(false);
+  const needs = entry?.state === 'unauthorized' || (needed && entry?.state === 'connecting');
+  if (needed !== needs) {
+    setNeeded(needs);
+  }
+
+  const signIn = useCallback(() => {
+    // A start never rejects: why it failed is what the connection then says.
+    if (connection !== undefined) {
+      void store?.connect(plugin, connection);
+    }
+  }, [store, plugin, connection]);
   useSuspendedModals(use(PageSurfaceContext), held === undefined);
   const [, fetched] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
@@ -36,7 +51,7 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   }, []);
   return (
     <>
-      <Activity mode={held === undefined ? 'visible' : 'hidden'}>{children}</Activity>
+      <Activity mode={held === undefined ? 'visible' : 'hidden'}><SignInContext value={needs ? signIn : undefined}>{children}</SignInContext></Activity>
       {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
     </>
   );

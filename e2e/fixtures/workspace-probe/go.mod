@@ -2,7 +2,7 @@ module github.com/omniviewdev/workspace-probe
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.73.0
+require github.com/omniviewdev/plugin-sdk v0.75.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -51,4 +51,4 @@ require (
 )
 
 // Source-session receive controls require the scoped grpc-go fork.
-replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.1-0.20261221020036-f971715c210a
+replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.2-0.20261226152344-6b9ef6035007

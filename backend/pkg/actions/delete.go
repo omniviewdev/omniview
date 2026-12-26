@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,6 +138,8 @@ type DeleteEvidence struct {
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
 	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
+	// Users is who was read to use the target. Only the window's dialog says it, and no yes is held to it.
+	Users Users `json:"-"`
 
 	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
 
@@ -410,6 +413,7 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 	slot.shown = plan.Evidence
 	asked := putToWindow(ctx, &confirmation, plan.TypeName)
 	slot.question.Warning = deleteWarning(plan.Evidence)
+	slot.question.UsedBy, slot.question.UsedByNames = usedBy(plan.Evidence, plan.TypeName)
 	// The yes that came with this call was not to this: the delete waits for another.
 	if actsOnYes(ctx) {
 		if err := h.deletions.reopen(key); err != nil {
@@ -417,6 +421,70 @@ func (h *Hub) askInDialog(ctx context.Context, slot *questionSlot, plan NativeDe
 		}
 	}
 	return asked
+}
+
+// toldApart adds to every name that another user has too where its user is.
+func toldApart(users []User, names []string) []string {
+	said := make(map[string]int, len(names))
+	for _, name := range names {
+		said[name]++
+	}
+	for i, name := range names {
+		if said[name] > 1 && users[i].In != "" {
+			names[i] = name + " (" + users[i].In + ")"
+		}
+	}
+	return names
+}
+
+// userSaid is a user by its kind, where typeName has one, and its name.
+func userSaid(user User, typeName func(string) string) string {
+	if typeName != nil {
+		// A type with no name of its own answers its own text, which says nothing to a person.
+		if kind := typeName(user.Type); kind != "" && kind != user.Type {
+			return kind + " " + user.Name
+		}
+	}
+	return user.Name
+}
+
+// usedByListed is the most users a delete's question names.
+const usedByListed = 10
+
+// usedBy is how many use what a delete's targets are, each counted once, and who they are, each by its kind where typeName has one and its name; empty where none was read to, which is said neither
+// as none nor as unknown.
+func usedBy(evidence []*DeleteEvidence, typeName func(string) string) (string, []string) {
+	counted := make(map[User]bool)
+	var users []User
+	var names []string
+	more := false
+	for _, target := range evidence {
+		if target == nil {
+			more = true
+			continue
+		}
+		more = more || target.Users.More
+		for _, user := range target.Users.Read {
+			if !counted[user] {
+				counted[user] = true
+				users = append(users, user)
+				names = append(names, userSaid(user, typeName))
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	total := strconv.Itoa(len(names))
+	if more {
+		total = "at least " + total
+	}
+	names = toldApart(users, names)
+	slices.Sort(names)
+	if omitted := len(names) - usedByListed; omitted > 0 {
+		names = append(names[:usedByListed], fmt.Sprintf("and %d more", omitted))
+	}
+	return "Used by " + total, names
 }
 
 // YesHolds reports whether a delete came with a yes to the window's dialog for the declaration of that digest. No question is asked then, so nothing is read before the yes is acted on: each target is read
@@ -592,26 +660,13 @@ func (h *Hub) runNativeDeleteChildren(
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
 	held, byPerson := 0, stoppedByPerson(parent)
-	left := deleteReasons{total: len(requests), names: nil, order: nil}
+	left := batchReasons{total: len(requests), names: nil, order: nil}
 	for i, one := range results {
 		outcomes[i] = one.outcome
 		if one.held != nil {
 			held++
 		}
-		switch one.outcome.Status {
-		case deleteAccepted:
-			tally.succeeded++
-		case deleteUncertain:
-			tally.unknown++
-		case deleteSkipped:
-			tally.skipped++
-		case deleteFailed:
-			if one.outcome.Error.Code == actionForbiddenCode {
-				tally.denied++
-			} else {
-				tally.failed++
-			}
-		}
+		tally.addDelete(one.outcome)
 		if one.outcome.Error != nil && (one.outcome.Status != deleteSkipped || !byPerson) {
 			left.add(requests[i].Reference.Address.ID, one.outcome.Error.Detail)
 		}
@@ -634,18 +689,29 @@ func (h *Hub) runNativeDeleteChildren(
 	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, nil
 }
 
-// deleteReasons is why objects of a delete were left: each reason once, with the names it holds for.
-type deleteReasons struct {
+var quoted = regexp.MustCompile(`"[^"]*"`)
+
+// batchReasons is why objects of a batch were left or failed: each reason once, with the names it holds for.
+type batchReasons struct {
 	total int
 	names map[string][]string
 	order []string
 }
 
-func (r *deleteReasons) add(name, reason string) {
+func (r *batchReasons) add(name, reason string) {
 	if r.names == nil {
 		r.names = make(map[string][]string)
 	}
 	reason = strings.TrimSuffix(agentout.Redact(reason), ".") + "."
+	// A server's words often quote the object, or one it made for the run: among several, those that differ by that name alone are one reason. The names it holds for stand before it.
+	if r.total > 1 && name != "" {
+		reason = quoted.ReplaceAllStringFunc(reason, func(said string) string {
+			if strings.Contains(said, name) {
+				return `"…"`
+			}
+			return said
+		})
+	}
 	if r.names[reason] == nil {
 		r.order = append(r.order, reason)
 	}
@@ -653,12 +719,16 @@ func (r *deleteReasons) add(name, reason string) {
 }
 
 // String names the first reasons and counts the objects of the rest. A record refuses a text that is too long, so each part has a bound.
-func (r *deleteReasons) String() string {
+func (r *batchReasons) String() string {
 	const maxOnly, maxNames, maxReason = 3000, 500, 600
 	if r.total == 1 {
 		return cutText(strings.Join(r.order, " "), maxOnly)
 	}
 	var said []string
+	// Where only the start is read, one reason is not taken to hold for all: how many there are comes first.
+	if len(r.order) > 1 {
+		said = append(said, fmt.Sprintf("%d reasons:", len(r.order)))
+	}
 	rest := 0
 	for i, reason := range r.order {
 		names := r.names[reason]
@@ -670,7 +740,8 @@ func (r *deleteReasons) String() string {
 		if len(names) > deleteChangesNamed {
 			names, more = names[:deleteChangesNamed], fmt.Sprintf(" and %d more", len(names)-deleteChangesNamed)
 		}
-		said = append(said, cutText(strings.Join(names, ", "), maxNames)+more+": "+cutText(reason, maxReason))
+		// Why comes before which: where a line has room for a part of it, the part is the reason.
+		said = append(said, cutText(strings.TrimSuffix(reason, "."), maxReason)+" ("+cutText(strings.Join(names, ", "), maxNames)+more+").")
 	}
 	if rest > 0 {
 		said = append(said, fmt.Sprintf("and %d more.", rest))
@@ -704,13 +775,36 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 		skipBatchRecording(child, presentation)
 		return
 	}
-	if problem.NotDispatched && deniedBeforeDispatch(problem.Code) {
+	if deniedUnsent(problem) {
 		denyRecording(child, &presentation)
 		return
 	}
 	snapshot.Event.Activity = &presentation
 	snapshot.Event.Error = nil
 	recordActionSnapshot(child, snapshot)
+}
+
+// deniedUnsent says that a delete was refused before it was sent: its record says denied. One the provider forbade was sent, and its record says failed.
+func deniedUnsent(problem *apperror.AppError) bool {
+	return problem.NotDispatched && deniedBeforeDispatch(problem.Code)
+}
+
+// addDelete counts the outcome of one delete of a batch.
+func (t *batchTally) addDelete(outcome DeleteBatchOutcome) {
+	switch outcome.Status {
+	case deleteAccepted:
+		t.succeeded++
+	case deleteUncertain:
+		t.unknown++
+	case deleteSkipped:
+		t.skipped++
+	case deleteFailed:
+		if deniedUnsent(outcome.Error) {
+			t.denied++
+		} else {
+			t.failed++
+		}
+	}
 }
 
 // everyEvidence is the evidence of each target, empty where a target has none.
@@ -1078,7 +1172,8 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		}
 	}
 	return outcome, ActionSnapshot{
-		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
+		// The record says of a delete what it says of any other write: whether the provider refused it.
+		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil, Run: nil, refused: sent && refused(err)}, Terminal: true, ResultUnavailable: false,
 	}
 }
 

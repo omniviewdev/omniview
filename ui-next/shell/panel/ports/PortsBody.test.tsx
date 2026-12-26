@@ -659,13 +659,13 @@ describe('the menu of a row', () => {
 });
 
 describe('what it costs', () => {
-  it('listens to the host while it is on screen and to nothing when it is not: six events, taken off with the body', async () => {
+  it('listens to the host while it is on screen and to nothing when it is not: seven events, taken off with the body', async () => {
     const { fake, view } = await mount([session('a')]);
-    expect(fake.on()).toBe(6);
-    expect(fake.handlers()).toBe(6);
+    expect(fake.on()).toBe(7);
+    expect(fake.handlers()).toBe(7);
     view.unmount();
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(6);
+    expect(fake.off()).toBe(7);
     expect(fake.names.listeners()).toBe(0);
   });
 
@@ -674,7 +674,7 @@ describe('what it costs', () => {
     await act(async () => {
       await fake.answer([session('a')]);
     });
-    expect(fake.handlers()).toBe(6);
+    expect(fake.handlers()).toBe(7);
     expect(rows()).toHaveLength(1);
     view.unmount();
     expect(fake.handlers()).toBe(0);

@@ -128,12 +128,14 @@ type replyFrame struct {
 	identifies func(member, value string) bool
 	// ruled says which bodies of records the rule for members that name a credential has been applied to (see [keptNames]).
 	ruled func(body []byte) bool
+	// textOnly says that the reply holds no structured content: its text is the whole value, which then costs its size once.
+	textOnly bool
 }
 
 // newReplyFrame makes the frame of a reply of plugin's, of this kind, from this connection. The size is the person's, which
 // dispatch put in ctx; a context that holds none is the least size (see [agentout.ResponseBytesFrom]).
 func newReplyFrame(ctx context.Context, plugin, kind, connection string) replyFrame {
-	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil, ruled: nil}
+	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil, ruled: nil, textOnly: false}
 }
 
 // result is the reply of text, which is quoted already, with structured as its structured content when there is some.
@@ -167,7 +169,11 @@ func (f replyFrame) assemble(v any) (*mcp.CallToolResult, int, error) {
 		return nil, 0, err
 	}
 	body := agentout.RedactListing(buf.Bytes(), f.declarations, f.identifies, f.ruled)
-	result := f.result(agentout.Quote(f.source, string(body)), body)
+	text := agentout.Quote(f.source, string(body))
+	if f.textOnly {
+		body = nil
+	}
+	result := f.result(text, body)
 	size, err := encodedSize(result)
 	return result, size, err
 }

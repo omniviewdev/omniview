@@ -554,7 +554,7 @@
       "kind": "oci.digest",
       "value": "sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
       "fromPath": "status.containerStatuses[].imageID",
-      "note": "nothing of the estate holds the digest: the estate lists no ecr::v1::Image (the plugin has the type, and the plan counts none), so the reference stays unmatched until L3 adds the type"
+      "note": "the Pod declares the digest and nothing of the estate holds it: the estate lists no ecr::v1::Image (the plugin has the type and declares no key on it), so the reference stays unmatched"
     },
     {
       "from": "kubernetes/k8s:networking.k8s.io/ingresses/api",

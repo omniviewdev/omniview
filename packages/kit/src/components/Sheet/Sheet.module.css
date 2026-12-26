@@ -58,6 +58,11 @@
     max-block-size: calc(100dvh - 2 * var(--ov-spacing-12));
   }
 
+  /* A held top edge (`holdTop`): the frame hangs from there. `Sheet` binds the edge it measured as the margin, and what is left of the window as the most the frame is high: it scrolls where what it gained has no room below. */
+  .frame[data-ov-held] {
+    align-self: start;
+  }
+
   .frame[data-ov-size='narrow'] {
     inline-size: min(440px, 100% - 2 * var(--ov-spacing-12));
   }

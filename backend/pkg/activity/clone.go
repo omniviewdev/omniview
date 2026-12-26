@@ -87,6 +87,7 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			stored.Actor != nil && stored.Actor.Kind == actorYou,
 		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
 			strings.HasPrefix(stored.Owner, "native:"),
+		Refused:    s.refusals[stored.Record.ID],
 		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
 		Turn:       s.turnLocked(stored.Record),
 		AnsweredAt: s.answered[stored.Record.ID],

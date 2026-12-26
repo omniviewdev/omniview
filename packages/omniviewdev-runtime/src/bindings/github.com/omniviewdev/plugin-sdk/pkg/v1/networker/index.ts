@@ -7,6 +7,7 @@ export {
     PortForwardProtocol,
     PortForwardSession,
     PortForwardSessionEncryption,
+    Reason,
     SessionState
 } from "./models.js";
 

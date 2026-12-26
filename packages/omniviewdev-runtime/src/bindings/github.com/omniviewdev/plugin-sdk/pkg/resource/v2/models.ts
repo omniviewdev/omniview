@@ -1311,6 +1311,19 @@ export enum Feature {
     FeatureDeletesContents = "deletesContents",
 
     /**
+     * FeatureSessionProgress is announced by a host that reads how a port forward stands: the reconnecting
+     * and reason of its session. A plugin sends them only on calls that announce it, so a host that predates
+     * them never receives a field that it would refuse, and with it all sessions of the plugin.
+     */
+    FeatureSessionProgress = "sessionProgress",
+
+    /**
+     * FeatureTypePlural is announced by a host that reads ResourceType.Plural. A plugin sends it only on calls that
+     * announce it, so a host that predates it never receives a field its strict admission would refuse.
+     */
+    FeatureTypePlural = "typePlural",
+
+    /**
      * FeatureTypePresentation is announced by a host that reads type presentation:
      * ResourceType.Presentation, the column hints, status roles, conditions and
      * read-only paths of a type, as data. A plugin sends the block only on calls that
@@ -1349,6 +1362,13 @@ export enum Feature {
      * plugin.Client.Announce. The SDK announces it for no host.
      */
     FeatureActionFormHints = "actionFormHints",
+
+    /**
+     * FeatureActionAgentOnly is announced by a host that reads action.Presentation.AgentOnly. A plugin sends it only on
+     * calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
+     * without it, and offers it to people too.
+     */
+    FeatureActionAgentOnly = "actionAgentOnly",
 
     /**
      * FeatureAgentValues is announced by a host that reads

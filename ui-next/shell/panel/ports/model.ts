@@ -88,8 +88,8 @@ const parseHost = (text: string): Stated | undefined => {
 
 export type PortProtocol = 'TCP' | 'UDP';
 
-/** What the host says a forward is: `ACTIVE` is running, `PAUSED` paused, `STOPPED` an intentional end and `FAILED` an unexpected one. */
-export type ForwardState = 'running' | 'paused' | 'stopped' | 'failed';
+/** What the host says a forward is: `ACTIVE` is running, `PAUSED` paused, `STOPPED` an intentional end and `FAILED` an unexpected one. `reconnecting` is an `ACTIVE` one whose plugin says that it looks for its tunnel: nothing answers at its port meanwhile. */
+export type ForwardState = 'running' | 'reconnecting' | 'paused' | 'stopped' | 'failed';
 
 /** What the row says. `stopping` is the window's own, from the press of Stop until the host says the forward is closed. */
 export type PortState = ForwardState | 'stopping';
@@ -113,6 +113,8 @@ export type Forward = {
   readonly created: number;
   /** Where the producer says the forward listens (the session's `local_host`), as it wrote it: `localhost` in any case, or an IP address, which is what the SDK lets a forwarder state. Empty when the producer states none, or something else. */
   readonly host: string;
+  /** Why the tunnel is looked for, or why it ended: a code of the SDK (`networker.Reason`), and never words of the plugin. Absent when it does not say. */
+  readonly why?: string | undefined;
 };
 
 /** The facts the window adds to what the host states. */
@@ -167,12 +169,26 @@ export type PortRow = {
   readonly mapping: string;
 };
 
-export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
+export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', reconnecting: 'Reconnecting', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
 
 /** The second line of a forward whose plugin stopped: two facts the window has (the plugin's stop was announced, and the forward is the plugin's), and no guess about what became of the tunnel. */
 export const PLUGIN_STOPPED = 'Its plugin stopped.';
 /** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
 const NOT_CONNECTED = 'Its connection is not connected.';
+/** What the window says for each code of the SDK (`networker.Reason`). It stands under the name of what is forwarded. A code that is not here says nothing. */
+const CODES: Readonly<Record<string, string>> = {
+  TARGET_DELETED: 'It was deleted.',
+  TARGET_FINISHED: 'It has finished.',
+  TARGET_NOT_RUNNING: 'It is not running.',
+  TARGET_SCALED_TO_ZERO: 'It is scaled to 0.',
+  TARGET_STARTING: 'It is starting.',
+  PORT_REMOVED: 'It has no such port any more.',
+  LOGIN_FAILED: 'The login failed.',
+  LOGIN_PENDING: 'Logging in.',
+  ACCESS_DENIED: 'The login may not forward to it.',
+  UNREACHABLE: 'Its connection cannot be reached.',
+  TUNNEL_LOST: 'The tunnel broke.',
+};
 export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
@@ -222,6 +238,8 @@ export function readForward(raw: unknown): Forward | undefined {
   const target = member(raw, 'connection');
   const type = member(raw, 'connection_type');
   const address = textOf(member(target, 'address'));
+  const state = stateOf(member(raw, 'state'));
+  const why = textOf(member(raw, 'reason'));
   const isStatic = type === 'STATIC' || (type !== 'RESOURCE' && address !== '');
   return {
     id,
@@ -232,9 +250,10 @@ export function readForward(raw: unknown): Forward | undefined {
     local: portOf(member(raw, 'local_port')),
     remote: portOf(member(raw, 'remote_port')),
     protocol: member(raw, 'protocol') === 'UDP' ? 'UDP' : 'TCP',
-    state: stateOf(member(raw, 'state')),
+    state: state === 'running' && member(raw, 'reconnecting') === true ? 'reconnecting' : state,
     created: madeAt(member(raw, 'created_at')),
     host: hostOf(member(raw, 'local_host')),
+    why: why === '' ? undefined : why,
   };
 }
 
@@ -250,6 +269,8 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
   const listens = stated?.listens ?? 'unstated';
   const host = stated === undefined ? '' : bracketed(forward.host);
   const endpoint = forward.local === 0 ? '' : host === '' ? String(forward.local) : `${host}:${String(forward.local)}`;
+  const why = state === 'reconnecting' || state === 'failed' ? forward.why : undefined;
+  const known = why !== undefined && Object.hasOwn(CODES, why) ? CODES[why] : undefined;
   const remote = forward.remote > 0 ? String(forward.remote) : '—';
   return {
     id: forward.id,
@@ -266,8 +287,8 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
     removing: facts.removing === true ? true : undefined,
-    reason: facts.pluginStopped ? PLUGIN_STOPPED : facts.stopping ? undefined
-      : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
+    reason: facts.pluginStopped ? (known ?? PLUGIN_STOPPED) : facts.stopping ? undefined
+      : (facts.failure ?? known ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
     host: stated === undefined ? '' : forward.host,
     listens,
     endpoint,

@@ -1068,6 +1068,7 @@ func main() {
 		return name
 	})
 	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
+	resourceController.SetWindowFocused(windowFocused)
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1709,6 +1710,7 @@ func main() {
 		execController.CloseSessionsOf(pluginID, connectionID)
 		return networkerController.CloseSessionsOf(pluginID, connectionID)
 	})
+	resourceController.OnConnectionStopped(mcpRelay.ConnectionStopped)
 	resourceController.SetGivenConnections(func(pluginID, connectionID string) bool {
 		return mcpRelay.HasConnectionGrants(pluginID, connectionID) || metricController.HasDataSources(pluginID, connectionID)
 	})
@@ -1756,7 +1758,9 @@ func main() {
 			Realm:           resourceUIRealm,
 			MutationWindows: authenticatedWindows,
 			PrepareEnd:      endings.PrepareConnection,
-			AlsoEnds:        endsWithConnection(execController, networkerController),
+			PrepareRestart:  endings.PrepareRestart,
+			RaiseQuestion:   endings.Raise,
+			AlsoEnds:        func(id, connection string) string { return endings.AlsoEnds(id, connection).String() },
 		}),
 		application.NewService(viewData),
 		application.NewService(signals.service),
@@ -1885,6 +1889,8 @@ func main() {
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { stalls.SystemSleep() })
 	// The list of problems claims nothing of what was not read while the machine slept.
 	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { problemList.Slept() })
+	// A yes to a read that stands for more ends when the machine sleeps. Wails tells a locked screen on phones alone.
+	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(_ *application.ApplicationEvent) { resourceController.ForgetAllReads() })
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) { stalls.SystemWake() })
 	// What came due while the machine slept is settled now, and the connections are read again.
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) {

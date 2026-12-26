@@ -131,7 +131,7 @@ func aRandomState(r *rand.Rand) map[string]storedRecord {
 		}
 		records[v.Record.ID] = v
 	}
-	if len(batches) > 0 && r.IntN(3) == 0 {
+	if len(records) > 1 && len(batches) > 0 && r.IntN(3) == 0 {
 		delete(records, batches[0]) // Its members are there without it.
 	}
 	return records
@@ -169,7 +169,8 @@ func TestTheTallyIsWhatACountInFullComesTo(t *testing.T) {
 		for range tallyStates {
 			s := &Service{state: diskState{Version: activityDiskVersion, Revision: 1 << 20, Records: map[string]storedRecord{}}}
 			from := aRandomState(r)
-			ids := slices.Collect(maps.Keys(from)) // In any order: a member may come before its batch.
+			ids := slices.Sorted(maps.Keys(from))                                   // From here on the seed alone decides, so that a red run can be run again.
+			r.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] }) // A member may come before its batch.
 			for _, id := range ids {
 				v := from[id]
 				s.putLocked(&v, weightOf(&v))

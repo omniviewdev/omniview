@@ -1,5 +1,5 @@
 import { readRunning, readUnloaded } from '../../../plugins/host/lifecycle';
-import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
+import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
 import { availabilityOf, browserUrlOf, isOver, isRemovable, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
 
 // The store of the Ports tool: the forwards the host holds, as rows, kept true by the host's events for as long as somebody looks. Framework-free, like the connections' store (`plugins/host/connections/store.ts`): React reads it through
@@ -356,6 +356,15 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     touch(mine);
   };
 
+  /** The session as it is now that it ended, lost its tunnel or found it: the row takes it as it takes any word of the host on a session. */
+  const restated = (mine: Live, data: unknown): void => {
+    const forward = readForward(data);
+    const held = forward === undefined ? undefined : mine.held.get(forward.id);
+    if (forward !== undefined && held !== undefined && sameSession(held.forward, forward)) {
+      created(mine, data);
+    }
+  };
+
   const closed = (mine: Live, data: unknown): void => {
     const forward = readForward(data);
     if (forward === undefined) {
@@ -449,13 +458,12 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
           created(mine, data);
         }),
       () =>
-        // The session as it is now that it ended: the row takes it as it takes any word of the host on a session.
+        deps.events.On(CHANGED_EVENT, ({ data }) => {
+          restated(mine, data);
+        }),
+      () =>
         deps.events.On(ENDED_EVENT, ({ data }) => {
-          const forward = readForward(data);
-          const held = forward === undefined ? undefined : mine.held.get(forward.id);
-          if (forward !== undefined && held !== undefined && sameSession(held.forward, forward)) {
-            created(mine, data);
-          }
+          restated(mine, data);
         }),
       () =>
         deps.events.On(CLOSED_EVENT, ({ data }) => {

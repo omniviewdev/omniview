@@ -133,6 +133,6 @@ type countedSessions int
 func (c countedSessions) CountSessions(string, string) int { return int(c) }
 
 func TestWhatElseADisconnectEnds(t *testing.T) {
-	require.Empty(t, endsWithConnection(countedSessions(0), countedSessions(0))("p", "c"))
-	require.Equal(t, "2 terminals, 1 port forward", endsWithConnection(countedSessions(2), countedSessions(1))("p", "c"))
+	require.Empty(t, endsWithConnection(countedSessions(0), countedSessions(0))("p", "c").String())
+	require.Equal(t, "2 terminals, 1 port forward", endsWithConnection(countedSessions(2), countedSessions(1))("p", "c").String())
 }

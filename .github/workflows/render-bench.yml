@@ -1,12 +1,7 @@
 # Render benchmarks: Vitest browser mode (Chromium) over the host's `ui/` and the Kubernetes plugin's UI source, with the Wails backend replaced by fixtures
 # (`pnpm bench:render`, vitest.render.config.ts). It asserts time bounds, so it is a performance gate, not a build check.
 #
-# THE PIN. KUBERNETES_PLUGIN_REF is a commit of the plugin's `main` branch: 828e6ac80fe24e3f5440ae7fbf59cd03a3b1a36c (2026-12-21, plugin #452), the head of `main` when it was pinned; its UI reads the
-# relationship hooks only when the host has them, which the pin before did not (this host's runtime no longer exports `relationshipLabel`). A moving checkout let a plugin merge change the benchmark of an unrelated run.
-# To bump it, in a pull request of this repository that changes nothing else:
-#   1. take the commit: `git ls-remote https://github.com/omniviewdev/omniview-plugin-kubernetes refs/heads/main`;
-#   2. put it in KUBERNETES_PLUGIN_REF; the step "Record Kubernetes commit" fails if the checkout is anything else;
-#   3. the job is green (it asserts time bounds, so run it twice before trusting a bump).
+# The plugin is the head of its `main` branch. Its commit stands in the title of the numbers and in the results, so that a jump can be read: a plugin merge may change the benchmark of an unrelated run.
 
 name: Render Benchmarks
 
@@ -22,7 +17,6 @@ concurrency:
 
 env:
   NODE_VERSION: "26.13.0"
-  KUBERNETES_PLUGIN_REF: 828e6ac80fe24e3f5440ae7fbf59cd03a3b1a36c
 
 jobs:
   render-bench:
@@ -34,19 +28,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Checkout matching Kubernetes source
+      - name: Checkout the Kubernetes source
         uses: actions/checkout@v4
         with:
           repository: omniviewdev/omniview-plugin-kubernetes
           path: .render-bench-sources/kubernetes
-          ref: ${{ env.KUBERNETES_PLUGIN_REF }}
+          ref: main
           persist-credentials: false
 
       - name: Record Kubernetes commit
         id: kubernetes
         run: |
           commit="$(git -C .render-bench-sources/kubernetes rev-parse HEAD)"
-          test "$commit" = "$KUBERNETES_PLUGIN_REF"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Setup pnpm
@@ -109,7 +102,7 @@ jobs:
         if: always()
         run: |
           if [ -f bench/render/results/latest.json ]; then
-            node bench/render/report.mjs --title "Render benchmarks (${{ github.sha }}, ubuntu-24.04)"
+            node bench/render/report.mjs --title "Render benchmarks (${{ github.sha }}, kubernetes ${{ steps.kubernetes.outputs.commit }}, ubuntu-24.04)"
           fi
 
       - name: Upload results

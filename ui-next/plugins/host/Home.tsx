@@ -51,6 +51,8 @@ export type HomeConnectionRow = {
   readonly reason?: string | undefined;
   /** A start is under way: the row says so, and is not started again. */
   readonly busy?: boolean | undefined;
+  /** Its login was refused: a button beside the row signs in, and opens nothing. */
+  readonly signIn?: boolean | undefined;
 };
 
 /** The connections of one plugin. */
@@ -95,6 +97,8 @@ export type HomeProps = {
   readonly onRetry: () => void;
   /** The section of what resolved, where there is something to say: the host's, under Recent. */
   readonly resolved?: ReactNode;
+  /** Signs in to a connection whose login was refused, its plugin and its key. Absent: no row offers it. */
+  readonly onSignIn?: ((plugin: string, key: string) => void) | undefined;
 };
 
 /** With more rows than this, Recent and the connections together, the page has a field to narrow them by name: a short list is read, a long one is searched. */
@@ -174,6 +178,7 @@ const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsPro
 
 type RowProps = {
   readonly row: HomeConnectionRow;
+  readonly onSignIn: HomeProps['onSignIn'];
   readonly menu: string | undefined;
   readonly onOpen: HomeProps['onOpenConnection'];
 };
@@ -185,10 +190,10 @@ type RowProps = {
  *
  * It is `memo`ised, and it is a function of its props alone: no hook of its own. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
  */
-const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen }: RowProps) {
+const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onSignIn }: RowProps) {
   const busy = row.busy === true;
   const secondary = row.reason !== undefined && row.reason !== '' ? row.reason : (row.detail ?? '');
-  return (
+  const opens = (
     <button
       type="button"
       className={styles.row}
@@ -222,9 +227,18 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen }: RowProp
       <Status role={row.role}>{row.word}</Status>
     </button>
   );
+  // A button cannot hold another, so it stands beside the row.
+  return row.signIn !== true || onSignIn === undefined ? opens : (
+    <div className={styles.signIn}>
+      {opens}
+      <Button size="compact" description={row.name} onClick={() => {
+        onSignIn(row.plugin, row.key);
+      }}>Sign in</Button>
+    </div>
+  );
 });
 
-type RowsProps = {
+type RowsProps = Pick<RowProps, 'onSignIn'> & {
   /** The list's accessible name: what the rows are. */
   readonly label: string;
   readonly rows: readonly HomeConnectionRow[];
@@ -233,17 +247,17 @@ type RowsProps = {
 };
 
 /** A list of connection rows: one roving group, so one Tab stop whatever it holds. */
-function Rows({ label, rows, menu, onOpen }: RowsProps) {
+function Rows({ label, rows, menu, onOpen, onSignIn }: RowsProps) {
   return (
     <RovingGroup label={label} kind="column" gap={2}>
       {rows.map((row) => (
-        <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} />
+        <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} onSignIn={onSignIn} />
       ))}
     </RovingGroup>
   );
 }
 
-type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'resolved'> & {
+type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onSignIn' | 'resolved'> & {
   readonly searchable: boolean;
   readonly state: HomeProps['connections'];
   readonly onOpen: HomeProps['onOpenConnection'];
@@ -253,7 +267,7 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'res
  * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolved }: SideProps) {
+function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSignIn, resolved }: SideProps) {
   const [query, setQuery] = useState('');
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
@@ -301,7 +315,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
           {shownRecent.length === 0 ? null : (
             <section aria-label="Recent">
               <SectionCard title="Recent">
-                <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} />
+                <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} onSignIn={onSignIn} />
               </SectionCard>
             </section>
           )}
@@ -344,7 +358,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
                         </Text>
                       </div>
                     ) : null}
-                    <Rows label={`${group.label} connections`} rows={group.rows} menu={menu} onOpen={onOpen} />
+                    <Rows label={`${group.label} connections`} rows={group.rows} menu={menu} onOpen={onOpen} onSignIn={onSignIn} />
                   </div>
                 ))}
               </div>
@@ -360,7 +374,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
  * The Home page: the title, a muted line when the window has no tab, and a grid of panels: the plugins you can open, Recent and the connections. One column; from 760 px of the
  * page's own width, two, with the connections beside the plugins and Recent. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
-export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, resolved }: HomeProps) {
+export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, onSignIn, resolved }: HomeProps) {
   const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
   return (
     <ViewFrame
@@ -384,7 +398,7 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
               <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
             </div>
           )}
-          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} resolved={resolved} />
+          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} resolved={resolved} />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
         <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">

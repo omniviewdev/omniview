@@ -381,7 +381,7 @@ function ParameterRows({ label, parameters }: { readonly label: string; readonly
 
 // The glyph of each row of a question of the host's, by its label.
 const FACT_ICONS: Readonly<Record<string, IconName>> = {
-  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Covers: 'layers', Until: 'clock', 'Used by': 'workflow',
   Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
   'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
 };
@@ -494,8 +494,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const isArmed = useArmed();
-  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
+  const isArmed = useArmed(askedText === undefined ? '' : 'asked');
+  useContentHeight({ root, header, scroller }, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

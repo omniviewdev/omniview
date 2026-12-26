@@ -44,6 +44,7 @@ type generatedNativeSource struct {
 	history              *resourcev2.HistoryPolicy
 	agentValues          resourcev2.AgentValues
 	actionDescriptors    []sdkaction.Descriptor
+	connectionActions    []sdkaction.Descriptor
 	actionDiscoveryError error
 	actionCalls          int
 	expectedAction       *sdkaction.Descriptor
@@ -52,6 +53,7 @@ type generatedNativeSource struct {
 	catalogCalls         int
 	typeCount            int
 	displayName          string
+	system               string
 	onActions            func()
 	onMutation           func()
 	mutationIncarnation  *string
@@ -74,6 +76,9 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	descriptor := resourcev2.ResourceType{Type: "opaque/items", DisplayName: "Items", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{}, Representations: []resourcev2.Representation{generatedRepresentation()}, DefaultRepresentation: "native", ModelRepresentation: "native", Capabilities: capabilities}
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
+	}
+	if source.system != "" {
+		descriptor.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: source.system, Continuity: resourcev2.ContinuityConnectionLocal}
 	}
 	descriptor.History = source.history
 	descriptor.AgentValues = source.agentValues
@@ -438,7 +443,10 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 	}
 	return []string{"default"}, nil
 }
-func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+func (source *generatedNativeSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	if typ == "" && source.connectionActions != nil {
+		return source.connectionActions, nil
+	}
 	if source.onActions != nil {
 		source.onActions()
 	}

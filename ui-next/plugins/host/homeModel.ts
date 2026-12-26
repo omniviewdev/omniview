@@ -48,6 +48,7 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, b
     word,
     reason: connection.reason,
     busy: connection.state === 'connecting',
+    signIn: connection.state === 'unauthorized' && connection.busy === undefined,
   };
   made.set(connection, row);
   return row;

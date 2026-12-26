@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
+import { SignInContext } from './signIn';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 
 // The real `setTimeout`, taken at import, before any test installs a fake clock: a test that has to let REAL time go by (a slow machine) sleeps with it.
@@ -44,6 +45,14 @@ it('keeps the failed refresh trace with retained details until the next answer',
   expect(screen.getByText(traceId)).toBeVisible();
   rerender(page(source({ kind: 'ready' })));
   expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+});
+
+it('offers the sign-in beside an object that is kept, where the login of its connection is refused', () => {
+  const signIn = vi.fn();
+  render(<SignInContext value={signIn}>{page(source({ kind: 'failed', message: 'The login was refused.', retry: () => undefined }))}</SignInContext>);
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(signIn).toHaveBeenCalledOnce();
 });
 
 const popoverRule = document.createElement('style');
@@ -209,6 +218,15 @@ describe('a read that fails after the object was shown', () => {
 
     expect(screen.getByText(REPORT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('turns the commands off while what is shown may be out of date, as a refresh does, and on again after it', () => {
+    const acting: DetailView = { ...view, commands: { danger: { id: 'delete', label: 'Delete', onSelect: vi.fn() } } };
+    const { rerender } = render(page(source({ kind: 'failed', message: 'The read timed out.' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+
+    rerender(page(source({ kind: 'ready' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('says nothing while the object is read', () => {

@@ -45,6 +45,9 @@ type Hub struct {
 	consentMu        sync.Mutex
 	// bursts is when each window made its last changes, which decides whether the next one is asked.
 	bursts pageBursts
+	// yeses are the confirmed reads that stand for more (read_yes.go), and windowFocused says that the person is at the window of a call.
+	yeses         readYeses
+	windowFocused func(context.Context) bool
 	// unbackedUI says that an enabled plugin runs code in the window and has no backend of its own ([Hub.SetUnbackedUI]).
 	unbackedUI     func() bool
 	pendingConsent sync.WaitGroup
@@ -546,7 +549,10 @@ func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
 	if reply.Code == "CANCELLED" {
 		return cancelledActionEvent()
 	}
-	return failedActionEvent(err, requestID)
+	// Only a call's one reply and a stream that never opened come here: nothing of the run was reported before either.
+	event := failedActionEvent(err, requestID)
+	event.refused = refusedRun(MarkRefused(err))
+	return event
 }
 
 func unobservedActionEvent(err error, requestID string) ActionEventDTO {

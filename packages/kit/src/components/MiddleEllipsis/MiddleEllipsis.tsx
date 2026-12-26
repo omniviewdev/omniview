@@ -31,6 +31,25 @@ function pathTail(characters: readonly string[]): number | undefined {
   return keep;
 }
 
+/** The longest end that is kept to begin it at a word: a longer one is cut in turn in a narrow cell, with nothing to show that it is. */
+const MAX_WORD_TAIL = 16;
+
+/**
+ * Of a sentence (what has a space, which a name has not) the kept end begins at a word, so that a number or a word is not cut through ("403 Forbidden", not "03 Forbidden"): from the last space before the cut, while what stays is
+ * not longer than `MAX_WORD_TAIL`; where the word the cut falls in is longer, from the next word. Undefined when neither leaves a fitting end.
+ */
+function wordTail(characters: readonly string[], wanted: number): number | undefined {
+  const cut = characters.length - wanted;
+  const before = characters.lastIndexOf(' ', cut - 1);
+  if (before >= 0 && characters.length - before - 1 <= MAX_WORD_TAIL) {
+    return characters.length - before - 1;
+  }
+
+  const after = characters.indexOf(' ', cut);
+  const kept = characters.length - after - 1;
+  return after >= 0 && kept >= MIN_TAIL ? kept : undefined;
+}
+
 /** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
 const CUT = 'data-ov-cut';
 
@@ -110,7 +129,8 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
 
   const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
   const wanted = given ?? (path === true ? pathTail(characters) : undefined) ?? Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
-  const keep = Math.min(characters.length - 1, wanted);
+  // A tail that was asked for stays, and a path is cut by its own rule, at a slash.
+  const keep = Math.min(characters.length - 1, (given === undefined && path !== true ? wordTail(characters, wanted) : undefined) ?? wanted);
 
   return (
     <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>

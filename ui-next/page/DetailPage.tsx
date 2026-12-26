@@ -41,6 +41,7 @@ import { CoveredChecks } from './coveredChecks';
 import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
 import { FailureTrace } from './FailureTrace';
+import { failureAction, SignInContext } from './signIn';
 import styles from './DetailPage.module.css';
 import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
@@ -379,6 +380,7 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
 function Body({ body, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
   // While loading, let CSS resolve the actual pane width, including wrapping
   // and the scrollbar. Never force layout or wait for a measurement to arrive.
+  const signIn = useContext(SignInContext);
   const [slots, setSlots] = useState<Slots>();
   const sizeSlots = useCallback((node: HTMLDivElement | null) => {
     if (!node || typeof ResizeObserver === 'undefined') {
@@ -419,7 +421,7 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
     case 'denied':
       return <ErrorBody title={body.title} message={body.message} />;
     case 'failed':
-      return <ErrorBody title={body.title} message={body.message} onRetry={body.retry} />;
+      return <ErrorBody title={body.title} message={body.message} {...failureAction(signIn, body.retry)} />;
     case 'tab':
       if (body.content === undefined) {
         return null;
@@ -503,6 +505,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   // timer in place until reveal: changing either before the focused list
   // leaves forces layout on removal, then again for the incoming tables.
   const staged = useContext(StagedPageContext);
+  const signIn = useContext(SignInContext);
   const presented = staged && source.view !== undefined ? { ...source, view: undefined } : source;
   const model = deriveDetailModel(definition, params, presented, { tab: chosen }, arrangement);
   // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
@@ -532,7 +535,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         title: failure.title,
         state: 'failed',
         text: said,
-        actions: failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
+        actions: signIn !== undefined ? [{ id: 'sign-in', label: 'Sign in', kind: 'retry', onSelect: signIn }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
         onDismiss: () => {
           setDismissed(said);
         },
@@ -567,6 +570,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
+        stale={model.failure === undefined ? undefined : { label: `${model.heading} may be out of date. Showing the last results received. Refresh to update.` }}
         readAt={model.shown ? source.readAt : undefined}
         menuRevision={menuRevision}
         onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
