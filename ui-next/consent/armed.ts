@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRefusedNo } from '../../consent-ui/refused';
 
 // No answer counts for this long after the person has the window in front: a key or a click that was already on its way when it appeared, or that only brought it to the front, answers nothing.
 const ARMING_MS = 700;
@@ -15,19 +16,7 @@ const ARMING_MS = 700;
  */
 export function useArmed(lines: string, refusedNos = 0): { readonly isArmed: boolean; readonly isHeld: boolean } {
   const [state, setState] = useState<{ readonly lines: string; readonly guard: 'away' | 'held' | 'armed' }>({ lines, guard: 'held' });
-  const [waitedOut, setWaitedOut] = useState(0);
-  useEffect(() => {
-    if (refusedNos === 0) {
-      return undefined;
-    }
-
-    const timer = setTimeout(() => {
-      setWaitedOut(refusedNos);
-    }, ARMING_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [refusedNos]);
+  const isRefused = useRefusedNo(refusedNos);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The window is shown before the page is told that it has the focus: until a moment has passed without that word, the page draws its answers as waiting.
@@ -74,6 +63,5 @@ export function useArmed(lines: string, refusedNos = 0): { readonly isArmed: boo
 
   // A new line is drawn before the effect looks again: an armed question is held from that draw on.
   const guard = state.lines === lines || state.guard !== 'armed' ? state.guard : 'held';
-  const isRefused = refusedNos > waitedOut;
   return { isArmed: guard === 'armed' && !isRefused, isHeld: guard === 'held' || isRefused };
 }

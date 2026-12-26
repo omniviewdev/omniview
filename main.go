@@ -1719,6 +1719,7 @@ func main() {
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)
 		desktopQuit.declined = updateService.abandonRestart
+		desktopQuit.tell = activityService.Tell
 		// The shell of this build keeps its web views working through the drain; AppKit needs it.
 		if themeBootEnabled && runtime.GOOS == "darwin" {
 			desktopQuit.drain = func() {

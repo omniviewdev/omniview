@@ -254,6 +254,18 @@ func (d *dialog) isFollowed() bool {
 	return d.followed
 }
 
+// bringForward brings a window that the person was shown to the front again. A covered one is not brought forward: it would take the keys of the person, who does
+// not see it. One whose page drew nothing is offered its close anew, so that the host's own Escape waits its moment from now, as the answers do.
+func (d *dialog) bringForward(offerClose, focus func()) {
+	if !d.canShow() || d.isCovered() {
+		return
+	}
+	if !d.isDrawn() {
+		offerClose()
+	}
+	focus()
+}
+
 // title is what the window is called now: nothing while it is covered, when assistive technologies list it all the same.
 func (d *dialog) title() string {
 	if d.isCovered() {

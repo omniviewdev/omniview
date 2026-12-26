@@ -122,7 +122,7 @@ func (failure consentError) message() string {
 
 func (failure consentError) outcome() sdkaction.Outcome {
 	// Nobody said no: the call was withdrawn, or no person was asked.
-	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentUnread, errConsentDisconnected, errConsentPluginEnded, errConsentPaused}, failure) {
+	if slices.Contains([]consentError{errConsentCancelled, errConsentMoved, errConsentBusy, errConsentUnseen, errConsentChanged, errConsentLeft, errConsentRepeated, errConsentRunning, errConsentStopped, errConsentNotThere, errConsentReplaced, errConsentRestless, errConsentUnread, errConsentDisconnected, errConsentPluginEnded, errConsentPaused, errConsentUnavailable}, failure) {
 		return sdkaction.OutcomeCancelled
 	}
 	return sdkaction.OutcomeDenied

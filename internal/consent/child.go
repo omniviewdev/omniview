@@ -202,9 +202,8 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 	}
 	d.onRaise = func() {
 		application.InvokeAsync(func() {
-			// A covered window is not brought forward: it would take the keys of the person, who does not see it.
-			if d.canShow() && !d.isCovered() && view.IsVisible() {
-				view.Focus()
+			if view.IsVisible() {
+				d.bringForward(func() { offerClose(view, true) }, func() { view.Focus() })
 			}
 		})
 	}

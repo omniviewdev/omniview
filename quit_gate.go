@@ -4,11 +4,16 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
 // Wails maps false to NSTerminateCancel, and on the other platforms goes on running. Ask it again after the drain
@@ -25,8 +30,10 @@ type quitGate struct {
 	idle func() bool
 	// declined hears that the person took a quit back.
 	declined func()
-	drain    func()
-	resume   func()
+	// tell says to the person, in the app, why a quit that they asked for did not happen.
+	tell   func(resourcev2.ActivityPresentation) error
+	drain  func()
+	resume func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
@@ -164,8 +171,31 @@ func (q *quitGate) guard(endings *actions.Endings) {
 		if err != nil && ctx.Err() == nil && q.declined != nil {
 			q.declined()
 		}
+		if ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
+			// A message that cannot be kept changes nothing: the app stays open all the same.
+			_ = q.tell(notQuit(endings.Unsaved()))
+		}
 		return err == nil
 	}
+}
+
+// namedTabs is how many tabs a refused quit names.
+const namedTabs = 5
+
+// notQuit says that a quit was refused because nothing could ask about what is unsaved, and where that is.
+func notQuit(unsaved []actions.Draft) resourcev2.ActivityPresentation {
+	titles := make([]string, 0, namedTabs)
+	for _, draft := range unsaved[:min(len(unsaved), namedTabs)] {
+		titles = append(titles, draft.Title)
+	}
+	where := strings.Join(titles, ", ")
+	if more := len(unsaved) - namedTabs; more > 0 {
+		where += " and " + strconv.Itoa(more) + " more"
+	}
+	var said resourcev2.ActivityPresentation
+	said.Title = "Not quit: the question could not be shown."
+	said.Message = "Save or discard your changes first: " + where
+	return said
 }
 
 // listen takes the signals once the application runs. Before that nothing can quit it, and a signal ends the process as it does any other.

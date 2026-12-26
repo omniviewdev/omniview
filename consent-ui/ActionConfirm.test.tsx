@@ -3041,6 +3041,33 @@ it('says it is painted after the host took the rendered signal and two frames we
   });
 });
 
+// The host takes no answer as its window appears: the page of the current app holds its no back for the moment too, as the next one does.
+it('greys Deny for a moment when the host took no answer yet, and sends the press after it', async () => {
+  fakeClock();
+  let early = 1;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge }) : new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const answers = () => fetch.mock.calls.filter(([url]) => url === answerURL);
+  render(<ConsentPage Confirm={CurrentActionConfirm} />);
+  await findLegacyDialog();
+  const deny = screen.getByRole('button', { name: 'Deny' });
+
+  await person().click(deny);
+  await waitFor(() => {
+    expect(deny).toBeDisabled();
+  });
+  await person().click(deny);
+  expect(answers()).toHaveLength(1);
+
+  await armed();
+  expect(deny).not.toBeDisabled();
+  await person().click(deny);
+  await screen.findByText('Decision sent.');
+  expect(answers()).toHaveLength(2);
+});
+
 describe('window height', () => {
   const reporter: { say?: ActionConfirmProps['onContentHeight'] } = {};
   // A page that reports 333 as soon as it is drawn, and whatever else the test says later.

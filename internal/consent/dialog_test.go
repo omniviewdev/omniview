@@ -964,3 +964,25 @@ func TestClosingTheQuestionOfAnEndKeepsItRunning(t *testing.T) {
 	require.Positive(t, output.Len(), "the parent hears the answer")
 	require.False(t, *d.proof().Answer.Approved)
 }
+
+// A raise begins the moment anew for the host's own Escape too, which a window whose page drew nothing has beside its button: an Escape meant for the window
+// before must not close it.
+func TestBringingForwardAWindowThatDrewNothingOffersItsCloseAnew(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	var did []string
+	raise := func() {
+		d.bringForward(func() { did = append(did, "offer close") }, func() { did = append(did, "focus") })
+	}
+
+	d.setCovered(true)
+	raise()
+	require.Empty(t, did, "a covered window is not brought forward")
+	d.setCovered(false)
+	raise()
+	require.Equal(t, []string{"offer close", "focus"}, did)
+	did = nil
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	raise()
+	require.Equal(t, []string{"focus"}, did, "a page that drew has its own Cancel and Escape")
+}
