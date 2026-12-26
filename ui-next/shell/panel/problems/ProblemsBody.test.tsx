@@ -473,6 +473,27 @@ describe('searching the list', () => {
     expect(field).toHaveFocus();
   });
 
+  it('says how many of all that is open match the search', () => {
+    const { problems } = mount([ERROR, WARNING, INFO]);
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', rows: [ERROR], total: 1, open: 3 });
+    });
+    expect(footer(document.body)).toBe('1 of 3 problems');
+  });
+
+  it('counts alone what a search finds beside the open ones', () => {
+    const { problems } = mount([ERROR, WARNING]);
+    act(() => {
+      problems.answer({ query: 'is:snoozed', answered: 'is:snoozed', rows: [{ ...INFO, state: 'snoozed' }], total: 1, putAway: 1, open: 2 });
+    });
+    expect(footer(document.body)).toBe('1 problem');
+    // Some of a folded row were put away, and the row is open for the others.
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', rows: [{ ...ERROR, group: { id: 'g', count: 5, owner: 'web', things: 'items', open: false } }], total: 5, putAway: 3, open: 2 });
+    });
+    expect(footer(document.body)).toBe('5 problems');
+  });
+
   it('counts in the footer what was evaluated, and in the group all that was not', () => {
     const { problems } = mount([ERROR]);
     act(() => {

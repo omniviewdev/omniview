@@ -30,6 +30,8 @@ async function show(isFocused: boolean) {
   const prompt = within(await screen.findByRole('alertdialog'));
   return {
     prompt,
+    focus,
+    fetch,
     pass: async (ms: number) => act(async () => {
       vi.advanceTimersByTime(ms);
     }),
@@ -73,6 +75,110 @@ it.each(ways)('takes no answer by %s from the press that brings the window to th
   press(shown);
   await shown.pass(0);
   expect(shown.answers()).toEqual([answer]);
+});
+
+// A window that was not made key, or a press by an assistive technology, which makes it key for nobody: the page never has the focus, and the guard never ends.
+it.each(ways.slice(1))('takes a no by %s on a page that never got the focus', async (_, press) => {
+  const shown = await show(false);
+  await shown.pass(60_000);
+  press(shown);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+});
+
+// The page has the focus and was never told so: no event started the guard. A press finds out, and the guard runs from then on.
+it.each(ways.slice(1))('takes a no by %s at once on a focused page that no event told of its focus', async (_, press) => {
+  const shown = await show(false);
+  await shown.pass(GUARD_MS);
+  shown.focus.mockReturnValue(true);
+  await shown.pass(60_000);
+  press(shown);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+});
+
+it('starts the guard at a press that finds the page focused, and takes the yes after it', async () => {
+  const shown = await show(false);
+  await shown.pass(GUARD_MS);
+  shown.focus.mockReturnValue(true);
+  await shown.pass(60_000);
+  const press = () => fireEvent.click(shown.prompt.getByRole('button', { name: 'Restart' }));
+  press();
+  await shown.pass(GUARD_MS - 1);
+  press();
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([]);
+  await shown.pass(1);
+  press();
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([true]);
+});
+
+it('says beside Cancel to wait, as it does beside the command, while the guard runs', async () => {
+  const shown = await show(true);
+  const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
+  expect(cancel).toHaveAttribute('aria-disabled', 'true');
+  expect(cancel).toHaveAccessibleDescription('Wait a moment to enable Cancel');
+  await shown.pass(GUARD_MS);
+  expect(cancel).not.toHaveAttribute('aria-disabled');
+});
+
+// The host takes no answer as its window appears. A no it refused says so, as one the page holds back does, and the next press after that counts.
+it('says to wait beside Cancel when the host took no answer yet, and takes the press after', async () => {
+  const shown = await show(false);
+  let early = 1;
+  shown.fetch.mockImplementation(async url => new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 }));
+  await shown.pass(GUARD_MS);
+  const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(cancel).toHaveAttribute('aria-disabled', 'true');
+  expect(cancel).toHaveAccessibleDescription('Wait a moment to enable Cancel');
+  await shown.pass(GUARD_MS - 1);
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false]);
+  await shown.pass(1);
+  expect(cancel).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(cancel);
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([false, false]);
+});
+
+// The window takes the height of what the page draws, read after every commit: a wait that lasts a moment must draw nothing.
+it('draws nothing for the wait, so that the window does not grow and shrink by it', async () => {
+  const shown = await show(true);
+  const drawn = () => {
+    const page = document.body.cloneNode(true) as HTMLElement;
+    for (const unseen of page.querySelectorAll('[hidden]')) {
+      unseen.remove();
+    }
+
+    return page.textContent;
+  };
+
+  const held = drawn();
+  expect(shown.prompt.getByRole('button', { name: 'Cancel' })).toHaveAccessibleDescription('Wait a moment to enable Cancel');
+  await shown.pass(GUARD_MS);
+  expect(shown.prompt.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled');
+  expect(drawn()).toBe(held);
+});
+
+// The window is shown before the page is told of its focus: Cancel is grey from the first frame, not from one after it.
+it('draws Cancel as waiting from the first frame, and lets it go where no focus comes', async () => {
+  const shown = await show(false);
+  const cancel = shown.prompt.getByRole('button', { name: 'Cancel' });
+  expect(cancel).toHaveAttribute('aria-disabled', 'true');
+  await shown.pass(GUARD_MS);
+  expect(cancel).not.toHaveAttribute('aria-disabled');
+});
+
+it('takes no yes on a page that never got the focus', async () => {
+  const shown = await show(false);
+  await shown.pass(60_000);
+  fireEvent.click(shown.prompt.getByRole('button', { name: 'Restart' }));
+  await shown.pass(0);
+  expect(shown.answers()).toEqual([]);
 });
 
 it.each(ways)('takes no answer by %s again until the guard is over when the window left the front and came back', async (_, press) => {

@@ -164,6 +164,10 @@ func TestInstallFromFileWithNoWayToAskInstallsNothing(t *testing.T) {
 	pm := newTestManager(t)
 	_, err := pm.installPickedFile(t.Context(), pickedPackage(t, "1.0.0"), nil)
 	assert.Equal(t, "Omniview could not ask you", requireProblem(t, err, apperror.TypePluginInstallFailed))
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	// A window that was closed before it drew its question did open: the sentence says no more than is so.
+	assert.Equal(t, "The question could not be shown. Nothing was installed.", problem.Detail)
 	_, err = pm.GetPlugin("flux")
 	require.Error(t, err)
 }

@@ -243,6 +243,8 @@ func TestTheTimerForgetsOldClears(t *testing.T) {
 		time.Sleep(flapWindow)
 		synctest.Wait()
 		assert.Zero(t, r.histories())
+		time.Sleep(resolvedKept)
+		synctest.Wait()
 		assert.False(t, r.waits())
 	})
 }

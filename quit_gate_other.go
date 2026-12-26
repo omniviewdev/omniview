@@ -10,6 +10,7 @@ func installQuitGate(options *application.Options) *quitGate {
 		return nil
 	}
 	gate := newQuitGate(options.ShouldQuit)
+	gate.takeSignals(options)
 	options.ShouldQuit = func() bool { return gate.shouldQuit(false) }
 	return gate
 }

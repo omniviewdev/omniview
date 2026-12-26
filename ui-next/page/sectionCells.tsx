@@ -288,6 +288,9 @@ function optionalText(value: unknown, limit: number, kind: SectionKind): string 
   return clipText(value, limit);
 }
 
+/** The limit of the id of a row or a column: none. A limit bounds what is drawn, and an id is compared: two ids cut to one are one key, and the rows of an older answer then stay on the page. */
+const WHOLE_ID = Number.POSITIVE_INFINITY;
+
 /** A text the row needs: the text, or the fallback when there is none the host can draw. */
 function requiredText(value: unknown, limit: number, kind: SectionKind, fallback: string): string {
   const text = optionalText(value, limit, kind);
@@ -308,7 +311,7 @@ const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === 
 export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
   return rows.map((row) => {
     const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
-    const id = optionalText(own(row, 'id'), CELL_LIMITS.word, 'key-value');
+    const id = optionalText(own(row, 'id'), WHOLE_ID, 'key-value');
     const wide = own(row, 'wide') === true ? true : undefined;
     const shown = admitted(own(row, 'cell'), 'key-value');
     if (shown === undefined) {
@@ -365,7 +368,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     }
 
     const cells = {
-      id: requiredText(own(row, 'id'), CELL_LIMITS.word, 'list', `row-${String(index)}`),
+      id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
       icon: state === undefined ? undefined : <CellView cell={state} />,
       title: drawn(hold(admitted(own(row, 'title'), 'list')), 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
@@ -385,7 +388,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     }
 
     const title = admitted(own(row, 'title'), 'list');
-    const label = state?.kind === 'status' ? state.label : cells.id;
+    const label = state?.kind === 'status' ? state.label : clipText(cells.id, CELL_LIMITS.word);
     return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
   });
 }
@@ -495,7 +498,7 @@ function functionOf(member: unknown): ((row: unknown) => unknown) | undefined {
  */
 export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTableColumn<unknown>> {
   return columns.map((column, index): DataTableColumn<unknown> => {
-    const id = requiredText(own(column, 'id'), CELL_LIMITS.word, 'table', `column-${String(index)}`);
+    const id = requiredText(own(column, 'id'), WHOLE_ID, 'table', `column-${String(index)}`);
     const header = requiredText(own(column, 'header'), CELL_LIMITS.word, 'table', DASH);
     const width = own(column, 'width');
     const given = own(column, 'align');

@@ -9,7 +9,7 @@ import { useContentHeight } from './contentHeight';
 type Props = Omit<ActionConfirmProps, 'request'> & { readonly request: Extract<ActionConfirmProps['request'], { readonly stage: 'end-operations' }> };
 
 /** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
-export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, onContentHeight }: Props) {
+export function EndOperations({ request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards }, onDecision, refusedNos, onContentHeight }: Props) {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -21,7 +21,8 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     setMost(operations.length);
   }
 
-  const isArmed = useArmed(String(most));
+  const { isArmed, isHeld } = useArmed(String(most), refusedNos);
+  const keep = unsaved ? KEEP_EDITING : KEEP_RUNNING;
 
   // The wait has no answer that takes it back.
   useEffect(() => {
@@ -32,7 +33,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        if (isArmed) {
+        if (!isHeld) {
           onDecision(false);
         }
       }
@@ -42,7 +43,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [stopping, isArmed, onDecision]);
+  }, [stopping, isHeld, onDecision]);
 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId}>
@@ -60,10 +61,8 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
       </div>
       <footer className={styles.footer}>
         <FormActions
-          cancel={stopping ? undefined : { label: unsaved ? KEEP_EDITING : KEEP_RUNNING, onSelect: () => {
-            if (isArmed) {
-              onDecision(false);
-            }
+          cancel={stopping ? undefined : { label: keep, disabledReason: isHeld ? `Wait a moment to enable ${keep}` : undefined, onSelect: () => {
+            onDecision(false);
           } }}
           primary={{
             label,

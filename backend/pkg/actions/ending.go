@@ -140,6 +140,9 @@ func (r *Runs) refuses(plugin, owner, connection string) error {
 	return r.endingLocked(plugin, owner, connection)
 }
 
+// Refuses is refuses for a write of the host's own on the plugin's own connection.
+func (r *Runs) Refuses(plugin, connection string) error { return r.refuses(plugin, "", connection) }
+
 // refusesEnding is refuses for the target of a run that starts, whose plugin may still stop or start.
 func (r *Runs) refusesEnding(target invocation.Target) error {
 	r.mu.Lock()
@@ -325,7 +328,8 @@ type Ending struct {
 	Scope EndScope
 	Verb  string // Starts the question.
 	Do    string // Ends the command.
-	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on.
+	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on. What is unsaved is lost on the person's
+	// yes alone: with something unsaved and no window that could ask about it, the end is refused. A build that has no window at all goes on.
 	Certain bool
 }
 
@@ -907,13 +911,13 @@ func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struc
 		switch {
 		case idle != nil && answer != endDenied:
 			hold = idle
-		case answer == endApproved, answer == endUnasked && (ending.Certain || e.ask == nil):
+		case answer == endApproved, answer == endUnasked && (e.ask == nil || ending.Certain && e.runs.free(attempt, e.drafts(ending.Scope))):
 			hold = e.runs.holdScope(ending.Scope)
 			e.runs.carry(hold, attempt)
 			e.stop(ctx, open, again)
 			e.runs.settle(hold)
 		case answer == endUnasked:
-			return nil, apperror.ConfirmationUnavailable()
+			return nil, e.unasked(ending)
 		default:
 			if idle != nil {
 				e.runs.unhold(idle)()
@@ -941,7 +945,15 @@ func declinedOrReplaced(ctx context.Context, open *openEnd) error {
 	return endDeclined()
 }
 
-// takeAll has an end that must happen, and that no window could ask about, lose whatever there is, and says so.
+// unasked is the refusal of an end that no window could ask about. A quit refused so is said in the log: it was asked for, and the app stays open.
+func (e *Endings) unasked(ending Ending) error {
+	if ending.Certain && e.Warn != nil {
+		e.Warn("no window could ask about unsaved changes: the app stays open")
+	}
+	return apperror.ConfirmationUnavailable()
+}
+
+// takeAll has an end of a build that has no window to ask in lose whatever there is, and says so.
 func (e *Endings) takeAll(attempt *discarding, drafts []Draft) {
 	if len(drafts) == 0 {
 		return
@@ -966,9 +978,9 @@ func (e *Endings) confirmUnsaved(ctx context.Context, open *openEnd, again <-cha
 		}
 		switch {
 		case answer == endRestate || answer == endApproved || idle != nil && answer != endDenied:
-		case answer == endUnasked && open.ending.Certain:
+		case answer == endUnasked && e.ask == nil:
 		case answer == endUnasked:
-			return apperror.ConfirmationUnavailable()
+			return e.unasked(open.ending)
 		default:
 			return declinedOrReplaced(ctx, open)
 		}
@@ -1002,7 +1014,7 @@ const (
 
 // question asks about what runs and the drafts that the attempt is not free of yet, until the person answers or nothing runs there any more: the
 // scope is then held if the attempt is free, and there is nothing to answer. With a draft that the question did not name by then, it is to be
-// asked again. A yes is taken into the attempt, and so is everything where an end that must happen finds no window to ask in.
+// asked again. A yes is taken into the attempt, and so is everything where the build has no window to ask in.
 func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan struct{}, attempt *discarding, named []Draft) (endAnswer, *endHold) {
 	if e.runs.free(attempt, named) {
 		named = nil
@@ -1056,8 +1068,6 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	case answer == endApproved:
 		open.also = also
 		e.runs.answered(attempt, named, wholesale)
-	case answer == endUnasked && ending.Certain:
-		e.takeAll(attempt, named)
 	}
 	return answer, idle
 }

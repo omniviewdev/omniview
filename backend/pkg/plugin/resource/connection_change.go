@@ -562,6 +562,7 @@ func (c *controller) tellEndedClients(ctx context.Context, pluginID string, prov
 
 // tellClientEnded forgets what the host kept of a connection's client and tells every window that it is gone.
 func (c *controller) tellClientEnded(pluginID, connectionID string, status types.ConnectionStatusCode) {
+	c.forgetRunningClient(pluginID, connectionID)
 	c.healthUntrack(pluginID, connectionID)
 	c.checkHost.Load().connectionStopped(pluginID, connectionID)
 	c.emitConnectionStatus(ConnectionStatusPayload{

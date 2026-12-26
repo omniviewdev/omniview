@@ -456,9 +456,10 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 	}
 	others := 0
 	for round := range 40 {
-		// By chance a pause is rare: one is sure to come.
+		// By chance a pause is rare: one is sure to come. The agent may have nos of the rounds before, so it is asked until it
+		// is paused, and not a fixed number of times: a paused agent is asked nothing.
 		if round == 20 && !paused() {
-			for no := range refusalLimit {
+			for no := 0; no < refusalLimit && !paused(); no++ {
 				id++
 				_, reply := c.clean(t, id, fmt.Sprintf("no-%d", no))
 				h.presenter.next(t).decide <- false

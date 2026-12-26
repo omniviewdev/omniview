@@ -69,6 +69,7 @@ function createHeaderAuthority() {
 
       // The control already shows this run waiting on the host.
       if (host.runner.pending(item)) {
+        host.runner.raise(item.ref.target.pluginID);
         return;
       }
 

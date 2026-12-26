@@ -226,6 +226,13 @@ describe('the row the window draws of a forward', () => {
       expect(stands({ state: 'FAILED', reason: 'LATER' }).stateWord).toBe('Ended');
     });
 
+    it('is not said while the forward is started again: it is of the one that ended, and could be read of the new one', () => {
+      const ended = { state: 'FAILED', reason: 'TARGET_SCALED_TO_ZERO' };
+      expect(stands(ended, { starting: true }).reason).toBeUndefined();
+      expect(stands(ended).reason).toBe('It is scaled to 0.');
+      expect(stands({ state: 'STOPPED' }, { starting: true, connected: false }).reason).toBeUndefined();
+    });
+
     it('stays when the plugin stops after it: it is why the forward ended', () => {
       expect(stands({ state: 'FAILED', reason: 'LOGIN_FAILED' }, { pluginStopped: true })).toMatchObject({ state: 'failed', reason: 'The login failed.', pluginStopped: true });
       expect(stands({ state: 'FAILED', reason: 'LATER' }, { pluginStopped: true })).toMatchObject({ reason: PLUGIN_STOPPED });

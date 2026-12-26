@@ -559,6 +559,9 @@ func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
 		}
 	}
 	require.Equal(t, 4, methods)
+	history, ok := policy.Method("github.com/omniviewdev/omniview/backend/pkg/problems/history.Service.Resolved")
+	require.True(t, ok)
+	require.Equal(t, auditgate.Deny, history.Decision)
 	decision, _, matched := policy.ClassifyEvent("problems:changes")
 	require.True(t, matched)
 	require.Equal(t, auditgate.Deny, decision)

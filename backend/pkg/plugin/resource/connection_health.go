@@ -314,7 +314,7 @@ func (c *controller) healthPruneLocked(pluginID string) {
 	}
 }
 
-// What a check that answered PENDING waited for. A status has no code: a plugin says that it is a login by its details.
+// What a check that answered PENDING waited for. A plugin from before the SDK's WaitsFor says that it is a login by its details (loggingDetails).
 const (
 	pendingLogin   = "login"
 	pendingOther   = "connecting"
@@ -422,7 +422,7 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 	case types.ConnectionStatusForbidden:
 		return healthFinding{healthDown, errorCodeForbidden, 0}
 	case types.ConnectionStatusPending:
-		if status.Details == loggingDetails {
+		if status.WaitsFor == types.ConnectionWaitsForLogin || status.Details == loggingDetails {
 			return healthFinding{verdict: healthPending, code: pendingLogin, waited: 0}
 		}
 		return healthFinding{verdict: healthPending, code: pendingOther, waited: 0}
@@ -447,7 +447,7 @@ func (c *controller) duringLogin(key healthKey, status types.ConnectionStatus, e
 	if entry := c.health.entries[key]; entry == nil || entry.pending != pendingLogin {
 		return status, err
 	}
-	return types.ConnectionStatus{Connection: status.Connection, Status: types.ConnectionStatusPending, Error: "", Details: loggingDetails}, nil
+	return types.ConnectionStatus{Connection: status.Connection, Status: types.ConnectionStatusPending, Error: "", Details: loggingDetails, WaitsFor: types.ConnectionWaitsForLogin}, nil
 }
 
 // healthProbe is the entry's timer: it asks the plugin, with a deadline, and takes the answer if the entry is still the one

@@ -117,11 +117,12 @@ describe('a tool that has no sessions', () => {
 });
 
 describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () => {
-  it('is a count with its words in the tab name, the visible text whole inside it: "Problems 2 errors"', () => {
-    const source = badges({ problems: { kind: 'count', count: 2, label: '2 errors' } });
+  it('is a count with its words in the tab name, the visible text whole inside it: "Problems 7 problems, worst: error"', () => {
+    const source = badges({ problems: { kind: 'count', count: 7, tone: 'error', label: '7 problems, worst: error' } });
     mount({ badges: source.source });
-    const found = tab('Problems 2 errors');
-    expect(within(found).getByText('2')).toBeInTheDocument();
+    const found = tab('Problems 7 problems, worst: error');
+    expect(within(found).getByText('7')).toBeInTheDocument();
+    expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'error');
     expect(tab('Activity')).toBeInTheDocument();
   });
 
@@ -138,8 +139,8 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
     const source = badges();
     mount({ badges: source.source });
     expect(tab('Problems')).toBeInTheDocument();
-    source.set({ problems: { kind: 'count', count: 1, label: '1 error' } });
-    expect(tab('Problems 1 error')).toBeInTheDocument();
+    source.set({ problems: { kind: 'count', count: 1, label: '1 problem' } });
+    expect(tab('Problems 1 problem')).toBeInTheDocument();
     source.set({ problems: { kind: 'dot', tone: 'warning', label: '3 warnings' } });
     expect(tab('Problems, 3 warnings').querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'warning');
     source.set({});

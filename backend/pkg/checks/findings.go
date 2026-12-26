@@ -3,6 +3,7 @@ package checks
 import (
 	"cmp"
 	"context"
+	"hash/maphash"
 	"iter"
 	"maps"
 	"slices"
@@ -94,6 +95,15 @@ type Finding struct {
 	Part *resourcev2.Part
 	// Stable says Key is a durable key, so the finding outlives a restart. A connection-local finding is not stable.
 	Stable bool
+	// Reread says that the finding was cleared by a version of the subject that it had not fired on: the object was read
+	// since, and the clear is not of the clock or of what was held. A provider without versions never sets it.
+	Reread bool
+	// revision is a mark of the provider's version of the subject that the finding last fired on, zero for none. readAt
+	// is when the latest such version that was new to the finding was read, and clearRead when the version that Reread
+	// speaks of was; both in seconds since 1970.
+	revision  uint32
+	readAt    uint32
+	clearRead uint32
 	// Severity is the severity of the finding: the check's, or the one a person set for it.
 	Severity severity.Severity
 	// Declared is the severity the check declares, set only when a person overrode it and Severity says otherwise.
@@ -548,6 +558,10 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval
 		Key:          key,
 		Reference:    reference,
 		inputVersion: v.Subject.Version,
+		revision:     revisionMark(v.Subject.Revision),
+		readAt:       seconds(v.Subject.Read),
+		clearRead:    0,
+		Reread:       false,
 		Part:         clonePart(ev.Part),
 		Stable:       v.Subject.Durable,
 		Severity:     v.Check.Severity,
@@ -578,7 +592,7 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluat
 	next := *prev
 	observeFiring(&next, v, ev, now)
 	next.State = StateOpen
-	next.Resolved = time.Time{}
+	next.Resolved, next.Reread = time.Time{}, false
 	next.Count++
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: TransitionReopened, At: now})
 	p.swap(prev, &next)
@@ -612,6 +626,9 @@ func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *eval.Evalua
 func observeFiring(next *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	next.Version = v.Check.Version
 	next.inputVersion = v.Subject.Version
+	if mark := revisionMark(v.Subject.Revision); mark != next.revision {
+		next.revision, next.readAt = mark, seconds(v.Subject.Read)
+	}
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
 	next.Message = ev.Result.Message
@@ -627,9 +644,71 @@ func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Ti
 	if len(recs) == 0 {
 		return
 	}
-	if at, found := findSlot(recs, v.Check.ID, ev.Part); found && recs[at].State.Live() {
-		s.resolve(p, recs[at], TransitionCleared, now)
+	at, found := findSlot(recs, v.Check.ID, ev.Part)
+	if !found {
+		return
 	}
+	prev := recs[at]
+	mark := revisionMark(v.Subject.Revision)
+	reread := mark != 0 && prev.revision != 0 && mark != prev.revision
+	switch {
+	case prev.State.Live():
+		next := *prev
+		next.Reread, next.clearRead = reread, 0
+		if reread {
+			next.clearRead = seconds(v.Subject.Read)
+		}
+		s.resolve(p, &next, TransitionCleared, now)
+	// A version that comes after the clear and still clears says that the object was read.
+	case reread && seconds(v.Subject.Read) > prev.clearRead+rereadStep && len(prev.Transitions) != 0 && prev.Transitions[len(prev.Transitions)-1].Kind == TransitionCleared:
+		next := *prev
+		next.Reread, next.clearRead = true, seconds(v.Subject.Read)
+		p.swap(prev, &next)
+		if queued := slices.Index(p.resolved, prev); queued >= 0 {
+			p.resolved[queued] = &next
+		}
+		s.announce(p, TransitionReread, &next, now)
+	}
+}
+
+// rereadStep is how much later, in seconds, a version that still clears a finding is read for it to be told again.
+const rereadStep = 10
+
+// ClearReadAt is when the version of the subject that [Finding.Reread] speaks of was read, to the second, and zero
+// without one.
+func (f *Finding) ClearReadAt() time.Time { return fromSeconds(f.clearRead) }
+
+// Versioned says that the provider of the subject gives versions, without which nothing is ever read anew.
+func (f *Finding) Versioned() bool { return f.revision != 0 }
+
+// ReadAt is when the latest version of the subject that was new to the finding, and that it fired on, was read. It is
+// zero where the source of the subject does not say.
+func (f *Finding) ReadAt() time.Time { return fromSeconds(f.readAt) }
+
+func fromSeconds(at uint32) time.Time {
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(at), 0)
+}
+
+func seconds(at time.Time) uint32 {
+	if at.IsZero() {
+		return 0
+	}
+	return uint32(at.Unix()) //nolint:gosec // Holds until 2106.
+}
+
+//nolint:gochecknoglobals // The seed of the marks of one process.
+var revisionSeed = maphash.MakeSeed()
+
+// revisionMark marks a provider's version, and is zero for none. Two versions with one mark read as one, which proves
+// nothing.
+func revisionMark(revision string) uint32 {
+	if revision == "" {
+		return 0
+	}
+	return uint32(maphash.String(revisionSeed, revision)) | 1 //nolint:gosec // A part of the hash is meant.
 }
 
 // resolve resolves a live finding for the reason kind says.

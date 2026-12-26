@@ -74,6 +74,8 @@ const (
 	opGet               = "resource.Get"
 	opResourceAction    = "resource.Action"
 	opGetResourceEvents = "resource.GetResourceEvents"
+	moreEvents          = "There are more events than these. Ask again with a larger limit."
+	mostEvents          = "There may be more events than these, and one read gives no more."
 	opGetHealth         = "resource.GetHealth"
 	opMetricQuery       = "metric.Query"
 	opLogsCreateSession = "logs.CreateSession"
@@ -1113,11 +1115,20 @@ func dispatchRouteLane(
 		if limit > agentout.EventsMax {
 			return nil, resourcev2.NewError(codeInvalidRequest, fmt.Sprintf("Event limit must be between 1 and %d.", agentout.EventsMax))
 		}
-		events, err := service.GetResourceEvents(ctx, binding.PluginID, request, limit)
+		// One more than is given is asked for, which alone says that there are more; at the most that a read gives, which is
+		// also the most that the SDK's client asks a plugin for, there is no one more to ask.
+		events, err := service.GetResourceEvents(ctx, binding.PluginID, request, min(limit+1, agentout.EventsMax))
 		if err != nil {
 			return nil, err
 		}
-		return ResourceEventsResult{Route: binding.Route, Reference: *args.Reference, Events: events}, nil
+		result := ResourceEventsResult{Route: binding.Route, Reference: *args.Reference, Events: events, More: "", Cut: nil}
+		switch {
+		case len(events) > int(limit):
+			result.Events, result.More = events[:limit], moreEvents
+		case len(events) == agentout.EventsMax:
+			result.More = mostEvents
+		}
+		return result, nil
 	case opGetHealth:
 		rec, err := service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: request})
 		if err != nil {

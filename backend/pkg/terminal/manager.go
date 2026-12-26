@@ -85,6 +85,8 @@ type Manager struct {
 	// launching counts the starts in progress. A shell that is starting is not in sessions yet, and a
 	// shutdown waits for it, so that it ends with the others.
 	launching sync.WaitGroup
+	// shutdown runs Shutdown's one end.
+	shutdown sync.Once
 	// flowStall is how long a pause on the transport's credit waits before the watchdog steps
 	// (flowControl); a field so that a test can state it. SetFlowStall sets it before sessions start.
 	flowStall time.Duration
@@ -93,6 +95,9 @@ type Manager struct {
 	closeWait time.Duration
 	// drainCap bounds the post-exit drain. Tests may shorten it before starting a session.
 	drainCap time.Duration
+	// readyWait, when set, is how long a launch waits for the shell's word that the integration loaded, in place of the kind's own wait: a test
+	// that asserts the word waits for it however slow the machine is.
+	readyWait time.Duration
 	// replayBytes is how much of a terminal's output its replay ring keeps (ReplayBytes): a field, so that a test
 	// can state it.
 	replayBytes int
@@ -159,7 +164,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 	detachments, _ := sink.(DetachmentSink)
 	m := &Manager{
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
-		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap,
+		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, shutdown: sync.Once{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap, readyWait: 0,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
 		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, onAppliedLook: nil,
 	}
@@ -723,6 +728,8 @@ func (m *Manager) spawnIntegrated(id, path string, args []string, dir string, en
 			telemetryutil.LogError(m.ctx, m.log, logging.LevelWarn, "the shell integration could not be prepared: the shell starts without it", err,
 				"session", id)
 			fact = Integration{State: IntegrationFailed, Reason: FailSetup}
+		} else if m.readyWait > 0 {
+			inj.readyWait = m.readyWait
 		}
 	}
 	first, err := m.spawn(id, path, args, dir, env, size, inj)
@@ -1303,17 +1310,22 @@ func (m *Manager) CloseSession(sessionID string) error {
 // Shutdown ends every session the way a close does (SIGHUP to the foreground group and the shell, SIGKILL
 // at the end of the grace for what ignored it), with ClosedByShutdown, so that the jobs of a shell that
 // passes the hangup on end with their terminal, and returns when the sessions are gone or closeWait has
-// passed. A shell that is still starting is waited for and ended with the others, and no terminal starts
+// passed, which is one wait in all, however many things do not end, and however often it is called. A shell that is still
+// starting is waited for and ended with the others, and no terminal starts
 // after it. The host's own context ending calls it, and so does its service shutdown, which Wails runs
 // after cancelling that context.
-func (m *Manager) Shutdown() {
+func (m *Manager) Shutdown() { m.shutdown.Do(m.end) }
+
+func (m *Manager) end() {
+	ctx, cancel := context.WithTimeout(context.Background(), m.closeWait)
+	defer cancel()
 	m.mu.Lock()
 	m.closing.Store(true)
 	// The host is quitting: no page comes back for the end of a terminal, and no timer is left to free it.
 	m.tombs = nil
 	m.armTombstoneTimerLocked(m.clock.Now())
 	m.mu.Unlock()
-	m.awaitLaunches()
+	m.awaitLaunches(ctx)
 	m.mu.RLock()
 	sessions := make([]*session, 0, len(m.sessions))
 	for _, s := range m.sessions {
@@ -1323,16 +1335,14 @@ func (m *Manager) Shutdown() {
 	for _, s := range sessions {
 		s.beginClose(ClosedByShutdown)
 	}
-	m.awaitGone(sessions)
-	m.awaitLadders()
+	m.awaitGoneUntil(ctx, sessions)
+	m.awaitLadders(ctx)
 }
 
-// awaitLadders waits, for at most closeWait in all, for every close ladder that runs: a process that ignored the hangup and outlived its
+// awaitLadders waits, until ctx ends, for every close ladder that runs: a process that ignored the hangup and outlived its
 // shell is killed at the end of the grace, and a host that is gone by then never kills it. The ladders are the book's, not the
 // sessions': a session whose output has been read to the end is not in the table while its ladder still waits for its kill.
-func (m *Manager) awaitLadders() {
-	deadline := time.NewTimer(m.closeWait)
-	defer deadline.Stop()
+func (m *Manager) awaitLadders(ctx context.Context) {
 	for {
 		running := m.ladders.pending()
 		if len(running) == 0 {
@@ -1344,7 +1354,7 @@ func (m *Manager) awaitLadders() {
 		for _, done := range running {
 			select {
 			case <-done:
-			case <-deadline.C:
+			case <-ctx.Done():
 				m.log.Warnw(m.ctx, "a terminal's close ladder was still running when the host stopped waiting")
 				return
 			}
@@ -1364,18 +1374,16 @@ func (m *Manager) admitLaunch() bool {
 	return true
 }
 
-// awaitLaunches waits, for at most closeWait, for the starts in progress to hand their sessions over.
-func (m *Manager) awaitLaunches() {
+// awaitLaunches waits, until ctx ends, for the starts in progress to hand their sessions over.
+func (m *Manager) awaitLaunches(ctx context.Context) {
 	handed := make(chan struct{})
 	go func() {
 		m.launching.Wait()
 		close(handed)
 	}()
-	deadline := time.NewTimer(m.closeWait)
-	defer deadline.Stop()
 	select {
 	case <-handed:
-	case <-deadline.C:
+	case <-ctx.Done():
 		m.log.Warnw(m.ctx, "a terminal was still starting when the host shut down")
 	}
 }
@@ -1388,12 +1396,17 @@ func (m *Manager) shutdownWhenDone() {
 // awaitGone waits, for at most closeWait in all, until the sessions are gone. It returns the first session that
 // was not gone when the wait ended, or nil when all were.
 func (m *Manager) awaitGone(sessions []*session) *session {
-	deadline := time.NewTimer(m.closeWait)
-	defer deadline.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), m.closeWait)
+	defer cancel()
+	return m.awaitGoneUntil(ctx, sessions)
+}
+
+// awaitGoneUntil is awaitGone with the wait's end in ctx.
+func (m *Manager) awaitGoneUntil(ctx context.Context, sessions []*session) *session {
 	for _, s := range sessions {
 		select {
 		case <-s.done:
-		case <-deadline.C:
+		case <-ctx.Done():
 			m.log.Warnw(m.ctx, "a terminal session was still ending after a close", "session", s.id)
 			return s
 		}

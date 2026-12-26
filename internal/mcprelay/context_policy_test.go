@@ -629,7 +629,7 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 				require.Equal(t, c.after, keyStateOf(relay))
 				return
 			}
-			require.ErrorContains(t, err, "approval unavailable")
+			require.ErrorIs(t, err, errQuestionUnshown)
 			require.Equal(t, c.before, keyStateOf(relay), "a raise that cannot be approved changes nothing")
 		})
 		if c.asks == nil {
