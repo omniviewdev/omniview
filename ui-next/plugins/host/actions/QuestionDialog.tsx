@@ -4,6 +4,7 @@ import { drawnText } from '../../../consent/words';
 import type { ConnectionNames } from '../connectionName';
 import { ActionPlace, useHeldType } from './ActionPlace';
 import type { ActionDialog } from './run';
+import { counted } from './counted';
 import styles from './ActionDialogs.module.css';
 
 /** The most targets of a batch that the question names; the rest are counted. */
@@ -24,22 +25,22 @@ type Question = Extract<ActionDialog, { readonly kind: 'question' }>;
 
 /**
  * What a delete's dialog says from what the window holds. Before the host has asked: its title, and the text to type where the type's delete takes its contents, or where there are many. After: the count of many in
- * the plural that the page names, where the host's title only counts them, as it knows no plural.
+ * the plural that the page declares, where the host's title only counts them, as it is told no plural.
  */
 function useHeldWords({ about: { items, many }, reading, question }: Question) {
   const [{ descriptor, ref: { target } }] = items;
   const count = items.length;
   const early = reading === true;
   const type = useHeldType(descriptor.connectionOwner ?? target.pluginID, target.route, early || count > 1 ? target.reference?.address.type : undefined);
-  const plain = `Delete ${String(count)} ${type === undefined ? 'resources' : `× ${type.displayName}`}?`;
-  const counted = many === undefined ? plain : `Delete ${String(count)} ${many}?`;
+  const plain = `Delete ${type === undefined ? `${String(count)} resources` : counted(count, type.displayName)}?`;
+  const declared = many === undefined ? plain : `Delete ${String(count)} ${many}?`;
   if (!early) {
-    return count > 1 && question.title === plain ? { title: counted, typedName: question.typedName } : undefined;
+    return count > 1 && question.title === plain ? { title: declared, typedName: question.typedName } : undefined;
   }
 
   const name = target.reference?.address.id ?? '';
   const typed = count > MANY || type?.deletesContents === true ? (count > 1 ? String(count) : name) : undefined;
-  return { title: count > 1 ? counted : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
+  return { title: count > 1 ? declared : ['Delete', type?.displayName, name].filter(Boolean).join(' ') + '?', typedName: typed };
 }
 
 /** The host's question before a run: one small dialog. Nothing has run, and only its verb runs it. */

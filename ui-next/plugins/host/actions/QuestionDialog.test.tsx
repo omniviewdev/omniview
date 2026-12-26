@@ -131,17 +131,17 @@ it('says what is deleted before the host has answered, from what the window hold
 });
 
 it('counts what is deleted with the plugin\'s own plural, before the host has asked and after', () => {
-  const asked = { question: { id: 'q-1', title: 'Delete 2 × Gadget?', label: 'Delete', destructive: true }, mount: 'early' } as const;
+  const asked = { question: { id: 'q-1', title: 'Delete 2 Gadgets?', label: 'Delete', destructive: true }, mount: 'early' } as const;
   for (const over of [reading, asked]) {
-    show(over, [item('web'), item('api')], catalog(false), 'Gadgets');
-    expect(screen.getByRole('dialog', { name: 'Delete 2 Gadgets?' })).toBeDefined();
+    show(over, [item('web'), item('api')], catalog(false), 'Gadgetry');
+    expect(screen.getByRole('dialog', { name: 'Delete 2 Gadgetry?' })).toBeDefined();
     cleanup();
   }
 });
 
-it('counts what no page names a plural of as the lists do, and keeps a title of the host\'s that says more', () => {
+it('counts what no page names a plural of as the host does, and keeps a title of the host\'s that says more', () => {
   show(reading, [item('web'), item('api')], catalog(false));
-  expect(screen.getByRole('dialog', { name: 'Delete 2 × Gadget?' })).toBeDefined();
+  expect(screen.getByRole('dialog', { name: 'Delete 2 Gadgets?' })).toBeDefined();
   cleanup();
   show({ question: { id: 'q-1', title: 'Changed since you were asked', label: 'Delete', destructive: true }, mount: 'early' }, [item('web'), item('api')], catalog(false), 'Gadgets');
   expect(screen.getByRole('dialog', { name: 'Changed since you were asked' })).toBeDefined();

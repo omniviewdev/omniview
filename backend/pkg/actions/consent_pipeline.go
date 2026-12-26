@@ -863,7 +863,7 @@ type batchApproval struct {
 	done        sync.Once
 }
 
-// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 × Deployment". One object keeps the words of its question, which name it.
+// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
 func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
 	if count == 1 {
 		return strings.TrimSuffix(confirmation.Title, "?")

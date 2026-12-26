@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -336,8 +337,15 @@ func dependentsLine(counts *access.DependentCounts, typeName func(string) string
 	return counted(total, named) + " depend on it."
 }
 
-// counted is several of one type, as the host's lists count them. A type gives the host no plural, and it guesses none.
+// takesPlainS is a name that ends in a letter whose plural is a plain "s".
+var takesPlainS = regexp.MustCompile(`(?i)[a-gi-rt-w]$`)
+
+// counted is several of one type, said as the window says it (`counted.ts`; both are held to `testdata/counted.json`). A type gives the host no plural: a name that
+// takes a plain "s" gets one, and every other is counted as it is.
 func counted(count, noun string) string {
+	if takesPlainS.MatchString(noun) {
+		return count + " " + noun + "s"
+	}
 	return count + " × " + noun
 }
 
