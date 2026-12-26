@@ -1,4 +1,4 @@
-import { useContext, type MouseEvent } from 'react';
+import { Fragment, useContext, type MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { countsByState, rankOf, worstLast } from '../../shared/severity';
 import { clearSlot, refreshSlot, showSlot, slotAt } from '../../shared/slotTip';
@@ -6,7 +6,11 @@ import slotStyles from '../../shared/slotTip.module.css';
 import { lanes, type LaneReader } from '../AxisCursor/lanes';
 import { CellColumn, ColumnWidths } from '../DataTable/columnWidth';
 import type { TimelineMark, TimelineSpan } from '../Timeline';
-import { endsOf, LaneDrawing } from '../Timeline/LaneDrawing';
+import { Icon } from '../Icon';
+import { endsOf } from '../Timeline/Timeline';
+// A `Timeline`'s own rules: a span, a wait, a window and a mark look the same in a cell as in a timeline row.
+import lane from '../Timeline/Timeline.module.css';
+import { tip } from '../TooltipHost';
 import { laneRuns } from './aggregate';
 import styles from './LaneCell.module.css';
 
@@ -143,6 +147,49 @@ function readable(spans: readonly LaneSpan[]): readonly LaneSpan[] {
 /** A span or a mark that the domain does not reach is not drawn: a cell has no tick that would say where it is. */
 const inside = (domain: readonly [number, number], from: number, to: number, open?: boolean) => from <= domain[1] && (open === true || to >= domain[0]);
 
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The spans, their tails and the marks of one lane, placed by their share of it: what a `Timeline` row draws, less what only a timeline has. */
+function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[]; readonly marks: readonly TimelineMark[]; readonly scale: (value: number) => number }) {
+  const ends = endsOf({ spans, marks }, scale);
+  return (
+    <>
+      {spans.map((span, index) => {
+        const start = scale(Math.min(span.from, span.to));
+        const end = scale(Math.max(span.from, span.to));
+        return (
+          <Fragment key={index}>
+            <span
+              {...dataAttributes(tip(span.label))}
+              className={lane.span}
+              data-ov-part="span"
+              data-ov-shape={span.shape ?? 'bar'}
+              data-ov-tone={span.tone}
+              data-ov-open={span.open === true ? 'true' : undefined}
+              data-ov-capped={ends?.caps[index]}
+              data-ov-text={span.text === undefined ? undefined : ''}
+              style={{ '--_from': round(start), '--_size': round(end - start) }}
+            >
+              {span.text === undefined ? null : (
+                // The words wrap under the box when they are wider than it: a span holds all of them or none.
+                <span className={styles.words} data-ov-part="span-text">
+                  <span>{span.text}</span>
+                </span>
+              )}
+            </span>
+            {span.open === true && end < 100 ? <span className={lane.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} /> : null}
+          </Fragment>
+        );
+      })}
+      {marks.map((mark, index) => (
+        <span key={index} {...dataAttributes(tip(mark.label))} className={lane.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
+          {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /**
  * One lane of work, waits and marks on a shared axis, in a table cell: what one row of a `Timeline` draws, at the width of its column. A
  * span that no other span crosses shows its `text` inside itself when the whole of it fits. Where spans or marks cover one another, the worst is on top. A lane with more spans than pixels is drawn by pixel, the worst tone of
@@ -211,7 +258,7 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
           {runs.waits === '' ? null : <path className={styles.waits} data-ov-part="waits" d={runs.waits} />}
         </svg>
       )}
-      <LaneDrawing spans={shown} marks={shownMarks} ends={shown === undefined ? undefined : endsOf({ spans: shown, marks: shownMarks }, scale)} scale={scale} />
+      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} />
     </span>
   );
 }
@@ -266,7 +313,7 @@ export function SpanCell({ label, domain, span, value, width, onSelect, ...rest 
           onSelect(shown);
         }}
       >
-        <LaneDrawing spans={shown === undefined ? undefined : [shown]} marks={undefined} ends={undefined} scale={scale} />
+        <Drawing spans={shown === undefined ? [] : [shown]} marks={[]} scale={scale} />
       </span>
       {value === undefined ? null : <span className={styles.value}>{value}</span>}
     </span>

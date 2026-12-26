@@ -1,3 +1,4 @@
+/* stylelint-disable no-unknown-custom-properties -- --_fill is the span's: the Timeline stylesheet sets it by tone */
 @layer ov.components {
   /* A lane as wide as it is asked for and a row's text high. Time runs left to right in every script direction, as the column's axis does. */
   .root {
@@ -46,6 +47,52 @@
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
+  }
+
+  /* A span with words in it is taller and tinted, so that the words stand on a ground the theme's text is made for. A wait keeps its stripes. */
+  .root [data-ov-part='span'][data-ov-text] {
+    inset-block-start: calc(50% - 8px);
+    block-size: var(--ov-lh-16);
+    overflow: hidden;
+  }
+
+  .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch']) {
+    border-inline-start: 2px solid var(--_fill);
+    background-color: transparent;
+  }
+
+  .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: var(--_fill);
+    opacity: 0.24;
+  }
+
+  .words {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    block-size: 100%;
+    overflow: hidden;
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* The first item of the wrapping line, of no width: words that do not fit beside it go to a second line, which the box cuts. */
+  .words::before {
+    content: '';
+    block-size: 100%;
+  }
+
+  .words > span {
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  [data-ov-shape='hatch'] > .words > span {
+    background-color: var(--ov-bg-inline);
   }
 
   .runs {
