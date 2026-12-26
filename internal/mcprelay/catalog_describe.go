@@ -224,6 +224,11 @@ func (r *Relay) describeReads(
 	defer cancel()
 	var started []liveKey
 	for i := range reads {
+		// A policy that moved since the description began, as while a question was open, may ask a person about a
+		// connection that was not asked about: nothing more is started or read, and the reply is dropped.
+		if read.Err() != nil {
+			return
+		}
 		connection := liveKey{plugin: reads[i].key.plugin, connection: reads[i].key.connection, resourceType: ""}
 		start := named && !slices.Contains(started, connection)
 		if start {

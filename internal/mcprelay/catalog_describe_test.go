@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -377,6 +378,75 @@ func TestADescriptionAsksWhereTheCatalogOperationAsks(t *testing.T) {
 	}
 	require.Equal(t, starts+1, provider.starts.Load())
 	silent(t, h)
+}
+
+// routesRead is the lazy provider that keeps the connection of each list of actions.
+type routesRead struct {
+	*lazyCatalogProvider
+	seen *[]string
+}
+
+func (p routesRead) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	p.catalogMu.Lock()
+	*p.seen = append(*p.seen, route.Connection)
+	p.catalogMu.Unlock()
+	return p.lazyCatalogProvider.GetActions(ctx, route, typ)
+}
+
+func (p routesRead) LoadConnections(ctx context.Context) ([]sdktypes.Connection, error) {
+	return twoRoutes{p.lazyCatalogProvider}.LoadConnections(ctx)
+}
+
+// A person who asks to be asked about a second connection while the question about a first is open is not passed over:
+// nothing is read of either.
+func TestAChoiceThatMovesWhileADescriptionAsksStopsItsReads(t *testing.T) {
+	var seen []string
+	h, provider := entriesRig(t, &generatedNativeSource{actions: true}, func(p *lazyCatalogProvider) any {
+		return routesRead{lazyCatalogProvider: p, seen: &seen}
+	})
+	_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-b")
+	require.NoError(t, err)
+	h.relay.resync()
+	h.relay.Catalog().Wait()
+	first := Scope{PluginID: "alpha", ConnectionID: "route-a"}
+	second := Scope{PluginID: "alpha", ConnectionID: "route-b"}
+	// Writes are off on the first connection, so that a delete is described on the second.
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, first, actions.PresetReadOnly))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, first, "alpha_resource_discover",
+		ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	session := h.connect(t, nil)
+	h.relay.Catalog().Wait()
+	params := &mcp.CallToolParams{Name: describeToolName, Arguments: map[string]any{argIDs: []string{enumerateEntry, deleteEntry}}}
+	// forget drops the lists of actions that the host made so far, and readOf are those since.
+	forget := func() {
+		h.relay.Catalog().Wait()
+		provider.catalogMu.Lock()
+		defer provider.catalogMu.Unlock()
+		seen = nil
+	}
+	readOf := func() []string {
+		h.relay.Catalog().Wait()
+		provider.catalogMu.Lock()
+		defer provider.catalogMu.Unlock()
+		return slices.Clone(seen)
+	}
+	// The description reads the second connection unasked, as the choice is now.
+	forget()
+	done := asyncRelayTool(t.Context(), session, params)
+	h.presenter.next(t).decide <- true
+	receiveRelay(t, done)
+	require.Contains(t, readOf(), "route-b")
+
+	forget()
+	done = asyncRelayTool(t.Context(), session, params)
+	h.presenter.next(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, second, "alpha_resource_discover",
+		ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed, text)
+	assert.Equal(t, toolAuthorizationExpired, text)
+	assert.NotContains(t, readOf(), "route-b")
 }
 
 // The schema and the word on asking can differ by the connection, so the reply names the one it is of.
