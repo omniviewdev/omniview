@@ -25,7 +25,7 @@ import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, NEW_DRAFT, type PageStore, type Tab } from './state';
+import { createPageStore, forgetSecrets, NEW_DRAFT, typedIn, type PageStore, type Tab } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -225,13 +225,11 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     const draft = draftOf(page, each.product);
     const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
     // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
-    store.set(() => ({
-      view: { kind: 'wizard' },
-      draft: {
-        ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
-        share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]),
-      },
-    }));
+    const made = {
+      ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
+      share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]),
+    };
+    store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
   };
 
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);
@@ -294,7 +292,8 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     foundHidden: offers.hidden,
     notLookedAt: offers.notLookedAt,
     takeFound: (each: Found) => {
-      if (store.getSnapshot().draft === undefined) {
+      const { draft } = store.getSnapshot();
+      if (draft === undefined || draft.tried === undefined && draft.filled === typedIn(draft)) {
         fill(each);
       } else {
         setReplacing(each);

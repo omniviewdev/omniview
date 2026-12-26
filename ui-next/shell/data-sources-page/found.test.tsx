@@ -259,4 +259,49 @@ describe('what was found in the connections', () => {
     await click('Show all 8', within(strip()!));
     expect(found()).toHaveLength(8);
   });
+
+  it('cannot be used while a save runs', async () => {
+    const made = await open({ setUp: async () => new Promise<void>(() => undefined) });
+    await click(/^Metrics server/, within(screen.getByRole('list', { name: 'Add a source' })));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(made.client.setUp).toHaveBeenCalled();
+    await click('Sources');
+
+    for (const use of within(strip()!).getAllByRole('button', { name: 'Use it' })) {
+      expect(use.getAttribute('aria-disabled')).toBe('true');
+    }
+  });
+
+  it('replaces a form that was filled from a finding and never touched with no question', async () => {
+    await open();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    await click('Sources');
+
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('From Service monitoring/metrics in West')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://typed.example' } });
+    await click('Sources');
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[0]));
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeTruthy();
+  });
+
+  it('brings back what was hidden at once, where it was, also when the connection cannot say again', async () => {
+    const made = await open();
+    const before = found();
+    await click('Hide', within(within(strip()!).getAllByRole('listitem')[0]));
+    made.client.found.mockImplementation(async () => {
+      throw new Error('not read');
+    });
+
+    await click('Hidden 1', within(strip()!));
+
+    expect(made.client.showFound).toHaveBeenCalledWith({ plugin: 'beta', connection: 'east' });
+    expect(found()).toEqual(before);
+    expect(within(strip()!).queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
 });

@@ -4,7 +4,9 @@
     flex: 1 1 0;
     min-height: 0;
     padding: var(--ov-spacing-12);
-    overflow: auto;
+    /* The lane of the scrollbar is kept, as the page frame's rule has it: what comes later moves nothing sideways. */
+    overflow-x: auto;
+    overflow-y: scroll;
   }
 
   .grid {
