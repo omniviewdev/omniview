@@ -127,7 +127,7 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 			case codeConnectionNotStarted, codeOwnerUnavailable, codeGrantDenied, codeDelegationNotActive:
 				return errorResult(safeToolFailure(code) + nothingWritten), nil
 			}
-			sentence := changeSentence(tool, args, code)
+			sentence := changeSentence(writeVerb(tool, args), code)
 			if sentence == apperror.ChangeRefused {
 				// It says already that it was refused.
 				return errorResult(sentence + nothingWritten), nil
@@ -135,16 +135,16 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 			return errorResult(sentence + refusedNothingWritten), nil
 		// A write that the plugin answered says why it was not made.
 		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
-			return errorResult(changeSentence(tool, args, code)), nil
+			return errorResult(changeSentence(writeVerb(tool, args), code)), nil
 		}
 		return errorResult(calledFrom(ctx).said(safeToolFailure(code))), nil
 	}
 }
 
-// changeSentence is why a write of tool with args was not made.
-func changeSentence(tool ToolInfo, args []byte, code string) string {
+// changeSentence is why a write of the verb was not made, as its caller and its record read it.
+func changeSentence(verb, code string) string {
 	// A create read nothing that could have changed since.
-	if code == codeConflict && writeVerb(tool, args) == verbCreate {
+	if code == codeConflict && verb == verbCreate {
 		return createConflicts
 	}
 	return apperror.ChangeSentence(code)

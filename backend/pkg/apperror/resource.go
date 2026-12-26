@@ -204,7 +204,7 @@ func ResourceSentence(code string) string {
 const (
 	ChangeLimited  = "A limit was reached."
 	ChangeNotValid = "The change is not valid."
-	// ChangeRefused is said of a change refused as not valid where no field of it is named: a provider answers a quota or a rule of its own so too.
+	// ChangeRefused is said of a change refused as not valid where no field of it is named: a provider answers a rule of its own so too.
 	ChangeRefused     = "The server refused this change."
 	ChangeConflicts   = "The resource changed since it was read."
 	ChangeExists      = "The resource already exists."
