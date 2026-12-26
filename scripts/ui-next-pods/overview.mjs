@@ -4,7 +4,7 @@
 //
 // What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): one tab, which the press on the connection in the landing's table turns from the landing into
 // the Overview (#2148), titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
-//   attention  (`data-detail-section=attention`, only when something fails) a count beside the title, then one row for each group of failing objects of one kind that share a word: `3 Pods in CrashLoopBackOff` over the first
+//   attention  (`data-detail-section=attention`, only when something fails) a count beside the title, then one row for each group of failing objects of one kind that share a word: `3 Pods in CrashLoopBackOff` over the first The section keeps its height: a place that no group fills is drawn blank, which is no row.
 //              two names and `and 1 more` (one object: its name, its namespace and what more is known of it, `crashloop · checkout · 1 restart`)
 //   workloads  a table of the kinds Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs: Status (`Needs attention`, `Healthy`, `Loading`), Total, Failing (`None failing`, `3`, `3+`, `Not checked`, a dash)
 //   cluster    Kubernetes version, Nodes (`1 · 1 ready`), Namespaces, API server (the address without credentials or query)
@@ -98,7 +98,7 @@ export function readOverview(dom) {
     tabs: dom.tabs,
     headings: dom.headings,
     current: dom.current,
-    attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.map(readAttentionRow) },
+    attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.filter(([title]) => title !== '').map(readAttentionRow) },
     workloads: workloads === undefined ? null : workloads.rows.map(([kind, status, total, failing]) => ({ kind, status, total: readFigure(total), failing: readFigure(failing) })),
     cluster: cluster === undefined ? null : cluster.rows.map(([label, value]) => ({ label, value, loading: /\bLoading\b/.test(value) })),
     sections: dom.sections.map((candidate) => candidate.id),

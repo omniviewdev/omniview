@@ -443,6 +443,10 @@ test('control sections: a Needs attention section where nothing fails, and none 
   assert.match(problemsOf(SETTLED, quiet).join('\n'), /^sections: the page draws attention, cluster, workloads, wanted cluster, workloads$/m);
 });
 
+test('a blank place of Needs attention, which keeps the section at its height, is no row', () => {
+  assert.deepEqual(problemsOf(seeded((dom) => dom.sections.find((entry) => entry.id === 'attention').rows.push(['', '']))), []);
+});
+
 test('control tab: no tab, the landing still there, another page\'s tab, a second tab and an Overview that is not on screen are each reported by the tab rule', () => {
   const landing = { title: 'Kubernetes', name: 'Kubernetes', selected: false };
   const overview = { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true };
