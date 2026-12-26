@@ -358,15 +358,14 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 // flag nor a channel selected through the environment can turn on hosted delivery.
 var fieldGateway string //nolint:gochecknoglobals // set at link time
 
-// main resolves instance identity, initializes services and runs the host.
-//
 // unbackedUI reads the manager when it is asked, and not when it is wired: the manager is made after the resource controller. With no manager yet there is no plugin.
-//
-//nolint:funlen // main function is expected to be long
 func unbackedUI(manager *plugin.Manager) func() bool {
 	return func() bool { return *manager != nil && (*manager).HasUnbackedUI() }
 }
 
+// main resolves instance identity, initializes services and runs the host.
+//
+//nolint:funlen // main function is expected to be long
 func main() {
 	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
 	shellenv.RememberLaunchEnvironment()
