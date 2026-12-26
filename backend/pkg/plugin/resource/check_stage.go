@@ -220,6 +220,10 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	}
 	if h.sourceRevision != nil {
 		row.subject.Revision = *h.sourceRevision
+		// The same version taken in again was not read again.
+		if known && before.subject.Revision == row.subject.Revision {
+			row.subject.Read = before.subject.Read
+		}
 	}
 	if body != nil {
 		m.retain()

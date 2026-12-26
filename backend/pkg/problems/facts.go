@@ -44,9 +44,10 @@ type item struct {
 	// blind that the clear proves nothing.
 	seenAt, after      time.Time
 	openUnknown, blind bool
-	// fresh and readAt are what a check's clear stands on, as [Registry.Proof] was told.
-	fresh  bool
-	readAt time.Time
+	// needsRead is of a check's record that was cleared with a gap before it, and the others are what its clear stands on,
+	// as [Registry.Proofs] was told.
+	needsRead, fresh  bool
+	readAt, clearRead time.Time
 	// proof is of a record that cools down, and removals counts those of what it is about as it was last said.
 	proof    proof
 	removals uint64

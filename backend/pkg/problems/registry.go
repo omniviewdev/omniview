@@ -71,9 +71,14 @@ type Registry struct {
 	lastWall time.Time
 	lastMono time.Duration
 	// held are the records that have left and whose clear proves nothing yet.
-	held    map[identity]*item
-	lost    map[Source]int
-	snoozes map[identity]snooze
+	held map[identity]*item
+	// reopened are the resolved ones that have been in the list since: the last seen of them is not that.
+	reopened map[identity]bool
+	// sleptAt and sleptMono are both clocks as [Registry.Slept] was last said.
+	sleptAt   time.Time
+	sleptMono time.Duration
+	lost      map[Source]int
+	snoozes   map[identity]snooze
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
@@ -109,7 +114,7 @@ func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
-		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, seed: maphash.MakeSeed(),
+		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -250,6 +255,9 @@ func (r *Registry) nextDue() time.Time {
 	}
 	for _, entry := range r.resolved {
 		earlier(entry.At.Add(resolvedKept))
+	}
+	for _, it := range r.held {
+		earlier(it.clearedAt.Add(resolvedKept))
 	}
 	for _, held := range r.snoozes {
 		if !held.until.IsZero() {
@@ -403,6 +411,9 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	case it == nil:
 		// The problem is back.
 		delete(r.held, id)
+		if r.resolved[id] != nil {
+			r.reopened[id] = true
+		}
 		it = &item{first: now} //nolint:exhaustruct // The rest is set below.
 		held[record.Key] = it
 		r.count++
@@ -464,7 +475,9 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
 	it.clearedAt = now
 	it.open += now.Sub(it.openedAt)
-	it.fresh = false
+	it.fresh, it.clearRead = false, time.Time{}
+	_, it.needsRead = r.lastGap(id, it)
+	it.needsRead = it.needsRead && id.source.Name == checksName
 	r.judge(id, it)
 	it.blind = r.blocked(id, it)
 	r.cooling[id] = it.coolUntil

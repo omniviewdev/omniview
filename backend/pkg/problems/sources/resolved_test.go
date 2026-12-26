@@ -129,3 +129,29 @@ func TestAViteProblemIsNeverProvedResolved(t *testing.T) {
 		assert.Zero(t, howMany(r))
 	})
 }
+
+func TestAConnectionThatComesBackAfterItsCooldownHasResolved(t *testing.T) {
+	for name, test := range map[string]struct {
+		last     string
+		resolved int
+	}{"connected": {"CONNECTED", 1}, "stopped, then connected": {"DISCONNECTED", 0}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := list(t)
+				host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "FAILED")}})
+				source := connections(t, r, host, nil)
+				to := func(readiness string) {
+					host.set(func() { host.value["p"] = []resource.ConnectionState{connection("c1", readiness)} })
+					source.Changed()
+					settle()
+				}
+				to("PENDING")
+				cooled()
+				to(test.last)
+				to("CONNECTED")
+				cooled()
+				assert.Equal(t, test.resolved, howMany(r))
+			})
+		})
+	}
+}

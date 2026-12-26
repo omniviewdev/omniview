@@ -63,7 +63,7 @@ func (r *Registry) Unproven(source Source, keys []string) {
 }
 
 // Resolved are what came to be listed at since or later, the latest resolved first, and the revision of the list that they are of.
-// A record that is in the list again is not among them. A change of them is a change of the list: subscribers hear of
+// A record that is in the list again is not among them, nor after it left otherwise than by resolving again. A change of them is a change of the list: subscribers hear of
 // it.
 func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
 	r.settleDue()
@@ -71,7 +71,7 @@ func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
 	defer r.mu.Unlock()
 	var out []*Resolved
 	for id, entry := range r.resolved {
-		if r.sources[id.source][id.key] == nil && !entry.ListedAt.Before(since) {
+		if !r.reopened[id] && !entry.ListedAt.Before(since) {
 			out = append(out, entry)
 		}
 	}
@@ -84,13 +84,16 @@ func (r *Registry) Resolved(since time.Time) ([]*Resolved, uint64) {
 // resolve keeps that one record has cooled out. It is called for nothing that leaves otherwise. mu is held.
 func (r *Registry) resolve(id identity, now time.Time) {
 	it := r.sources[id.source][id.key]
+	// A connection that nobody saw well yet may still be seen so: its row has left, its connection has not answered.
+	awaited := it.proof == unproven && id.source.Name == connectionsName
 	switch {
 	// Not one that nobody saw well, or that the list never showed.
-	case it.proof == unproven || it.shown == nil:
-	case !it.blind:
+	case it.shown == nil || it.proof == unproven && !awaited:
+	case !it.blind && !awaited:
 		r.keepResolved(id, it, now)
 	// One whose clear proves nothing yet waits for what does.
-	case len(r.held) < r.past:
+	default:
+		it.blind = true
 		r.held[id] = it
 	}
 }
@@ -116,19 +119,36 @@ func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
 		entry.Open = 0
 	}
 	r.resolved[id] = entry
+	delete(r.reopened, id)
 }
 
 // trimResolved drops what is too old, and what there is no room for: the room is shared as that of the list is, and of
 // a source over its share the oldest go. mu is held.
 func (r *Registry) trimResolved(now time.Time) {
+	held := map[Source][]identity{}
 	for id, it := range r.held {
 		if !it.clearedAt.Add(resolvedKept).After(now) {
 			delete(r.held, id)
 		}
 	}
+	// The room of those that wait is shared as that of the list is, and of a source over its share the oldest go.
+	if len(r.held) > r.past {
+		for id := range r.held {
+			held[id.source] = append(held[id.source], id)
+		}
+		for source, share := range divided(held, r.past) {
+			slices.SortFunc(held[source], func(a, b identity) int {
+				return cmp.Or(r.held[b].clearedAt.Compare(r.held[a].clearedAt), cmp.Compare(a.key, b.key))
+			})
+			for _, id := range held[source][share:] {
+				delete(r.held, id)
+			}
+		}
+	}
 	for id, entry := range r.resolved {
 		if !entry.At.Add(resolvedKept).After(now) {
 			delete(r.resolved, id)
+			delete(r.reopened, id)
 			r.changed = true
 		}
 	}
@@ -146,6 +166,7 @@ func (r *Registry) trimResolved(now time.Time) {
 		})
 		for _, entry := range entries[share:] {
 			delete(r.resolved, identity{source, entry.Record.Key})
+			delete(r.reopened, identity{source, entry.Record.Key})
 			r.changed = true
 		}
 	}
@@ -169,6 +190,7 @@ func (r *Registry) forgetResolved(of removal) {
 		plugin, connection := ownerOf(entry.Record, id.source)
 		if plugin == of.plugin && (of.connection == "" || connection == of.connection) {
 			delete(r.resolved, id)
+			delete(r.reopened, id)
 			r.changed = true
 		}
 	}

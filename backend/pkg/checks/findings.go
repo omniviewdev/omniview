@@ -98,10 +98,12 @@ type Finding struct {
 	// Reread says that the finding was cleared by a version of the subject that it had not fired on: the object was read
 	// since, and the clear is not of the clock or of what was held. A provider without versions never sets it.
 	Reread bool
-	// revision is a mark of the provider's version of the subject that the finding last fired on, zero for none, and
-	// readAt when the latest such version that was new to the finding was read, in nanoseconds.
-	revision uint32
-	readAt   int64
+	// revision is a mark of the provider's version of the subject that the finding last fired on, zero for none. readAt
+	// is when the latest such version that was new to the finding was read, and clearRead when the version that Reread
+	// speaks of was; both in seconds since 1970.
+	revision  uint32
+	readAt    uint32
+	clearRead uint32
 	// Severity is the severity of the finding: the check's, or the one a person set for it.
 	Severity severity.Severity
 	// Declared is the severity the check declares, set only when a person overrode it and Severity says otherwise.
@@ -557,7 +559,8 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval
 		Reference:    reference,
 		inputVersion: v.Subject.Version,
 		revision:     revisionMark(v.Subject.Revision),
-		readAt:       nanos(v.Subject.Read),
+		readAt:       seconds(v.Subject.Read),
+		clearRead:    0,
 		Reread:       false,
 		Part:         clonePart(ev.Part),
 		Stable:       v.Subject.Durable,
@@ -624,7 +627,7 @@ func observeFiring(next *Finding, v *Verdict, ev *eval.Evaluation, now time.Time
 	next.Version = v.Check.Version
 	next.inputVersion = v.Subject.Version
 	if mark := revisionMark(v.Subject.Revision); mark != next.revision {
-		next.revision, next.readAt = mark, nanos(v.Subject.Read)
+		next.revision, next.readAt = mark, seconds(v.Subject.Read)
 	}
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
@@ -651,12 +654,15 @@ func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Ti
 	switch {
 	case prev.State.Live():
 		next := *prev
-		next.Reread = reread
+		next.Reread, next.clearRead = reread, 0
+		if reread {
+			next.clearRead = seconds(v.Subject.Read)
+		}
 		s.resolve(p, &next, TransitionCleared, now)
 	// A version that comes after the clear and still clears says that the object was read.
-	case reread && !prev.Reread && len(prev.Transitions) != 0 && prev.Transitions[len(prev.Transitions)-1].Kind == TransitionCleared:
+	case reread && seconds(v.Subject.Read) > prev.clearRead+rereadStep && len(prev.Transitions) != 0 && prev.Transitions[len(prev.Transitions)-1].Kind == TransitionCleared:
 		next := *prev
-		next.Reread = true
+		next.Reread, next.clearRead = true, seconds(v.Subject.Read)
 		p.swap(prev, &next)
 		if queued := slices.Index(p.resolved, prev); queued >= 0 {
 			p.resolved[queued] = &next
@@ -665,20 +671,32 @@ func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Ti
 	}
 }
 
+// rereadStep is how much later, in seconds, a version that still clears a finding is read for it to be told again.
+const rereadStep = 10
+
+// ClearReadAt is when the version of the subject that [Finding.Reread] speaks of was read, to the second, and zero
+// without one.
+func (f *Finding) ClearReadAt() time.Time { return fromSeconds(f.clearRead) }
+
+// Versioned says that the provider of the subject gives versions, without which nothing is ever read anew.
+func (f *Finding) Versioned() bool { return f.revision != 0 }
+
 // ReadAt is when the latest version of the subject that was new to the finding, and that it fired on, was read. It is
 // zero where the source of the subject does not say.
-func (f *Finding) ReadAt() time.Time {
-	if f.readAt == 0 {
+func (f *Finding) ReadAt() time.Time { return fromSeconds(f.readAt) }
+
+func fromSeconds(at uint32) time.Time {
+	if at == 0 {
 		return time.Time{}
 	}
-	return time.Unix(0, f.readAt)
+	return time.Unix(int64(at), 0)
 }
 
-func nanos(at time.Time) int64 {
+func seconds(at time.Time) uint32 {
 	if at.IsZero() {
 		return 0
 	}
-	return at.UnixNano()
+	return uint32(at.Unix()) //nolint:gosec // Holds until 2106.
 }
 
 //nolint:gochecknoglobals // The seed of the marks of one process.

@@ -79,6 +79,11 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 		return
 	}
 	_ = r.mutate(func(now time.Time) bool {
+		// A sleep that was said may not have happened, or been said after its wake: a read that is asked for while the
+		// monotonic clock has long run on was not made asleep.
+		if r.asleep && r.mono()-r.sleptMono > awakeAfter {
+			r.wake(r.sleptAt)
+		}
 		if r.asleep || asked.Before(r.wokeAt) {
 			return false
 		}
@@ -98,10 +103,16 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 			r.changed = true
 			return false
 		}
+		was := w.unread || w.open()
 		if missing != NotReadable {
 			w.unread = false
 		}
-		defer r.release(now)
+		defer func() {
+			// Only what ends a gap or a wait can prove something.
+			if was && (!w.unread && !w.open()) {
+				r.release(now)
+			}
+		}()
 		switch {
 		case missing != Watched:
 			r.changed = w.lose(missing, now) || r.changed
@@ -118,6 +129,7 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 func (r *Registry) Slept() {
 	_ = r.mutate(func(now time.Time) bool {
 		r.sleep(now)
+		r.sleptAt, r.sleptMono = now, r.mono()
 		return false
 	})
 }
@@ -156,6 +168,9 @@ func (r *Registry) wake(at time.Time) {
 		host.unread = false
 	}
 }
+
+// awakeAfter is how long the monotonic clock runs on after [Registry.Slept] before a read says the machine is awake.
+const awakeAfter = time.Minute
 
 // sleepJump is how far the wall clock runs ahead of the monotonic one, between two changes, for a sleep that nothing
 // told of.
@@ -275,11 +290,13 @@ func (r *Registry) blocked(id identity, it *item) bool {
 	if r.asleep || w != nil && (w.unread || id.source.Name != connectionsName && w.open()) {
 		return true
 	}
-	if id.source.Name != checksName || it.fresh {
+	// A check's object must have been read anew, and after the machine woke. A gap that is forgotten proves nothing.
+	if !it.needsRead {
 		return false
 	}
 	g, gapped := r.lastGap(id, it)
-	return gapped && (g.To.IsZero() || !it.readAt.After(g.To))
+	since := later(g.From, r.wokeAt)
+	return !gapped || !it.fresh || it.clearRead.Before(since.Truncate(time.Second))
 }
 
 // release takes the clears that now prove something: they resolved, as far as is known, now. mu is held.
@@ -288,7 +305,11 @@ func (r *Registry) release(now time.Time) {
 		if !it.blind || r.blocked(id, it) {
 			return false
 		}
-		if g, gapped := r.lastGap(id, it); gapped && it.after.IsZero() {
+		switch g, gapped := r.lastGap(id, it); {
+		case it.after.IsZero() && it.proof == unproven:
+			// Seen failing then, and well only now.
+			it.after = it.clearedAt
+		case it.after.IsZero() && gapped:
 			it.after = g.From
 		}
 		it.blind, it.clearedAt = false, now
@@ -306,25 +327,41 @@ func (r *Registry) release(now time.Time) {
 	}
 }
 
-// Proof says what a check's clear of one record stands on: fresh that the object it judged is a version which the
-// provider gave since the finding last fired, and readAt when the latest version that the finding fired on was read. A
-// provider without versions proves nothing. A check reads its subject alone. A source says this after it stops saying a
-// record, and again when it learns more.
-func (r *Registry) Proof(source Source, key string, fresh bool, readAt time.Time) {
+// Proof is what a check's clear of one record stands on.
+type Proof struct {
+	// Fresh says that the object was judged clear at a version which the provider gave and the finding had not fired on,
+	// and ClearReadAt when that version was read.
+	Fresh       bool
+	ClearReadAt time.Time
+	// ReadAt is when the latest version that the finding fired on was read.
+	ReadAt time.Time
+	// Never says that the provider has no versions, so that nothing more will be known.
+	Never bool
+}
+
+// Proofs says what the clears of records of source stand on, by key. A check reads its subject alone. A source says
+// this after it stops saying records, and again when it learns more.
+func (r *Registry) Proofs(source Source, proofs map[string]Proof) {
 	_ = r.mutate(func(now time.Time) bool {
-		id := identity{source, key}
-		it := r.held[id]
-		if live := r.sources[source][key]; live != nil {
-			if live.coolUntil.IsZero() {
-				return false
+		for key, proof := range proofs {
+			id := identity{source, key}
+			it := r.held[id]
+			if live := r.sources[source][key]; live != nil {
+				if live.coolUntil.IsZero() {
+					continue
+				}
+				it = live
 			}
-			it = live
+			if it == nil {
+				continue
+			}
+			it.fresh, it.clearRead, it.readAt = proof.Fresh, proof.ClearReadAt, proof.ReadAt
+			r.judge(id, it)
+			if proof.Never && it.needsRead {
+				it.proof = unproven
+				delete(r.held, id)
+			}
 		}
-		if it == nil {
-			return false
-		}
-		it.fresh, it.readAt = fresh, readAt
-		r.judge(id, it)
 		r.release(now)
 		return false
 	})

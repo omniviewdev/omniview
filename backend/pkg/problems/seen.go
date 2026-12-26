@@ -63,13 +63,19 @@ func (r *Registry) holds(seen Seen) error {
 	return nil
 }
 
-// Keys are the keys that the list holds of a source, those that cool down among them.
+// Keys are the keys that the list holds of a source, those that cool down among them, and those that left with a clear
+// that proves nothing yet: a source that says one of those gone takes it back.
 func (r *Registry) Keys(source Source) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	keys := make([]string, 0, len(r.sources[source]))
 	for key := range r.sources[source] {
 		keys = append(keys, key)
+	}
+	for id := range r.held {
+		if id.source == source {
+			keys = append(keys, id.key)
+		}
 	}
 	slices.Sort(keys)
 	return keys

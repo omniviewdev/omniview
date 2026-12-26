@@ -135,10 +135,9 @@ func TestOpenAgainIsNotResolvedAndItsCountGoesOn(t *testing.T) {
 		r.Publish(checks, []Record{record("a")}, nil)
 		assert.Empty(t, resolved(r))
 		assert.Equal(t, 1, only(t, r).Count, "the open list is as it was")
-		// It leaves as gone: what had resolved before still did.
+		// It leaves as gone: the last that was seen of it is that it was open.
 		r.Publish(checks, nil, []string{"a"})
-		require.Len(t, resolved(r), 1)
-		assert.Equal(t, 1, resolved(r)[0].Times)
+		assert.Empty(t, resolved(r))
 
 		episode()
 		got := resolved(r)

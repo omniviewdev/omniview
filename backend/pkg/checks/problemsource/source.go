@@ -46,7 +46,7 @@ type Host interface {
 type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
-	Proof(source problems.Source, key string, fresh bool, readAt time.Time)
+	Proofs(source problems.Source, proofs map[string]problems.Proof)
 }
 
 // Config is what the source stands on. Every member is required.
@@ -222,13 +222,15 @@ func (s *Source) prove(of connection, source problems.Source, next map[string]he
 			delete(s.unread[of], key)
 		} else if f := s.cleared(of, id); f == nil {
 			delete(s.unread[of], key)
-		} else if f.Reread {
+		} else {
 			cleared[key] = f
 		}
 	}
+	proofs := make(map[string]problems.Proof, len(cleared))
 	for key, f := range cleared {
-		s.config.Registry.Proof(source, key, f.Reread, f.ReadAt())
-		if f.Reread {
+		proofs[key] = problems.Proof{Fresh: f.Reread, ClearReadAt: f.ClearReadAt(), ReadAt: f.ReadAt(), Never: !f.Versioned()}
+		// One that may yet be read anew, or later than it was, is asked about again.
+		if !f.Versioned() {
 			delete(s.unread[of], key)
 			continue
 		}
@@ -236,6 +238,9 @@ func (s *Source) prove(of connection, source problems.Source, next map[string]he
 			s.unread[of] = map[string]string{}
 		}
 		s.unread[of][key] = f.ID
+	}
+	if len(proofs) != 0 {
+		s.config.Registry.Proofs(source, proofs)
 	}
 	if len(s.unread[of]) == 0 {
 		delete(s.unread, of)
