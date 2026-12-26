@@ -11,6 +11,8 @@ export {
     ConnectionPolicyView,
     PresetView,
     QuarantinedGrantView,
+    Reach,
+    ReachTool,
     Scope,
     Status,
     ToolOverride,

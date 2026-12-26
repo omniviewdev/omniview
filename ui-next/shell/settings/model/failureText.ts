@@ -21,7 +21,7 @@ export function failureText(failed: string, error: unknown, refused = 'Not chang
   }
 
   if (withdrawn(message)) {
-    return 'Not changed: the settings changed while you were asked. Try again.';
+    return 'Settings changed, try again';
   }
 
   return isNotSaved(error) ? 'In force, but not saved: a restart would undo it.' : `${failed}: ${message}`;

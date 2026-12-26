@@ -295,7 +295,7 @@ describe('a run that can only be left', () => {
     push([run, task('b', { cancellation: 'available' })]);
     expect([row('a').leavesWork, row('b').leavesWork]).toEqual([true, undefined]);
     push([{ ...run, finishedAt: stamp(9), unfollowed: true, task: { ...run.task, state: 'cancelled' } }, task('b')]);
-    expect(faceOf(row('a')).word).toBe('Not watched any more');
+    expect(faceOf(row('a')).word).toBe('Not watched');
   });
 
   it('is only watched once every member of its batch was sent', () => {

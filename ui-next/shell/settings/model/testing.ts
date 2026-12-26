@@ -149,7 +149,7 @@ export const KEYMAP = category('keymap', 'Keymap', '', 'LuKeyboard', [
 /** One connection of an invented plugin as the host's policy list says it: open, with nothing saved about it. */
 export function agentRow(overrides: Partial<AgentAccessRow> = {}): AgentAccessRow {
   return {
-    pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, preset: '', effectivePreset: 'read-only',
+    pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, reach: 'read', changingTools: 0, tools: [], preset: '', effectivePreset: 'read-only',
     inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, serverOff: false, pluginOff: false, takenFromEarlier: false,
     ...overrides,
   };
