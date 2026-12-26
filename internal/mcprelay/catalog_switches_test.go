@@ -151,6 +151,9 @@ func switchesOfToday(t *testing.T) map[string]switchRow {
 	access := func(scope Scope, access string) func(*Config) {
 		return func(c *Config) { require.NoError(t, c.SetConnectionAccess(scope, access)) }
 	}
+	choose := func(scope Scope, reach Reach) func(*Config) {
+		return func(c *Config) { require.NoError(t, c.setReach(scope, reach)) }
+	}
 	group := func(name string) string { return ident.MCPName("kubernetes", "resource_"+name) }
 	test := Scope{PluginID: "kubernetes", ConnectionID: "test"}
 	lent := Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "test"}
@@ -166,24 +169,30 @@ func switchesOfToday(t *testing.T) map[string]switchRow {
 			c.UserPresets["few"] = UserPreset{Tools: []string{group("read"), group("discover")}}
 			c.Global.Preset = "few"
 		}, gone: []string{switchCreate, switchDelete, switchEvents, switchHealth, switchCheck, switchRemove, switchList, switchPing, switchStatus, switchDev, switchGraph}, unnamed: map[string][]string{"kubernetes": {"prod", "test"}}},
-		"graph reads off":        {edit: func(c *Config) { c.GraphReads = false }, gone: []string{switchGraph}},
-		"the read tool":          {edit: off(group("read")), gone: []string{switchGet, switchEnumerate}},
-		"the write tool":         {edit: off(group("write")), gone: []string{switchCreate, switchDelete}},
-		"the action tool":        {edit: off(group("action")), gone: []string{switchCheck}},
-		"the telemetry tool":     {edit: off(group("telemetry")), gone: []string{switchEvents, switchHealth}},
-		"the discover tool":      {edit: off(group("discover")), gone: resources},
-		"list_connections":       {edit: off("kubernetes_list_connections"), unnamed: map[string][]string{"kubernetes": {"prod", "test"}}},
-		"a borrower's list":      {edit: off("flux_list_connections"), unnamed: map[string][]string{"flux": {"prod", "test"}}},
-		"a connection action":    {edit: off("kubernetes_delete_resource"), gone: []string{switchRemove}},
-		"a plugin action":        {edit: off("alpha_ping"), gone: []string{switchPing}},
-		"a borrowing action":     {edit: off("flux_status"), gone: []string{switchStatus}},
-		"a host tool":            {edit: off("omniview_dev_status"), gone: []string{switchDev}},
-		"a blocked connection":   {edit: access(test, actions.AccessBlocked), unnamed: map[string][]string{"kubernetes": {"test"}, "flux": {"test"}}},
-		"a connection not lent":  {edit: access(lent, actions.AccessBlocked), unnamed: map[string][]string{"flux": {"test"}}},
-		"blocked by default":     {edit: func(c *Config) { c.BlockConnectionsByDefault = true }, gone: append(kubernetes, switchStatus)},
-		"preset none on one":     {edit: on("test", Policy{Preset: actions.PresetNone}), unnamed: map[string][]string{"kubernetes": {"test"}}},
-		"discover off on one":    {edit: on("test", Policy{ToolOverrides: map[string]ToolOverride{group("discover"): {Enabled: new(false)}}})},
-		"read-only on one":       {edit: on("test", Policy{Preset: actions.PresetReadOnly})},
+		"graph reads off":       {edit: func(c *Config) { c.GraphReads = false }, gone: []string{switchGraph}},
+		"the read tool":         {edit: off(group("read")), gone: []string{switchGet, switchEnumerate}},
+		"the write tool":        {edit: off(group("write")), gone: []string{switchCreate, switchDelete}},
+		"the action tool":       {edit: off(group("action")), gone: []string{switchCheck}},
+		"the telemetry tool":    {edit: off(group("telemetry")), gone: []string{switchEvents, switchHealth}},
+		"the discover tool":     {edit: off(group("discover")), gone: resources},
+		"list_connections":      {edit: off("kubernetes_list_connections"), unnamed: map[string][]string{"kubernetes": {"prod", "test"}}},
+		"a borrower's list":     {edit: off("flux_list_connections"), unnamed: map[string][]string{"flux": {"prod", "test"}}},
+		"a connection action":   {edit: off("kubernetes_delete_resource"), gone: []string{switchRemove}},
+		"a plugin action":       {edit: off("alpha_ping"), gone: []string{switchPing}},
+		"a borrowing action":    {edit: off("flux_status"), gone: []string{switchStatus}},
+		"a host tool":           {edit: off("omniview_dev_status"), gone: []string{switchDev}},
+		"a blocked connection":  {edit: access(test, actions.AccessBlocked), unnamed: map[string][]string{"kubernetes": {"test"}, "flux": {"test"}}},
+		"a connection not lent": {edit: access(lent, actions.AccessBlocked), unnamed: map[string][]string{"flux": {"test"}}},
+		"blocked by default":    {edit: func(c *Config) { c.BlockConnectionsByDefault = true }, gone: append(kubernetes, switchStatus, switchPing)},
+		"preset none on one":    {edit: on("test", Policy{Preset: actions.PresetNone}), unnamed: map[string][]string{"kubernetes": {"test"}}},
+		"discover off on one":   {edit: on("test", Policy{ToolOverrides: map[string]ToolOverride{group("discover"): {Enabled: new(false)}}})},
+		"read-only on one":      {edit: on("test", Policy{Preset: actions.PresetReadOnly})},
+		// The one choice of a person, for a connection and for the tools of a plugin that run on none.
+		"never on one":           {edit: choose(test, ReachNever), unnamed: map[string][]string{"kubernetes": {"test"}, "flux": {"test"}}},
+		"read on one":            {edit: choose(test, ReachRead)},
+		"read by default":        {edit: choose(Scope{}, ReachRead), gone: []string{switchCreate, switchDelete, switchCheck, switchRemove, switchList, switchPing, switchStatus}},
+		"plugin tools at never":  {edit: choose(Scope{PluginID: "alpha"}, ReachNever), gone: []string{switchPing}},
+		"plugin tools at read":   {edit: choose(Scope{PluginID: "alpha"}, ReachRead), gone: []string{switchPing}},
 		"agent content switched": {edit: func(c *Config) { c.AgentContent["kubernetes"] = false }},
 	}
 }
@@ -226,7 +235,7 @@ func TestTheCatalogShowsNoMoreThanTheSwitchesOfTodayAllow(t *testing.T) {
 				assert.Equal(t, []string{"prod"}, rows[switchGet].Connections)
 				assert.Equal(t, []string{"prod"}, rows[switchCheck].Connections)
 				assert.ElementsMatch(t, []string{"prod", "test"}, rows[switchRemove].Connections)
-			case "read-only on one":
+			case "read-only on one", "read on one":
 				assert.Equal(t, []string{"prod"}, rows[switchCreate].Connections)
 				assert.ElementsMatch(t, []string{"prod", "test"}, rows[switchGet].Connections)
 			}
