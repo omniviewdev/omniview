@@ -144,13 +144,14 @@ describe('a failure', () => {
 });
 
 describe('runs that ask', () => {
-  it('stand with the one whose question is on the screen first, in the glance, the tool and the bell', () => {
-    const asks = (id: string, minute: number, more: Partial<ActivityRecordLike> = {}): ActivityRecordLike => ({ ...run(id, { title: id, state: 'starting' }), createdAt: stamp(minute), asking: true, ...more });
-    const all = read([asks('mine', 1), asks('shown', 2, { front: true, actor: { kind: 'agent' } }), asks('agent', 3, { actor: { kind: 'agent' } })]);
-    expect(listed(all).map((row) => row.id)).toEqual(['shown', 'mine', 'agent']);
-    expect(rowsOf(listed(all).toReversed(), 'all', 0).flatMap((row) => ('id' in row ? [row.id] : []))[0]).toBe('shown');
+  it('stand in the order of the host, in the glance, the tool and the bell, whenever they began and whoever began them', () => {
+    const asks = (id: string, minute: number, turn: number, kind: 'you' | 'agent'): ActivityRecordLike => ({ ...run(id, { title: id, state: 'starting' }), createdAt: stamp(minute), asking: true, turn, actor: { kind } });
+    const all = read([asks('page', 1, 20, 'you'), asks('own', 3, 5, 'you'), asks('agent', 2, 31, 'agent'), asks('later agent', 0, 32, 'agent')]);
+    const order = ['own', 'page', 'agent', 'later agent'];
+    expect(listed(all).map((row) => row.id)).toEqual(order);
+    expect(rowsOf(listed(all).toReversed(), 'all', 0).flatMap((row) => ('id' in row ? [row.id] : [])).slice(0, 4)).toEqual(order);
     const needs = listed(all).toReversed().map((row) => ({ id: row.id, asks: true, unread: true, rank: rankOf(row), time: row.startedAt }));
-    expect(needs.sort(byNeed).map(({ id }) => id)).toEqual(['shown', 'mine', 'agent']);
+    expect(needs.sort(byNeed).map(({ id }) => id)).toEqual(order);
   });
 });
 

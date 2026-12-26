@@ -209,6 +209,12 @@ type question struct {
 	end context.CancelFunc
 }
 
+// order is rank and place as one number, the lowest first: who goes next in the line, and the order in which its questions are listed.
+func (q *question) order() uint64 { return uint64(q.rank)<<placeBits | q.place }
+
+// placeBits is the part of an order that is the place: with it an order is a whole number in a window too.
+const placeBits = 48
+
 func newLane(approver access.Approver) *lane {
 	return &lane{
 		approver: approver,
@@ -501,7 +507,7 @@ func (l *lane) advance() {
 	if !here || l.open != nil || len(l.waiting) == 0 {
 		return
 	}
-	q := slices.MinFunc(l.waiting, func(a, b *question) int { return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.place, b.place)) })
+	q := slices.MinFunc(l.waiting, func(a, b *question) int { return cmp.Compare(a.order(), b.order()) })
 	l.waiting = slices.DeleteFunc(l.waiting, func(one *question) bool { return one == q })
 	l.open = q
 	q.shown, q.down = context.WithCancel(q.ctx)
@@ -598,6 +604,7 @@ func (l *lane) stopReason(ctx context.Context, q *question) string {
 // run is the life of a question in the line, and returns what became of it.
 func (l *lane) run(ctx context.Context, now func() time.Time, req access.Confirmation, q *question, open *openQuestion, stopped func() string) string {
 	l.join(q)
+	open.turn = q.order()
 	for {
 		if stop := l.awaitTurn(ctx, &req, q, open, stopped); stop != "" {
 			return stop

@@ -302,7 +302,7 @@ type askedRecording struct {
 	asked int
 }
 
-func (r *askedRecording) setAsking(string) { r.asked++ }
+func (r *askedRecording) setAsking(string, uint64) { r.asked++ }
 
 // A run asks from its place in the line on, and one whose question was held back never does.
 func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
@@ -341,8 +341,8 @@ func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
 	<-put
 	require.Equal(t, []string{first.ID()}, asking())
 	go ask(askingAbout(ctx, second))
-	require.Eventually(t, func() bool { return len(broker.person.admitted) == 2 }, time.Minute, time.Millisecond)
-	require.ElementsMatch(t, []string{first.ID(), second.ID()}, asking(), "the second asks from its place in the line")
+	// It has its place a moment before its run says so.
+	require.Eventually(t, func() bool { return len(asking()) == 2 }, time.Minute, time.Millisecond, "the second asks from its place in the line")
 	answer <- true
 	require.Equal(t, confirmationApproved, <-reasons)
 	<-put

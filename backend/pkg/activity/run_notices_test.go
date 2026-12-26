@@ -94,7 +94,7 @@ func TestAQuestionAndAnEndAreToldEachOnce(t *testing.T) {
 	id := beginRunTask(t, s)
 	require.Equal(t, none(), s.takeNotices([]string{id, "gone"}, true, focused(), window), "it asks nothing")
 	require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), window), "it has not ended")
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question"))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question", 1))
 	require.Equal(t, mine(id), s.takeNotices([]string{id}, true, focused(), window))
 	require.Equal(t, none(), s.takeNotices([]string{id}, true, focused(), window))
 	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
@@ -203,9 +203,9 @@ func TestARunSaysWhenItsQuestionWasAnswered(t *testing.T) {
 		return s.Snapshot().Records[0]
 	}
 	id := beginRunTask(t, s)
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question"))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question", 1))
 	require.Empty(t, view().AnsweredAt)
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, ""))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "", 1))
 	answered := view().AnsweredAt
 	require.False(t, newer(view().CreatedAt, answered))
 	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})

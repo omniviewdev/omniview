@@ -236,7 +236,7 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     ...(note === undefined ? {} : { note }),
     ...(record.unfollowed ? { unfollowed: true } : {}),
     ...(active && task.cancelEffect === 'detach' ? { leavesWork: true } : {}),
-    ...(active && record.asking ? { asks: true, ...(record.front ? { front: true } : {}) } : {}),
+    ...(active && record.asking ? { asks: true, turn: record.turn ?? 0 } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
     ...(retry === undefined ? {} : { retry }),
     title: cleanText(title, LINE),

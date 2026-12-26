@@ -111,8 +111,8 @@ type Record struct {
 	Run        *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
-	// Front says that this question is the one on the screen, and not one that waits for its turn. It is held in memory only.
-	Front bool `json:"front,omitempty"`
+	// Turn is the place of that question in the line, the lowest first: the host's order, which no list makes again. It is held in memory only.
+	Turn uint64 `json:"turn,omitempty"`
 	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
 	AnsweredAt string `json:"answeredAt,omitempty"`
 	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.

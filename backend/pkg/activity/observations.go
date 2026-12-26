@@ -579,6 +579,7 @@ func (s *Service) retire(owner string) error {
 		}
 		delete(s.cancellations, id)
 		delete(s.asking, id)
+		delete(s.turns, id)
 	}
 	return nil
 }

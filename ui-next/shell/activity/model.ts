@@ -133,7 +133,7 @@ export function tally({ rows, unavailable, muted }: Pick<OperationsSnapshot, 'ro
 
 const timeOf = (row: Operation): number => (row.active ? row.startedAt : (row.endedAt ?? row.startedAt));
 
-/** The rows of a glance: what needs an answer, what runs, then what ended, each the newest first. */
+/** The rows of a glance: what needs an answer in the host's order, what runs, then what ended, both the newest first. */
 export const listed = (all: Tally, messages: readonly Operation[] = []): readonly Operation[] => [...WORST_FIRST.flatMap((kind) => all[kind]), ...all.ended, ...messages]
   .sort((a, b) => Number(b.active) - Number(a.active) || Number(b.asks === true) - Number(a.asks === true) || (a.asks === true && b.asks === true ? rankOf(a) - rankOf(b) : 0) || timeOf(b) - timeOf(a));
 
