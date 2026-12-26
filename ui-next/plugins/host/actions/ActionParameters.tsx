@@ -449,6 +449,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       footer={(
         <FormActions
           tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
+          // Said only when the answer takes a while: a fast server's is here before anyone could read it.
+          lead={sending ? <span className={styles.late}><Text tone="muted" variant="caption">Waiting for the answer…</Text></span> : undefined}
           cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
           secondary={again === undefined && previewable && !sending && step.status !== 'unknown' ? [{
             label: 'Preview',
