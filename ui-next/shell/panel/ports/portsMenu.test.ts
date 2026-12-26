@@ -55,10 +55,10 @@ describe('the menu of a row', () => {
     expect(run.copy).toHaveBeenCalledWith('forward-9', 7);
   });
 
-  it('is Start again and Stop for a forward that ended', () => {
+  it('is Start again and Remove for a forward that ended', () => {
     const run = actions();
     const items = portsMenu(rowOf(forward({ state: 'failed' }), facts({ session: 7 })), run);
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([['again', 'Start again', undefined], ['stop', 'Stop', undefined]]);
+    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([['again', 'Start again', undefined], ['stop', 'Remove', undefined]]);
     const [first] = items;
     if (first?.kind === 'action') {
       first.onSelect();

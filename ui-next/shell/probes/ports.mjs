@@ -127,7 +127,7 @@ const GLYPH_OF = { LuPlay: 'play', LuCircleMinus: 'circle-minus', IntUiError: 's
 const REASON_PLUGIN = 'Its plugin stopped.';
 const REASON_BROKE = 'The tunnel broke.';
 /** The menu of a forward that ended: there is nothing to open or to copy. */
-const ENDED_ITEMS = ['Start again', 'Stop'];
+const ENDED_ITEMS = ['Start again', 'Remove'];
 const NOT_RUNNING = 'The forward must be running.';
 const NO_PORT = 'The local port is not assigned yet.';
 /** Why Open in browser is unavailable for a forward whose producer states no host (every forward the SDK reports today), and for one that listens beyond this computer: the tool shows what the producer states and makes no address up. */
@@ -1098,7 +1098,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
   // ------------------------------------------------------------------------------------------------ helpers of the sections that act
   const tabKey = (engine) => (engine === 'webkit' ? 'Alt+Tab' : 'Tab');
   /** A command of a row, by what it does (`data-ports-action`) and not by its name: the name is held by `ports.buttons` alone, and the platform's own lookup by it is `byName`. */
-  const ACTIONS = { Stop: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy', 'Copy port': 'copy' };
+  const ACTIONS = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy', 'Copy port': 'copy' };
   const buttonOf = (page, id, name) => page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTIONS[name]}"]`);
   const byName = (page, id, name) => page.locator(`[data-ports-id="${id}"]`).getByRole('button', { name, exact: true });
   /** A press that is made, or a problem that says it was not: a check that no call was made, which discarded a press that never reached the control, would pass on a log that nothing could have changed. */
@@ -1195,9 +1195,9 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           ['api', 'Copy address', 'Copy address'],
           ['proxy', 'Start again', 'Start again'],
           ['proxy', 'Copy address', `Copy address ${NOT_RUNNING}`],
-          ['queue', 'Stop', `Stop ${REASON_PLUGIN}`],
+          ['queue', 'Remove', `Remove ${REASON_PLUGIN}`],
         ];
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, want] of tips) {
           await page.locator(`[data-ports-id="${id}"] button[data-ports-action="${ACTION[name]}"]`).hover();
           const shown = await waitFor(page, () => window.__t.tip() !== null, null, 6000);
@@ -1243,14 +1243,14 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           ['proxy', 'Copy address', NOT_RUNNING],
           ['jobs', 'Open in browser', OPEN_UNSTATED],
           ['gateway', 'Copy address', NOT_RUNNING],
-          ['queue', 'Stop', REASON_PLUGIN],
+          ['queue', 'Remove', REASON_PLUGIN],
           ['queue', 'Start again', REASON_PLUGIN],
           ['db', 'Open in browser', OPEN_UNSTATED],
           ['cache', 'Open in browser', OPEN_BEYOND],
           ['worker', 'Stop', 'Waiting for the stop to finish.'],
         ];
         // A command is found by what it does (its `data-ports-action`), and not by its name: the name is `ports.buttons`' to hold.
-        const ACTION = { Stop: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
+        const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, reason] of unavailable) {
           const button = rowOf(read, id)?.buttons.find((entry) => entry.action === ACTION[name]);
           if (button === undefined) problems.push(`${id} has no ${name}`);
@@ -1431,7 +1431,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await stage(page);
       const labels = ['Stop', 'Open in browser', 'Copy address'];
 
-      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP; Start again and Stop for one that ended), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
+      // menu.items: a secondary click on a row opens its menu on the window's menu host, named for the forward: Stop, Open in browser and Copy address (two for a forward over UDP; Start again and Remove for one that ended), none of them drawing a shortcut, each unavailable where its button is; an item does what its button does.
       {
         const problems = [];
         const expectMenu = (name, menu, items, disabled = []) => {

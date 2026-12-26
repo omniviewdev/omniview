@@ -1,6 +1,6 @@
 import { readRunning, readUnloaded } from '../../../plugins/host/lifecycle';
 import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
-import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
+import { availabilityOf, browserUrlOf, isOver, isRemovable, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
 
 // The store of the Ports tool: the forwards the host holds, as rows, kept true by the host's events for as long as somebody looks. Framework-free, like the connections' store (`plugins/host/connections/store.ts`): React reads it through
 // `useSyncExternalStore` and the host is injected (`PortsDeps`), so its rules are tests with no runtime and no host.
@@ -30,6 +30,8 @@ type Press = { readonly id: string; readonly incarnation: number; readonly endpo
 
 /** How many times a press asks the host again when what it answers may be older than an event, before the press is not confirmed. */
 const CONFIRMATIONS = 3;
+/** How many forwards Remove ended asks the host to close at a time. */
+const SWEEPERS = 8;
 
 /** What a person who cannot see the table is told: said once, in the order it happened. A new `id` makes the words new, so that the same words said twice are read twice. */
 export type Announcement = { readonly id: number; readonly text: string };
@@ -57,6 +59,8 @@ export type PortsStore = {
   readonly stop: (id: string, session?: number) => void;
   /** Starts a forward that ended again. Until the host answers the row waits; a host that refuses leaves the row, which says why. Bound to the session the button was drawn for, as Stop is. */
   readonly again: (id: string, session?: number) => void;
+  /** Removes every forward that ended and is not being started again. */
+  readonly removeEnded: () => void;
   /** Opens a forward that runs over TCP in the system's browser. Bound to the session the button was drawn for, as Stop is. */
   readonly open: (id: string, session?: number) => void;
   /** Puts what names a forward's local end on the clipboard (its port, or its host and port when the producer states a host), and marks the row for a moment. Bound to the session the button was drawn for, as Stop is. */
@@ -71,6 +75,12 @@ type Held = {
   readonly incarnation: number;
 };
 
+/** What the host was asked to close a forward for: Stop, Remove, or Remove ended, which says one thing for all. */
+type Closing = 'stop' | 'remove' | 'sweep';
+
+/** A start again that is under way. `stopped`: Stop was pressed meanwhile, so what it comes to is not wanted. */
+type Start = { stopped: boolean };
+
 type Outcome = { readonly ok: true; readonly sessions: readonly unknown[] | null | undefined } | { readonly ok: false };
 
 /** Everything the store holds while it is looked at: one object, thrown away with the last listener, so that nothing that an old look started can touch the next. */
@@ -81,10 +91,10 @@ type Live = {
   gone: Set<string>;
   /** The plugins said stopped that the events connection may have missed running again: the next list the host gives decides, and a plugin it lists forwards of serves. */
   recheck: Set<string>;
-  /** The forwards Stop was pressed for and the host has not closed. */
-  stopping: Set<string>;
+  /** The forwards Stop or Remove was pressed for and the host has not closed. */
+  stopping: Map<string, Closing>;
   /** The forwards Start again was pressed for and the host has not answered. */
-  starting: Set<string>;
+  starting: Map<string, Start>;
   /** Why the last Stop of a forward could not end it, or the last Start again could not start it. */
   failures: Map<string, string>;
   /** The row whose port or address was copied a moment ago, which session of it and what was copied: the mark is for that, and goes when either changes. */
@@ -114,6 +124,10 @@ const SAYS = {
   copyFailed: { port: 'Couldn\'t copy the port', address: 'Couldn\'t copy the address' },
   stopped: (mapping: string) => `Stopped ${mapping}`,
   stopFailed: (mapping: string) => `Couldn't stop ${mapping}`,
+  removed: (mapping: string) => `Removed ${mapping}`,
+  removeFailed: (mapping: string) => `Couldn't remove ${mapping}`,
+  swept: (count: number) => `Removed ${String(count)} ended ${count === 1 ? 'forward' : 'forwards'}`,
+  sweepFailed: (count: number) => `Couldn't remove ${String(count)}`,
   againFailed: (mapping: string) => `Couldn't start ${mapping} again`,
   started: (mapping: string) => `Started ${mapping} again`,
   openFailed: (endpoint: string) => `Couldn't open ${endpoint} in the browser`,
@@ -137,7 +151,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
   };
 
   const factsOf = (mine: Live, forward: Forward): Facts => ({
-    stopping: mine.stopping.has(forward.id),
+    stopping: mine.stopping.get(forward.id) === 'stop',
+    removing: mine.stopping.has(forward.id) && mine.stopping.get(forward.id) !== 'stop',
     pluginStopped: forward.plugin !== '' && mine.gone.has(forward.plugin),
     failure: mine.failures.get(forward.id),
     connectionName: forward.kind === 'resource' ? deps.names?.of(forward.plugin, forward.connection) : undefined,
@@ -213,14 +228,15 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     mine.said.push(text);
   };
 
-  /** A forward is gone: its row, and what the window said of it. When Stop was pressed for it, that is said aloud, once. Whoever calls it says that something changed (`publish`, or `touch` for what the host said). */
+  /** A forward is gone: its row, and what the window said of it. When Stop or Remove was pressed for it, that is said aloud, once. Whoever calls it says that something changed (`publish`, or `touch` for what the host said). */
   const remove = (mine: Live, id: string, aloud: boolean): void => {
     const row = rowFor(mine, id);
-    const waited = mine.stopping.delete(id);
+    const waited = mine.stopping.get(id);
+    mine.stopping.delete(id);
     mine.starting.delete(id);
     mine.failures.delete(id);
-    if (row !== undefined && aloud && waited) {
-      say(mine, SAYS.stopped(row.mapping));
+    if (row !== undefined && aloud && (waited === 'stop' || waited === 'remove')) {
+      say(mine, waited === 'stop' ? SAYS.stopped(row.mapping) : SAYS.removed(row.mapping));
     }
 
     mine.held.delete(id);
@@ -266,7 +282,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       }
     }
 
-    for (const id of [...mine.stopping]) {
+    for (const id of [...mine.stopping.keys()]) {
       if (!next.has(id)) {
         remove(mine, id, true);
       }
@@ -402,8 +418,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       held: new Map(),
       gone: new Set(),
       recheck: new Set(),
-      stopping: new Set(),
-      starting: new Set(),
+      stopping: new Map(),
+      starting: new Map(),
       failures: new Map(),
       copied: undefined,
       announcement: undefined,
@@ -508,7 +524,12 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     }
 
     const incarnation = mine.held.get(id)?.incarnation;
-    mine.stopping.add(id);
+    mine.stopping.set(id, isOver(row) ? 'remove' : 'stop');
+    const start = mine.starting.get(id);
+    if (start !== undefined) {
+      start.stopped = true;
+    }
+
     mine.failures.delete(id);
     publish(mine);
     void attempt(() => deps.client.ClosePortForwardSession(id)).then(
@@ -536,18 +557,30 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     }
 
     const incarnation = mine.held.get(id)?.incarnation;
-    mine.starting.add(id);
+    const start: Start = { stopped: false };
+    mine.starting.set(id, start);
     mine.failures.delete(id);
     publish(mine);
     void attempt(() => deps.client.RestartPortForwardSession(id)).then(
-      () => {
+      (answer) => {
+        // The host ends a start that a Stop overtakes; this is for a Stop that reached it after the start was done.
+        const started = start.stopped ? readForward(answer) : undefined;
+        if (started !== undefined && started.id !== id) {
+          void attempt(() => deps.client.ClosePortForwardSession(started.id)).catch((error: unknown) => {
+            console.warn('[ports] a forward that was stopped while it started could not be closed', error);
+          });
+        }
+
         // The new forward and the end of the old one are told as events; the list is read for a window that missed one.
         if (live === mine) {
           if (mine.held.get(id)?.incarnation === incarnation) {
             mine.starting.delete(id);
           }
 
-          say(mine, SAYS.started(row.mapping));
+          if (!start.stopped) {
+            say(mine, SAYS.started(row.mapping));
+          }
+
           mine.generation += 1;
           publish(mine);
           read(mine);
@@ -555,8 +588,22 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       },
       (error: unknown) => {
         if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
-          const detail = deps.explain(error).text.trim();
           mine.starting.delete(id);
+          if (start.stopped) {
+            publish(mine);
+            return;
+          }
+
+          const why = deps.explain(error);
+          if (why.gone) {
+            say(mine, SAYS.againFailed(row.mapping));
+            mine.generation += 1;
+            remove(mine, id, false);
+            publish(mine);
+            return;
+          }
+
+          const detail = why.text.trim();
           mine.failures.set(id, detail === '' ? 'Couldn\'t start it again.' : `Couldn't start it again. ${detail}`);
           say(mine, SAYS.againFailed(row.mapping));
           publish(mine);
@@ -576,14 +623,70 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     }
 
     const row = rowFor(mine, id);
-    if (row === undefined || !mine.stopping.delete(id)) {
+    const how = mine.stopping.get(id);
+    if (row === undefined || how === undefined) {
       return;
     }
 
+    mine.stopping.delete(id);
     const detail = why.text.trim();
-    mine.failures.set(id, detail === '' ? 'Couldn\'t stop it.' : `Couldn't stop it. ${detail}`);
-    say(mine, SAYS.stopFailed(row.mapping));
+    const could = how === 'stop' ? 'Couldn\'t stop it.' : 'Couldn\'t remove it.';
+    mine.failures.set(id, detail === '' ? could : `${could} ${detail}`);
+    if (how !== 'sweep') {
+      say(mine, how === 'stop' ? SAYS.stopFailed(row.mapping) : SAYS.removeFailed(row.mapping));
+    }
+
     publish(mine);
+  };
+
+  const removeEnded = (): void => {
+    const mine = live;
+    if (mine === undefined) {
+      return;
+    }
+
+    const over = [...mine.held].filter(([id]) => {
+      const row = rowFor(mine, id);
+      return row !== undefined && isRemovable(row);
+    });
+    if (over.length === 0) {
+      return;
+    }
+
+    for (const [id] of over) {
+      mine.stopping.set(id, 'sweep');
+      mine.failures.delete(id);
+    }
+
+    publish(mine);
+    const same = (id: string, incarnation: number): boolean => live === mine && mine.held.get(id)?.incarnation === incarnation;
+    let kept = 0;
+    const waiting = over.values();
+    const next = async (): Promise<void> => {
+      for (const [id, { incarnation }] of waiting) {
+        try {
+          await deps.client.ClosePortForwardSession(id);
+          if (same(id, incarnation)) {
+            mine.generation += 1;
+            remove(mine, id, false);
+            touch(mine);
+          }
+        } catch (error) {
+          kept += deps.explain(error).gone ? 0 : 1;
+          if (same(id, incarnation)) {
+            refused(mine, id, error);
+          }
+        }
+      }
+    };
+
+    void Promise.all(Array.from({ length: SWEEPERS }, next)).then(() => {
+      if (live === mine) {
+        const said = [over.length > kept ? SAYS.swept(over.length - kept) : '', kept > 0 ? SAYS.sweepFailed(kept) : ''];
+        mine.said.push(...said.filter((text) => text !== ''));
+        publish(mine);
+      }
+    });
   };
 
   /**
@@ -733,6 +836,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     },
     stop,
     again,
+    removeEnded,
     open,
     copy,
   };

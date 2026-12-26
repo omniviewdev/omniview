@@ -268,11 +268,21 @@ describe('the actions of a row', () => {
 
   it('offers Start again in the place of Open in browser for a forward that ended', async () => {
     const { fake, user } = await mount([session('a', { state: 'FAILED', local_host: '127.0.0.1' })]);
-    expect(within(rowOf('a')).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Stop', 'Start again', 'Copy address']);
+    expect(within(rowOf('a')).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Remove', 'Start again', 'Copy address']);
     expect(cells('a').at(-1)).toBe('Ended');
     await user.click(buttonOf('a', 'Start again'));
     expect(fake.restarts.map(({ id }) => id)).toEqual(['a']);
     expect(buttonOf('a', 'Start again')).toHaveAccessibleDescription('Waiting for the start.');
+    await user.click(buttonOf('a', 'Stop'));
+    expect(fake.closed()).toEqual(['a']);
+  });
+
+  it('offers to remove all that ended while there are some, and puts the keyboard on a row that stays', async () => {
+    const { fake, user } = await mount([session('a', { state: 'FAILED' }), session('b'), session('c', { state: 'STOPPED' })]);
+    await user.click(screen.getByRole('button', { name: 'Remove ended' }));
+    expect(fake.closed()).toEqual(['a', 'c']);
+    expect(screen.queryByRole('button', { name: 'Remove ended' })).toBeNull();
+    expect(buttonOf('b', 'Stop')).toHaveFocus();
   });
 
   it('says why Open in browser and Copy address cannot be used for a forward that does not run: they stay focusable, say so as their description, and do nothing', async () => {
@@ -373,13 +383,13 @@ describe('the actions of a row', () => {
     expect(live().textContent).toBe('Stopped port 8081 → :8080/TCP');
   });
 
-  it('cannot Stop a forward whose plugin stopped, and says it as the description', async () => {
+  it('cannot remove a forward whose plugin stopped, and says it as the description', async () => {
     const { fake } = await mount([session('a')]);
     act(() => {
       fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     });
-    expect(buttonOf('a', 'Stop')).toHaveAttribute('aria-disabled', 'true');
-    expect(buttonOf('a', 'Stop')).toHaveAccessibleDescription('Its plugin stopped.');
+    expect(buttonOf('a', 'Remove')).toHaveAttribute('aria-disabled', 'true');
+    expect(buttonOf('a', 'Remove')).toHaveAccessibleDescription('Its plugin stopped.');
   });
 
   it('Open in browser opens the address in the system\'s browser, for a forward whose producer states where it listens', async () => {

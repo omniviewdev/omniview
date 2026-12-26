@@ -80,6 +80,7 @@ func (s *ServiceWrapper) StartResourcePortForwardingSession(
 func (s *ServiceWrapper) ClosePortForwardSession(sessionID string) (*networkersdk.PortForwardSession, error) {
 	return s.Ctrl.ClosePortForwardSession(sessionID)
 }
+
 // RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list.
 func (s *ServiceWrapper) RestartPortForwardSession(ctx context.Context, sessionID string) (*networkersdk.PortForwardSession, error) {
 	return s.Ctrl.RestartPortForwardSession(s.realmContext(ctx), sessionID)

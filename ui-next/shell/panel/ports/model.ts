@@ -129,6 +129,8 @@ export type Facts = {
   readonly connected?: boolean | undefined;
   /** Start again was pressed and the host has not answered. */
   readonly starting?: boolean | undefined;
+  /** Remove was pressed for a forward that ended and the host has not answered. */
+  readonly removing?: boolean | undefined;
   /** Which session of its id the window holds (the store's own count): a button is drawn for one, and a press carries it. Absent: 0. */
   readonly session?: number | undefined;
 };
@@ -151,6 +153,8 @@ export type PortRow = {
   readonly pluginStopped: boolean;
   /** Whether Start again was pressed and the host has not answered. */
   readonly starting?: true | undefined;
+  /** Whether Remove was pressed and the host has not answered. */
+  readonly removing?: true | undefined;
   /** The second line of the Resource cell: a fact the window states about this forward (its plugin stopped, a Stop could not end it, it is reachable from other computers). Absent when there is none. */
   readonly reason?: string | undefined;
   /** Where the producer says the forward listens, as it wrote it; empty when it states none. Never a default. */
@@ -173,13 +177,20 @@ export const STARTING = 'Waiting for the start.';
 export const NOT_RUNNING = 'The forward must be running.';
 export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
 export const STOP_WAITING = 'Waiting for the stop to finish.';
+export const REMOVE_WAITING = 'Waiting for the removal to finish.';
 /** Why Open in browser is unavailable for a forward whose host the producer does not state (or states as something the SDK does not): a browser is sent to an address, and the tool does not make one up. */
 export const OPEN_HOST_UNSTATED = 'Where this forward listens is not stated, so it cannot be opened from here.';
 /** Why it is unavailable for a forward that listens beyond this computer: a browser opened here is not sent to another machine. */
 export const OPEN_BEYOND = 'This forward listens beyond this computer, so it is not opened from here.';
 
 /** What a row's actions are called: the buttons, their tips and the menu's items say the same words. Copy is Copy address for a forward on this computer (host and port, as the producer states them) and Copy port for every other: a host such as every interface is not an address to reach it at. */
-export const ACTION_WORDS = Object.freeze({ stop: 'Stop', again: 'Start again', open: 'Open in browser', copyPort: 'Copy port', copyAddress: 'Copy address' });
+export const ACTION_WORDS = Object.freeze({ stop: 'Stop', remove: 'Remove', again: 'Start again', open: 'Open in browser', copyPort: 'Copy port', copyAddress: 'Copy address' });
+
+/** Whether the row is of a forward that ended and is not being started again: there is nothing to stop, so the host's close only takes it off the list. */
+export const isOver = (row: PortRow): boolean => (row.state === 'stopped' || row.state === 'failed') && row.starting !== true;
+
+/** What Stop is called for a row. */
+export const stopWordOf = (row: PortRow): string => (isOver(row) ? ACTION_WORDS.remove : ACTION_WORDS.stop);
 
 /** What Copy is called for a row. */
 export const copyWordOf = (row: PortRow): string => (row.listens === 'loopback' ? ACTION_WORDS.copyAddress : ACTION_WORDS.copyPort);
@@ -260,6 +271,7 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     stateWord: STATE_WORDS[state],
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
+    removing: facts.removing === true ? true : undefined,
     reason: facts.pluginStopped ? (failed ? ENDED.failed : PLUGIN_STOPPED) : facts.stopping ? undefined
       : (facts.failure ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'failed' ? ENDED.failed : state === 'stopped' ? ENDED[endReasonOf('STOPPED', facts.connected)] : undefined)),
     host: stated === undefined ? '' : forward.host,
@@ -284,6 +296,7 @@ export const sameRow = (a: PortRow, b: PortRow): boolean =>
   a.stateWord === b.stateWord &&
   a.pluginStopped === b.pluginStopped &&
   a.starting === b.starting &&
+  a.removing === b.removing &&
   a.reason === b.reason &&
   a.host === b.host &&
   a.endpoint === b.endpoint &&
@@ -292,7 +305,7 @@ export const sameRow = (a: PortRow, b: PortRow): boolean =>
 /**
  * What a person can do with a row: for each action, why it cannot be done now (a sentence, which the control says in its description and its tip), nothing when it can, and for Open in browser `null` when it is never
  * offered for the row (a browser speaks TCP only). Stop is open to every forward whose plugin runs, whatever state it is in: the host's close removes a session that has ended as it ends one that runs, and a forward that
- * ended on its own has no other way off the list. Copy needs a forward that runs and has a local port to name. Open needs that too, and a forward that listens on this computer: where a forward listens is the producer's to say,
+ * ended on its own has no other way off the list (there it is called Remove). It is open while the forward is being started again, and ends that start. Copy needs a forward that runs and has a local port to name. Open needs that too, and a forward that listens on this computer: where a forward listens is the producer's to say,
  * and the tool does not guess it (one that states none cannot be opened from here, nor can one that listens beyond this computer: a browser is not sent to another machine, nor to an address that is not one to reach it at).
  */
 export type Availability = {
@@ -306,12 +319,15 @@ export type Availability = {
 export function availabilityOf(row: PortRow): Availability {
   const reach = row.state !== 'running' ? NOT_RUNNING : row.local === 0 ? NO_LOCAL_PORT : undefined;
   return {
-    stop: row.pluginStopped ? PLUGIN_STOPPED : row.state === 'stopping' ? STOP_WAITING : undefined,
+    stop: row.pluginStopped ? PLUGIN_STOPPED : row.state === 'stopping' ? STOP_WAITING : row.removing ? REMOVE_WAITING : undefined,
     open: row.protocol === 'UDP' ? null : row.listens === 'unstated' ? OPEN_HOST_UNSTATED : row.listens === 'loopback' ? reach : OPEN_BEYOND,
     copy: reach,
-    again: row.state === 'stopped' || row.state === 'failed' ? { blocked: row.pluginStopped ? PLUGIN_STOPPED : row.starting ? STARTING : undefined } : undefined,
+    again: row.state === 'stopped' || row.state === 'failed' ? { blocked: row.pluginStopped ? PLUGIN_STOPPED : row.starting ? STARTING : row.removing ? REMOVE_WAITING : undefined } : undefined,
   };
 }
+
+/** Whether Remove ended takes the row. */
+export const isRemovable = (row: PortRow): boolean => isOver(row) && availabilityOf(row).stop === undefined;
 
 /** Where Open in browser goes: over http, at the host that a browser on this computer reaches the forward by (the IPv4 address as stated, a mapped one unmapped, `[::1]`, or `localhost`), and the port. Only for a forward that listens on this computer: nothing for any other, so that no address of another computer, or of every interface, is ever built. */
 export const browserUrlOf = (row: PortRow): string | undefined => {

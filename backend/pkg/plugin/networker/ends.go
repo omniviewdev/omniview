@@ -36,6 +36,16 @@ type held struct {
 	// missing: the plugin did not list it when it was last asked. Its close may be on its way, so one answer is no end.
 	missing bool
 	ended   bool
+	// restart is the start again that is under way.
+	restart *restart
+}
+
+// restart is one start again. The controller's mu guards it.
+type restart struct {
+	// withdrawn: the forward was closed meanwhile, so what is being started is not wanted.
+	withdrawn bool
+	// started is the forward it came to, once that is filed.
+	started string
 }
 
 func (c *controller) tell(event string, session *networker.PortForwardSession) {
@@ -54,7 +64,7 @@ func (c *controller) keepLocked(pluginID string, session networker.PortForwardSe
 		c.watching = map[string]bool{}
 	}
 	options.LocalPort = session.LocalPort
-	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false}
+	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false, restart: nil}
 	if !c.watching[pluginID] {
 		c.watching[pluginID] = true
 		go c.watchEnds(pluginID)
@@ -135,27 +145,65 @@ func (c *controller) endedOf(asked []string, listed []*networker.PortForwardSess
 	return ended
 }
 
-// RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice.
+// letGoLocked forgets the forwards of a plugin whose process is gone, and they with it. c.mu is held.
+func (c *controller) letGoLocked(pluginID string) {
+	for id, index := range c.sessionIndex {
+		if index.pluginID == pluginID {
+			delete(c.sessionIndex, id)
+			delete(c.held, id)
+		}
+	}
+}
+
+// withdraw ends the start again of a forward that is under way: the plugin's answer is closed when it comes. One that is filed already is the answer.
+func (c *controller) withdraw(sessionID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if kept := c.held[sessionID]; kept != nil && kept.restart != nil {
+		kept.restart.withdrawn = true
+		return kept.restart.started
+	}
+	return ""
+}
+
+func conflict(title, detail string) error {
+	return apperror.New(apperror.TypeResourceConflict, http.StatusConflict, title, detail)
+}
+
+// RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. A forward that runs is not started twice,
+// and closing the ended one meanwhile ends the start.
 func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID string) (*networker.PortForwardSession, error) {
-	c.mu.RLock()
+	attempt := &restart{withdrawn: false, started: ""}
+	c.mu.Lock()
 	index, ok := c.sessionIndex[sessionID]
 	kept := c.held[sessionID]
-	c.mu.RUnlock()
 	if !ok || kept == nil {
+		c.mu.Unlock()
 		return nil, apperror.SessionNotFound(sessionID)
 	}
+	if kept.restart != nil {
+		c.mu.Unlock()
+		return nil, conflict("Forward is starting", "The forward is being started again.")
+	}
+	kept.restart = attempt
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		kept.restart = nil
+	}()
 	session, err := c.GetPortForwardSession(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	if session.State != networker.SessionStateFailed && session.State != networker.SessionStateStopped {
-		return nil, apperror.New(apperror.TypeResourceConflict, http.StatusConflict, "Forward is running", "The forward has not ended.")
+		return nil, conflict("Forward is running", "The forward has not ended.")
 	}
-	started, err := c.StartResourcePortForwardingSession(ctx, index.pluginID, index.connectionID, kept.options)
+	started, err := c.startForward(ctx, index.pluginID, index.connectionID, kept.options, attempt)
 	if err != nil {
 		return nil, err
 	}
-	if _, closeErr := c.ClosePortForwardSession(sessionID); closeErr != nil {
+	if _, closeErr := c.closeForward(sessionID); closeErr != nil && c.holds(sessionID) {
 		c.logger.Warnw(ctx, "an ended port forward stays listed beside the one that replaced it", "pluginID", index.pluginID,
 			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(closeErr))
 	}

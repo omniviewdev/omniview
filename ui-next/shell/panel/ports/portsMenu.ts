@@ -1,6 +1,6 @@
 import type { MenuAction, MenuItem } from '@omniviewdev/kit';
-import { ACTION_WORDS, availabilityOf, copyWordOf, type PortRow } from './model';
-import { AGAIN_ICON, OPEN_ICON, STOP_ICON } from './tool';
+import { ACTION_WORDS, availabilityOf, copyWordOf, isOver, stopWordOf, type PortRow } from './model';
+import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
 
 // The row's context menu as data (docs/ui-next/status/kit-menus.md): the same three actions as the row's buttons, in the same order, with the same words and glyphs, each unavailable for the reason its button gives. Pure, so that its test can
 // read it whole. The table gives the items to the window's menu host (`PortsTable.tsx`), which draws them, moves the focus and runs the action after the focus is back where the menu came from.
@@ -22,8 +22,8 @@ export function portsMenu(row: PortRow, actions: PortsActions): readonly MenuIte
   const stop: MenuAction = {
     kind: 'action',
     id: 'stop',
-    label: ACTION_WORDS.stop,
-    icon: STOP_ICON,
+    label: stopWordOf(row),
+    icon: isOver(row) ? REMOVE_ICON : STOP_ICON,
     disabled: reach.stop,
     onSelect: () => {
       actions.stop(row.id, row.session);

@@ -95,6 +95,74 @@ describe('a forward that ended by itself', () => {
     expect(fake.restarts).toHaveLength(2);
   });
 
+  it('takes Stop while it starts: the row stops waiting for a forward, and what the start came to is closed and not told', async () => {
+    const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
+    store.again('a');
+    store.stop('a');
+    expect(fake.closed()).toEqual(['a']);
+    expect(words(store)).toEqual(['a Stopping']);
+    await fake.closeAnswer();
+    expect(words(store)).toEqual([]);
+    expect(store.getSnapshot().announcement?.text).toBe('Stopped port 8081 → :8080/TCP');
+    fake.serve([]);
+    fake.restarts[0]?.done.resolve(session('n'));
+    await settle();
+    expect(fake.closed()).toEqual(['a', 'n']);
+    expect(store.getSnapshot().announcement?.id).toBe(1);
+  });
+
+  it('says nothing of a start that Stop ended, and says why the Stop could not', async () => {
+    const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
+    store.again('a');
+    store.stop('a');
+    await fake.closeFail(new Error('The plugin is busy.'));
+    fake.restarts[0]?.done.reject(new Error('It was stopped while it started.'));
+    await settle();
+    expect(store.getSnapshot().rows[0]).toMatchObject({ stateWord: 'Ended', starting: undefined, reason: 'Couldn\'t stop it. The plugin is busy.' });
+    expect(store.getSnapshot().announcement?.text).toBe('Couldn\'t stop port 8081 → :8080/TCP');
+  });
+
+  it('goes where the host has it no more', async () => {
+    const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
+    store.again('a');
+    fake.restarts[0]?.done.reject(new Error('gone'));
+    await settle();
+    expect(words(store)).toEqual([]);
+  });
+
+  it('is removed, and not stopped: it stays Ended while the host answers, and the words say so', async () => {
+    const { fake, store } = await ready([session('a', { state: 'FAILED' }), session('b', { state: 'STOPPED' })]);
+    store.stop('a');
+    store.stop('b');
+    store.again('a');
+    expect(fake.restarts).toHaveLength(0);
+    expect(words(store)).toEqual(['a Ended', 'b Ended']);
+    await fake.closeAnswer(0);
+    expect(store.getSnapshot().announcement?.text).toBe('Removed port 8081 → :8080/TCP');
+    await fake.closeFail(new Error('The plugin is busy.'), 1);
+    expect(store.getSnapshot().rows[0]?.reason).toBe('Couldn\'t remove it. The plugin is busy.');
+    expect(store.getSnapshot().announcement?.text).toBe('Couldn\'t remove port 8081 → :8080/TCP');
+  });
+
+  it('is removed with all the others that ended, a few at a time, and with one thing said', async () => {
+    const many = Array.from({ length: 20 }, (_, index) => session(`e${String(index)}`, { state: 'FAILED' }));
+    const { fake, store } = await ready([session('runs'), ...many, session('waits', { state: 'FAILED' })]);
+    store.again('waits');
+    store.removeEnded();
+    store.removeEnded();
+    expect(fake.closed()).toHaveLength(8);
+    await fake.closeFail(new Error('The plugin is busy.'), 0);
+    fake.emit(CLOSED_EVENT, session('e1', { state: 'STOPPED' }));
+    for (let index = 1; index < 20; index += 1) {
+      await fake.closeAnswer(index);
+    }
+
+    fake.frames.tick();
+    expect(fake.closed()).toEqual(many.map(({ id }) => id));
+    expect(ids(store)).toEqual(['runs', 'e0', 'waits']);
+    expect(store.getSnapshot().announcement).toEqual({ id: 1, text: 'Removed 19 ended forwards. Couldn\'t remove 1' });
+  });
+
   it('does not let the session that took its id wait for the start of the first, nor say why that one failed', async () => {
     const { fake, store } = await ready([session('a', { state: 'FAILED' })]);
     store.again('a');

@@ -1,9 +1,9 @@
 import { IconButton, MiddleEllipsis, MissingValue, RovingGroup, Status, menuTrigger, tip, type StatusRole } from '@omniviewdev/kit';
 import { memo } from 'react';
-import { ACTION_WORDS, availabilityOf, copyWordOf, type PortRow, type PortState } from './model';
+import { ACTION_WORDS, availabilityOf, copyWordOf, isOver, stopWordOf, type PortRow, type PortState } from './model';
 import type { PortsActions } from './portsMenu';
 import styles from './PortsBody.module.css';
-import { AGAIN_ICON, OPEN_ICON, STOP_ICON } from './tool';
+import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
 
 // One forward's row of the table: its resource, its mapping, its connection, its state, and the three commands. A row draws only its own forward and renders when that forward changes: it is given the row object, which the store keeps
 // the same object while the forward says the same, and whether its port or address was just copied. The commands are always drawn (not on hover), as the mock's are, and are one Tab stop in the kit's roving group.
@@ -65,13 +65,13 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
       <td className={styles.cell} data-column="actions" data-ports-part="actions">
         <RovingGroup label={`Port actions for ${subject}`} gap={8}>
           <IconButton
-            icon={STOP_ICON}
-            label={ACTION_WORDS.stop}
+            icon={isOver(row) ? REMOVE_ICON : STOP_ICON}
+            label={stopWordOf(row)}
             variant="ghost"
             size="row"
             disabledReason={reach.stop}
             data-ports-action="stop"
-            {...tip(tipOf(ACTION_WORDS.stop, reach.stop))}
+            {...tip(tipOf(stopWordOf(row), reach.stop))}
             onClick={() => {
               actions.stop(row.id, row.session);
             }}
