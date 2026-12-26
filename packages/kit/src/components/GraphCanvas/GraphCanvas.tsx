@@ -469,7 +469,7 @@ function cycleCount(reversed: ReadonlySet<string> | undefined, bundles: ShapedGr
   const drawnBack = new Set([...reversed].flatMap((id) => bundles.get(id) ?? [id]));
   let count = 0;
   for (const { id, directed } of edges) {
-    if (directed !== false && drawnBack.has(id)) {
+    if (drawnBack.delete(id) && directed !== false) {
       count += 1;
     }
   }
@@ -719,7 +719,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
   const paint = drawing?.paint;
   const waiting = useMemo(() => placed === undefined ? undefined : waitingCounts(placed, shaped, originals ?? model.byId), [placed, shaped, originals, model.byId]);
   const waitingLabel = waiting === undefined || waiting.total === 0 ? undefined : waiting.activity === undefined ? WORDS.waiting(waiting.total) : `${WORDS.waiting(waiting.total)} · ${WORDS.activity[waiting.activity]}`;
-  const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles, edges), [placed, shaped, edges]);
+  const cycles = useMemo(() => shaped === undefined ? 0 : cycleCount(placed?.flow?.reversed, shaped.bundles, input.edges), [placed, shaped, input.edges]);
   const cyclesLabel = cycles === 0 ? undefined : words.cycles(cycles);
   // What the status line says to the eye, a screen reader hears after the caller's own sentence: what waits, then the connections that loop back.
   const noted = [waitingLabel, cyclesLabel].filter((part) => part !== undefined).join(' · ');
