@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -727,4 +728,48 @@ func TestASilentNameServerDoesNotStopTheProxy(t *testing.T) {
 	_, err := fetchArtwork(t.Context(), client, "https://icons.dev/a.png")
 	require.Error(t, err)
 	require.True(t, asked)
+}
+
+// Only what ends before the host is the network's fault. A host that resets, refuses or says nothing is asked less and less.
+func TestAHostThatEndsTheConnectionHasFailed(t *testing.T) {
+	for name, failure := range map[string]struct {
+		err  error
+		away bool
+	}{
+		"reset":      {&net.OpError{Op: "read", Err: syscall.ECONNRESET}, false},
+		"refused":    {&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, false},
+		"silent":     {context.DeadlineExceeded, false},
+		"cut off":    {io.ErrUnexpectedEOF, false},
+		"no name":    {&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}, true},
+		"no way":     {&net.OpError{Op: "dial", Err: syscall.ENETUNREACH}, true},
+		"no proxy":   {&net.OpError{Op: "proxyconnect", Err: syscall.ECONNREFUSED}, true},
+		"not public": {errArtworkDestination, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assets, err := Open(t.TempDir())
+			require.NoError(t, err)
+			defer assets.Close()
+			client := newArtworkClient(nil)
+			client.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return nil, failure.err })
+			remote, err := NewRemote(RemoteOptions{Store: assets, Dir: t.TempDir(), Enabled: func() bool { return true }, Client: client})
+			require.NoError(t, err)
+			defer remote.Close()
+			const raw = "https://host.dev/a.svg"
+			remote.Resolve(t.Context(), raw)
+			var entry remoteEntry
+			require.Eventually(t, func() bool {
+				remote.mu.Lock()
+				defer remote.mu.Unlock()
+				entry = remote.entries[raw]
+				return !entry.Checked.IsZero()
+			}, 5*time.Second, time.Millisecond)
+			if failure.away {
+				require.Equal(t, [2]int{0, 1}, [2]int{entry.Failures, entry.Away})
+				return
+			}
+			require.Equal(t, [2]int{1, 0}, [2]int{entry.Failures, entry.Away})
+			entry.Failures = 9
+			require.Equal(t, 16*time.Hour, remote.dueIn(entry, false, entry.Checked))
+		})
+	}
 }

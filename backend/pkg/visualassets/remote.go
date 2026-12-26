@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -26,8 +27,8 @@ const (
 	remoteWorkers  = 6
 	remotePerHost  = 3
 	remoteHostRest = 5 * time.Minute
-	// A URL that no server answered, while no other server answered either, says nothing about the URL: the computer has no
-	// network. It is asked for again after this, and twice as long each time up to 16 minutes.
+	// While the computer has no network, a URL has not failed. It is asked for again after this, and twice as long each time
+	// up to 16 minutes.
 	remoteAwayTTL       = time.Minute
 	remoteAwayDoublings = 4
 	remoteRoot          = "remote"
@@ -37,9 +38,10 @@ const (
 )
 
 var (
-	errArtworkOff = errors.New("artwork is turned off")
-	// errArtworkAway is a request that got no answer.
-	errArtworkAway = errors.New("artwork got no answer")
+	errArtworkOff    = errors.New("artwork is turned off")
+	errArtworkAnswer = errors.New("artwork answered")
+	// errArtworkAway is a request that did not leave this network.
+	errArtworkAway = errors.New("no network for artwork")
 )
 
 // RemoteArtwork resolves artwork URLs that resources declare (a Helm chart's icon). The hosts of such icons see the
@@ -67,15 +69,15 @@ func fetchArtwork(ctx context.Context, client *http.Client, raw string) ([]byte,
 	request.Header.Set("Accept", "image/png, image/webp, image/jpeg, image/svg+xml;q=0.9, image/gif;q=0.8")
 	request.Header.Set("User-Agent", "Omniview") // some public hosts answer nobody who gives no name
 	response, err := client.Do(request)
-	if errors.Is(err, errArtworkDestination) || errors.Is(err, errArtworkOff) {
-		return nil, err
+	if noNetwork(err) {
+		return nil, fmt.Errorf("%w: %w", errArtworkAway, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errArtworkAway, err)
+		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("artwork answered %d", response.StatusCode)
+		return nil, fmt.Errorf("%w %d", errArtworkAnswer, response.StatusCode)
 	}
 	if response.ContentLength > maxBitmapBytes {
 		return nil, ErrTooLarge
@@ -88,6 +90,15 @@ func fetchArtwork(ctx context.Context, client *http.Client, raw string) ([]byte,
 		return nil, ErrTooLarge
 	}
 	return data, nil
+}
+
+// noNetwork is whether a request ended before it reached its host: a name that is not found, no way to any address, or a
+// proxy that is not there. A host that refuses, resets or says nothing has failed by itself.
+func noNetwork(err error) bool {
+	var name *net.DNSError
+	var step *net.OpError
+	return errors.As(err, &name) || (errors.As(err, &step) && step.Op == "proxyconnect") ||
+		errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETDOWN)
 }
 
 // RemoteOptions configures NewRemote.
@@ -446,7 +457,7 @@ func (r *Remote) fetch(ctx context.Context, raw string) {
 	began := r.now()
 	data, err := fetchArtwork(ctx, r.client, raw)
 	away := errors.Is(err, errArtworkAway)
-	answered := !away && !errors.Is(err, errArtworkOff) && !errors.Is(err, errArtworkDestination)
+	answered := err == nil || errors.Is(err, errArtworkAnswer)
 	var asset Asset
 	if err == nil {
 		data, err = logoOf(ctx, data) // the bytes say what they are, never the name
@@ -460,12 +471,15 @@ func (r *Remote) fetch(ctx context.Context, raw string) {
 	}
 	r.mu.Lock()
 	r.endLocked(raw, err)
+	previous, known := r.entries[raw]
+	if !previous.Checked.IsZero() {
+		began = previous.Checked
+	}
 	if answered {
 		r.answered = r.now()
 	} else if away && r.answered.After(began) {
-		away = false // another server did answer
+		away = false // another server did answer since the last try, so there is a network, and no such host
 	}
-	previous, known := r.entries[raw]
 	if !known || errors.Is(err, errArtworkOff) {
 		r.mu.Unlock()
 		return // forgotten or evicted meanwhile, or nothing was asked
