@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -103,6 +104,7 @@ type bulkStreamAdmission struct {
 	recording Recording
 	proof     *bulkChildProof
 	settled   chan struct{}
+	stalled   chan struct{} // Closed when the member stalls, once.
 }
 
 //nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
@@ -152,6 +154,15 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}()
 	producerCtx, cancelCause := context.WithCancelCause(producerBase)
 	nativeStop := configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, publication != streamPublic)
+	if batch != nil {
+		record, stall := reservation.record, sync.OnceFunc(func() { close(batch.stalled) })
+		reservation.record = func(snapshot ActionSnapshot) {
+			record(snapshot)
+			if hostactivity.Stalled(snapshot.Event.Run) {
+				stall()
+			}
+		}
+	}
 	if nativeStop {
 		opening.nativeStop = reservation.requestCancel
 	}
@@ -207,8 +218,8 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		return "", recording, err
 	}
 	transferred = true
-	if publication == streamTracked && nativeStop {
-		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, action.Request.OperationID, handle.id)
+	if publication == streamTracked && (nativeStop || reservation.detachOnly) {
+		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, handle.id)
 	}
 	go func() {
 		if batch != nil {
@@ -254,9 +265,9 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	return false
 }
 
-func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, operationID, handleID string) {
+func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, handleID string) {
 	r, ok := recording.(*nativeRecording)
-	if !ok || operationID != r.id {
+	if !ok {
 		return
 	}
 	principal := caller.Principal()

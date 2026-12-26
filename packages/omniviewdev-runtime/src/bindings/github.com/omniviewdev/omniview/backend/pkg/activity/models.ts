@@ -308,6 +308,11 @@ export class RunSummary {
     "blocked"?: boolean;
 
     /**
+     * Stalled says that a part of the run is held up and may go on by itself: see [Stalled].
+     */
+    "stalled"?: boolean;
+
+    /**
      * Unknown says that a part of the run got no answer.
      */
     "unknown"?: boolean;

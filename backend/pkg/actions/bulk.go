@@ -454,6 +454,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 			continue
 		}
 		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
+		if snapshot.Event.Type == sdkaction.EventProgress {
+			tally.stalled++
+			continue
+		}
 		outcome := snapshotOutcome(snapshot)
 		var code string
 		if err := snapshot.Event.Error; err != nil {
@@ -551,7 +555,7 @@ func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming 
 
 func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recording Recording, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool, error) {
 	settled := make(chan struct{})
-	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled}
+	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled, stalled: make(chan struct{})}
 	ctx := action.Context
 	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, streamPrivate, batch)
 	if err != nil {
@@ -568,7 +572,22 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 		}
 	})
 	defer stopCancel()
-	snapshot := <-terminal
+	var snapshot ActionSnapshot
+	select {
+	case snapshot = <-terminal:
+	case <-batch.stalled:
+		select {
+		case snapshot = <-terminal:
+		default:
+			// The batch goes on without it, and it can be stopped on its own.
+			request, _ := invocation.FromContext(ctx)
+			h.registerTrackedStreamStop(ctx, request, recording, id)
+			return ActionSnapshot{
+				Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Data: nil, Error: nil, Activity: nil, Run: nil},
+				Terminal: false, ResultUnavailable: false,
+			}, true, nil
+		}
+	}
 	<-settled // Allow the next reservation only after the private handle is gone.
 	return snapshot, proof.dispatched(), nil
 }
@@ -647,6 +666,7 @@ type batchTally struct {
 	cancelled int
 	unknown   int
 	skipped   int
+	stalled   int // They go on without the batch.
 	// reason is why the first of them that failed did, where the run's record says it.
 	reason string
 }
@@ -669,7 +689,12 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 }
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
-	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.", t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped)
+	stalled := ""
+	if t.stalled > 0 {
+		stalled = fmt.Sprintf(", %d stalled", t.stalled)
+	}
+	message := fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped%s.",
+		t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped, stalled)
 	// The reason comes first: a place that has room for a part of the message shows it.
 	if t.reason != "" {
 		message = t.reason + " " + message
@@ -683,9 +708,9 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
 	switch {
-	case t.unknown > 0 && t.succeeded+t.failed+t.denied == 0:
+	case t.unknown > 0 && t.succeeded+t.failed+t.denied+t.stalled == 0:
 		event = sdkaction.EventUnknown
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded > 0 && t.cancelled+t.skipped > 0:
+	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.stalled > 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventError
 	case t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
@@ -710,7 +735,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), stalled: 0, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

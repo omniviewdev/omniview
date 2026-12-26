@@ -540,7 +540,7 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	}
 	checkCaller := false
 	for _, v := range records {
-		if v.NativeAction != nil && !v.NativeAction.BatchChild && active(v.Record) && s.cancellations[v.Record.ID].caller.Owner() != "" {
+		if v.NativeAction != nil && active(v.Record) && s.cancellations[v.Record.ID].caller.Owner() != "" {
 			checkCaller = true
 			break
 		}
@@ -1035,7 +1035,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why)
 	if err != nil {
-		if v.isNativeStreamingAttempt() {
+		if v.isNativeStreamingAttempt() || s.cancellations[req.ID].actionState != "" {
 			durable := s.state.Records[req.ID]
 			s.withdrawActionStopLocked(&durable)
 		}

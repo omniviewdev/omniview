@@ -634,7 +634,9 @@ func (r *Runs) requestCancellation(id string) error {
 		return nil
 	}
 	if handle.detachOnly {
-		return resourcev2.NewError("UNSUPPORTED", "The action only supports detaching observation.")
+		// The work is not the plugin's to stop: only the following of it ends.
+		r.update(handle, ActionEventDTO{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil, Run: nil}, true)
+		return nil
 	}
 	return handle.interrupt()
 }

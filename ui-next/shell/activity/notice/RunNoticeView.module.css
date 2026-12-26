@@ -53,7 +53,7 @@
     flex: 0 0 16px;
   }
 
-  .notice[data-notices-run='unknown'] .face > svg {
+  .notice:is([data-notices-run='unknown'], [data-notices-run='look']) .face > svg {
     color: var(--ov-warning-fg);
   }
 

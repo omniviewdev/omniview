@@ -37,6 +37,8 @@ type RunSummary struct {
 	Failed int `json:"failed,omitempty"`
 	// Blocked says that a part of the run waits for something that does not come by itself.
 	Blocked bool `json:"blocked,omitempty"`
+	// Stalled says that a part of the run is held up and may go on by itself: see [Stalled].
+	Stalled bool `json:"stalled,omitempty"`
 	// Unknown says that a part of the run got no answer.
 	Unknown bool `json:"unknown,omitempty"`
 }
@@ -92,8 +94,23 @@ func (s *Service) holdRunLocked(id, owner string, run *resourcev2.ActivityRun) {
 	s.runs[id] = heldRun{run: run, summary: summaryOf(run, s.runRevision), size: len(data)}
 }
 
+// reasonStalled is the reason of a blocked part that nothing in particular holds, such as a rollout past its deadline. What waits for
+// something that has a name says that instead.
+const reasonStalled = "Stalled"
+
+// Stalled says whether a producer calls a part of its run stalled.
+func Stalled(run *resourcev2.ActivityRun) bool {
+	return run != nil && (slices.ContainsFunc(run.Phases, func(v resourcev2.ActivityPhase) bool {
+		return v.State == resourcev2.ActivityBlocked && v.Reason == reasonStalled
+	}) || slices.ContainsFunc(run.Groups, func(v resourcev2.ActivityGroup) bool {
+		return v.State == resourcev2.ActivityBlocked && v.Reason == reasonStalled
+	}) || slices.ContainsFunc(run.Items, func(v resourcev2.ActivityItem) bool {
+		return v.State == resourcev2.ActivityBlocked && v.Reason == reasonStalled
+	}))
+}
+
 func summaryOf(run *resourcev2.ActivityRun, revision uint64) RunSummary {
-	summary := RunSummary{Revision: revision, Phase: "", Failed: 0, Blocked: false, Unknown: false}
+	summary := RunSummary{Revision: revision, Phase: "", Failed: 0, Blocked: false, Stalled: Stalled(run), Unknown: false}
 	// The phase that has the work now comes before one that failed: a rollback runs after the upgrade failed.
 	now := slices.IndexFunc(run.Phases, func(v resourcev2.ActivityPhase) bool {
 		return v.State == resourcev2.ActivityRunning || v.State == resourcev2.ActivityBlocked

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActivityFeed, HOST_SOURCE, type ActivityFeed, type ActivityRecordLike, type ActivitySeverity, type TaskState } from '../activity';
 import { createOperations } from './model';
-import { copy, names, other, T0, task, units, type Cancellation } from './testing';
+import { copy, names, other, T0, task, units, type Cancellation, stamp } from './testing';
 import type { CancelFailure, Operation, OperationRetry, OperationsSnapshot } from './types';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114): the feed's task records as rows that hold every decision a table needs (the order, the words a producer gave, what Cancel may say, what is unread), and a
@@ -267,6 +267,22 @@ describe('bulk operations', () => {
     expect(row('batch').batch).toMatchObject({ kind: 'parent', total: 3, observed: 3, states: { succeeded: 1, failed: 1, unknown: 1 } });
     expect(snapshot().active).toBe(1);
     expect(snapshot().unread.ids).toEqual(['batch', 'b-running', 'c-missing']);
+  });
+
+  it('makes a stalled member that its batch did not wait for an operation of its own, which can be stopped', () => {
+    const { push, row, snapshot } = setup();
+    const batch = { ...task('batch', { at: 4 }), batchSize: 2 };
+    const ended = { ...batch, finishedAt: stamp(60), task: { state: 'succeeded' as const, cancellation: 'unsupported' as const } };
+    const done = { ...task('a', { state: 'succeeded', at: 5 }), finishedAt: stamp(20), parentId: 'batch', batchChild: true };
+    const stalled = { ...task('b', { at: 5, cancellation: 'available' }), run: { revision: 1, blocked: true, stalled: true }, parentId: 'batch', batchChild: true };
+    push([batch, done, stalled]);
+    expect([row('batch').batch, row('b').cancel, snapshot().active]).toMatchObject([{ stalled: 1 }, 'none', 1]);
+    push([ended, done, stalled]);
+    expect([row('batch').batch, row('b').batch, row('b').cancel, snapshot().active]).toMatchObject([{ stalled: 1 }, { outlived: true }, 'available', 1]);
+    expect(row('a').batch).not.toHaveProperty('outlived');
+    push([ended, done, { ...stalled, finishedAt: stamp(90), task: { state: 'failed', cancellation: 'unsupported' } }]);
+    expect(row('batch').batch).not.toHaveProperty('stalled');
+    expect(row('b').batch).toMatchObject({ outlived: true });
   });
 });
 

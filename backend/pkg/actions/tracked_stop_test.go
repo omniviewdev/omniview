@@ -102,6 +102,26 @@ func TestTrackedStreamFalseStopAcknowledgementLeavesOutcomeToProvider(t *testing
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), terminal.Task.State)
 }
 
+// The work of a run that can only be left goes on: a stop ends the following of it, and asks the plugin nothing.
+func TestAStopOfARunThatCanOnlyBeLeftEndsItsFollowing(t *testing.T) {
+	for _, negotiated := range []bool{true, false} {
+		f := newTrackedStopFixture(t, sdkaction.CancellationDetach, negotiated)
+		started := f.start(f.owner)
+		dispatch := receiveConsentTest(t, f.dispatched)
+		close(f.ready)
+		result := receiveConsentTest(t, started)
+		require.NoError(t, result.err)
+		running := f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.State == "running" })
+		require.Equal(t, "available", running.Task.Cancellation)
+		_, err := f.frontend.RequestCancellation(f.owner, running.ID)
+		require.NoError(t, err)
+		ended := f.awaitChange(t, func(record hostactivity.Record) bool { return record.FinishedAt != "" })
+		require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State)
+		receiveConsentTest(t, dispatch.ctx.Done())
+		require.Empty(t, f.stopped)
+	}
+}
+
 func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const operationID = "tracked-attempt"
@@ -175,7 +195,6 @@ func TestTrackedStreamStopRequiresNegotiatedNativeUserStop(t *testing.T) {
 	}{
 		{name: "no stop offer", mode: "", negotiated: true, host: false},
 		{name: "no negotiated cancellation", mode: sdkaction.CancellationStop, negotiated: false, host: false},
-		{name: "detach only", mode: sdkaction.CancellationDetach, negotiated: true, host: false},
 		{name: "host initiated", mode: sdkaction.CancellationStop, negotiated: true, host: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

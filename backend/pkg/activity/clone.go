@@ -104,8 +104,8 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
 		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
 		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
-		if !meta.BatchChild && active(stored.Record) {
-			cancel := s.cancellations[out.ID]
+		cancel := s.cancellations[out.ID]
+		if (!meta.BatchChild || cancel.actionState != "") && active(stored.Record) {
 			offered := s.offeredLocked(cancel, principal)
 			if cancel.actionState != "" && offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop

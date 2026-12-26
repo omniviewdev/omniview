@@ -114,6 +114,8 @@ export type ActivityRunSummary = {
   failed?: number;
   /** A part of it waits for something that does not come by itself. */
   blocked?: boolean;
+  /** A part of it is held up and may go on by itself. */
+  stalled?: boolean;
   /** A part of it got no answer. */
   unknown?: boolean;
 };

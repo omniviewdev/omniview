@@ -65,8 +65,8 @@ const rowsOfWork = ({ running, recent }: WindowActivity): readonly Operation[] =
 const isParent = (batch: Operation['batch']): batch is BatchParent => batch?.kind === 'parent';
 
 /** What is wrong in a run that goes on, by its producer's own word of it. */
-function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'blocked' | undefined {
-  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.blocked ? 'blocked' : undefined;
+export function troubleOf({ active, run }: Operation): 'failing' | 'outcome unknown' | 'stalled' | 'blocked' | undefined {
+  return !active || run === undefined ? undefined : (run.failed ?? 0) > 0 ? 'failing' : run.unknown ? 'outcome unknown' : run.stalled ? 'stalled' : run.blocked ? 'blocked' : undefined;
 }
 
 function classOf(row: Operation, lost: boolean): ActivityClass {
@@ -82,7 +82,7 @@ function classOf(row: Operation, lost: boolean): ActivityClass {
     return 'asks';
   }
 
-  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown > 0) || troubleOf(row) !== undefined) {
+  if ((isParent(row.batch) && row.batch.states.failed + row.batch.states.unknown + (row.batch.stalled ?? 0) > 0) || troubleOf(row) !== undefined) {
     return 'look';
   }
 
@@ -94,7 +94,7 @@ export type Tally = Readonly<Record<ActivityClass, readonly Operation[]>> & {
   readonly unlisted: number;
 };
 
-/** Every activity in its class, newest first. A member of a listed batch is not an activity of its own: the batch counts it. */
+/** Every activity in its class, newest first. A member of a listed batch is not an activity of its own, but for one that went on after it: the batch counts it. */
 export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | 'unavailable'>, work: WindowActivity): Tally {
   const made: Record<ActivityClass, Operation[]> = { asks: [], failed: [], unknown: [], look: [], lost: [], running: [], plugin: [], ended: [] };
   const batches = new Set<string>();
@@ -105,7 +105,7 @@ export function tally({ rows, unavailable }: Pick<OperationsSnapshot, 'rows' | '
   }
 
   for (const row of [...rowsOfWork(work), ...rows]) {
-    if (row.batch?.kind !== 'child' || !batches.has(row.batch.parentId)) {
+    if (row.batch?.kind !== 'child' || row.batch.outlived === true || !batches.has(row.batch.parentId)) {
       made[classOf(row, unavailable !== undefined)].push(row);
     }
   }
@@ -314,6 +314,10 @@ export function faceOf(row: Operation): StateFace {
 
   if (isParent(row.batch) && row.batch.states.failed > 0) {
     return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : row.state === 'failed' && row.batch.states.succeeded > 0 ? PARTIAL_FACE : STATE_FACES[row.state];
+  }
+
+  if (isParent(row.batch) && row.batch.stalled !== undefined) {
+    return { role: 'attention', word: `${String(row.batch.stalled)} stalled` };
   }
 
   return STATE_FACES[row.state];
