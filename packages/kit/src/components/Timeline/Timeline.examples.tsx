@@ -157,7 +157,7 @@ const clock = (value: number) => `14:${String(value).padStart(2, '0')}`;
 const LIFE: readonly TimelineRow[] = [
   { id: 'revisions', label: 'Revisions', marks: [{ id: 'r6', at: 4, label: 'r6 installed 14:04' }, { id: 'r7', at: 31, label: 'r7 upgraded 14:31', tone: 'error' }] },
   { id: 'checkout', label: 'checkout', visual: { fallback: 'box' }, spans: [{ id: 'up', from: 0, to: 33, label: '3 of 3 ready', tone: 'success' }, { id: 'gap', from: 14, to: 14.2, label: '2 of 3 ready', tone: 'warning' }, { id: 'down', from: 33, to: 50, label: '1 of 3 ready', tone: 'error' }], value: '1/3' },
-  { id: 'outside', label: 'Changed outside', marks: [{ id: 'config', at: 26, label: 'kubectl-patch 14:26', icon: 'pencil', tone: 'warning' }] },
+  { id: 'outside', label: 'Changed outside', marks: [{ id: 'config', at: 26, label: 'edited by hand 14:26', icon: 'pencil', tone: 'warning' }] },
 ];
 
 /** A span or a mark with an `id` is chosen by itself: a pointer has 24 px for it, however short it is. Tab goes from row to row, Left and Right through what is on the row in the order of time. */
