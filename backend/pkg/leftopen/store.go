@@ -5,11 +5,14 @@
 // opposite is not offered any more, or when the object is another incarnation or gone. Nothing here asks a provider or opens
 // a connection: the store judges what the host already holds.
 //
+// WHEN IN DOUBT KEEP THE ROW. It can be dismissed; a missing one cannot be found.
+//
 // Until a held record has shown the state, only a record newer than the run (read after it, with another revision than the
 // one held before it) that offers the opening action again closes the entry: a state still on its way looks like one that is
-// over, and a read begun after a run can still hold what was there before it. An action that declares no conditions of its
-// own, as a drain does, closes on a newer record with a new revision. A run whose state was held before it was sent opens
-// nothing: that state is somebody else's doing.
+// over, and a read begun after a run can still hold what was there before it. Where nothing held before the run is known, no
+// such record closes. An action that declares no conditions of its own, as a drain does, closes on a newer record with a
+// new revision. A run opens nothing only where a session that follows its source held the state before it was sent and no
+// session held that it was absent: that state is somebody else's doing.
 package leftopen
 
 import (
@@ -69,8 +72,8 @@ type Connections interface {
 	// Look answers what the sessions of a connection hold of the watched objects, one sighting of each object for each session.
 	Look(plugin, connection string, watches []Watch) []Sighting
 	// Held is what the sessions hold of a watched object. It is asked while a run is sent, so it waits for no session: a
-	// busy one is left out, as if it held nothing.
-	Held(plugin, connection string, watch Watch) []Sighting
+	// busy one is left out, and all is false then.
+	Held(plugin, connection string, watch Watch) (held []Sighting, all bool)
 }
 
 // Watcher is told by the sessions of the objects that entries are about. Neither method calls back.
@@ -100,7 +103,9 @@ type Sighting struct {
 	// Revision is the source's own of the record, empty where it gives none, and Representation the one that was read.
 	Revision       string
 	Representation string
-	Newer          bool
+	// Follows says that the session follows its source: what it holds is not from a list of some time ago.
+	Follows bool
+	Newer   bool
 	// Gone says that the object of Reference was removed or replaced. Absent says that a whole listing does not have the address.
 	Gone, Absent bool
 	Reference    resourcev2.ResourceReference
@@ -137,6 +142,9 @@ type entry struct {
 	// the run.
 	Opening *Rule    `json:"opening,omitempty"`
 	Before  []string `json:"before,omitempty"`
+	// Dated says that every session of the connection answered when the run was sent, and that one held a revision: without
+	// it a record from before the run cannot be told from a later one.
+	Dated bool `json:"dated,omitempty"`
 	// Order is the place of the run among the runs, which no clock changes.
 	Order     uint64    `json:"order"`
 	Who       Who       `json:"who"`
@@ -412,6 +420,8 @@ type run struct {
 	order  uint64
 	target string
 	began  atomic.Bool
+	// read is closed when what the sessions held has been read and kept.
+	read chan struct{}
 	// partial says that a run that failed had done a part.
 	partial atomic.Bool
 }
@@ -422,7 +432,7 @@ func (s *Store) BindActionRun(_ context.Context, start actions.RunStart) actions
 	if request.Scope() != sdkaction.ScopeInstance {
 		return nil
 	}
-	o := &run{store: s, start: start, opening: s.opening(&start), order: 0, target: "", began: atomic.Bool{}, partial: atomic.Bool{}}
+	o := &run{store: s, start: start, opening: s.opening(&start), order: 0, target: "", began: atomic.Bool{}, read: make(chan struct{}), partial: atomic.Bool{}}
 	if o.opening == nil && !slices.ContainsFunc(s.Watches(start.PluginID, request.Route.Connection), func(w Watch) bool {
 		return w.Address.ID == request.Reference.Address.ID
 	}) {
@@ -484,14 +494,17 @@ func (*run) Affected(*sdkaction.AffectedFrame) {}
 // and so that a host that stops now knows of it. It does no I/O, which the writer does, and waits for no session.
 func (r *run) Dispatched() {
 	if !r.began.CompareAndSwap(false, true) {
+		// The run can end while its sending is still being read: Finish waits for that.
+		<-r.read
 		return
 	}
+	defer close(r.read)
 	s := r.store
 	// What a session holds now is from before the run, whenever it is read again. A run can have waited on its question since
 	// it was bound.
 	request := &r.start.Request
 	var running time.Time
-	held := s.config.Connections.Held(r.start.PluginID, request.Route.Connection,
+	held, all := s.config.Connections.Held(r.start.PluginID, request.Route.Connection,
 		Watch{ID: r.start.RunID, Address: request.Reference.Address, Representation: "", Since: running})
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -509,7 +522,7 @@ func (r *run) Dispatched() {
 		}
 		s.lifted[object] = revisions
 	}
-	if r.opening == nil || s.wasThereLocked(r.opening, object, held) {
+	if r.opening == nil || all && s.wasThereLocked(r.opening, object, held) {
 		return
 	}
 	pending := *r.opening
@@ -517,6 +530,7 @@ func (r *run) Dispatched() {
 	for i := range held {
 		pending.seenBefore(held[i].Revision)
 	}
+	pending.Dated = all && len(pending.Before) != 0
 	s.pending[pending.RunID] = &pending
 	s.dirtyLocked()
 }
@@ -534,24 +548,34 @@ func (s *Store) isOppositeLocked(request *resourcev2.ActionRequest, plugin, targ
 	return false
 }
 
-// wasThereLocked says that a record held before the run showed the state already: the opposite was offered then.
+// wasThereLocked says that the state was there before the run: a record of a session that follows its source showed it, and
+// none held that it was absent. A list that is not followed can be of long ago.
 func (s *Store) wasThereLocked(e *entry, object string, held []Sighting) bool {
 	if e.Rule == nil {
 		return false
 	}
 	before, lifted := s.lifted[object]
+	there := false
 	for i := range held {
 		seen := &held[i]
-		stale := lifted && (seen.Revision == "" || slices.Contains(before, seen.Revision))
-		if stale || seen.Body == nil || seen.Representation != e.Rule.Representation ||
+		if seen.Body == nil || seen.Representation != e.Rule.Representation ||
 			!sameIncarnation(e.Reference.Incarnation, seen.Reference.Incarnation) {
 			continue
 		}
-		if body, err := seen.Body(); err == nil && Judge(e.Rule.When, body, seen.Coverage, "") == Offered {
-			return true
+		body, err := seen.Body()
+		if err != nil {
+			continue
+		}
+		switch Judge(e.Rule.When, body, seen.Coverage, "") {
+		case Offered:
+			stale := lifted && (seen.Revision == "" || slices.Contains(before, seen.Revision))
+			there = there || seen.Follows && !stale
+		case NotOffered:
+			return false
+		case Unknown:
 		}
 	}
-	return false
+	return there
 }
 
 // seenBefore keeps a revision that is from before the run.
@@ -797,8 +821,11 @@ func judge(e *entry, seen *Sighting) (bool, bool) {
 		}
 		// Not shown yet: it may be on its way. It is over when the action that opened it is offered again. One without
 		// conditions cannot say so: a revision that is new tells that the record is not one from before.
+		if !e.Dated {
+			return false, false
+		}
 		if e.Opening == nil {
-			return false, seen.Newer && len(e.Before) != 0 && seen.Revision != ""
+			return false, seen.Newer && seen.Revision != ""
 		}
 		return false, seen.Newer && e.Opening.Representation == e.Rule.Representation &&
 			Judge(e.Opening.When, body, seen.Coverage, "") == Offered

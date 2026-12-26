@@ -58,10 +58,12 @@ func (l leftOpenConnections) sessionsOf(pluginID, connection string) []*sourceSe
 	return sessions
 }
 
-func (l leftOpenConnections) Held(pluginID, connection string, watch leftopen.Watch) []leftopen.Sighting {
+func (l leftOpenConnections) Held(pluginID, connection string, watch leftopen.Watch) ([]leftopen.Sighting, bool) {
 	var held []leftopen.Sighting
+	all := true
 	for _, session := range l.sessionsOf(pluginID, connection) {
 		if !session.mu.TryLock() {
+			all = false
 			continue
 		}
 		if seen, ok := session.sightLocked(watch, nil); ok && session.currentRowsLocked() {
@@ -69,7 +71,7 @@ func (l leftOpenConnections) Held(pluginID, connection string, watch leftopen.Wa
 		}
 		session.mu.Unlock()
 	}
-	return held
+	return held, all
 }
 
 func (l leftOpenConnections) Look(pluginID, connection string, watches []leftopen.Watch) []leftopen.Sighting {
@@ -112,6 +114,7 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 	}
 	seen := s.sighting(watch)
 	seen.Representation = binding.Representation.ID
+	seen.Follows = s.mode == resourcev2.SourceModeSnapshotAndUpdates && s.status.State == sourceStateFollowing
 	member, held := s.members[key]
 	if held && member.header != nil {
 		seen.Reference, seen.Coverage = member.header.reference, member.header.coverage

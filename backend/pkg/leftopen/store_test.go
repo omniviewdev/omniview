@@ -58,18 +58,23 @@ type host struct {
 	runs        int
 	incarnation string
 	unlisted    bool
+	// reading is run while the store reads what is held for a run that is sent.
+	reading func()
 }
 
 func (h *host) Reach(string, string) leftopen.Reach { return h.reach }
 
 func (h *host) Name(string, string) string { return "prod-eu" }
 
-func (h *host) Held(_, _ string, _ leftopen.Watch) []leftopen.Sighting {
+func (h *host) Held(_, _ string, _ leftopen.Watch) ([]leftopen.Sighting, bool) {
+	if h.reading != nil {
+		h.reading()
+	}
 	held := slices.Clone(h.sightings)
 	for i := range held {
 		held[i].Representation = "native"
 	}
-	return held
+	return held, true
 }
 
 func (h *host) Look(_, _ string, watches []leftopen.Watch) []leftopen.Sighting {
@@ -226,8 +231,9 @@ func TestAnEntryDoesNotCloseOnWhatWasReadBeforeTheRun(t *testing.T) {
 
 func TestANewerReadClosesWithoutHavingShownTheObjectOpen(t *testing.T) {
 	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "1")}
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
-	h.sightings = []leftopen.Sighting{h.record(false, true, "new")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "2")}
 	assert.Empty(t, h.states())
 }
 
@@ -429,8 +435,9 @@ func TestARunThatFailedAfterShowingTheStateIsKept(t *testing.T) {
 
 func TestAFailedRunThatChangedNothingIsJudgedByTheNextRead(t *testing.T) {
 	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "1")}
 	h.run("suspend", "nightly", sdkaction.OutcomeCancelled)
-	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "")}
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "new", "2")}
 	assert.Empty(t, h.states())
 }
 
@@ -557,8 +564,10 @@ func TestTheRevisionsFromBeforeTheRunAreReadWhenItIsSent(t *testing.T) {
 
 func TestARevisionSeenWithoutTheStateWhileTheRunGoesOnIsFromBeforeIt(t *testing.T) {
 	h := newHost(t)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), false, "old", "10")}
 	observer, _ := h.bind("suspend", "nightly")
 	dispatch(t, observer)
+	h.sightings = nil
 	h.shows(h.flagged(off(), false, "live", "11"))
 	observer.Finish(sdkaction.OutcomeSucceeded)
 	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "11")}
@@ -570,7 +579,7 @@ func TestARevisionSeenWithoutTheStateWhileTheRunGoesOnIsFromBeforeIt(t *testing.
 // A node that somebody else cordoned is not listed as this person's by a drain, with a button that ends their cordon.
 func TestAStateThatWasThereBeforeTheRunIsNotOurs(t *testing.T) {
 	h := newHost(t)
-	h.sightings = []leftopen.Sighting{h.flagged(on(), false, "live", "1")}
+	h.sightings = []leftopen.Sighting{h.followed(on(), "1")}
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	assert.Empty(t, h.states())
 	h.incarnation = "second"
@@ -582,7 +591,7 @@ func TestARowOfOurOwnStaysAsItIsWhenTheRunRepeats(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	first := h.store.List().Entries[0]
-	h.sightings = []leftopen.Sighting{h.flagged(on(), false, "live", "1")}
+	h.sightings = []leftopen.Sighting{h.followed(on(), "1")}
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	rows := h.store.List().Entries
 	require.Len(t, rows, 1)
@@ -597,6 +606,60 @@ func TestAnActionWithoutConditionsClosesOnANewRevisionReadAfterIt(t *testing.T) 
 	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "1")}
 	assert.Len(t, h.states(), 1)
 	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "2")}
+	assert.Empty(t, h.states())
+}
+
+// followed is a record of a session that follows its source.
+func (h *host) followed(flag resourcev2.Value, revision string) leftopen.Sighting {
+	seen := h.flagged(flag, false, "live", revision)
+	seen.Follows = true
+	return seen
+}
+
+// A list that sends no updates, as of EC2, can say "stopped" of an instance that was started long since.
+func TestARecordThatCanBeOldHidesNoRow(t *testing.T) {
+	for name, held := range map[string]func(h *host) []leftopen.Sighting{
+		"a list that does not follow": func(h *host) []leftopen.Sighting {
+			return []leftopen.Sighting{h.flagged(on(), false, "list", "1")}
+		},
+		"beside one that says it is not so": func(h *host) []leftopen.Sighting {
+			return []leftopen.Sighting{h.followed(on(), "1"), h.flagged(off(), false, "page", "2")}
+		},
+	} {
+		h := newHost(t)
+		h.sightings = held(h)
+		h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+		assert.Len(t, h.states(), 1, name)
+	}
+}
+
+// A run can end while what was held is still being read.
+func TestARunThatEndsWhileWhatWasHeldIsReadOpensItsEntry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHost(t)
+		observer, _ := h.bind("suspend", "nightly")
+		release := make(chan struct{})
+		h.reading = func() { <-release }
+		go dispatch(t, observer)
+		synctest.Wait()
+		go observer.Finish(sdkaction.OutcomeSucceeded)
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		assert.Len(t, h.states(), 1)
+		h.store.Close()
+	})
+}
+
+// No record was held when the run was sent, as when the session was busy: any read after it may be of before it.
+func TestWithNothingKnownFromBeforeTheRunOnlyAShownStateCloses(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "1")}
+	assert.Len(t, h.states(), 1)
+	h.sightings = []leftopen.Sighting{h.flagged(on(), true, "cache", "2")}
+	assert.Equal(t, []string{"suspend open"}, h.states())
+	h.sightings = []leftopen.Sighting{h.flagged(off(), true, "cache", "3")}
 	assert.Empty(t, h.states())
 }
 

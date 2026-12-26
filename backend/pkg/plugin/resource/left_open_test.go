@@ -91,7 +91,12 @@ func TestASessionsCommitsOpenAndCloseWhatIsLeftOpen(t *testing.T) {
 
 func TestAReadThatBeganAfterTheRunClosesAtOnce(t *testing.T) {
 	rig := newLeftOpenRig(t)
+	revision := "1"
+	rig.record.SourceRevision = &revision
+	rig.upsert(false, "uid-pod")
 	rig.suspend()
+	revision = "2"
+	rig.upsert(false, "uid-pod")
 	rig.session.opened = time.Now()
 	rig.session.confirmed.Store(time.Now().UnixNano())
 	require.Empty(t, rig.states())
