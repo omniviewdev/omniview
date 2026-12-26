@@ -34,6 +34,9 @@ const QuestionExpired = "The confirmation expired."
 // QuestionDeclined is the detail of a run whose question was not answered with yes.
 const QuestionDeclined = "The request was not approved."
 
+// StoppedByPerson is why a run ended that a person stopped.
+const StoppedByPerson = "Stopped by you."
+
 // Why nobody can say how a run ended.
 const (
 	PluginStopped = "The plugin stopped."
@@ -42,7 +45,7 @@ const (
 	TimedOut      = "No answer in time."
 )
 
-// LostPresentation says why the run of p was lost. What it said last is no news of it any more, and is kept as that.
+// LostPresentation says why the run of p was lost or stopped. What it said last is no news of it any more, and is kept as that.
 func LostPresentation(p resourcev2.ActivityPresentation, why string) resourcev2.ActivityPresentation {
 	if p.Message == "" {
 		p.Details = why
@@ -462,12 +465,22 @@ func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (Question
 	return QuestionShown{Shown: false, Another: true, Other: f.Service.askingTask()}, nil
 }
 
+// RequestCancellation stops a run for the window that started it. It is the one way that the runtime of a plugin reaches.
 func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {
+	return f.requestStop(ctx, id, false)
+}
+
+// StopRun stops a run for a person who pressed Stop in the host's own interface, in whichever window of the host that is.
+func (f *FrontendService) StopRun(ctx context.Context, id string) (Record, error) {
+	return f.requestStop(ctx, id, true)
+}
+
+func (f *FrontendService) requestStop(ctx context.Context, id string, byHost bool) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
 	}
 	windows, principal := f.authenticatedWindow(ctx)
 	return f.Service.requestCancellation(id, principal, func() bool {
 		return windows.CallerCurrent(ctx, principal)
-	})
+	}, byHost)
 }

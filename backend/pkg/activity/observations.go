@@ -327,14 +327,16 @@ func (s *Service) ClearHistory() error {
 var errCancellationUnavailable = errors.New("cancellation unavailable")
 
 func (s *Service) RequestCancellation(id string) (Record, error) {
-	return s.requestCancellation(id, invocation.Principal{}, nil)
+	return s.requestCancellation(id, invocation.Principal{}, nil, false)
 }
 
-func (s *Service) requestCancellation(id string, principal invocation.Principal, current func() bool) (Record, error) {
+// requestCancellation asks once to stop a task. byHost says that the host's own interface asks, which stops a run that another window started.
+func (s *Service) requestCancellation(id string, principal invocation.Principal, current func() bool, byHost bool) (Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel.run == nil || !cancel.allowed(v.NativeAction.isBatch(), principal, current) {
+	if !ok || !active(v.Record) || cancel.run == nil || !cancel.allowed(v.NativeAction.isBatch(), principal, current) &&
+		(!byHost || !s.offeredLocked(cancel, principal) || !current()) {
 		s.mu.Unlock()
 		return Record{}, errCancellationUnavailable
 	}
@@ -370,20 +372,21 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 	// Only the producer's terminal observation acknowledges cancellation.
 	stopErr := cancel.run()
 	if stopErr != nil && cancel.actionState != "" {
-		if restoreErr := s.restoreFailedActionStop(id, principal); restoreErr != nil {
+		if restoreErr := s.restoreFailedActionStop(id); restoreErr != nil {
 			return r, errors.Join(stopErr, restoreErr)
 		}
 	}
 	return r, stopErr
 }
 
-func (s *Service) restoreFailedActionStop(id string, principal invocation.Principal) error {
+// restoreFailedActionStop offers a stop again that the provider refused, whoever asked: that window may have closed, and the others still can.
+func (s *Service) restoreFailedActionStop(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || s.stopping || cancel.actionState != cancellationRequested || !cancel.matchesWindow(principal) {
+	if !ok || !active(v.Record) || s.stopping || cancel.actionState != cancellationRequested {
 		return nil
 	}
 	cancel.actionState = cancellationAvailable
@@ -408,6 +411,11 @@ func (s *Service) withdrawActionStopLocked(v *storedRecord) {
 
 func (c taskCancellation) matchesWindow(principal invocation.Principal) bool {
 	return c.caller.Owner() != "" && c.caller == principal && c.caller.WindowLifetime().Err() == nil
+}
+
+// offeredLocked says whether a window is shown the stop of a run that a window started: the one that started it, and every window of the host.
+func (s *Service) offeredLocked(c taskCancellation, principal invocation.Principal) bool {
+	return c.matchesWindow(principal) || c.caller.Owner() != "" && s.hostWindows != nil && s.hostWindows.HostWindow(principal)
 }
 
 func (c taskCancellation) allowed(batch bool, principal invocation.Principal, current func() bool) bool {

@@ -201,6 +201,7 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 // RegisterUserActionStop binds a negotiated stop to the initiating window after
 // the native stream commits and before its readiness is published. The grant
 // and its request state are projected from memory, never from durable history.
+// A window that closed in the meantime leaves the stop to the host's others.
 func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Request, stop func() error) error {
 	principal := caller.Principal()
 	lifetime := principal.WindowLifetime()
@@ -214,7 +215,7 @@ func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Req
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
 	_, tracked := s.cancellations[id]
-	if err != nil || s.stopping || lifetime.Err() != nil || !active(v.Record) || !v.isNativeStreamingAttempt() ||
+	if err != nil || s.stopping || lifetime.Err() != nil && s.hostWindows == nil || !active(v.Record) || !v.isNativeStreamingAttempt() ||
 		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID ||
 		target.Action != v.Record.Action.ID || tracked {
 		return errCancellationUnavailable

@@ -1,7 +1,7 @@
 import React from 'react';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
-import { activityClient } from './client';
+import { activityClient, stopRun } from './client';
 import {
   ActivityActionsContext,
   ActivityContext,
@@ -219,7 +219,11 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
           const callback = store.getDiagnosticActions(record.id)[action];
           if (!callback) throw new Error('Diagnostic action is no longer available');
           await callback.onClick();
-        } else if (action.kind === 'cancel-task') await requestCancellation(action.taskId);
+        } else if (action.kind === 'cancel-task') {
+          // A card stops its own run from any window. What a plugin wrote in it about another run gets no more than the plugin has.
+          if (action.taskId === record.id) store.applyRecord(await stopRun(record.id));
+          else await requestCancellation(action.taskId);
+        }
         else {
           if (!onAction) throw new Error('Activity action handler is not mounted');
           await onAction(action, record);

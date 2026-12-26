@@ -78,6 +78,9 @@ export function ReportTask(sessionID: string, encoded: string): $CancellableProm
     });
 }
 
+/**
+ * RequestCancellation stops a run for the window that started it. It is the one way that the runtime of a plugin reaches.
+ */
 export function RequestCancellation(id: string): $CancellablePromise<$models.Record> {
     return $Call.ByID(4073304529, id).then(($result: any) => {
         return $$createType3($result);
@@ -109,6 +112,15 @@ export function ShowQuestion(id: string): $CancellablePromise<$models.QuestionSh
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(2308285389).then(($result: any) => {
         return $$createType0($result);
+    });
+}
+
+/**
+ * StopRun stops a run for a person who pressed Stop in the host's own interface, in whichever window of the host that is.
+ */
+export function StopRun(id: string): $CancellablePromise<$models.Record> {
+    return $Call.ByID(459196426, id).then(($result: any) => {
+        return $$createType3($result);
     });
 }
 

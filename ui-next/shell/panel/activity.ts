@@ -103,7 +103,7 @@ export type ActivityFeed = {
   readonly getError: () => string | undefined;
   /** Told when the records or the error change, once for each push. */
   readonly subscribe: (listener: () => void) => () => void;
-  /** Asks the host to stop a task (`RequestCancellation`): resolves with the host's answer, rejects with its error. */
+  /** Asks the host to stop a task (`StopRun`): resolves with the host's answer, rejects with its error. */
   readonly cancel: (id: string) => Promise<unknown>;
   /** Marks a record read (`SetPresentation { read: true }`): the host keeps it, so every window and the next run agree. */
   readonly markRead: (id: string) => Promise<unknown>;

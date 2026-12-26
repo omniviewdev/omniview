@@ -184,8 +184,8 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const { title, message, details } = record.presentation;
   const said = message ?? (active ? undefined : (details ?? (task.unknownReason ? CONTACT_LOST : undefined)));
   const cause = said === undefined ? undefined : failureText(cleanText(said, MESSAGE));
-  // What it said last, where nobody knows how it ended.
-  const raw = cause?.raw ?? (state === 'unknown' && message !== undefined && details !== undefined && details !== message ? cleanText(details, MESSAGE) : undefined);
+  // What it said last, where it did not say itself how it ended.
+  const raw = cause?.raw ?? ((state === 'unknown' || state === 'cancelled') && message !== undefined && details !== undefined && details !== message ? cleanText(details, MESSAGE) : undefined);
   const scope = scopeOf(record);
   const { actor } = record;
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')

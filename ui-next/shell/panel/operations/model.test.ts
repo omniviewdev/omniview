@@ -316,6 +316,8 @@ describe('a row', () => {
     expect(row('t1')).toMatchObject({ message: 'Contact lost.' });
     push([{ ...lost, presentation: { ...lost.presentation, message: 'The plugin stopped.', details: 'Last message: Waiting' }, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
     expect(row('t1')).toMatchObject({ message: 'The plugin stopped.', raw: 'Last message: Waiting' });
+    push([task('t2', { state: 'cancelled', message: 'Stopped by you.' })].map((one) => ({ ...one, presentation: { ...one.presentation, details: 'Last message: Waiting' } })));
+    expect(row('t2')).toMatchObject({ message: 'Stopped by you.', raw: 'Last message: Waiting' });
   });
 
   it('is the host\'s own work when the record names no plugin: the host\'s name, no target and no page to go to', () => {

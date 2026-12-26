@@ -51,6 +51,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   442437189: '_resource_servicewrapper.ConnectConnection',
   447539198: '_mcprelay_servicewrapper.SetResponseBytes',
   452812343: 'Diagnostics.CancelCapture',
+  459196426: '_activity_frontendservice.StopRun',
   463434978: '_resource_graphhistoryadminservice.ListClearable',
   469303774: '_viewdata_service.Sync',
   473489213: '_omniview_appservice.SaveFileDialog',

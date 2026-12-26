@@ -10,6 +10,12 @@ import { names } from './panel/operations/testing';
 import { staticPanel } from './panel/testing';
 import { StaticShell } from './testing';
 
+// jsdom has no `showModal`, which a dialog uses.
+const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
+dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
 afterEach(teardown);
 
 const NAME = /^Operations/;
@@ -27,14 +33,14 @@ function record(id: string, state: TaskState, over: Partial<ActivityRecordLike> 
   };
 }
 
-function mount(records: readonly ActivityRecordLike[], keep = true) {
+function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<unknown> => undefined)) {
   installPopover();
   const change = (id: string, visibility: ActivityRecordLike['visibility']) => {
     control.push(control.feed.getSnapshot().map((row) => (row.id === id ? { ...row, visibility } : row)));
   };
 
   const control = createActivityFeed({
-    cancel: async () => undefined,
+    cancel,
     markRead: async (id) => {
       change(id, { read: true });
     },
@@ -56,12 +62,71 @@ function mount(records: readonly ActivityRecordLike[], keep = true) {
   const clearFailed = vi.fn();
   const panel = staticPanel({ tools: [OPERATIONS_TOOL] });
   render(<StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} activity={{ operations, open, clearFailed }} />);
-  return { push: control.push, open, clearFailed, panel };
+  return { push: control.push, open, clearFailed, panel, cancel };
 }
 
 it('shows nothing when nothing was ever done', () => {
   mount([]);
   expect(bar().queryByRole('button', { name: NAME })).toBeNull();
+});
+
+describe('Stop', () => {
+  const runs = (cancellation: 'unsupported' | 'available' | 'requested', state: TaskState = 'running') => [record('web', state, { task: { state, cancellation } })];
+  const question = () => screen.getByRole('dialog', { name: 'Stop Restart web?' });
+
+  it('asks first, in this window, and stops the run once', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    expect(question()).toContainElement(document.activeElement as HTMLElement);
+    await user.click(within(question()).getByRole('button', { name: 'Cancel' }));
+    expect(cancel).not.toHaveBeenCalled();
+    expect(trigger()).toHaveFocus();
+
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web');
+    act(() => {
+      push(runs('requested'));
+    });
+    await user.click(trigger());
+    expect(list().getByRole('listitem')).toHaveTextContent('Stopping…');
+    expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
+  });
+
+  it('says that the run has ended while it asked', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push(runs('unsupported', 'succeeded'));
+    });
+    expect(question()).toHaveTextContent('It has ended.');
+    expect(within(question()).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing more of a run that another window stopped while it asked', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push(runs('requested'));
+    });
+    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('is not there for a run that has none', async () => {
+    const user = userEvent.setup();
+    mount(runs('unsupported'));
+    await user.click(trigger());
+    expect(list().queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
+  });
 });
 
 describe('a failed operation', () => {

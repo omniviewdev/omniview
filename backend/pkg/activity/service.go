@@ -185,7 +185,7 @@ func (s *Service) LoadFailure() *LoadFailure {
 // ServiceOption sets what the host knows of the service beyond its store.
 type ServiceOption func(*Service)
 
-// WithHostWindows names the realm whose host windows are shown the label of the agent session that made an action: the label is the start of the session's
+// WithHostWindows names the realm whose host windows may stop each other's runs, and are shown the label of the agent session that made an action: the label is the start of the session's
 // identifier, and a window that shows it to a person at the host is the only one it is shown to. A page of a browser and a session of the audit gateway read the
 // same records, and read them without the label, as does every viewer that is not a window of this realm. Without this option no viewer is shown a label.
 func WithHostWindows(windows invocation.HostWindows) ServiceOption {
@@ -1019,14 +1019,18 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		}
 	}
 	v.Record.Task.State = req.State
+	why := ""
 	switch req.State {
 	case stateCancelled:
+		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) {
+			why = StoppedByPerson
+		}
 		v.Record.Task.Cancellation = cancellationAcknowledged
 	case stateUnknown:
 		s.dropRunLogLocked(req.ID) // The stream was lost, and its lines go with it.
 		markObservationLost(v.Record.Task)
 	}
-	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, "")
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil, why)
 	if err != nil {
 		if v.isNativeStreamingAttempt() {
 			durable := s.state.Records[req.ID]

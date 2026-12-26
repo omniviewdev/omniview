@@ -115,3 +115,6 @@ export const activityClient = {
   startResourceAction: startResourceOnlyAction,
 };
 export type ActivityClient = typeof activityClient;
+
+/** Stops a run for the person who pressed Stop in the host's own interface, whichever window started it. It is no member of `activityClient`, which a plugin can hold. */
+export const stopRun = (id: string) => invoke<ActivityRecord>('StopRun', id).then(projectActivityRecord);
