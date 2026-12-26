@@ -1,13 +1,11 @@
-import { Button, CodeEditor, ConfirmDialog, FormActions, KeyValue, type KeyValueRow, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Status, Text, type EditorSchema, type SchemaFormObject, type StatusRole } from '@omniviewdev/kit';
+import { Button, CodeEditor, ConfirmDialog, EditorWorkspace, FormActions, KeyValue, type KeyValueRow, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Status, Text, type EditorSchema, type SchemaFormObject, type StatusRole } from '@omniviewdev/kit';
 import { exactBody, jsonToValue, valueToJSON, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sameObject } from '../actions/availability';
-import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
+import { applyResource, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { withBase } from '../pageApply';
-import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, holds, parseYaml, printable, pointerOf, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import { DRAFT_TEXT_LIMIT, holdsComment, markersOf, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, storedElsewise, holds, parseYaml, printable, pointerOf, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
-import { Review } from './review';
 import { useVouchedSchema } from './schema';
 import { cover, useCovered } from './conceal';
 import { declaresMember, formModelOf, formValueOf, placeWords, readOnlyChange, type FormModelRead } from './typeSchema';
@@ -15,24 +13,18 @@ import { keepingWithheld, withheldOf, withholdWriteOnly, type Withheld } from '.
 import { clipText } from '../../../page/sectionClip';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
-// object with only the places the person changed put onto it. Review asks the host what the write would change; Continue runs the host's apply, which asks the person in its own window. Nothing here writes by another path, and no sentence here holds
-// a value of the object.
+// object with only the places the person changed put onto it. Save runs the host's apply, which writes at once; what refuses it is said here. Nothing here writes by another path, and no sentence here holds a value of the object.
 
 const APPLY = 'omniview/resource.apply.v1';
+const SOURCE = [{ value: 'source', label: 'Source' }] as const;
 /** The most places named of what changed underneath. */
 const NAMED = 10;
 
 const UNSURE = 'The outcome is unknown: the change may have been saved. Check the object before you try again.';
 
-type Step =
-  | { readonly kind: 'edit' }
-  | { readonly kind: 'previewing' }
-  | { readonly kind: 'review' | 'applying'; readonly preview: ActionPreview; readonly edits: readonly Edit[] };
-
 /** What the sheet says went wrong. `since`: the body the write was built on, to name what changed from it. */
-type Problem = { readonly message: string; readonly since?: Value };
-
-const EDITING: Step = { kind: 'edit' };
+/** What the last press came to, as the foot says it. `moved` is a save the cluster refused because the object changed: conflicts, where there are any, say it instead. */
+type Problem = { readonly message: string; readonly moved?: true };
 
 // Outside the component: the React Compiler leaves a component with an `import()` in it uncompiled.
 const loadRefused = async () => import('./refused');
@@ -50,8 +42,8 @@ export type EditSheetProps = {
   readonly refresh: () => void;
   /** The draft is thrown away. `unsure`: a write was on its way and the host has not said what came of it. */
   readonly onClose: (unsure: boolean) => void;
-  /** The host answered that the object was written, fenced by `revision`. */
-  readonly onSaved: (revision: string) => void;
+  /** The host answered that the object was written, fenced by `revision`. `elsewise` says of the stored object where the server holds something else than was sent. */
+  readonly onSaved: (revision: string, elsewise: (stored: Value) => string | undefined) => void;
 };
 
 /** Why the draft cannot be sent: a word and a role for the foot of the sheet, and the whole of it. */
@@ -229,6 +221,9 @@ function Conflicts({ conflicts, ...each }: ConflictsProps) {
 /** What takes the focus by a key. */
 const CONTROLS = 'input, textarea, select, button, [tabindex="0"]';
 
+/** The box of the sheet around what is drawn in its body: the header, the body that scrolls and the footer. */
+const frameOf = (inside: HTMLElement | null): HTMLElement | null | undefined => inside?.closest<HTMLElement>('[data-ov-part="body"]')?.parentElement;
+
 /** What the person made of a draft, to be put back. */
 type Drafted = { readonly typed: string | undefined; readonly formDraft: unknown; readonly kept: Kept; readonly reviewed: readonly Edit[] | undefined };
 
@@ -257,7 +252,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   // A form holds what was typed into it: a discarded draft begins a new one.
   const [drafts, setDrafts] = useState(0);
   const [chosen, setChosen] = useState<'form' | 'yaml'>();
-  const [step, setStep] = useState<Step>(EDITING);
+  // A save is on its way.
+  const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   // Loaded once a review of the form is refused as not valid: from then on what the draft breaks of the schema's limits is said at its fields.
   const [refused, setRefused] = useState<Awaited<ReturnType<typeof loadRefused>>>();
@@ -336,19 +332,38 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const incarnation = base.record.reference.incarnation ?? '';
   const theirs = useDrawing(plugin, connection, type, incarnation, places, theirsRecord);
   const mine = useDrawing(plugin, connection, type, incarnation, places, mineRecord);
-  const applying = step.kind === 'applying';
-  const inReview = step.kind === 'review' || applying;
   // Everything the person changed is in the object already: there is nothing to send, and a write of the whole object would only undo what moved since.
-  const already = !applying && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
-  /** A form is drawn: each conflict stands at its field. Over the text, and over a review, they are a list. */
-  const atFields = mode === 'form' && !inReview && form !== undefined;
+  const already = !saving && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
+  /** A form is drawn: each conflict stands at its field. Over the text they are a list. */
+  const atFields = mode === 'form' && form !== undefined;
+
+  // A conflict is answered in the sheet as it stands: it keeps the height it had before, so that its top and its commands stay where they are, and the first conflict is scrolled into view.
+  const inConflict = conflicts.length > 0;
+  const settledHeight = useRef(0);
+  useLayoutEffect(() => {
+    if (!inConflict) {
+      settledHeight.current = frameOf(body.current)?.offsetHeight ?? 0;
+    }
+  });
+  useLayoutEffect(() => {
+    const frame = frameOf(body.current);
+    if (!inConflict || !frame || settledHeight.current === 0) {
+      return undefined;
+    }
+
+    frame.style.height = `${String(settledHeight.current)}px`;
+    body.current?.querySelector('[data-conflict]')?.scrollIntoView?.({ block: 'nearest' });
+    return () => {
+      frame.style.height = '';
+    };
+  }, [inConflict]);
 
   const changed = (): void => {
     setUndo(undefined);
     flight.current?.abort();
     setReviewed(undefined);
     setProblem(undefined);
-    setStep(EDITING);
+    setSaving(false);
   };
 
   /** The edits as they may be put onto `now`, or why not: none that empties or writes over a value the page does not show. */
@@ -365,7 +380,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   };
 
   /** The write of `edits` onto the latest record, or why none is made. Nothing for a conflict or where there is nothing to write, which the sheet says. */
-  const writeOf = (now: HostRecord, edits: readonly Edit[]): { readonly request: ApplyRequest; readonly revision: string } | { readonly refusal: string } | undefined => {
+  const writeOf = (now: HostRecord, edits: readonly Edit[]): { readonly request: ApplyRequest; readonly revision: string; readonly sentObject: Value } | { readonly refusal: string } | undefined => {
     const safe = keeping(now, edits);
     if (typeof safe === 'string') {
       return { refusal: safe };
@@ -386,6 +401,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     const target = { route: { connection }, reference: now.record.reference };
     return {
       revision,
+      sentObject: document,
       request: {
         ...target,
         // With it the object as it was read: what tells the edit from what changes before the host reads it.
@@ -441,12 +457,44 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     flight.current?.abort();
     const others = reviewed?.filter((edit) => pointerOf(edit.path) !== conflict.pointer);
     setReviewed(others?.length === 0 ? undefined : others);
-    setStep(EDITING);
     setProblem(undefined);
   };
 
-  const review = async (submitted?: SchemaFormObject): Promise<void> => {
-    if (latest === undefined || lost !== undefined || captured === undefined || step.kind !== 'edit') {
+  const settle = (outcome: ApplyOutcome, revision: string, submitted: boolean, elsewise: (stored: Value) => string | undefined): void => {
+    switch (outcome.status) {
+      case 'ok':
+        onSaved(revision, elsewise);
+        return;
+      case 'denied':
+        setProblem({ message: 'Not approved.' });
+        return;
+      case 'cancelled':
+        setProblem({ message: outcome.sent ? UNSURE : 'Cancelled before anything was sent.' });
+        break;
+      case 'conflict':
+        setProblem({ message: 'The object changed. Save again.', moved: true });
+        break;
+      case 'refused':
+        setProblem({ message: outcome.message });
+        // A refusal of the form's object names no limit: the window reads them. The refusal is said without waiting for that.
+        if (submitted) {
+          void loadRefused().then((read) => {
+            setRefused(read);
+          }).catch(() => undefined);
+        }
+
+        break;
+      case 'unknown':
+        setProblem({ message: `${UNSURE} ${outcome.message}` });
+        break;
+    }
+
+    refresh();
+  };
+
+  // One snapshot: what is sent is made here, of the record as it is now, and nothing that arrives afterwards changes it.
+  const save = async (submitted?: SchemaFormObject): Promise<void> => {
+    if (latest === undefined || lost !== undefined || captured === undefined || saving) {
       return;
     }
 
@@ -455,7 +503,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     const drafted = editsOfDraft(submitted);
     const edits = typeof drafted === 'string' ? drafted : keeping(latest, drafted);
     if (typeof edits === 'string' || edits.length === 0) {
-      setProblem({ message: typeof edits === 'string' ? edits : 'There are no changes to review.' });
+      setProblem({ message: typeof edits === 'string' ? edits : 'There are no changes to save.' });
       return;
     }
 
@@ -470,107 +518,20 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return;
     }
 
-    const signal = begin();
-    setStep({ kind: 'previewing' });
-    // A review that was stopped leaves no command busy, unless another one has begun since.
-    const stopped = (): void => {
-      setStep((current) => (current.kind === 'previewing' && flight.current?.signal === signal ? EDITING : current));
-    };
-
-    try {
-      const preview = await previewAction(plugin, { ...write.request, action: APPLY }, signal);
-      if (signal.aborted) {
-        stopped();
-      } else {
-        // A draft under review says nothing at its hidden fields.
-        setRefused(undefined);
-        setStep({ kind: 'review', preview, edits });
-      }
-    } catch (error) {
-      // A draft that changed, or a sheet put away, asked for this answer no longer.
-      if (signal.aborted) {
-        stopped();
-        return;
-      }
-
-      const { code, detail } = parseAppError(error);
-      setStep(EDITING);
-      if (code === 'CONFLICT') {
-        setProblem({ message: `${detail} Your draft is kept.`, since: exactBody(latest.record) });
-        refresh();
-      } else {
-        setProblem({ message: `The change could not be reviewed: ${detail}` });
-        // A refusal of the form's object names no limit: the window reads them. The refusal is said without waiting for that.
-        if (code === 'INVALID_REQUEST' && submitted !== undefined) {
-          void loadRefused().then((read) => {
-            if (!signal.aborted) {
-              setRefused(read);
-            }
-          }).catch(() => undefined);
-        } else {
-          setRefused(undefined);
-        }
-      }
-    }
-  };
-
-  const settle = (outcome: ApplyOutcome, preview: ActionPreview, edits: readonly Edit[], sent: Value, revision: string): void => {
-    const again: Step = { kind: 'review', preview, edits };
-    switch (outcome.status) {
-      case 'ok':
-        onSaved(revision);
-        return;
-      case 'denied':
-        setStep(again);
-        setProblem({ message: 'Not approved. Nothing was changed. Your draft is kept.' });
-        return;
-      case 'cancelled':
-        setStep(outcome.sent ? EDITING : again);
-        setProblem({ message: outcome.sent ? UNSURE : 'Cancelled before anything was sent. Your draft is kept.' });
-        break;
-      case 'conflict':
-        setStep(EDITING);
-        setProblem({ message: `${outcome.message} The edit was not made. Your draft is kept.`, since: sent });
-        break;
-      case 'refused':
-        setStep(again);
-        setProblem({ message: `Nothing was changed. ${outcome.message}` });
-        return;
-      case 'unknown':
-        setStep(EDITING);
-        setProblem({ message: `${UNSURE} ${outcome.message}` });
-        break;
-    }
-
-    refresh();
-  };
-
-  const apply = async (): Promise<void> => {
-    if (step.kind !== 'review' || latest === undefined || lost !== undefined || step.preview.blockers.length > 0) {
-      return;
-    }
-
-    // One snapshot: what is sent is made here, of the record as it is now, and nothing that arrives afterwards changes it.
-    const { preview, edits } = step;
-    const write = writeOf(latest, edits);
-    if (write === undefined) {
-      return;
-    }
-
-    if ('refusal' in write) {
-      setStep(EDITING);
-      setProblem({ message: write.refusal });
-      return;
-    }
-
-    asked.current = document.activeElement;
-    setProblem(undefined);
-    setStep({ kind: 'applying', preview, edits });
+    setSaving(true);
+    setRefused(undefined);
     const signal = begin();
     writing.current = true;
     const outcome = await applyResource(plugin, write.request, signal);
     writing.current = false;
-    settle(outcome, preview, edits, exactBody(latest.record), write.revision);
+    setSaving(false);
+    const { sentObject } = write;
+    // A value that is not shown is compared on neither side.
+    const shown = (body: Value) => withholdWriteOnly(body, places).body;
+    settle(outcome, write.revision, submitted !== undefined, (stored) => {
+      const at = storedElsewise(edits, shown(sentObject), shown(stored));
+      return at.length === 0 ? undefined : at.slice(0, NAMED).map((pointer) => shownPath(pointer, say)).join(', ');
+    });
   };
 
   const close = (): void => {
@@ -578,15 +539,21 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     onClose(writing.current);
   };
 
-  const since = problem?.since === undefined || latest === undefined ? undefined : changedPointers(problem.since, exactBody(latest.record), NAMED);
+  const said = problem?.moved === true && conflicts.length > 0 ? undefined : problem?.message;
+  const commented = mode === 'yaml' && typed !== undefined && holdsComment(typed);
+  // The places the text is marked at: the one a refusal names first, and each that changed underneath.
+  const markers = useMemo(
+    () => (mode !== 'yaml' ? undefined : markersOf(text, problem?.message, conflicts)),
+    // The text is read when what is said of it changes: the first key a person types clears the marks in the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, problem, conflicts],
+  );
   const tooLong = baseText !== undefined && baseText.length > DRAFT_TEXT_LIMIT;
   // Said at the command too, which stands where the person is: a word at the foot and the whole in its tip. The head of a long form is out of sight.
   const unanswered: Why | undefined = lost ?? (conflicts.length === 0 ? undefined
     : { word: `${String(conflicts.length)} ${conflicts.length === 1 ? 'conflict' : 'conflicts'}`, role: 'attention', message: 'Answer what changed underneath first.' });
   let off: Why | undefined = unanswered;
-  if (inReview) {
-    off = step.preview.blockers.length > 0 ? { word: 'Blocked', role: 'error', message: 'The review has a blocker.' } : unanswered;
-  } else if (captured === undefined) {
+  if (captured === undefined) {
     off = { word: 'Reading schema', role: 'progress', message: 'The schema of this type is still being read.' };
   } else if (tooLong) {
     off = { word: 'Too large', role: 'error', message: 'This object is too large to edit here.' };
@@ -630,6 +597,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     });
   };
 
+  const unchanged = edited ? undefined : 'There are no changes.';
   const status = off === undefined ? undefined : <Status role={off.role} motion="still">{off.word}</Status>;
   // The count of what waits for an answer takes the person to the first.
   const lead = off?.role !== 'attention' || conflicts.length === 0 ? status : <Button variant="ghost" size="compact" icon="status-warning" onClick={toConflict}>{off.word}</Button>;
@@ -644,56 +612,36 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         },
       }} />
     );
-  } else if (inReview) {
-    footer = (
-      <FormActions
-        reasonTips
-        lead={lead}
-        cancel={cancel}
-        secondary={applying ? undefined : [{
-          label: 'Back',
-          onSelect: () => {
-            setProblem(undefined);
-            setStep(EDITING);
-          },
-        }]}
-        primary={{
-          label: 'Continue',
-          busy: applying,
-          disabledReason: off?.message,
-          onSelect: () => {
-            void apply();
-          },
-        }}
-      />
-    );
   } else {
-    const unchanged = edited ? undefined : 'There are no changes.';
     footer = (
       <FormActions
         reasonTips
         // Far from Review: a slip there throws nothing away.
         lead={(
           <>
-            {undo === undefined ? <Button disabledReason={unchanged} data-ov-tip={unchanged} onClick={discard}>Discard changes</Button> : (
+            {undo === undefined ? <Button disabledReason={saving ? 'A save is under way.' : unchanged} data-ov-tip={unchanged} onClick={discard}>Discard changes</Button> : (
               <Button onClick={() => {
                 restore(undo.to);
               }}>{undo.label}</Button>
             )}
             {lead}
+            {commented ? <Status role="info" motion="still" data-ov-tip="Comments in the YAML are not saved.">Comments</Status> : null}
+            {/* Its place is held whether or not it says anything: nothing moves when a save is refused. */}
+            <span ref={refusal} tabIndex={-1} role="alert" className={styles.refusal} data-ov-tip={said}>{said}</span>
           </>
         )}
         cancel={cancel}
         primary={{
-          label: 'Review',
-          busy: step.kind === 'previewing',
-          disabledReason: off?.message,
+          label: 'Save',
+          icon: 'check',
+          busy: saving,
+          disabledReason: off?.message ?? unchanged,
           onSelect: () => {
             // The form's own gate reports only a draft it drew and found complete.
             if (mode === 'form') {
               body.current?.querySelector('form')?.requestSubmit();
             } else {
-              void review();
+              void save();
             }
           },
         }}
@@ -732,12 +680,11 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
   const switching = 'Discard your changes to switch.';
   const answer = {
-    mine, theirs, waiting: applying, rewrites: mode === 'yaml', onTake: take, say,
+    mine, theirs, waiting: saving, rewrites: mode === 'yaml', onTake: take, say,
     onKeep: (conflict: Conflict) => {
       // A review on its way is of the draft before this answer.
       flight.current?.abort();
       setKept(new Map(kept).set(conflict.pointer, { current: conflict.current, orphaned: conflict.orphaned }));
-      setStep(EDITING);
       setProblem(undefined);
     },
   };
@@ -745,8 +692,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     <>
       <Sheet
         title={`Edit ${name}`}
-        meta={inReview ? 'Review' : undefined}
-        actions={inReview ? undefined : (
+        actions={(
           <SegmentedControl
             label="Edit as"
             value={mode}
@@ -786,32 +732,24 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         >
           <Stack gap={12} align="stretch">
             {lost === undefined ? null : <Notice tone="error" live="alert">{lost.message}</Notice>}
-            {problem === undefined ? null : (
-              <div ref={refusal} tabIndex={-1}>
-                <Notice tone="error" live="alert">{problem.message}</Notice>
-              </div>
-            )}
             {already ? <Notice live="status">The object already has your changes. There is nothing to save.</Notice> : null}
-            {since === undefined || since.pointers.length === 0 ? null : (
-              <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map((pointer) => shownPath(pointer, say)).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
-            )}
-            {conflicts.length === 0 || atFields ? null : <Conflicts conflicts={conflicts} {...answer} />}
-            {step.kind === 'review' || step.kind === 'applying' ? <Review preview={step.preview} /> : null}
-            <div role="status">{applying ? <Text as="p" tone="muted">Waiting for approval in the confirmation window.</Text> : null}</div>
-            {/* The draft stays mounted under the review: what was typed stays as it was typed. */}
-            <div hidden={inReview}>
+            {/* What is on its way is not typed over. */}
+            <div inert={saving}>
               <Stack gap={8} align="stretch">
-                {unformed ? <Notice>There is no form for this object, and it holds a write-only value, so it cannot be edited here.</Notice> : formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
+                {unformed ? <Notice>There is no form for this object, and it holds a write-only value, so it cannot be edited here.</Notice> : null}
                 {mode === 'yaml' ? (
                   captured === undefined ? <LoadingRegion label="Loading the object" /> : (
                     <>
-                      <Text as="p" tone="muted">Comments in the YAML are not saved.</Text>
                       <div className={styles.editor}>
-                        <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" schema={captured.document as EditorSchema | undefined} onChange={(next) => {
-                          setTyped(next);
-                          changed();
-                        }} />
+                        {/* A workspace of no name: the dialog says what the text is of. */}
+                        <EditorWorkspace view="source" views={SOURCE} onViewChange={() => undefined}>
+                          <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" autoFocus markers={markers} schema={captured.document as EditorSchema | undefined} onChange={(next) => {
+                            setTyped(next);
+                            changed();
+                          }} />
+                        </EditorWorkspace>
                       </div>
+                      {conflicts.length === 0 ? null : <Conflicts conflicts={conflicts} {...answer} />}
                     </>
                   )
                 ) : form === undefined ? (unformed ? null : <LoadingRegion label="Loading the form" />) : (
@@ -828,7 +766,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                       changed();
                     }}
                     onSubmit={({ value }) => {
-                      void review(value);
+                      void save(value);
                     }}
                   />
                 )}

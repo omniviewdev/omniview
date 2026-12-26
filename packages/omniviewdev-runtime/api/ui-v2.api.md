@@ -167,7 +167,7 @@ export type ActionOutcome = {
 } | {
     readonly status: 'denied';
     readonly withdrawn?: true;
-    readonly code?: 'PAUSED';
+    readonly code?: 'PAUSED' | 'FORBIDDEN';
     readonly retryAfterSeconds?: number;
 };
 

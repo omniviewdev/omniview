@@ -8,7 +8,7 @@ import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/su
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { runFrontAction, runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { mayGoWithout } from './noConnectionGate';
-import { pageFront, runPageRequest } from './pageApplyGate';
+import { pageFront, runPageRequest, watchedRun } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
@@ -193,13 +193,13 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
           const options = { pluginID, request: sent, signal: sending };
           const ask = pageFront(pluginID, sent, sending);
-          return ask === undefined ? runtime.runAction(options) : runFrontAction(options, { ask, reviewed });
+          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runtime.runAction(options) : runFrontAction(options, { ask, reviewed })));
         },
         apply: async (sent, sending, hooks) => {
           const options = { pluginID, request: sent, signal: sending };
           const ask = pageFront(pluginID, sent, sending);
           // A yes given after the page moved sends nothing.
-          return ask === undefined ? runPageApply(options, hooks) : runPageApply(options, hooks, { ask: async (question) => (await ask(question)) && hooks.current() });
+          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runPageApply(options, hooks) : runPageApply(options, hooks, { ask: async (question) => (await ask(question)) && hooks.current() })));
         },
         withdraw: async (sent) => withdrawPageApply(pluginID, sent),
       });

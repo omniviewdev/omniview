@@ -38,6 +38,7 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
+import { askStop, stopRun } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
@@ -295,7 +296,8 @@ export function PluginHostScreen() {
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
-      cancel: async (id) => activityClient.requestCancellation(id),
+      askStop: async (id) => askStop(id),
+      cancel: async (id, question) => stopRun(id, question),
       markRead: async (id) => activityClient.setPresentation({ id, read: true }),
       clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
       restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),

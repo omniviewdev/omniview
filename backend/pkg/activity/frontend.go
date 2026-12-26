@@ -34,6 +34,9 @@ const QuestionExpired = "The confirmation expired."
 // QuestionDeclined is the detail of a run whose question was not answered with yes.
 const QuestionDeclined = "The request was not approved."
 
+// StoppedByPerson is why a run ended that a person stopped.
+const StoppedByPerson = "Stopped by you."
+
 // Why nobody can say how a run ended.
 const (
 	PluginStopped = "The plugin stopped."
@@ -41,6 +44,31 @@ const (
 	ContactLost   = "Contact lost."
 	TimedOut      = "No answer in time."
 )
+
+// endedPresentation says in p why the observation of a run ended, where the host knows.
+func endedPresentation(p resourcev2.ActivityPresentation, final bool, why string) resourcev2.ActivityPresentation {
+	switch why {
+	case "":
+		return p
+	case StoppedByPerson:
+		return stoppedPresentation(p, final)
+	}
+	return LostPresentation(p, why)
+}
+
+// stoppedPresentation says that a person stopped the run of p. final says that p is what its producer said at the end, and not on the way: that is kept as it is.
+func stoppedPresentation(p resourcev2.ActivityPresentation, final bool) resourcev2.ActivityPresentation {
+	switch {
+	case p.Message == "":
+		p.Message = StoppedByPerson
+	case final || p.Details != "":
+		p.Message = StoppedByPerson + " " + p.Message
+		redactText(&p.Message, maxMessageBytes)
+	default:
+		return LostPresentation(p, StoppedByPerson)
+	}
+	return p
+}
 
 // LostPresentation says why the run of p was lost. What it said last is no news of it any more, and is kept as that.
 func LostPresentation(p resourcev2.ActivityPresentation, why string) resourcev2.ActivityPresentation {
@@ -113,6 +141,8 @@ type FrontendService struct {
 	// Front brings the window of a question to the front, by its id, when it is the one that is asked now, and else says whether another is. Without it this build
 	// shows none.
 	Front func(question string) (shown, another bool)
+	// Stops asks before a run is stopped. Without it no window of the host stops one.
+	Stops StopJudge
 
 	mu       sync.Mutex
 	sessions map[string]frontendSession
@@ -462,6 +492,8 @@ func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (Question
 	return QuestionShown{Shown: false, Another: true, Other: f.Service.askingTask()}, nil
 }
 
+// RequestCancellation stops a run for the window that started it, and a task that its producer reports itself for any window. It is the one way that the runtime
+// of a plugin reaches.
 func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
@@ -469,5 +501,84 @@ func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (R
 	windows, principal := f.authenticatedWindow(ctx)
 	return f.Service.requestCancellation(id, principal, func() bool {
 		return windows.CallerCurrent(ctx, principal)
-	})
+	}, false)
+}
+
+// StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
+// question is asked in a window of the host's: the window draws none and answers with ID at once.
+type StopQuestion struct {
+	ID    string `json:"id"`
+	Apart bool   `json:"apart,omitempty"`
+}
+
+// StopVerdict is what became of a question: yes, or another one where the host holds it no more, or neither when the person said no.
+type StopVerdict struct {
+	Yes      bool
+	Question *StopQuestion
+}
+
+// StopCaller is the window that asks to stop a run: whether the host made it, and whether the run was started in another window.
+type StopCaller struct{ OfHost, Elsewhere bool }
+
+// StopJudge has the person asked before a run is stopped. ctx carries the principal of the window, and ends with the run.
+type StopJudge interface {
+	AskStop(ctx context.Context, record *Record, by StopCaller) (StopQuestion, error)
+	AnswerStop(ctx context.Context, record *Record, by StopCaller, question string) (StopVerdict, error)
+}
+
+// StopAnswer is the record of the run that was asked to stop, or the question that is to be answered instead. It has neither when the person said no.
+type StopAnswer struct {
+	Record   *Record       `json:"record,omitempty"`
+	Question *StopQuestion `json:"question,omitempty"`
+}
+
+// AskStop answers the question that comes before a stop, to a window that may stop the run. It stops nothing, in no build.
+func (f *FrontendService) AskStop(ctx context.Context, id string) (StopQuestion, error) {
+	none := StopQuestion{ID: "", Apart: false}
+	if _, err := f.caller(ctx); err != nil {
+		return none, err
+	}
+	windows, principal := f.authenticatedWindow(ctx)
+	record, by, err := f.Service.stoppable(id, principal, func() bool { return windows.CallerCurrent(ctx, principal) })
+	if err != nil || f.Stops == nil {
+		return none, errCancellationUnavailable
+	}
+	return f.Stops.AskStop(windows.Context(ctx), &record, by)
+}
+
+// StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
+// question that the host holds it stops nothing.
+func (f *FrontendService) StopRun(ctx context.Context, id, question string) (StopAnswer, error) {
+	none := StopAnswer{Record: nil, Question: nil}
+	if _, err := f.caller(ctx); err != nil {
+		return none, err
+	}
+	windows, principal := f.authenticatedWindow(ctx)
+	current := func() bool { return windows.CallerCurrent(ctx, principal) }
+	record, by, err := f.Service.stoppable(id, principal, current)
+	if err != nil || f.Stops == nil || question == "" {
+		return none, errCancellationUnavailable
+	}
+	if record.Task.Cancellation == cancellationRequested {
+		return StopAnswer{Record: &record, Question: nil}, nil
+	}
+	asking, release := f.Service.whileStoppable(windows.Context(ctx), id)
+	defer release()
+	verdict, judgeErr := f.Stops.AnswerStop(asking, &record, by, question)
+	if judgeErr == nil && !verdict.Yes {
+		return StopAnswer{Record: nil, Question: verdict.Question}, nil
+	}
+	if judgeErr != nil && (asking.Err() == nil || ctx.Err() != nil) {
+		return none, judgeErr
+	}
+	// Where the question ended with the run, or with a stop of another window, there is no yes: only what became of the run is answered.
+	if judgeErr != nil {
+		record, _, err = f.Service.stoppable(id, principal, current)
+	} else {
+		record, err = f.Service.requestCancellation(id, principal, current, true)
+	}
+	if err != nil {
+		return none, err
+	}
+	return StopAnswer{Record: &record, Question: nil}, nil
 }

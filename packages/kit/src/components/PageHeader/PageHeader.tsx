@@ -5,7 +5,7 @@ import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import type { KindTileTone } from '../KindTile';
+import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { withheldMenuItems } from '../Menu/withheld';
@@ -103,8 +103,8 @@ export type PageHeaderProps = {
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
-    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, as an upgrade. */
-    readonly marked?: boolean | undefined;
+    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, `accent` as for an upgrade or `danger` as for an uninstall. */
+    readonly marked?: boolean | TilePlate | undefined;
     /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
     readonly brand?: string | undefined;
     /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
@@ -161,11 +161,13 @@ export type PageHeaderProps = {
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
 
+type OnPageVisual = (visual: string | undefined, before: string | undefined) => void;
 const PageTile = createContext<PageHeaderProps['tile']>(undefined);
+const PageVisual = createContext<OnPageVisual | undefined>(undefined);
 
-/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. */
-export function PageTileProvider({ tile, children }: { readonly tile: PageHeaderProps['tile']; readonly children?: ReactNode }) {
-  return <PageTile value={tile}>{children}</PageTile>;
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. */
+export function PageTileProvider({ tile, onVisual, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageVisual | undefined; readonly children?: ReactNode }) {
+  return <PageTile value={tile}><PageVisual value={onVisual}>{children}</PageVisual></PageTile>;
 }
 
 /** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
@@ -338,6 +340,15 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
   const offered = useContext(PageLive);
   const live = level === 1 ? offered : undefined;
   const tile = named ?? (level === 1 ? inherited : undefined);
+  const onVisual = useContext(PageVisual);
+  const said = level === 1 && named !== undefined ? named.visual : undefined;
+  const before = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (said !== undefined || before.current !== undefined) {
+      onVisual?.(said, before.current);
+      before.current = said;
+    }
+  }, [onVisual, said]);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
