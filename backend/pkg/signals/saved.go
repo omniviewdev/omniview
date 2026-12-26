@@ -100,6 +100,9 @@ type Saved struct {
 	set     routeSet
 	setups  []setup
 	damaged bool
+	// hidden is what a person hid of what was found in connections (found.go).
+	hidden        []hiddenFound
+	hiddenDamaged bool
 	// version counts the changes of set, and durable is the one that the store holds.
 	version, durable uint64
 	// erasures counts the erasures, and erasedAt the one that last removed a plugin (no connection) or a connection: a change that was admitted before it saves
@@ -217,9 +220,10 @@ type erasedJSON struct {
 func NewSaved(store SavedStore) (*Saved, error) {
 	s := &Saved{
 		store: store, writing: make(chan struct{}, 1), owedClear: false, pending: nil, mu: sync.RWMutex{}, set: routeSet{bindings: nil, preferences: nil}, damaged: false,
-		setups: nil, setupsOwed: false, setupsDamaged: false,
+		setups: nil, setupsOwed: false, setupsDamaged: false, hidden: nil, hiddenDamaged: false,
 		version: 0, durable: 0, erasures: 0, erasedAt: map[erasure]uint64{}, removedAt: map[pairOfConnections]uint64{}, adding: map[pairOfConnections]int{},
 	}
+	s.loadHidden()
 	set, err := s.loadRoutes()
 	var owed []erasure
 	if err == nil {
@@ -923,9 +927,11 @@ func (s *Saved) erase(erased erasure) []access.Key {
 
 // persistErasure saves an erasure. One that cannot be written at all is kept, and written at the next change or [Hub.FlushSaved].
 func (s *Saved) persistErasure(erased erasure) error {
-	defer s.lockWriting()()
-	s.pending = append(s.pending, erased)
-	return s.flush()
+	return errors.Join(s.forgetHidden(erased), func() error {
+		defer s.lockWriting()()
+		s.pending = append(s.pending, erased)
+		return s.flush()
+	}())
 }
 
 // ErrNoSignals is a binding that could do nothing: the subject's own plugin serves no signals, and the hub reaches further sources through it.
