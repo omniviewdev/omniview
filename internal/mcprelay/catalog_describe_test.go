@@ -448,7 +448,6 @@ func TestADescriptionNamesTheConnectionThatItDescribes(t *testing.T) {
 	assert.Equal(t, "route-a", describeOne(t, h.connect(t, nil), enumerateEntry).Connection)
 
 	hub := catalogHarness(t, 0)
-	serveDescribe(hub)
 	session := hub.connect(t, nil)
 	assert.Equal(t, "test", describeOne(t, session, "kubernetes/connection-action/list_namespaces", "test").Connection)
 	assert.Empty(t, describeOne(t, session, "alpha/plugin-action/ping").Connection)

@@ -1128,7 +1128,7 @@ func finalizeToolName(entries []ToolInfo) {
 		if tool.Status != StatusOK {
 			continue
 		}
-		if reserved || isCatalogTool(tool.MCPName) || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {
+		if reserved || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {
 			tool.Status = StatusConflict
 		}
 	}
