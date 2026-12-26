@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 44,
+  "revision": 45,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:835e3cc62e009361aaccb251e182d081adc8f9897a198edde3b187d03134921a",
+  "digest": "sha256:93bbd70b920f3e6aa6b14246fa1718695b556ec0318c4a77ed2264ce435c0952",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2744,6 +2744,10 @@
     {
       "key": "export:Slider",
       "since": 0
+    },
+    {
+      "key": "export:SliderMarks",
+      "since": 45
     },
     {
       "key": "export:SliderProps",
@@ -13966,6 +13970,10 @@
       "since": 26
     },
     {
+      "key": "member:SchemaFormLive.note",
+      "since": 45
+    },
+    {
       "key": "member:SchemaFormLive.outside",
       "since": 26
     },
@@ -14702,6 +14710,26 @@
       "since": 0
     },
     {
+      "key": "member:SliderMarks.at",
+      "since": 45
+    },
+    {
+      "key": "member:SliderMarks.at.label",
+      "since": 45
+    },
+    {
+      "key": "member:SliderMarks.at.value",
+      "since": 45
+    },
+    {
+      "key": "member:SliderMarks.from",
+      "since": 45
+    },
+    {
+      "key": "member:SliderMarks.to",
+      "since": 45
+    },
+    {
       "key": "member:SliderProps.disabledReason",
       "since": 0
     },
@@ -14712,6 +14740,10 @@
     {
       "key": "member:SliderProps.label",
       "since": 0
+    },
+    {
+      "key": "member:SliderProps.marks",
+      "since": 45
     },
     {
       "key": "member:SliderProps.max",

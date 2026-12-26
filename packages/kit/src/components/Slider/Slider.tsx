@@ -170,12 +170,12 @@ export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max 
   const position = max > min ? 100 * (shown - min) / (max - min) : 0;
   const stopLabel = stopLabels?.[Math.round((shown - min) / step)];
   const text = stopLabel ?? (unit ? `${shown}${/^\p{L}/u.test(unit) ? ' ' : ''}${unit}` : String(shown));
-  const at = marks?.at && { '--_at': Math.max(0, Math.min(1, (marks.at.value - min) / (max - min))) };
+  const share = marks?.at && Math.max(0, Math.min(1, (marks.at.value - min) / (max - min)));
   return (
     <span {...dataAttributes(rest)} className={styles.root} data-ov-part="slider" data-ov-marked={stopLabels ? 'true' : marks && 'scale'} data-ov-disabled={control.reason === undefined ? undefined : 'true'}>
-      {marks?.at ? <span className={styles.now} data-ov-part="now" aria-hidden="true" style={at}>{marks.at.label}</span> : null}
+      {marks?.at ? <span className={styles.now} data-ov-part="now" aria-hidden="true" style={{ '--_at': share }}>{marks.at.label}</span> : null}
       <span className={styles.rail} style={{ '--_position': `${position}%` }}>
-        {at ? <span className={styles.tick} data-ov-part="tick" aria-hidden="true" style={at} /> : null}
+        {share === undefined ? null : <span className={styles.tick} data-ov-part="tick" aria-hidden="true" style={{ '--_at': share }} />}
         <input
           id={control.id}
           className={styles.input}
