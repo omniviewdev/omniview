@@ -1527,6 +1527,12 @@ func main() {
 		CurrentCrashSession: telemetryidentity.SessionID(),
 	})
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
+	if !serverMode {
+		appearanceService.ChoosePath = pathChooser(func(ctx context.Context) bool {
+			_, _, admitErr := authenticatedWindows.AdmitCaller(ctx)
+			return admitErr == nil
+		}, promptForPath)
+	}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
