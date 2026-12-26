@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/textfold"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // The bounds of the words of a query.
@@ -253,7 +254,7 @@ func wordsOfEntry(e *Entry) entryWords {
 	terms = rightSized(terms)
 	out := entryWords{
 		destructive: e.Effect == sdkaction.EffectDestructive,
-		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
+		title:       fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
 		all: all, terms: terms, each: make([]uint64, len(terms)), letters: 0,
 		plugin: textfold.Fold(e.Plugin), kindType: "", categories: nil, unlistable: neverFits(e),
 	}
