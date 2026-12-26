@@ -1626,7 +1626,7 @@ func (c *controller) scheduleAutoConnect(
 		}
 
 		c.background.start(func(quit context.Context) {
-			c.logger.Infow(context.Background(), "auto-connect attempt starting",
+			c.logger.Infow(quit, "auto-connect attempt starting",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),
@@ -1642,7 +1642,7 @@ func (c *controller) scheduleAutoConnect(
 				return
 			}
 			if status.Status != types.ConnectionStatusConnected {
-				c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
+				c.logger.Warnw(quit, "auto-connect attempt did not connect",
 					"pluginID", pluginID,
 					"connection_id", conn.ID,
 					"trigger", string(trigger),
@@ -1652,7 +1652,7 @@ func (c *controller) scheduleAutoConnect(
 				)
 				return
 			}
-			c.logger.Infow(context.Background(), "auto-connect attempt succeeded",
+			c.logger.Infow(quit, "auto-connect attempt succeeded",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),

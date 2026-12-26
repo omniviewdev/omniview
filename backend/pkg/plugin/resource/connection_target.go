@@ -569,7 +569,7 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 			return
 		}
 		if _, err := c.StopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
-			c.logger.Warnw(context.Background(), "a connection that reaches another system could not be stopped",
+			c.logger.Warnw(quit, "a connection that reaches another system could not be stopped",
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	})
