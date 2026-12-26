@@ -1,13 +1,36 @@
 import { GraphCanvas, ListRows, Notice, type GraphFlowDirection, type GraphView, type ListRow } from '@omniviewdev/kit';
-import { graphLenses, idOfEdge, openResource, projectGraph, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
-import type { GraphNode } from '@omniviewdev/runtime/models';
-import { addressKey, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
+import { graphLenses, idOfEdge, openResource, projectGraph, type GraphLens, type SceneEdge, type SceneNode } from '@omniviewdev/runtime/api';
+import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
+import { addressKey, roleOf, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import { SCENE_WORDS } from '../../../graph/words';
 import type { Row } from './model';
 import type { RelationshipGraphData } from './read';
 import styles from './RelationshipsSection.module.css';
 import { GRAPH, ROW_MARKS } from './words';
+
+/** The frames and folds of ownership, with every relationship in the ranks. Around one object most relationships are not of ownership. Left out of the ranks, they would join cards of one column, and their lines would have to go round the others. */
+const AROUND: GraphLens = { ...graphLenses.ownership, spine: ['hierarchy', 'flow', 'reference', 'placement'] };
+
+/** The owners whose neighbours of one kind and place are enough to stand on one card. The canvas stacks siblings by the line to their owner. */
+function stackingOwners(answer: RelationshipGraphData['answer'], ids: ReadonlyArray<string | undefined>): (edge: GraphEdge) => boolean {
+  const alike = new Map<string, Set<number>>();
+  const keyOf = ({ source, target }: GraphEdge) => {
+    const { type, scope } = answer.nodes[target].resource.reference.address;
+    return JSON.stringify([source, type, scope]);
+  };
+
+  const isOwned = ({ type, source, target }: GraphEdge) => ids[source] !== undefined && ids[target] !== undefined && roleOf(type).role === 'hierarchy';
+  for (const edge of answer.edges) {
+    if (isOwned(edge)) {
+      const key = keyOf(edge);
+      const owned = alike.get(key) ?? new Set();
+      alike.set(key, owned.add(edge.target));
+    }
+  }
+
+  return (edge) => isOwned(edge) && alike.get(keyOf(edge))!.size >= AROUND.fold.stackAt;
+}
 
 // Membership comes from the rows, not a traversal. In particular, the hub may include an owner for indentation that has no relationship to the centre, or a stub outside this caller's reach.
 function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
@@ -34,13 +57,15 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     }
   }
 
+  // Only the relationships of the centre, as the rows have them. One between two neighbours would put them in different columns, and the line of the farther one to the centre would go round the outside. The lines of an owner stay where they make a stack: many cards of one kind would be too small to read.
   // Source and target already reflect inverse declarations. Preserve the read's sense, strength and age for the shared projection.
+  const isStacked = stackingOwners(answer, ids);
   const edges: SceneEdge[] = [];
   const seen = new Set<string>();
   for (const edge of answer.edges) {
     const source = ids[edge.source];
     const target = ids[edge.target];
-    if (source === undefined || target === undefined || source === target) {
+    if (source === undefined || target === undefined || source === target || (source !== centreId && target !== centreId && !isStacked(edge))) {
       continue;
     }
 
@@ -53,7 +78,7 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
 
   const projection = projectGraph(nodes, edges, {
     layout: 'flow',
-    lens: graphLenses.ownership,
+    lens: AROUND,
     kindName: (type) => names.get(type) ?? type,
     words: SCENE_WORDS,
   });
@@ -117,7 +142,7 @@ export function RelationshipGraph({ data, direction, onDirectionChange, onViewCh
           {...drawing}
           state="ready"
           layout="flow"
-          label={GRAPH.label(graphLenses.ownership.label, data.centre.resource.reference.address.id, drawing.nodes.length, drawing.edges.length)}
+          label={GRAPH.label(data.centre.resource.reference.address.id, drawing.nodes.length, drawing.edges.length)}
           nouns={GRAPH.nouns}
           direction={direction ?? drawing.direction}
           onDirectionChange={onDirectionChange}
