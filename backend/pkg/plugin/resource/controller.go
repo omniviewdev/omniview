@@ -232,6 +232,9 @@ type pluginState struct {
 	sourceAuthorityRetiring  map[string]uint64
 	borrowableStarts         map[string]uint64
 	connectionLifecycleEpoch map[string]uint64
+	// toldConnected is, by connection, the lifecycle epoch of the client that the windows were last told is connected. Any
+	// other status takes it out (noteToldStatus). Guarded by pluginsMu.
+	toldConnected            map[string]uint64
 	catalogBindings          map[string]catalogBindingState
 	catalogEpochReservations int
 	crashOnce                sync.Once
@@ -1080,6 +1083,10 @@ func (c *controller) startConnection(
 		c.emitConnectionStatus(*lost)
 		// The answer says so too: a window that takes the returned status as the state must not turn the connection green.
 		conn.Status = types.ConnectionStatusFailed
+	} else if conn.Status == types.ConnectionStatusConnected && c.windowsToldConnected(pluginID, connectionID) {
+		// The start joined the client that the windows were told of, as every call of an agent's does. A status would have
+		// them drop what they show of it. They read their list again.
+		c.emitConnectionSync(pluginID)
 	} else {
 		c.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID:     pluginID,

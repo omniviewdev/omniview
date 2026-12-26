@@ -531,7 +531,7 @@ func TestSameConnectionStartsStaySerialized(t *testing.T) {
 	}
 	require.Equal(t, 1, entries, "the connection has one cache entry")
 	require.True(t, connectionStarted(ctrl, "p1", "same"))
-	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2)
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 1, "the second start joined the client that the windows were told of")
 }
 
 // Starts and stops of one connection never overlap, whichever came first, and

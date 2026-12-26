@@ -668,9 +668,39 @@ func (c *controller) emitConnectionSync(pluginID string) {
 
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
+	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
 	c.emitter.Emit(EventConnectionStatus, payload)
 	c.connectionsChanged()
+}
+
+// noteToldStatus keeps which client of a connection the windows are told is connected.
+func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	switch {
+	case state == nil:
+	case status != string(types.ConnectionStatusConnected):
+		delete(state.toldConnected, connectionID)
+	default:
+		if state.toldConnected == nil {
+			state.toldConnected = make(map[string]uint64)
+		}
+		state.toldConnected[connectionID] = state.connectionLifecycleEpoch[connectionID]
+	}
+}
+
+// windowsToldConnected says that the last the windows were told of a connection is that the client it has now is connected.
+func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return false
+	}
+	epoch, told := state.toldConnected[connectionID]
+	return told && epoch == state.connectionLifecycleEpoch[connectionID]
 }
 
 func (c *controller) connectionsChanged() {
