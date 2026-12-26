@@ -33,6 +33,8 @@ type catalogAccess struct {
 	lists map[string]*ToolInfo
 	// opGroups are the groups of the grouped tools, by operation.
 	opGroups map[string]string
+	// projected says that the relay has published what it read of the host.
+	projected bool
 }
 
 // catalogAccess copies what an answer is judged by, under one hold of r.mu.
@@ -48,7 +50,7 @@ func (r *Relay) catalogAccess() *catalogAccess {
 	out := &catalogAccess{
 		cfg: r.cfg, groups: map[subjectKey]*ToolInfo{}, actions: map[subjectKey]*ToolInfo{}, hosts: map[string]*ToolInfo{},
 		lists:    map[string]*ToolInfo{},
-		opGroups: opGroups,
+		opGroups: opGroups, projected: r.inventoryReady,
 	}
 	for _, tool := range r.published {
 		switch {

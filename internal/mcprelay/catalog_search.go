@@ -1,0 +1,270 @@
+package mcprelay
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	searchToolName = "omniview_tools_search"
+	// ToolsSearch is the bound read that a search is.
+	ToolsSearch ReadOperation = "tools.search"
+
+	kindTools = "tools"
+
+	// maxCatalogArgumentBytes is more than every argument of a search at its bound, written with escapes.
+	maxCatalogArgumentBytes = 16 << 10
+	// The bounds of a search that the catalog does not have of its own.
+	defaultSearchRows, maxSearchRows = 8, 20
+	maxConnectionIDBytes             = 512
+	maxRecentEntries                 = 32
+	maxSearchEffects                 = 8
+
+	noteReading       = "The catalog is still being read. Search again for more."
+	noteNotListed     = "Some entries are not listed. Searching again does not add them."
+	askSmallerSize    = "Narrow the search: name a plugin, a connection or a kind."
+	searchArgsRefused = codeInvalidRequest + ": the arguments of the search cannot be read."
+)
+
+// recentEntries are the ids of the entries that were called with success, newest first. They are kept in memory, for one
+// credential: what was used under a credential that is retired orders nothing.
+type recentEntries struct {
+	mu         sync.Mutex
+	credential string
+	ids        []string
+}
+
+func (u *recentEntries) use(credential, id string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.credential != credential {
+		u.credential, u.ids = credential, nil
+	}
+	if at := slices.Index(u.ids, id); at >= 0 {
+		u.ids = slices.Delete(u.ids, at, at+1)
+	}
+	u.ids = slices.Insert(u.ids, 0, id)
+	u.ids = u.ids[:min(len(u.ids), maxRecentEntries)]
+}
+
+func (u *recentEntries) list(credential string) []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.credential != credential {
+		return nil
+	}
+	return slices.Clone(u.ids)
+}
+
+// searchCatalogTool is the listing of the search.
+func searchCatalogTool() *mcp.Tool {
+	text := func(description string) map[string]any {
+		return map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: description}
+	}
+	object := func(properties map[string]any) map[string]any {
+		return map[string]any{
+			actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties,
+			actions.SchemaKeyAdditionalProperties: false,
+		}
+	}
+	lanes := []string{
+		string(toolcatalog.LaneOp), string(toolcatalog.LaneAction), string(toolcatalog.LaneConnectionAction),
+		string(toolcatalog.LanePluginAction), string(toolcatalog.LaneHost),
+	}
+	effects := []string{
+		string(sdkaction.EffectRead), string(sdkaction.EffectWrite), string(sdkaction.EffectDestructive), string(sdkaction.EffectOpenUI),
+	}
+	context := object(map[string]any{
+		actions.MCPConnectionID: text("The connection the person looks at."),
+		"resource_type":         text("The resource type the person looks at."),
+	})
+	context[actions.SchemaKeyDescription] = "Orders what is found. It hides nothing."
+	return &mcp.Tool{
+		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: searchToolName,
+		Description: "Find operations and actions of the plugins by words, plugin, connection, kind, effect or lane. " +
+			"With no argument it says what there is to search. Ids of rows are what describe and call take.",
+		Annotations: &mcp.ToolAnnotations{
+			Title: "Search tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
+		},
+		InputSchema: object(map[string]any{
+			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out."),
+			"plugin":                text("The id of one plugin."),
+			actions.MCPConnectionID: text("The id of one connection."),
+			"kind":                  text("A resource kind."),
+			"effect":                map[string]any{actions.SchemaKeyType: "array", "items": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: effects}, "maxItems": maxSearchEffects},
+			"lane":                  map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: lanes},
+			"limit":                 map[string]any{actions.SchemaKeyType: "integer", "minimum": 1, "maximum": maxSearchRows},
+			"cursor":                text("The cursor of the page before, with the same other arguments."),
+			"context":               context,
+		}),
+	}
+}
+
+type searchArguments struct {
+	Query        string             `json:"query"`
+	Plugin       string             `json:"plugin"`
+	ConnectionID string             `json:"connection_id"`
+	Kind         string             `json:"kind"`
+	Effect       []sdkaction.Effect `json:"effect"`
+	Lane         toolcatalog.Lane   `json:"lane"`
+	Limit        *int               `json:"limit"`
+	Cursor       string             `json:"cursor"`
+	Context      struct {
+		ConnectionID string `json:"connection_id"`
+		ResourceType string `json:"resource_type"`
+	} `json:"context"`
+}
+
+// decodeArguments reads the arguments of a tool of the catalog into out: nothing is decoded past the bound, and no member
+// is passed over.
+func decodeArguments(raw json.RawMessage, out any) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	if len(raw) > maxCatalogArgumentBytes || resourcev2.ValidateJSON(raw) != nil {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(out) == nil
+}
+
+// query is what the arguments ask of the catalog, and false where one is past a bound that the catalog does not hold.
+func (a *searchArguments) query() (toolcatalog.Query, bool) {
+	limit := defaultSearchRows
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+	out := toolcatalog.Query{
+		Text: a.Query, Plugin: a.Plugin, Connection: a.ConnectionID, Kind: a.Kind, Effects: a.Effect, Lane: a.Lane,
+		Hint:   toolcatalog.Hint{Connection: a.Context.ConnectionID, Type: a.Context.ResourceType},
+		Recent: nil, Limit: limit, Cursor: a.Cursor,
+	}
+	return out, limit >= 1 && limit <= maxSearchRows &&
+		len(a.Context.ConnectionID) <= maxConnectionIDBytes && len(a.Context.ResourceType) <= maxConnectionIDBytes
+}
+
+// searchReply is what an agent reads of a page. It holds no snapshot and no entry.
+type searchReply struct {
+	Total       int                   `json:"total"`
+	Rows        []toolcatalog.Row     `json:"rows,omitzero"`
+	Cursor      string                `json:"cursor,omitempty"`
+	Complete    bool                  `json:"complete"`
+	SearchAgain bool                  `json:"search_again"`
+	Overview    *toolcatalog.Overview `json:"overview,omitempty"`
+	Note        string                `json:"note,omitempty"`
+}
+
+// searchIdentifier says whether a string of a search reply is one that a caller sends back.
+func searchIdentifier(member, value string) bool {
+	switch member {
+	case "id", "plugin", "connections", "cursor":
+		return agentout.ShownAsIs(value, agentout.DescriptionBytes)
+	}
+	return false
+}
+
+// searchPage is the reply to one search of snapshot, within the size of frame. A page that is over it is searched again with
+// half the rows, on the same snapshot, so that the cursor still passes over no hit. projected is false while the relay has
+// published no catalog, which is not to say that there is none.
+func searchPage(
+	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, frame replyFrame,
+) (*mcp.CallToolResult, error) {
+	for {
+		found, err := toolcatalog.Search(snapshot, access, query)
+		switch {
+		case errors.Is(err, toolcatalog.ErrCatalogChanged):
+			return errorResult("CATALOG_CHANGED: the catalog changed, search again."), err
+		case err != nil:
+			return errorResult(codeInvalidRequest + ": " + err.Error() + "."), err
+		}
+		reply := searchReply{
+			Total: found.Total, Rows: found.Rows, Cursor: found.Cursor, Complete: found.Complete && projected,
+			SearchAgain: found.Reading || !projected, Overview: found.Overview, Note: "",
+		}
+		if reply.Overview != nil {
+			reply.Rows = nil
+		}
+		switch {
+		case reply.SearchAgain:
+			reply.Note = noteReading
+		case !reply.Complete:
+			reply.Note = noteNotListed
+		}
+		result, size, err := frame.assemble(reply)
+		switch {
+		case err != nil:
+			return errorResult(toolFailed), err
+		case size <= frame.size:
+			return result, nil
+		case query.Limit <= 1 || found.Overview != nil:
+			return frame.tooLarge(askSmallerSize), nil
+		}
+		query.Limit /= 2
+	}
+}
+
+// catalogRead is one call of a tool of the catalog that only reads: a bound read, whose reply is dropped where the policy,
+// the credential or the session changed while it was made. answer returns the reply, and the error that the record says it
+// failed for.
+func (r *Relay) catalogRead(
+	ctx context.Context, session *mcp.ServerSession, operation ReadOperation, name string,
+	answer func(context.Context, BoundRead) (*mcp.CallToolResult, error),
+) (*mcp.CallToolResult, error) {
+	ctx, err := r.authority.Session(ctx, session)
+	if err != nil {
+		return r.refusalResult("authenticated session is unavailable"), nil //nolint:nilerr // The refusal is the answer.
+	}
+	ctx, call, err := r.authority.BindRead(ctx, operation, name, "", r.access)
+	if err != nil {
+		return r.refusalResult(toolAuthorizationExpired), nil //nolint:nilerr // The refusal is the answer.
+	}
+	result, failure := answer(ctx, call)
+	if errors.Is(r.authority.EndRead(ctx, failure), errResultRetired) {
+		return r.refusalResult(toolAuthorizationExpired), nil
+	}
+	return result, nil
+}
+
+// searchCatalog is the handler of [searchToolName].
+func (r *Relay) searchCatalog(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return r.catalogRead(ctx, req.Session, ToolsSearch, searchToolName, func(ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
+		var args searchArguments
+		var query toolcatalog.Query
+		ok := decodeArguments(req.Params.Arguments, &args)
+		if ok {
+			query, ok = args.query()
+		}
+		if !ok {
+			return errorResult(searchArgsRefused), errArgumentsRefused
+		}
+		query.Recent = r.recent.list(credentialOf(ctx))
+		view := r.catalogAccess()
+		frame := newReplyFrame(ctx, ident.HostPlugin, kindTools, "")
+		frame.size, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, searchIdentifier, true
+		return searchPage(r.builder.Snapshot(), view.access(), query, view.projected, frame)
+	})
+}
+
+var errArgumentsRefused = errors.New("the arguments were refused")
+
+// credentialOf is the credential that the call of ctx was admitted under, or "".
+func credentialOf(ctx context.Context) string {
+	if call, ok := ctx.Value(authorityContextKey{}).(*authorityCall); ok {
+		return call.credential
+	}
+	return ""
+}
