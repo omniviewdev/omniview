@@ -71,6 +71,8 @@ type dialog struct {
 	// onResize runs after the page reports a new content height. Set before
 	// the application runs, never changed.
 	onResize func()
+	// given is the size the host gave the shown window. Only the main thread reads and writes it.
+	given givenSize
 	// onRaise brings the window to the front. Set as onResize is.
 	onRaise func()
 	// beat tells the parent that the window shows the question and answers. Set as onResize is.
@@ -99,7 +101,7 @@ func newDialog(parent context.Context, assets fs.FS) *dialog {
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
-		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, onRaise: nil, beat: nil, mu: sync.Mutex{},
+		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, given: givenSize{width: 0, height: 0, before: 0}, onRaise: nil, beat: nil, mu: sync.Mutex{},
 		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
 		followed: false, change: nil, changed: make(chan struct{}), lost: false, raised: time.Time{},
 	}

@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 // No answer counts for this long after the person has the window in front: a key or a click that was already on its way when it appeared, or that only brought it to the front, answers nothing.
 const ARMING_MS = 700;
 
-/** Whether the question takes an answer, yes or no: when the page has been visible and had the focus for a moment without a break. Each time it loses one of the two that moment begins anew. */
-export function useArmed(): boolean {
-  const [isArmed, setArmed] = useState(false);
+/** Whether the question takes an answer, yes or no: when the page has been visible and had the focus for a moment without a break. Each time it loses one of the two that moment begins anew,
+ * and so it does when `lines` changes: a line that comes without a press moves the buttons. */
+export function useArmed(lines: string): boolean {
+  const [armedFor, setArmedFor] = useState<string>();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
@@ -13,10 +14,10 @@ export function useArmed(): boolean {
       if (!isSeen) {
         clearTimeout(timer);
         timer = undefined;
-        setArmed(false);
+        setArmedFor(undefined);
       } else {
         timer ??= setTimeout(() => {
-          setArmed(true);
+          setArmedFor(lines);
         }, ARMING_MS);
       }
     };
@@ -31,7 +32,7 @@ export function useArmed(): boolean {
       window.removeEventListener('blur', look);
       document.removeEventListener('visibilitychange', look);
     };
-  }, []);
+  }, [lines]);
 
-  return isArmed;
+  return armedFor === lines;
 }
