@@ -73,7 +73,7 @@ func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID stri
 // ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID)
 }
 
 // ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.

@@ -141,6 +141,18 @@ func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, c
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	return s.startFresh(ctx, pluginID, connectionID)
+}
+
+// startFresh starts a connection. A start joins the client that a started connection has, and that one keeps the login it was made with. So where the
+// server refuses that login the connection is stopped first, with the question about what runs on it that every stop asks.
+func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	// A connection that is not started says so without asking its server.
+	if status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID); err == nil && status.Status == types.ConnectionStatusUnauthorized {
+		if _, err = s.StopConnection(ctx, pluginID, connectionID); err != nil {
+			return types.ConnectionStatus{}, err
+		}
+	}
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {

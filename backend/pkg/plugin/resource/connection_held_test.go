@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -121,4 +122,61 @@ func TestTheHoldIsSaidBeforeAnythingOfTheConnectionStops(t *testing.T) {
 		}
 	}
 	require.Equal(t, []string{"held true p1-native", "disconnected p1-native"}, said)
+}
+
+// A plugin keeps the client of a started connection, and with it the login that was read when it started. A start alone joins that client, so
+// after a refused login the connection is stopped first. One whose login is good is only joined.
+func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
+	for _, start := range []func(*ServiceWrapper) error{
+		func(w *ServiceWrapper) error {
+			_, err := w.StartConnection(context.Background(), "p1", "p1-native")
+			return err
+		},
+		func(w *ServiceWrapper) error {
+			_, err := w.ConnectConnection(context.Background(), "p1", "p1-native")
+			return err
+		},
+	} {
+		ctrl, _, provider := lifecycleCallFixture(t)
+		wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+		var did []string
+		login, held := "old", ""
+		status := func(id string) types.ConnectionStatus {
+			state := types.ConnectionStatusConnected
+			if held == "" {
+				state = types.ConnectionStatusDisconnected
+			} else if held != login {
+				state = types.ConnectionStatusUnauthorized
+			}
+			return types.ConnectionStatus{Status: state, Connection: &types.Connection{ID: id}}
+		}
+		provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			did = append(did, "start")
+			if held == "" {
+				held = login
+			}
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+		}
+		provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+			did, held = append(did, "stop"), ""
+			return types.Connection{ID: id}, nil
+		}
+		provider.CheckConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) { return status(id), nil }
+
+		require.NoError(t, start(wrapper))
+		require.NoError(t, start(wrapper))
+		require.Equal(t, []string{"start", "start"}, did, "a good login was started anew")
+		login = "new"
+		require.NoError(t, start(wrapper))
+		require.Equal(t, []string{"start", "start", "stop", "start"}, did)
+		require.Equal(t, "new", held)
+
+		// What runs on it is asked about, as before every stop, and a no leaves the connection as it is.
+		login = "newer"
+		wrapper.PrepareEnd = func(context.Context, string, string, string, string) (func(), bool, error) {
+			return nil, true, errors.New("no")
+		}
+		require.ErrorContains(t, start(wrapper), "no")
+		require.Equal(t, "new", held)
+	}
 }
