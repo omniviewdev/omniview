@@ -1,4 +1,6 @@
-package desktop
+// Package history is the window service of what resolved. It is a service of its own so that a window loads its
+// bindings only where there is something to read.
+package history
 
 import (
 	"cmp"
@@ -10,7 +12,31 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 )
+
+// Service is the Wails service of what resolved.
+type Service struct {
+	registry *problems.Registry
+	windows  desktop.Windows
+	// started is when the service was made, with the application: nothing that resolved is older.
+	started time.Time
+}
+
+// New returns the service over the list.
+func New(registry *problems.Registry, windows desktop.Windows) *Service {
+	return &Service{registry: registry, windows: windows, started: time.Now()}
+}
+
+func (s *Service) admit(ctx context.Context, encoded string, in *resolvedRequest) error {
+	if _, err := desktop.Admit(ctx, s.windows, encoded, in); err != nil {
+		return err
+	}
+	return in.check()
+}
+
+// maxCursorBytes is the longest cursor: a time and the id of a row.
+const maxCursorBytes = 8 << 10
 
 // maxPage is the most rows of one page, as of a search.
 const maxPage = 500
@@ -23,15 +49,15 @@ type resolvedRequest struct {
 }
 
 func (r *resolvedRequest) check() error {
-	if r.Limit < 0 || len(r.Cursor) > maxIDBytes {
-		return errInvalid()
+	if r.Limit < 0 || len(r.Cursor) > maxCursorBytes {
+		return desktop.Refused()
 	}
 	return nil
 }
 
 // Resolved is one problem that resolved. Its row has no state: it is in the list no more.
 type Resolved struct {
-	Row Row `json:"row"`
+	Row desktop.Row `json:"row"`
 	// At is when it resolved, and where After is set the latest it can have: it was last seen open at After.
 	At    time.Time `json:"at"`
 	After time.Time `json:"after,omitzero"`
@@ -81,12 +107,12 @@ func (p place) cursor() string {
 func placeOf(cursor string) (place, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
-		return place{}, errInvalid()
+		return place{}, desktop.Refused()
 	}
 	at, id, _ := strings.Cut(string(decoded), " ")
 	nanos, err := strconv.ParseInt(at, 10, 64)
 	if err != nil {
-		return place{}, errInvalid()
+		return place{}, desktop.Refused()
 	}
 	return place{nanos, id}, nil
 }
@@ -94,7 +120,7 @@ func placeOf(cursor string) (place, error) {
 // Resolved answers one page of what has resolved.
 func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer, error) {
 	var in resolvedRequest
-	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+	if err := s.admit(ctx, encoded, &in); err != nil {
 		return nil, err
 	}
 	var after *place
@@ -113,14 +139,14 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 	if limit == 0 || limit > maxPage {
 		limit = maxPage
 	}
-	entries, revision := s.config.Registry.Resolved(since)
+	entries, revision := s.registry.Resolved(since)
 	type placed struct {
 		place
 		entry *problems.Resolved
 	}
 	ordered := make([]placed, len(entries))
 	for i, entry := range entries {
-		ordered[i] = placed{place{entry.At.UnixNano(), idOf(entry.Record)}, entry}
+		ordered[i] = placed{place{entry.At.UnixNano(), desktop.RowOf(entry.Record).ID}, entry}
 	}
 	slices.SortFunc(ordered, func(a, b placed) int { return a.compare(b.place) })
 	answer := &ResolvedAnswer{
@@ -135,7 +161,7 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 			answer.Cursor = last.cursor()
 			break
 		}
-		row := rowOf(one.entry.Record)
+		row := desktop.RowOf(one.entry.Record)
 		row.State = ""
 		answer.Rows = append(answer.Rows, Resolved{Row: row, At: one.entry.At, After: one.entry.After, Times: one.entry.Times})
 		last = one.place
@@ -147,7 +173,7 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 // application started has no gap to say: the whole answer is from that start.
 func (s *Service) gaps(since time.Time) []ConnectionGaps {
 	out := []ConnectionGaps{}
-	for of, gaps := range s.config.Registry.Gaps(since) {
+	for of, gaps := range s.registry.Gaps(since) {
 		one := ConnectionGaps{Plugin: of.Plugin, Connection: of.ID, Gaps: nil}
 		for _, g := range gaps {
 			if g.Why != problems.NotStarted {

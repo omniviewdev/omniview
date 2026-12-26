@@ -172,6 +172,26 @@ func (r *Registry) trimResolved(now time.Time) {
 	}
 }
 
+// HasResolved says that [Registry.Resolved] or [Registry.Gaps] of since has something to answer.
+func (r *Registry) HasResolved(since time.Time) bool {
+	r.settleDue()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, entry := range r.resolved {
+		if !r.reopened[id] && !entry.ListedAt.Before(since) {
+			return true
+		}
+	}
+	for of, w := range r.watches {
+		for _, g := range w.gaps {
+			if of.ID != "" && g.Why != NotStarted && (g.To.IsZero() || !g.To.Before(since)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // forgetResolved drops what had resolved, and the gaps, a connection that was removed, or with no connection of a plugin. mu is held.
 func (r *Registry) forgetResolved(of removal) {
 	for one := range r.watches {

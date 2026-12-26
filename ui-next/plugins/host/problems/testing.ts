@@ -1,4 +1,5 @@
-import type { ResolvedAnswer, Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import { fakeFindingService } from '../checks/testing';
 import type { ProblemsApi } from './api';
 
@@ -23,7 +24,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
       const rows = [...held, ...[...published.values()].flat()];
       const answer = {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
-        unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1, reads: [], checking: false,
+        unsure: 0, badge: rows.filter((row) => row.severity === 'error').length, warnings: rows.filter((row) => row.severity === 'warning').length, leftOut: 0, revision: 1, reads: [], checking: false, resolved: resolved.rows.length > 0 || resolved.gaps.length > 0,
       };
       return answer;
     },

@@ -111,7 +111,7 @@ type Config struct {
 // Service is the Wails service of the list. Each exported method is bound to the page.
 type Service struct {
 	config Config
-	// started is when the service was made, with the application: nothing that resolved is older.
+	// started is when the service was made, with the application.
 	started time.Time
 
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
@@ -275,9 +275,16 @@ func errInvalid() error  { return refusal(codeInvalid, "The request is not valid
 func errTooLarge() error { return refusal(codeLimit, "The request is too large.") }
 func errNotFound() error { return refusal(codeNotFound, "The problem was not found.") }
 
-// admit refuses a call that no window made, and then reads its request strictly.
-func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (*invocation.Scope, error) {
-	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+// Admit refuses a call that no window made or that is larger than a request is, and then reads it strictly.
+func Admit(ctx context.Context, windows Windows, encoded string, out any) (*invocation.Scope, error) {
+	return admitted(ctx, windows, encoded, maxRequestBytes, out)
+}
+
+// Refused is what a request that is not valid is answered with.
+func Refused() error { return errInvalid() }
+
+func admitted(ctx context.Context, windows Windows, encoded string, limit int, out any) (*invocation.Scope, error) {
+	_, scope, err := windows.AdmitCaller(ctx)
 	if err != nil {
 		return nil, refusal(codeForbidden, "The call is not allowed.")
 	}
@@ -286,6 +293,15 @@ func (s *Service) admit(ctx context.Context, encoded string, limit int, out requ
 	}
 	if err = transportjson.Decode(encoded, out); err != nil {
 		return nil, errInvalid()
+	}
+	return scope, nil
+}
+
+// admit is [Admit] with the limit of the call, and the check of the request.
+func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (*invocation.Scope, error) {
+	scope, err := admitted(ctx, s.config.Windows, encoded, limit, out)
+	if err != nil {
+		return nil, err
 	}
 	return scope, out.check()
 }
@@ -368,6 +384,9 @@ func idOf(r *problems.Record) string {
 	return base64.RawURLEncoding.EncodeToString(encoded)
 }
 
+// RowOf is a record as a row.
+func RowOf(r *problems.Record) Row { return rowOf(r) }
+
 func rowOf(r *problems.Record) Row {
 	s := &r.Subject
 	return Row{
@@ -440,6 +459,8 @@ type SearchAnswer struct {
 	// Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
 	Reads    []Read `json:"reads"`
 	Checking bool   `json:"checking"`
+	// Resolved says that something resolved, or that a connection was not read for a time: there is something to ask for.
+	Resolved bool `json:"resolved,omitempty"`
 }
 
 func counts(of []query.Count) []Count {
@@ -481,6 +502,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Revision: found.Revision,
 		Reads:    reads,
 		Checking: checking,
+		Resolved: s.config.Registry.HasResolved(s.started),
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),

@@ -1,5 +1,5 @@
-import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, ListRows, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, tip, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
-import { memo, useState, type KeyboardEvent } from 'react';
+import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { memo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
 
@@ -63,19 +63,6 @@ export type HomeConnectionGroup = {
   readonly rows: readonly HomeConnectionRow[];
 };
 
-/** What resolved while nobody looked: plain data, made again only when it says another thing. */
-export type HomeResolved = {
-  readonly total: number;
-  /** What it is from, as a person reads it. */
-  readonly since: string;
-  /** `Not seen 4 h`, of all the gaps together; empty without one. */
-  readonly unseen: string;
-  /** The latest few; the rest are in Problems. */
-  readonly rows: ReadonlyArray<{ readonly id: string; readonly label: string; readonly role: StatusRole; readonly target: string; readonly when: string }>;
-  /** The times a connection was not read: `prod-eu` and `Not seen 23:10 – 01:55`. */
-  readonly gaps: ReadonlyArray<{ readonly key: string; readonly connection: string; readonly summary: string }>;
-};
-
 /** What the page tells a person who cannot see it, politely. A sentence told twice in a row has two serials, so that it is said twice. */
 export type HomeAnnouncement = { readonly serial: number; readonly text: string };
 
@@ -106,12 +93,8 @@ export type HomeProps = {
   readonly onOpenConnection: (plugin: string, key: string, event: ModifierEvent | undefined) => void;
   /** The connections could not be read and the person asked again. */
   readonly onRetry: () => void;
-  /** What resolved. Absent, or with neither a row nor a gap: no section is drawn. */
-  readonly resolved?: HomeResolved | undefined;
-  /** A row of what resolved was pressed. */
-  readonly onOpenResolved?: ((id: string) => void) | undefined;
-  /** The person asked for all of what resolved, in Problems. */
-  readonly onShowResolved?: (() => void) | undefined;
+  /** The section of what resolved, where there is something to say: the host's, under Recent. */
+  readonly resolved?: ReactNode;
 };
 
 /** With more rows than this, Recent and the connections together, the page has a field to narrow them by name: a short list is read, a long one is searched. */
@@ -260,36 +243,7 @@ function Rows({ label, rows, menu, onOpen }: RowsProps) {
   );
 }
 
-type ResolvedProps = Pick<HomeProps, 'onOpenResolved' | 'onShowResolved'> & { readonly resolved: HomeResolved };
-
-/** What resolved: the latest rows and a way to all of them. With times a connection was not read it says so, and with those alone it says only them: it never says that all is well. */
-const ResolvedSection = memo(function ResolvedSection({ resolved, onOpenResolved, onShowResolved }: ResolvedProps) {
-  const { total, since, unseen, rows, gaps } = resolved;
-  return (
-    <section aria-label="Resolved">
-      <SectionCard
-        title="Resolved"
-        count={total === 0 ? undefined : total}
-        meta={`since ${since}`}
-        actions={(
-          <>
-            {unseen === '' ? null : <span {...tip(gaps.map((gap) => gap.connection).join(', '))}><Text variant="caption" tone="muted">{unseen}</Text></span>}
-            {total === 0 ? null : <Button size="compact" variant="ghost" onClick={() => onShowResolved?.()}>Show all</Button>}
-          </>
-        )}
-      >
-        <ListRows
-          label="Resolved problems"
-          rows={rows.length > 0
-            ? rows.map((row) => ({ id: row.id, title: <span className={styles.gone}><Status role={row.role}>{row.label}</Status></span>, detail: row.target, meta: row.when, onActivate: () => onOpenResolved?.(row.id) }))
-            : gaps.map((gap) => ({ id: gap.key, title: gap.connection, detail: gap.summary }))}
-        />
-      </SectionCard>
-    </section>
-  );
-});
-
-type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'resolved' | 'onOpenResolved' | 'onShowResolved'> & {
+type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'resolved'> & {
   readonly searchable: boolean;
   readonly state: HomeProps['connections'];
   readonly onOpen: HomeProps['onOpenConnection'];
@@ -299,7 +253,7 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'res
  * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolved, onOpenResolved, onShowResolved }: SideProps) {
+function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolved }: SideProps) {
   const [query, setQuery] = useState('');
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
@@ -308,8 +262,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
   const shownGroups = narrowed ? narrow(groups, words) : groups;
   // A connections section stands over its rows, or over what it says of reading them: never over nothing.
   const showConnections = state !== 'ready' || shownGroups.length > 0;
-  const showResolved = resolved !== undefined && (resolved.total > 0 || resolved.gaps.length > 0);
-  if (!searchable && recent.length === 0 && !showConnections && !showResolved) {
+  if (!searchable && recent.length === 0 && !showConnections && resolved === undefined) {
     return null;
   }
 
@@ -343,7 +296,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
         </div>
       ) : null}
       {/* Recent and what resolved stand in one place of the grid, one under the other. */}
-      {shownRecent.length === 0 && (!showResolved || narrowed) ? null : (
+      {shownRecent.length === 0 && (!resolved || narrowed) ? null : (
         <div className={styles.recent}>
           {shownRecent.length === 0 ? null : (
             <section aria-label="Recent">
@@ -352,7 +305,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
               </SectionCard>
             </section>
           )}
-          {showResolved && !narrowed ? <ResolvedSection resolved={resolved} onOpenResolved={onOpenResolved} onShowResolved={onShowResolved} /> : null}
+          {narrowed ? null : resolved}
         </div>
       )}
       {showConnections ? (
@@ -407,7 +360,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, resolv
  * The Home page: the title, a muted line when the window has no tab, and a grid of panels: the plugins you can open, Recent and the connections. One column; from 760 px of the
  * page's own width, two, with the connections beside the plugins and Recent. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
-export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, resolved, onOpenResolved, onShowResolved }: HomeProps) {
+export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, resolved }: HomeProps) {
   const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
   return (
     <ViewFrame
@@ -431,7 +384,7 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
               <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
             </div>
           )}
-          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} resolved={resolved} onOpenResolved={onOpenResolved} onShowResolved={onShowResolved} />
+          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} resolved={resolved} />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
         <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">

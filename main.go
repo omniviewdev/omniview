@@ -64,6 +64,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
+	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
@@ -213,6 +214,7 @@ func boundServiceTypes() []any {
 		(*signalsdesktop.Service)(nil),
 		(*checksdesktop.Service)(nil),
 		(*problemsdesktop.Service)(nil),
+		(*problemshistory.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.GraphQueryService)(nil),
@@ -1760,6 +1762,7 @@ func main() {
 		application.NewService(signals.service),
 		application.NewService(checkService),
 		application.NewService(problemService),
+		application.NewService(problemshistory.New(problemList, authenticatedWindows)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(resourceVisuals),

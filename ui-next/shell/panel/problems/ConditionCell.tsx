@@ -1,32 +1,56 @@
-import { Status, tip } from '@omniviewdev/kit';
+import { Icon, Status, tip } from '@omniviewdev/kit';
+import { createContext, useContext } from 'react';
 import styles from './Problems.module.css';
 import type { Condition } from './types';
 import { ROLE_OF } from './words';
+
+/** What a press on the button of a line does. */
+export const LineContext = createContext<((key: string) => void) | null>(null);
 
 /**
  * The Condition cell: the severity's glyph and the source's own word, the kit's status, with the full sentence as its tooltip (a tip never alone carries a fact: design 13 R2, so the sentence is also in the cell, for a
  * screen reader, unless it is the word itself). The status is a direct child of the cell, where the table's own rules take it out of the line's baseline and keep the row 24 px high.
  */
 export function ConditionCell({ condition }: { readonly condition: Condition }) {
-  if (condition.line !== undefined) {
-    return (
-      <span className={styles.clip} data-ov-clip="">
+  const toggle = useContext(LineContext);
+  const { line, resolved, more } = condition;
+  if (line !== undefined) {
+    const words = (
+      <>
         {condition.label}
-        <span className={styles.line}>{condition.line}</span>
-      </span>
+        <span className={styles.lineText}>{line.text}</span>
+      </>
+    );
+    return line.open === undefined ? (
+      <span className={styles.clip} data-ov-clip="">{words}</span>
+    ) : (
+      <button type="button" tabIndex={0} className={styles.head} aria-expanded={line.open} onClick={(event) => {
+        event.stopPropagation();
+        toggle?.(condition.key);
+      }}>
+        <Icon name={line.open ? 'chevron-down' : 'chevron-right'} />
+        {words}
+      </button>
     );
   }
 
-  // When it resolved stands where the state of an open one does.
-  const state = condition.resolved ?? condition.state;
+  const state = resolved ?? condition.state;
+  const said = state === undefined ? condition.title : `${condition.title} (${state})`;
   const status = (
-    <Status role={ROLE_OF[condition.severity]} data-problem-member={condition.member === true ? '' : undefined} {...tip(state === undefined ? condition.title : `${condition.title} (${state})`)}>
-      {state === undefined ? condition.label : `${condition.label} (${state})`}
+    <Status role={ROLE_OF[condition.severity]} data-problem-member={condition.member === true ? '' : undefined} {...tip(said)}>
+      {condition.state === undefined ? condition.label : `${condition.label} (${condition.state})`}
     </Status>
   );
   return (
     <>
-      {condition.resolved === undefined ? status : <span className={styles.gone}>{status}</span>}
+      {resolved === undefined ? status : (
+        // When it resolved is never cut: how often gives way first, then the word.
+        <span className={styles.gone}>
+          <span className={styles.word}>{status}</span>
+          <span className={styles.when}>{resolved}</span>
+          {more === undefined ? null : <span className={styles.more}>{more}</span>}
+        </span>
+      )}
       {condition.title === condition.label ? null : <span className={styles.description}>{condition.title}</span>}
     </>
   );

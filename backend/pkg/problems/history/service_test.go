@@ -1,4 +1,4 @@
-package desktop_test
+package history_test
 
 import (
 	"context"
@@ -9,11 +9,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
-	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/history"
 )
 
-func (r *rig) resolved(t *testing.T, request string) *desktop.ResolvedAnswer {
+func (r *rig) resolved(t *testing.T, request string) *history.ResolvedAnswer {
 	t.Helper()
 	answer, err := r.service.Resolved(context.Background(), request)
 	require.NoError(t, err)
@@ -23,7 +24,9 @@ func (r *rig) resolved(t *testing.T, request string) *desktop.ResolvedAnswer {
 func TestResolvedIsReadInPagesTheLatestFirstWithItsGaps(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		started := time.Now()
-		r := newRig(t)
+		r := &rig{registry: problems.New(nil), windows: &windows{}}
+		defer r.registry.Close()
+		r.service = history.New(r.registry, r.windows)
 		source := problems.Source{Name: "alerts", Plugin: "demo", Connection: "c1"}
 		r.registry.Watching("demo", "c1", problems.Watched, time.Now())
 		for _, key := range []string{"a", "b", "c"} {
@@ -60,4 +63,19 @@ func TestResolvedIsReadInPagesTheLatestFirstWithItsGaps(t *testing.T) {
 		_, err := r.service.Resolved(context.Background(), `{}`)
 		require.Error(t, err)
 	})
+}
+
+type windows struct{ refuse error }
+
+func (w *windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	var identity invocation.WindowIdentity
+	return identity, invocation.NewScope(invocation.KindWindow), w.refuse
+}
+
+func (w *windows) OnScopeRetire(func(invocation.WindowIdentity, *invocation.Scope)) {}
+
+type rig struct {
+	registry *problems.Registry
+	windows  *windows
+	service  *history.Service
 }

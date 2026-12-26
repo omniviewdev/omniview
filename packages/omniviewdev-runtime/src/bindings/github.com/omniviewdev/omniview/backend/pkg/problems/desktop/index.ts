@@ -7,14 +7,10 @@ export {
 };
 
 export {
-    ConnectionGaps,
     Count,
     Facets,
-    Gap,
     PublishAnswer,
     Read,
-    Resolved,
-    ResolvedAnswer,
     Row,
     SearchAnswer,
     Subject,

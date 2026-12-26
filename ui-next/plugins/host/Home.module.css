@@ -83,11 +83,6 @@
   }
 
   /* One column: the field that narrows, Recent, then the connections. */
-  /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
-  .gone > * > svg {
-    color: var(--ov-fg-muted);
-  }
-
   .recent {
     display: flex;
     flex-direction: column;

@@ -1,14 +1,13 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../shell';
 import type { OpenHow } from '../../shell/core/tabs';
 import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
 import type { PluginSource } from './contributions';
-import { ROLE_OF } from '../../shell/panel/problems/words';
-import type { Resolved, ResolvedSnapshot } from '../../shell/panel/problems/types';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
+import type { HostProblems } from './problems/store';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
@@ -28,19 +27,16 @@ const NO_RECENTS = {
   getSnapshot: (): readonly RecentConnection[] => NO_USES,
 };
 
-/** What Home shows of what resolved, and what a press there does. */
+/** What Home asks of the window's problems, to show what resolved. */
 export type HomeProblems = {
-  readonly resolved: Resolved;
+  readonly host: HostProblems;
   readonly open: OpenSubject;
-  /** Shows the group in Problems, open. */
-  readonly showAll: () => void;
+  /** Shows the Problems tool. */
+  readonly showProblems: () => void;
 };
 
-const NOTHING_RESOLVED: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', open: false };
-const NO_RESOLVED = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): ResolvedSnapshot => NOTHING_RESOLVED };
-
-/** The most rows of what resolved that Home lists; the rest are in Problems. */
-const HOME_RESOLVED = 5;
+const unsubscribed = (): (() => void) => () => undefined;
+const HomeResolved = lazy(async () => import('./problems/HomeResolved'));
 
 const PLATFORM = platformOf(navigator);
 
@@ -78,30 +74,8 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   const used = useSyncExternalStore(lately.subscribe, lately.getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
   const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
-  const gone = problems?.resolved ?? NO_RESOLVED;
-  const { rows, total, gaps, since, unseen } = useSyncExternalStore(gone.subscribe, gone.getSnapshot);
-  const resolved = useMemo(() => ({
-    total,
-    since,
-    unseen,
-    gaps,
-    rows: rows.slice(0, HOME_RESOLVED).map((row) => ({
-      id: row.key,
-      label: row.label,
-      role: ROLE_OF[row.severity],
-      target: [row.target ?? row.source.name, row.connection].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
-      when: row.resolved,
-    })),
-  }), [rows, total, gaps, since, unseen]);
-  const openResolved = useCallback((id: string): void => {
-    const subject = problems?.resolved.getSnapshot().rows.find((row) => row.key === id)?.subject;
-    if (subject === undefined) {
-      problems?.showAll();
-    } else {
-      problems?.open(subject, undefined);
-    }
-  }, [problems]);
-  const showResolved = useCallback((): void => problems?.showAll(), [problems]);
+  const host = problems?.host;
+  const some = useSyncExternalStore(host?.subscribe ?? unsubscribed, () => host?.getSnapshot().resolved);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -177,15 +151,17 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
       onRetry={retry}
-      resolved={resolved}
-      onOpenResolved={openResolved}
-      onShowResolved={showResolved}
+      resolved={some && (
+        <Suspense>
+          <HomeResolved problems={problems!} />
+        </Suspense>
+      )}
     />
   );
 }
 
-function HomePage({ plugins, connections, openPlugin, resolved }: HostPageProps) {
-  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} problems={resolved} />;
+function HomePage({ plugins, connections, openPlugin, problems }: HostPageProps) {
+  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} problems={problems} />;
 }
 
 /** The Home page, registered with the window's host pages (`PluginHost.tsx`). */

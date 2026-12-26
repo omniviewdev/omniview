@@ -59,11 +59,50 @@
   }
 
   /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
-  .gone > * > svg {
+  .gone {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .gone svg {
     color: var(--ov-fg-muted);
   }
 
-  .line {
+  .word {
+    flex: 0 1 auto;
+    min-inline-size: 3em;
+    overflow: hidden;
+  }
+
+  .when {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .more {
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  .lineText {
     margin-inline-start: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
   }

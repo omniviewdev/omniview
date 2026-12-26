@@ -40,8 +40,8 @@ export type HostPageProps = {
   readonly runs?: { readonly model: Operations; readonly open: OpenSubject } | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
-  /** What resolved of the window's problems, and what a press on it does. Absent: the window has no list of problems. */
-  readonly resolved?: HomeProblems | undefined;
+  /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /** What a page says of the things behind its rail entry that only a person can end: how many, and in words (`3 need your action`), which the entry's name and tip carry. Never for work under way. */

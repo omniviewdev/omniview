@@ -1,3 +1,4 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FindingDetail } from '../checks/FindingDetail';
 import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
 import type { Problems, Resolved } from '../../../shell/panel/problems/types';
@@ -10,7 +11,18 @@ import type { HostProblems } from './store';
 /** One list for each window's problems, so that the search and what was read stay while the panel is closed. */
 const LISTS = new WeakMap<HostProblems, Problems>();
 
-export default function ProblemsTool({ problems, open, resolved }: { readonly problems: HostProblems; readonly open: OpenSubject; readonly resolved?: Resolved | undefined }) {
+export default function ProblemsTool({ problems, open }: { readonly problems: HostProblems; readonly open: OpenSubject }) {
+  // What resolved is loaded when there is something of it to say.
+  const some = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().resolved);
+  const [resolved, setResolved] = useState<Resolved>();
+  useEffect(() => {
+    if (some) {
+      void import('./resolved').then(({ resolvedOf }) => {
+        setResolved(resolvedOf(problems));
+      });
+    }
+  }, [problems, some]);
+
   let list = LISTS.get(problems);
   if (list === undefined) {
     list = createProblemsList(problems);

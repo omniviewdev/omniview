@@ -1,6 +1,8 @@
-import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import type { GapLine, Resolved, ResolvedCondition, ResolvedSnapshot } from '../../../shell/panel/problems/types';
+import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
+import type { Condition, GapLine, Resolved, ResolvedCondition, ResolvedSnapshot } from '../../../shell/panel/problems/types';
+import { RESOLVED_LABEL } from '../../../shell/panel/problems/words';
 import { conditionOfRow, sourceNameOf } from './condition';
+import { resolved as fromHost } from './historyApi';
 import { reading } from './reading';
 import type { HostProblems } from './store';
 
@@ -9,7 +11,11 @@ import type { HostProblems } from './store';
 
 const PAGE = 500;
 
-const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', open: false };
+const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false };
+/** The key of the head of the group. */
+const HEAD = 'resolved';
+
+const lineRow = (key: string, label: string, text: string, open?: boolean): Condition => ({ key, severity: 'info', label, title: label, source: { id: '', name: '' }, target: undefined, subject: undefined, line: { text, open } });
 
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -34,14 +40,23 @@ function length(milliseconds: number): string {
   return minutes < 60 ? `${String(minutes)} min` : `${String(Math.round(minutes / 60))} h`;
 }
 
-/** The time of all the gaps together, one that lasts until now. */
-function unseenOf(gaps: ResolvedAnswer['gaps'], now: Date): string {
-  const all = (gaps ?? []).flatMap((one) => one.gaps ?? []);
-  if (all.length === 0) {
+type Span = { readonly from: string; readonly to?: string | undefined };
+
+/** The time in which any of the gaps lasted: what two of them share is counted once, and one that lasts goes until now. */
+function unseenOf(gaps: readonly Span[], now: Date): string {
+  if (gaps.length === 0) {
     return '';
   }
 
-  return `Not seen ${length(all.reduce((sum, gap) => sum + (gap.to === undefined || gap.to === '' ? now.getTime() : Date.parse(gap.to)) - Date.parse(gap.from), 0))}`;
+  const spans = gaps.map((gap) => [Date.parse(gap.from), gap.to === undefined || gap.to === '' ? now.getTime() : Date.parse(gap.to)] as const).sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let until = -Infinity;
+  for (const [from, to] of spans) {
+    total += Math.max(0, to - Math.max(from, until));
+    until = Math.max(until, to);
+  }
+
+  return `Not seen ${length(total)}`;
 }
 
 function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswer['gaps'][number], now: Date): GapLine {
@@ -55,7 +70,7 @@ function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswe
     summary = `Not seen ${String(all.length)} times \u00b7 ${length(total)}`;
   }
 
-  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, spans };
+  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, unseen: unseenOf(all, now), spans };
 }
 
 export function createResolved(host: HostProblems): Resolved {
@@ -77,6 +92,34 @@ export function createResolved(host: HostProblems): Resolved {
     }
   }
 
+  /** The lines that are open. */
+  const open = new Set<string>();
+
+  /** The rows of the table: the head, and where it is open the resolved ones and one line for each connection that was not read, with its times under it. */
+  function listedOf({ rows, total, gaps, since }: Omit<ResolvedSnapshot, 'listed'>): readonly Condition[] {
+    if (total === 0 && gaps.length === 0) {
+      return NOTHING.listed;
+    }
+
+    const head = lineRow(HEAD, RESOLVED_LABEL, `${total === 0 ? '' : `${String(total)} \u00b7 `}since ${since}`, open.has(HEAD));
+    if (!open.has(HEAD)) {
+      return [head];
+    }
+
+    return [head, ...rows, ...gaps.flatMap((gap) => {
+      const key = `gap:${gap.key}`;
+      // One time is said by its line already.
+      const more = gap.spans.length > 1;
+      return [lineRow(key, gap.connection, gap.summary, more ? open.has(key) : undefined), ...(more && open.has(key) ? gap.spans.map((span) => lineRow(`${key}:${span}`, span, '')) : [])];
+    })];
+  }
+
+  function relist(after: Omit<ResolvedSnapshot, 'listed'>): void {
+    const listed = listedOf(after);
+    const same = listed.length === snapshot.listed.length && listed.every((row, index) => JSON.stringify(row) === JSON.stringify(snapshot.listed[index]));
+    tell({ ...after, listed: same ? snapshot.listed : listed });
+  }
+
   function show(): void {
     if (answer === undefined) {
       return;
@@ -90,11 +133,11 @@ export function createResolved(host: HostProblems): Resolved {
       const named = connection === '' ? undefined : host.nameOfConnection(plugin, connection);
       // A time that is not known says only the latest it can have been.
       const when = after === undefined || after === '' ? span(row.firstSeen, at, now) : `by ${clock(new Date(at), now)}`;
-      const resolved = times > 1 ? `${when} \u00b7 ${String(times)} times` : when;
-      const said = JSON.stringify([row, resolved, name, named]);
+      const often = times > 1 ? `${String(times)} times` : undefined;
+      const said = JSON.stringify([row, when, often, name, named]);
       let held = made.get(row.id);
       if (held?.said !== said) {
-        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), resolved } };
+        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), resolved: when, times: often, more: often } };
       }
 
       next.set(row.id, held);
@@ -107,7 +150,7 @@ export function createResolved(host: HostProblems): Resolved {
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;
     const same = rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index]);
-    tell({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf(answer.gaps, now), open: snapshot.open });
+    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal });
   }
 
   const read = reading(
@@ -116,7 +159,7 @@ export function createResolved(host: HostProblems): Resolved {
         return;
       }
 
-      const found = await host.api.resolved(JSON.stringify({ limit: PAGE }));
+      const found = await (host.api.resolved ?? fromHost)(JSON.stringify({ limit: PAGE }));
       if (found === null || !current()) {
         return;
       }
@@ -152,8 +195,32 @@ export function createResolved(host: HostProblems): Resolved {
         }
       };
     },
-    setOpen: (open) => {
-      tell({ ...snapshot, open });
+    toggle: (key) => {
+      if (!open.delete(key)) {
+        open.add(key);
+      }
+
+      relist(snapshot);
+    },
+    showAll: () => {
+      open.add(HEAD);
+      relist({ ...snapshot, reveal: true });
+    },
+    revealed: () => {
+      tell({ ...snapshot, reveal: false });
     },
   };
+}
+
+/** One for each window's problems, which Home and the Problems tool share. */
+const LISTS = new WeakMap<HostProblems, Resolved>();
+
+export function resolvedOf(host: HostProblems): Resolved {
+  let list = LISTS.get(host);
+  if (list === undefined) {
+    list = createResolved(host);
+    LISTS.set(host, list);
+  }
+
+  return list;
 }

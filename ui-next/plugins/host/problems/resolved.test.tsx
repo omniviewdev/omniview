@@ -6,13 +6,14 @@ import { MenuHost } from '@omniviewdev/kit';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Resolved, Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Resolved } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import type { PluginSource } from '../contributions';
 import { HomeContent } from '../homePage';
 import ProblemsTool from './ProblemsTool';
-import { createResolved } from './resolved';
 import { createHostProblems } from './store';
+import { resolvedOf } from './resolved';
 import { fakeProblemsService } from './testing';
 
 // What resolved, as a person sees it: the group under the open problems, and the card of Home. The host's service is a fake that says what resolved.
@@ -61,27 +62,28 @@ function world() {
   const service = fakeProblemsService();
   const host = createHostProblems(service.api, (plugin) => plugin, (_plugin, connection) => (connection === 'c-1' ? 'staging' : undefined));
   host.attach();
-  return { service, host, list: createResolved(host), open: vi.fn<OpenSubject>() };
+  return { service, host, open: vi.fn<OpenSubject>() };
 }
 
 describe('what resolved, in the Problems tool', () => {
   it('is a group under the open ones, closed at first, whose rows open as theirs do', async () => {
     const user = userEvent.setup();
-    const { service, host, list, open } = world();
+    const { service, host, open } = world();
     service.resolves({ rows: [resolved('a', { times: 3 }), resolved('b', { after: at(2, 0), at: at(6, 40) })], gaps });
     const { container } = render(
       <MenuHost>
-        <ProblemsTool problems={host} open={open} resolved={list} />
+        <ProblemsTool problems={host} open={open} />
       </MenuHost>,
     );
 
-    const head = (await screen.findByText('Resolved')).closest('tr')!;
+    const head = await screen.findByRole('button', { name: /^Resolved/ });
     expect(head.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Label a (02:14 \u2013 02:31 \u00b7 3 times)')).toBeNull();
-    await user.click(within(head as HTMLElement).getByText('Resolved'));
-    const table = within(screen.getByRole('treegrid', { name: 'Problems' }));
-    expect(table.getByText('Label a (02:14 \u2013 02:31 \u00b7 3 times)')).toBeDefined();
-    expect(table.getByText('Label b (by 06:40)')).toBeDefined();
+    expect(screen.queryByText('02:14 \u2013 02:31')).toBeNull();
+    await user.click(head);
+    const table = within(screen.getByRole('region', { name: 'Problems' }));
+    expect(table.getByText('02:14 \u2013 02:31')).toBeDefined();
+    expect(table.getByText(/^3 times/)).toBeDefined();
+    expect(table.getByText('by 06:40')).toBeDefined();
     await user.click(table.getByRole('button', { name: 'Open item a' }));
     expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'alpha' }, expect.anything());
 
@@ -91,11 +93,51 @@ describe('what resolved, in the Problems tool', () => {
     expect(await violationsOf(container)).toEqual([]);
   });
 
-  it('is not drawn where nothing resolved and everything was read', async () => {
-    const { host, list, open } = world();
+  it('keeps the open list as it is without what resolved: no column of connections for those alone', async () => {
+    const { service, host, open } = world();
+    service.holds([row('o', { state: 'open' })]);
+    service.resolves({ rows: [resolved('a', { row: row('a', { subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }) })] });
     render(
       <MenuHost>
-        <ProblemsTool problems={host} open={open} resolved={list} />
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+    await screen.findByRole('button', { name: /^Resolved/ });
+    expect(screen.queryByRole('columnheader', { name: 'Connection' })).toBeNull();
+  });
+
+  it('brings the head of the group into view when all of it is asked for', async () => {
+    const { service, host, open } = world();
+    service.holds(Array.from({ length: 200 }, (_, index) => row(`o${String(index).padStart(3, '0')}`, { state: 'open' })));
+    service.resolves({ rows: [resolved('a')] });
+    resolvedOf(host).showAll();
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+    await vi.waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Problems' }).scrollTop).toBe(200 * 24);
+    });
+  });
+
+  it('counts a time that two connections were both not seen once, and says each in the tip', async () => {
+    const { service, host, open } = world();
+    service.resolves({ rows: [resolved('a')], gaps: ['c-1', 'c-2'].map((connection) => ({ plugin: 'alpha', connection, gaps: [{ from: at(0, 0), to: at(8, 0), why: 'asleep' }] })) });
+    render(
+      <MenuHost>
+        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+      </MenuHost>,
+    );
+    const unseen = await screen.findByText('Not seen 8 h');
+    expect(unseen.closest('[data-ov-tip], [title]')?.getAttribute('data-ov-tip') ?? '').toContain('staging: Not seen 8 h, c-2: Not seen 8 h');
+  });
+
+  it('is not drawn where nothing resolved and everything was read', async () => {
+    const { host, open } = world();
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
       </MenuHost>,
     );
     await screen.findByText(/No problems/);
@@ -103,19 +145,21 @@ describe('what resolved, in the Problems tool', () => {
   });
 
   it.each([2, 200])('lists the group after the last of %i open ones, which keep their room in a low panel', async (open_) => {
-    const { service, host, list, open } = world();
+    const { service, host, open } = world();
     service.holds(Array.from({ length: open_ }, (_, index) => row(`o${String(index).padStart(3, '0')}`, { state: 'open' })));
     service.resolves({ rows: [resolved('a')] });
     render(
       <MenuHost>
-        <ProblemsTool problems={host} open={open} resolved={list} />
+        <ProblemsTool problems={host} open={open} />
       </MenuHost>,
     );
 
     // The first of the open ones is what is seen first, whatever resolved.
     await screen.findByText('Label o000');
-    const table = screen.getByRole('treegrid', { name: 'Problems' });
-    expect(table.getAttribute('aria-rowcount')).toBe(String(open_ + 2));
+    const table = screen.getByRole('region', { name: 'Problems' });
+    await vi.waitFor(() => {
+      expect(table.querySelector('[aria-rowcount]')?.getAttribute('aria-rowcount')).toBe(String(open_ + 2));
+    });
     // The one scroll of the table ends on the group.
     const region = screen.getByRole('region', { name: 'Problems' });
     region.scrollTop = 24 * (open_ + 2);
@@ -129,11 +173,11 @@ const NONE: ReturnType<PluginSource['getSnapshot']> = [];
 
 describe('what resolved, on Home', () => {
   const draw = () => {
-    const { service, list, open } = world();
+    const { service, host, open } = world();
     const showAll = vi.fn();
     const view = render(
       <MenuHost>
-        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ resolved: list, open, showAll }} />
+        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: showAll }} />
       </MenuHost>,
     );
     return { service, open, showAll, view };

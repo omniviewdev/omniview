@@ -23,8 +23,8 @@ export type Published = {
 };
 
 export type HostProblems = {
-  /** What the tool's tab carries, the same object until it says another thing. */
-  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined };
+  /** What the tool's tab carries, and whether something resolved or was not seen; the same object until it says another thing. */
+  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined };
   /** Called after each change of what the tab carries. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Reads the badge and follows the host's changes until the function it answers is called. */
@@ -88,7 +88,7 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection'], connecting: HostProblems['connecting'] = () => []): HostProblems {
   const listeners = new Set<() => void>();
   const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
-  let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
+  let snapshot: { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined } = { badge: undefined };
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
 
@@ -99,11 +99,12 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
 
     const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
     const next = badgeOf(found?.badge ?? 0, found?.warnings ?? 0);
-    if (JSON.stringify(next) === JSON.stringify(snapshot.badge)) {
+    const after = { badge: next, resolved: found?.resolved };
+    if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }
 
-    snapshot = { badge: next };
+    snapshot = after;
     for (const listener of [...listeners]) {
       listener();
     }

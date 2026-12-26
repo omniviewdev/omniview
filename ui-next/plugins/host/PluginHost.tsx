@@ -86,7 +86,6 @@ import { isInSight } from '../../shell/activity/useSeen';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
-import { createResolved } from './problems/resolved';
 import { createHostProblems, type HostProblems } from './problems/store';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { openThemeRegistry, PLUGINS_ROUTE, pluginsPage } from '../../shell/plugins-page';
@@ -141,7 +140,7 @@ import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
-import { homePage, type HomeProblems } from './homePage';
+import { homePage } from './homePage';
 import { sourceGapOf } from './sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
@@ -417,8 +416,6 @@ type Host = {
   readonly external: ExternalOpen;
   readonly folders: FolderPicker;
   readonly problems: HostProblems;
-  /** What resolved of the problems, for Home and the Problems tool. */
-  readonly resolved: HomeProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
   readonly runs: RunTeller;
@@ -868,7 +865,6 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // A window with no problems service (a test, a part that reports nothing) reads no list.
   const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name, (plugin, connection) => resolve.connection(plugin, connection),
     () => connections?.store.getSnapshot().connections.filter((one) => one.state === 'connecting').map((one) => ({ plugin: one.plugin, connection: one.key })) ?? []);
-  const resolved = createResolved(problems);
   const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store), findings: pageFindingsOf(problems) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
@@ -972,14 +968,6 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     external,
     folders,
     problems,
-    resolved: {
-      resolved,
-      open: openers.problems,
-      showAll: () => {
-        resolved.setOpen(true);
-        store.show({ tool: PROBLEMS_TOOL_ID });
-      },
-    },
     problemActionOwners: createProblemActionOwners(),
     operations,
     runs,
@@ -1209,8 +1197,8 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
     readonly connections: HostConnections | undefined;
-    /** What resolved of the problems, which Home shows. */
-    readonly resolved: HomeProblems;
+    /** The window's problems, of which Home shows what resolved. */
+    readonly findings: Omit<FindingsSlotProps, 'subject'>;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
   };
@@ -1222,7 +1210,7 @@ function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
 }
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
-function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections, resolved }: EmptyInputs): ReactNode {
+function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections, findings }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
@@ -1260,7 +1248,7 @@ function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrows
 
   return (
     <>
-      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} problems={resolved} />
+      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} problems={findings} />
       <Settled />
     </>
   );
@@ -2095,8 +2083,6 @@ type HostPageProps = {
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
-  /** What resolved of the problems, which Home shows. */
-  readonly resolved: HomeProblems;
   readonly findings: Omit<FindingsSlotProps, 'subject'>;
 };
 
@@ -2276,7 +2262,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, operations, intent, findings, resolved }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, operations, intent, findings }: HostPageProps) {
   // Asked for after the first frame of any page of a plugin, so that the first custom type's list is drawn without waiting.
   useEffect(preloadSchemaList, []);
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
@@ -2324,7 +2310,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <PlacementBoundary placement={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {/* The links of a page of the host open as those of a plugin's page do: through the tab model, with the address they show. They name a page of the host (`host`) and its parameters. */}
         <LinkProvider handler={handler}>
-          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} resolved={resolved} />
+          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} problems={findings} />
         </LinkProvider>
       </PlacementBoundary>
     );
@@ -3324,7 +3310,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           return (
             <PlacementBoundary placement="problems tool" fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}>
               <Suspense fallback={null}>
-                <ProblemsTool problems={host.problems} open={host.openers.problems} resolved={host.resolved.resolved} />
+                <ProblemsTool problems={host.problems} open={host.openers.problems} />
               </Suspense>
             </PlacementBoundary>
           );
@@ -3444,7 +3430,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       operations={host.operationsPage}
                       intent={host.warmup.intent}
                       findings={host.findings}
-                      resolved={host.resolved}
+                     
                     />
                   </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
@@ -3454,7 +3440,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             <PageTileProvider tile={emptyTileOf(entries, coming)}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
                 userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
-              }, plugins, connections: hostConnections, resolved: host.resolved })}
+              }, plugins, connections: hostConnections, findings: host.findings })}
             </PageTileProvider>
           )}
           onChoose={choose}

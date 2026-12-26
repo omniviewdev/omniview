@@ -5,12 +5,11 @@ import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
-import { ConditionCell } from './ConditionCell';
+import { ConditionCell, LineContext } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
-import { RESOLVED_GROUP, NOTHING_RESOLVED, resolvedTree } from './resolvedRows';
 import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
@@ -255,6 +254,10 @@ function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): Rea
 const NAMED_COLUMNS = withConnection(COLUMNS);
 const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
 
+const NO_ROWS: readonly Condition[] = [];
+/** What a table with no list of what resolved reads. */
+const NOTHING_RESOLVED = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
+
 /** A row that is no problem fills the first column alone. */
 function linesAside(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
   return columns.map((column, index) => (index === 0 ? column : { ...column, cell: (row: Condition): ReactNode => (row.line === undefined ? column.cell(row) : null) }));
@@ -294,20 +297,12 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
-  const tree = query === '' ? resolvedTree(gone) : undefined;
-  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(new Set());
-  const listed = tree === undefined ? rows : [...rows, tree.head];
-  const every = tree === undefined ? rows : [...rows, ...gone.rows];
-  const named = every.some((row) => row.connection !== undefined);
-  const commands = every.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
-  const nest = tree === undefined ? undefined : {
-    children: tree.children,
-    open: gone.open ? new Set([...openLines, RESOLVED_GROUP]) : openLines,
-    onOpenChange: (next: ReadonlySet<string>) => {
-      resolved?.setOpen(next.has(RESOLVED_GROUP));
-      setOpenLines(new Set([...next].filter((key) => key !== RESOLVED_GROUP)));
-    },
-  };
+  const under = query === '' ? (gone?.listed ?? NO_ROWS) : NO_ROWS;
+  // The columns are those of the open rows: they look the same with what resolved under them.
+  const named = rows.some((row) => row.connection !== undefined);
+  const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
+  const shown = named ? under : under.map((row) => (row.connection === undefined || row.resolved === undefined ? row : { ...row, more: [row.more, row.connection].filter(Boolean).join(' \u00b7 ') }));
+  const listed = under.length === 0 ? rows : [...rows, ...shown];
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
@@ -391,6 +386,16 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     </div>
   );
 
+  // Asked for from elsewhere: the table is scrolled until the head of the group is under its header.
+  const reveal = gone?.reveal === true && under.length > 0 && !columns.waiting;
+  useLayoutEffect(() => {
+    const region = reveal ? body.current?.querySelector<HTMLElement>('[data-ov-scroll-region]') : null;
+    if (region) {
+      region.scrollTop = rows.length * Math.max(region.querySelector<HTMLElement>('tbody tr[aria-rowindex]')?.offsetHeight ?? 0, 24);
+      resolved?.revealed();
+    }
+  }, [reveal, rows.length, resolved]);
+
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
     return frame(null);
@@ -422,13 +427,10 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
   };
 
   const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {
-    if (row.line !== undefined && nest !== undefined) {
-      const next = new Set(nest.open);
-      if (!next.delete(row.key)) {
-        next.add(row.key);
+    if (row.line !== undefined) {
+      if (row.line.open !== undefined) {
+        resolved?.toggle(row.key);
       }
-
-      nest.onOpenChange(next);
     } else if (row.group !== undefined) {
       problems.toggle(row.group.id);
     } else if (row.finding !== undefined) {
@@ -444,31 +446,32 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
       <FixMenuContext value={fixMenu}>
         <DetailsContext value={showDetails}>
           <ToggleContext value={problems.toggle}>
-            {frame(
-              <div className={styles.view}>
-                <Search problems={problems} snapshot={snapshot} />
-                {nothing()}
-                {columns.waiting || listed.length === 0 ? null : (
-                  <DataView<Condition>
-                    label={PROBLEMS_LABEL}
-                    table={{
-                      rows: listed,
-                      nest,
-                      getRowKey: keyOf,
-                      columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
-                      layout: columns.layout,
-                      onLayoutChange: columns.onLayoutChange,
-                      lines: 1,
-                      rowsAreImmutable: true,
-                      onRowActivate: activate,
-                    }}
-                    footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-                  />
-                )}
-                <Unsure rows={unsure} total={unsureTotal} />
-                {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
-              </div>,
-            )}
+            <LineContext value={resolved?.toggle ?? null}>
+              {frame(
+                <div className={styles.view}>
+                  <Search problems={problems} snapshot={snapshot} />
+                  {nothing()}
+                  {columns.waiting || listed.length === 0 ? null : (
+                    <DataView<Condition>
+                      label={PROBLEMS_LABEL}
+                      table={{
+                        rows: listed,
+                        getRowKey: keyOf,
+                        columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
+                        layout: columns.layout,
+                        onLayoutChange: columns.onLayoutChange,
+                        lines: 1,
+                        rowsAreImmutable: true,
+                        onRowActivate: activate,
+                      }}
+                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                    />
+                  )}
+                  <Unsure rows={unsure} total={unsureTotal} />
+                  {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
+                </div>,
+              )}
+            </LineContext>
           </ToggleContext>
           {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
             setOpened(null);
