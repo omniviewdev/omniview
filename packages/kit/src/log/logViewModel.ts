@@ -30,6 +30,7 @@ import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
+import { drawnText } from './structured';
 import { formatStamp, lineInstant, timeText } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
@@ -955,6 +956,18 @@ export class LogViewModel {
   }
 
   // ---- search ----
+
+  /** The list draws a line that is JSON as its message and fields (`formatted`), so a search looks into that too. */
+  setFormatted(formatted: boolean): void {
+    if (!this.search.readAlso(formatted ? drawnText : undefined)) {
+      return;
+    }
+
+    this.currentMatch = 0;
+    this.autoCurrent = true;
+    this.requestFrame();
+    this.publish(undefined);
+  }
 
   setSearch(options: SearchOptions): void {
     this.options = options;

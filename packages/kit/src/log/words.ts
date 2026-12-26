@@ -42,6 +42,8 @@ export type EmptyInput = {
   readonly sourcesHidden?: boolean | undefined;
   /** What the host says of why nothing streams ("No source is streaming · 2 failed: Forbidden"): said when the log holds no line and nothing above explains the empty list. */
   readonly notice?: string | undefined;
+  /** The feed is still starting and has said nothing for a while. */
+  readonly unanswered?: boolean | undefined;
 };
 
 /**
@@ -49,7 +51,7 @@ export type EmptyInput = {
  * (`choose`, absent when it is not offered). The sources come before the level, since the way back from the level would show nothing. A log that holds no line says the host's notice when it has one, with the choice of
  * sources: the host knows why nothing streams (every source failed), which the view cannot, and the words of the state ("Waiting for lines…") would hide it.
  */
-export function emptyText({ state, filtered, buffered, opening, sourcesHidden, notice }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
+export function emptyText({ state, filtered, buffered, opening, sourcesHidden, notice, unanswered }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
   // The first screen of a log of several sources is held until they have caught up (LOGS-MS 4.2): the list says how far it is, whatever else is true.
   if (opening !== undefined) {
     return { text: `Loading the latest lines of ${NUMBER.format(opening.ready)} of ${NUMBER.format(opening.of)} sources…`, clear: false };
@@ -68,7 +70,7 @@ export function emptyText({ state, filtered, buffered, opening, sourcesHidden, n
   }
 
   if (state === 'starting') {
-    return { text: 'Connecting…', clear: false };
+    return { text: unanswered === true ? 'No answer yet.' : 'Connecting…', clear: false };
   }
 
   return { text: state === 'streaming' || state === 'paused' ? 'Waiting for lines…' : 'There are no lines.', clear: false };

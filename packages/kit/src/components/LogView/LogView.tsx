@@ -18,6 +18,8 @@ import { StatusStrip } from './StatusStrip';
 import { useThrottled } from './useThrottled';
 import styles from './LogView.module.css';
 
+/** How long a log that is still starting waits for any answer before it says there is none. */
+const NO_ANSWER_MS = 10_000;
 /** The props of the log view. Closed: no `className`, no `style`; `data-*` passes through to its root. */
 export type LogViewProps = {
   /** The session's name ("worker-0 · app"): the accessible name of the log and of its list. Required: a list of lines with no name says nothing. */
@@ -158,9 +160,15 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   // Lines that are JSON are drawn as their message and fields. The choice to see them as written is offered once the list has drawn such a line, and stays offered: what scrolls by does not take the control away.
   const [asWritten, setAsWritten] = useState(false);
   const [json, setJson] = useState(false);
-  if (!json && whole && snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry, undefined) !== undefined)) {
+  if (!json && whole && snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry) !== undefined)) {
     setJson(true);
   }
+
+  // A part of another page has no control to see the written lines with, and a list that wraps shows them whole: both draw them as written.
+  const formatted = whole && !wrap && !asWritten;
+  useLayoutEffect(() => {
+    model.setFormatted(formatted);
+  }, [model, formatted]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -211,8 +219,23 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
 
   // A stream that was created has started, whatever lines it brought: only a creation that failed (stage `create`) is one that never started. Lines held are proof of a stream that ran too.
   const failed = status.state === 'failed' && status.cause !== undefined ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0) : undefined;
+  // A log that is still starting and has said nothing says so after a while: "Connecting…" for minutes reads as if the answer were on its way.
+  const silent = status.state === 'starting' && snapshot.count === 0;
+  const [unanswered, setUnanswered] = useState<LogFeed>();
+  useEffect(() => {
+    if (!silent) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      setUnanswered(feed);
+    }, NO_ANSWER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [silent, feed]);
   const empty =
-    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden, notice: emptyNotice }) : undefined;
+    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden, notice: emptyNotice, unanswered: unanswered === feed }) : undefined;
   // The cause is the body of the log only when there is nothing else to say in the body: no line to show and no filter to clear. A filter that hides every
   // line gets its own message and its button, and the cause stays at the foot of the list, as it does when there are lines: the failure is the stream's, and
   // the reader must not have to clear a filter to learn it. The sources the reader hides are a filter too.
@@ -274,7 +297,7 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
         </div>
       ) : null}
       <div className={styles.main}>
-        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} jsonAsWritten={asWritten} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
+        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} formatted={formatted} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
         {empty === undefined ? null : (
           <div className={styles.overlay}>
             {failureIsBody ? (

@@ -3,7 +3,7 @@ import { LEVEL_SEVERITY } from '../../log/level';
 import { formatStamp, lineInstant, timeText } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
-import { structuredOf } from '../../log/structured';
+import { structuredOf, textOf, type Structured } from '../../log/structured';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { Icon, type IconName } from '../Icon';
@@ -47,8 +47,8 @@ export type LogRowProps = {
   readonly source: SourceTag | undefined;
   /** The clock the row shows: the viewer's own, or UTC with a Z after it. A choice of the view, the same for every row, so a change draws the rows that are mounted and no other work. */
   readonly timestamps: LogTimestamps;
-  /** A line that is JSON is drawn as it was written, and not as its message and fields. */
-  readonly jsonAsWritten: boolean;
+  /** A line that is JSON is drawn as its message and fields, and not as it was written. */
+  readonly formatted: boolean;
 };
 
 /** One piece of a row's text: bare text when it has no paint and no mark, one span when it has. */
@@ -75,6 +75,33 @@ export function Text({ text, runs, current, pattern }: { readonly text: string; 
   return rowRuns(text, runs, matchRanges(text, pattern), current ? 'current' : 'found').map((run, index) => <Run key={index} run={run} />);
 }
 
+/** A line that is JSON: its message, then its other fields, quieter. A search is marked over both as one text, so a match may run from one into the other. */
+function Fields({ structured: { message, fields }, current, pattern }: { readonly structured: Structured; readonly current: boolean; readonly pattern: RegExp | undefined }) {
+  const rest = fields === '' ? '' : ` ${fields}`;
+  if (pattern === undefined) {
+    return (
+      <>
+        {message}
+        {rest === '' ? null : <span className={styles.fields}>{rest}</span>}
+      </>
+    );
+  }
+
+  const whole = message + rest;
+  const runs = rowRuns(whole, [{ text: message }, { text: rest }], matchRanges(whole, pattern), current ? 'current' : 'found');
+  let first = 0;
+  for (let at = 0; at < message.length; first += 1) {
+    at += runs[first]?.text.length ?? message.length;
+  }
+
+  return (
+    <>
+      {runs.slice(0, first).map((run, index) => <Run key={index} run={run} />)}
+      <span className={styles.fields}>{runs.slice(first).map((run, index) => <Run key={index} run={run} />)}</span>
+    </>
+  );
+}
+
 /**
  * One line of the log, or the marker where the feed dropped lines. Memoised on what it draws: the entry (immutable, made once at ingest), whether it is
  * selected or current, the pattern when it has a match, its source when the log has a source column, and the zone of the clock. A flush that appends lines renders none of the rows that
@@ -83,7 +110,7 @@ export function Text({ text, runs, current, pattern }: { readonly text: string; 
  * otherwise the tip only while the name is cut. The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
-export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, jsonAsWritten }: LogRowProps) {
+export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, timeColumn, levelColumn, source, timestamps, formatted }: LogRowProps) {
   if (entry.kind !== 'line') {
     return (
       <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
@@ -97,7 +124,9 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
 
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(lineInstant(entry), timestamps);
-  const structured = jsonAsWritten ? undefined : structuredOf(entry, pattern);
+  const read = formatted ? structuredOf(entry) : undefined;
+  // A search is shown where it matched: a line that matches only as written is drawn as written.
+  const structured = read !== undefined && pattern !== undefined && matchRanges(textOf(read), pattern, 1).length === 0 ? undefined : read;
   return (
     <div
       role="row"
@@ -136,19 +165,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
         </span>
       ) : null}
       <span role="gridcell" className={styles.text} data-ov-selectable>
-        {structured === undefined ? (
-          <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
-        ) : (
-          <>
-            <Text text={structured.message} runs={undefined} current={current} pattern={pattern} />
-            {structured.fields === '' ? null : (
-              <span className={styles.fields}>
-                {' '}
-                <Text text={structured.fields} runs={undefined} current={current} pattern={pattern} />
-              </span>
-            )}
-          </>
-        )}
+        {structured === undefined ? <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} /> : <Fields structured={structured} current={current} pattern={pattern} />}
       </span>
     </div>
   );

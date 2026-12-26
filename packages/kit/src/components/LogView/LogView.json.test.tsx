@@ -55,13 +55,24 @@ describe('a line that is JSON', () => {
     expect(said(mount([REQUEST, '{"message":"up","port":8080}']))).toEqual(['request method=GET path="/a b" status=200 tags=["x"]', 'up port=8080']);
   });
 
-  it('keeps a level and a time that are not what the row says', () => {
-    expect(said(mount([`{"severity":"error","timestamp":"2023-01-01T00:00:00Z","msg":"late","time":1700000000}`]))).toEqual(['late severity=error timestamp=2023-01-01T00:00:00Z time=1700000000']);
+  it('keeps a level and a time that are not what the row says, to the millisecond its column shows', () => {
+    const line = '{"severity":"error","timestamp":"2024-01-15T10:30:00.001Z","msg":"late","time":1700000000}';
+    expect(said(mount([line]))).toEqual(['late severity=error timestamp=2024-01-15T10:30:00.001Z time=1700000000']);
   });
 
-  it('is left as written when it has no message by a usual name, when it is not JSON, and when reading it would change a number', () => {
-    const lines = ['{"event":"request","status":200}', '{"msg":"cut', '{"msg":"id","id":9007199254740993}', '{"msg":{"nested":true}}', 'plain text {"msg":"inside"}'];
+  it('says every number as it was written', () => {
+    const line = '{"msg":"n","huge":1e400,"version":1.10,"long":123456789012345.678901,"id":9007199254740993,"nested":{"a":[1.0]}}';
+    expect(said(mount([line]))).toEqual(['n huge=1e400 version=1.10 long=123456789012345.678901 id=9007199254740993 nested={"a":[1.0]}']);
+  });
+
+  it('is left as written when it has no message by a usual name, when it is not JSON, and when a name stands twice', () => {
+    const lines = ['{"event":"request","status":200}', '{"msg":"cut', '{"msg":"twice","a":1,"a":2}', '{"msg":{"nested":true}}', 'plain text {"msg":"inside"}'];
     expect(said(mount(lines))).toEqual(lines);
+  });
+
+  it('keeps control, line and direction characters escaped in the message, the names and the values', () => {
+    const line = String.raw`{"msg":"a\nb\u001b","user":"\u202eadmin","k\nk":{"in":"` + '\u202e' + '"}}';
+    expect(said(mount([line]))).toEqual([String.raw`a\nb\u001b user=\u202eadmin "k\nk"={"in":"\u202e"}`]);
   });
 
   it('is left as written while "Raw JSON" is pressed, and is copied as written either way', () => {
@@ -70,7 +81,9 @@ describe('a line that is JSON', () => {
     const grid = within(view.container).getByRole('grid');
     fireEvent.click(grid.querySelector('[role="row"][data-n]')!);
     let copied = '';
-    fireEvent.copy(grid, { clipboardData: { setData: (_type: string, text: string) => { copied = text; } } });
+    fireEvent.copy(grid, { clipboardData: { setData: (_type: string, text: string) => {
+      copied = text;
+    } } });
     expect(copied).toContain(REQUEST);
     fireEvent.click(raw);
     expect(raw.getAttribute('aria-pressed')).toBe('true');
@@ -83,13 +96,31 @@ describe('a line that is JSON', () => {
     expect(within(wrapped.container).queryByRole('button', { name: 'Raw JSON' })).toBeNull();
   });
 
-  it('marks a search match in the fields, and draws the line as written when the match is only in what was written', () => {
-    const found = mount([REQUEST], { defaultQuery: 'GET' });
-    expect(said(found)).toEqual(['request method=GET path="/a b" status=200 tags=["x"]']);
-    expect(found.container.querySelector('[data-ov-mark]')?.textContent).toBe('GET');
-    found.unmount();
+  it('finds and marks what the row says, though the written line does not hold it', () => {
+    const line = String.raw`{"msg":"user \"bob\" left","place":"caf\u00e9","status":200}`;
+    for (const query of ['"bob"', 'café', 'status=200', 'left place']) {
+      const view = mount([line, 'other'], { defaultQuery: query });
+      expect(said(view)[0]).toBe('user "bob" left place=café status=200');
+      expect([...view.container.querySelectorAll('[data-ov-mark]')].map((mark) => mark.textContent).join('')).toBe(query);
+      view.unmount();
+    }
+  });
+
+  it('draws the line as written when the match is only in what was written, and searches only that while "Raw JSON" is pressed', () => {
     const written = mount([REQUEST], { defaultQuery: '"status":' });
     expect(said(written)).toEqual([REQUEST]);
     expect(written.container.querySelector('[data-ov-mark]')?.textContent).toBe('"status":');
+    written.unmount();
+    const view = mount([REQUEST], { defaultQuery: 'status=200' });
+    expect(view.container.querySelector('[data-ov-mark]')).not.toBeNull();
+    fireEvent.click(within(view.container).getByRole('button', { name: 'Raw JSON' }));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(view.container.querySelector('[data-ov-mark]')).toBeNull();
+  });
+
+  it('is left as written in a part of another page, which has no "Raw JSON"', () => {
+    expect(said(mount([REQUEST], { excerpt: 5 }))).toEqual([REQUEST]);
   });
 });

@@ -17,9 +17,13 @@
 //     query or the view changes.
 import type { LineView } from './lineView';
 import { compileSearchPattern, execSafeSearchRange, MAX_MATCH_COUNT } from './regexSafety';
+import { matchRanges } from './runs';
+import type { LineEntry } from './types';
 
 /** Lines a slice scans between two readings of the clock: the interval the carried engine reads it at (every 512 lines). */
 export const SEARCH_CHUNK_LINES = 512;
+/** How often the clock is read while lines are read as they are drawn. */
+const DRAWN_CHUNK_LINES = 32;
 
 export type SearchOptions = {
   readonly query: string;
@@ -38,6 +42,8 @@ export type SearchStatus = 'idle' | 'invalid' | 'scanning' | 'done' | 'capped';
 export class LineSearch {
   private options: SearchOptions = { query: '', regex: false, caseSensitive: false };
   private compiled: RegExp | null = null;
+  /** What a line is drawn as where that is not its text (`drawnText` of structured.ts): a line the query does not match as written is looked for there. */
+  private drawn: ((entry: LineEntry) => string | undefined) | undefined;
   private state: SearchStatus = 'idle';
   private revision = 0;
   /** The ordinals of the lines with a match, ascending. */
@@ -115,6 +121,17 @@ export class LineSearch {
     this.restart();
   }
 
+  /** Looks into `drawn` as well as into the written lines. False when that is what it did already; else a full pass again. */
+  readAlso(drawn: ((entry: LineEntry) => string | undefined) | undefined): boolean {
+    if (drawn === this.drawn) {
+      return false;
+    }
+
+    this.drawn = drawn;
+    this.restart();
+    return true;
+  }
+
   /** The same query over a different view (a new minimum level): a full pass again. */
   restart(): void {
     this.found = [];
@@ -167,14 +184,32 @@ export class LineSearch {
     let offset = this.resume !== undefined && index < end && this.lines.ordinalAt(index) === this.resume.n ? this.resume.offset : 0;
     this.resume = undefined;
     const started = this.now();
+    const pattern = this.compiled;
     const getLine = (lineIndex: number): string => {
       const entry = this.lines.at(lineIndex);
-      return entry.kind === 'line' ? entry.text : '';
+      if (entry.kind !== 'line') {
+        return '';
+      }
+
+      return this.drawn === undefined || !entry.text.startsWith('{') || matchRanges(entry.text, pattern, 1).length > 0 ? entry.text : (this.drawn(entry) ?? entry.text);
     };
 
     while (index < end) {
-      const chunkEnd = Math.min(end, index + SEARCH_CHUNK_LINES);
-      const { results, capped, stoppedAt } = execSafeSearchRange(this.compiled, index, chunkEnd, getLine, (lineIndex) => lineIndex, MAX_MATCH_COUNT - this.matches, offset);
+      let chunkEnd = Math.min(end, index + SEARCH_CHUNK_LINES);
+      // To read lines as they are drawn costs more than the pattern does: they are read before the engine, whose guard times the pattern, and the chunk ends where the slice's budget does.
+      let texts: string[] | undefined;
+      if (this.drawn !== undefined) {
+        texts = [];
+        for (let at = index; at < chunkEnd; at += 1) {
+          texts.push(getLine(at));
+          if (texts.length % DRAWN_CHUNK_LINES === 0 && this.now() - started >= budgetMs) {
+            chunkEnd = at + 1;
+          }
+        }
+      }
+
+      const from = index;
+      const { results, capped, stoppedAt } = execSafeSearchRange(pattern, index, chunkEnd, texts === undefined ? getLine : (lineIndex) => texts[lineIndex - from] ?? '', (lineIndex) => lineIndex, MAX_MATCH_COUNT - this.matches, offset);
       offset = 0;
       this.matches += results.length;
       let last = this.found.at(-1);
