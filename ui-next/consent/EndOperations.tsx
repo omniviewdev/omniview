@@ -14,7 +14,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  useContentHeight({ root, header, scroller }, `${title} ${String(operations.length)}`, onContentHeight);
+  useContentHeight({ root, header, scroller }, onContentHeight);
   const isArmed = useArmed();
 
   // The wait has no answer that takes it back.

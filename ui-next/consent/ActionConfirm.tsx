@@ -495,7 +495,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   const scroller = useRef<HTMLDivElement>(null);
 
   const isArmed = useArmed();
-  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
+  useContentHeight({ root, header, scroller }, onContentHeight);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
