@@ -348,6 +348,15 @@ describe('GraphCanvas flow cycles', () => {
     expect(screen.getByRole('button', { name: /1 connection merged/i })).toBeTruthy();
   });
 
+  it('leaves out a connection with no direction, alone or on the line of one that has a direction', () => {
+    const either = { ...call('ca', 'c', 'a'), directed: false };
+    const { rerender } = render(<GraphCanvas {...props} edges={[...chain, either]} />);
+    expect(chip()).toBeNull();
+
+    rerender(<GraphCanvas {...props} edges={[...chain, either, call('ca-again', 'c', 'a')]} />);
+    expect(chip()?.textContent).toBe('1 connection loops back');
+  });
+
   it('counts a connection from a resource to itself', () => {
     render(<GraphCanvas {...props} nodes={hosts.slice(0, 1)} edges={[call('aa', 'a', 'a')]} />);
     expect(chip()?.textContent).toBe('1 connection loops back');
