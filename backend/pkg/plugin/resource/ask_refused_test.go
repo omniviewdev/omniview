@@ -193,7 +193,7 @@ func TestALostSourceOfAPageComesBackBesideManyRefusedTypesAskedAgain(t *testing.
 		r := newRetryRig(t, 1)
 		_, ctx := r.window(t)
 		_, open := r.page(ctx, t, 0)
-		r.ctrl.askRefusedAfterRefresh("p1", "conn-1")
+		r.ctrl.askRefused("p1", "conn-1", true)
 		for range 200 {
 			r.ctrl.sources.retryTurn(askedTurns("p1", "conn-1"))
 		}
@@ -201,5 +201,63 @@ func TestALostSourceOfAPageComesBackBesideManyRefusedTypesAskedAgain(t *testing.
 		fails(open, "INTERNAL")
 
 		require.Len(t, r.after(sourceRetryFirst+sourceRetryFirst/sourceRetryJitter+time.Second), 1)
+	})
+}
+
+// A Refresh that comes too soon asks nothing, and so takes no turn that a later asking would wait behind.
+func TestARefreshThatComesTooSoonTakesNoTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		registerMockPlugin(ctrl, "p1", &mockProvider{})
+
+		for range 3 {
+			ctrl.askRefused("p1", "conn-1", true)
+		}
+
+		require.Equal(t, sourceRetrySpacing, ctrl.sources.retryTurn(askedTurns("p1", "conn-1")))
+	})
+}
+
+// A type that is listed and not followed waits for its turn too when it is asked again.
+func TestARefusedPolledTypeIsAskedAgainInItsTurn(t *testing.T) {
+	rig := polledRig(t)
+	var opens atomic.Int32
+	rig.provider.refusing(func(request resourcev2.SourceOpenRequest) error {
+		if request.Target.Type != "gadgets" {
+			return nil
+		}
+		opens.Add(1)
+		return resourcev2.NewError("FORBIDDEN", "no")
+	})
+	rig.ingest.connectionReady("p1", "conn-1")
+	require.Eventually(t, func() bool {
+		return rig.ingest.recording("p1", "conn-1").Types != nil && opens.Load() == 1 && !polledSource(t, rig).alive()
+	}, 10*time.Second, time.Millisecond)
+	queue := askedTurns("p1", "conn-1")
+	for range 20 {
+		rig.ctrl.sources.retryTurn(queue)
+	}
+
+	require.True(t, rig.ingest.askRefused("p1", "conn-1"))
+	require.Never(t, func() bool { return opens.Load() != 1 }, time.Second, 10*time.Millisecond, "its turn has not come")
+	require.Eventually(t, func() bool { return opens.Load() == 2 }, 10*time.Second, 10*time.Millisecond)
+}
+
+// A view of the changes of connections names them beside its target, which is empty.
+func TestARefreshOfAViewOfChangesAsksWhatTheNamedConnectionsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(1)
+		view := rig.open(reader, graphBindingText("changes", map[string]any{
+			"connections": []map[string]string{{"pluginID": "p1", "connection": "busy"}}, "from": rig.history.Clock(), "limit": 1,
+		}))
+
+		require.NoError(t, rig.arm.Refresh(reader.ctx, view.ViewID))
+		synctest.Wait()
+
+		ctrl := rig.ingest.ctrl
+		ctrl.pluginsMu.RLock()
+		defer ctrl.pluginsMu.RUnlock()
+		require.False(t, ctrl.plugins["p1"].refused["busy"].refreshed.IsZero())
 	})
 }

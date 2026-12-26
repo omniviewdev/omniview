@@ -459,7 +459,13 @@ func (a *GraphViewArm) Refresh(ctx context.Context, id string) error {
 	if ingest := a.queries.ingest; ingest != nil && ingest.ctrl != nil {
 		for _, target := range v.up.targets {
 			if target.PluginID != "" && target.Route.Connection != "" {
-				ingest.ctrl.askRefusedAfterRefresh(target.PluginID, target.Route.Connection)
+				ingest.ctrl.askRefused(target.PluginID, target.Route.Connection, true)
+			}
+		}
+		// A view of the changes of connections names them beside its target, which is empty.
+		if changes, ok := v.up.read.(changesRead); ok {
+			for _, named := range changes.request.Connections {
+				ingest.ctrl.askRefused(named.PluginID, named.Connection, true)
 			}
 		}
 	}

@@ -1399,7 +1399,7 @@ func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, sh
 		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
 			// The service's Refresh is a person's: what the connection refused is asked again, after the page's own read.
 			if shared {
-				c.askRefusedAfterRefresh(pluginID, target.Route.Connection)
+				c.askRefused(pluginID, target.Route.Connection, true)
 			}
 			return err
 		}

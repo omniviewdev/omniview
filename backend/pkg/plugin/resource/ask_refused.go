@@ -23,10 +23,15 @@ type refusedAsking struct {
 	wait             time.Duration
 }
 
-// askRefused asks again what a connection refused, if it is due: person says that a person asks for it.
+// askRefused asks again what a connection refused, if it is due: person says that a person asks for it, with a Refresh
+// whose own read is made.
 func (c *controller) askRefused(pluginID, connectionID string, person bool) {
 	if !c.refusedDue(pluginID, connectionID, person) {
 		return
+	}
+	if person {
+		// The page's own read takes the first turn, so that what is asked again comes after it.
+		c.sources.retryTurn(askedTurns(pluginID, connectionID))
 	}
 	checked := c.checkHost.Load().askRefused(pluginID, connectionID)
 	recorded := c.graphIngest.Load().askRefused(pluginID, connectionID)
@@ -40,13 +45,6 @@ func (c *controller) askRefused(pluginID, connectionID string, person bool) {
 // not the queue of the sources that failed: many refused types make a long one, and a page's source waits behind none.
 func askedTurns(pluginID, connectionID string) healthKey {
 	return healthKey{"\x00asked\x00" + pluginID, connectionID}
-}
-
-// askRefusedAfterRefresh is askRefused for a person's Refresh, once the page's own read is made: it takes the first turn,
-// so that what is asked again comes after that read.
-func (c *controller) askRefusedAfterRefresh(pluginID, connectionID string) {
-	c.sources.retryTurn(askedTurns(pluginID, connectionID))
-	c.askRefused(pluginID, connectionID, true)
 }
 
 // refusedDue says whether what a connection refused is to be asked now, and notes that it is.

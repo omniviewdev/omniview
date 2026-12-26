@@ -462,13 +462,14 @@ func (s *ingestSource) run() {
 	defer s.forgetIndex()
 	defer s.forgetKeys()
 	s.followFeed()
-	if s.typ.polled {
-		s.poll()
-		return
-	}
 	// One that is begun for a type that was refused waits for its turn.
 	if s.refused.Load() && !g.ctrl.sources.waitTurn(s.ctx, 0, askedTurns(s.conn.key.pluginID, s.conn.key.connection)) {
+		s.listing.Store(false)
 		s.finish(s.ctx.Err())
+		return
+	}
+	if s.typ.polled {
+		s.poll()
 		return
 	}
 	for {
