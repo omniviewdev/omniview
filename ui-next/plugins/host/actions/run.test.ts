@@ -7,6 +7,8 @@ import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
+// The question's part loads lazily in the app: loaded here, its load does not count against a test's wait.
+import './asking';
 import { filledFrom } from './filled';
 import { places } from './places';
 import { createActionRunner, triggerAction, type Followed, type Typed } from './run';
