@@ -361,13 +361,16 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
   }
 
-  function syncForeground() {
+  /** Keeps what the page on screen last said in sight, as it goes out of it: what it publishes from then on was not seen. */
+  function keepSeen() {
     // The page is not asked whether it is current: a page says it is not while the document is hidden.
-    if (document.hidden && foreground !== undefined && publication?.foreground === foreground && publication.stood) {
+    if (foreground !== undefined && publication?.foreground === foreground && publication.stood) {
       const value = valueOf(publication, foreground);
       covered = value === undefined ? covered : { location: foreground.location, value };
     }
+  }
 
+  function syncForeground() {
     // Out of sight is no change of place: what the page holds is kept, so that what runs on it goes on. `readForeground` offers nothing of it meanwhile.
     const next = readPlace();
     if (next === foreground) {
@@ -925,6 +928,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
 
       // Those who held off while the window was out of sight are told when it shows.
       const sightChanged = () => {
+        if (document.hidden) {
+          keepSeen();
+        }
+
         placeChanged();
         changed();
       };

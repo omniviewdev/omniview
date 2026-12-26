@@ -493,6 +493,31 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
 
 type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
 
+/** Settles when the window shows, or rejects with the signal's reason. */
+async function shown(signal: AbortSignal): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const look = () => {
+    if (!document.hidden) {
+      resolve();
+    }
+  };
+
+  const stop = () => {
+    reject(signal.reason);
+  };
+
+  document.addEventListener('visibilitychange', look);
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    signal.throwIfAborted();
+    look();
+    await promise;
+  } finally {
+    document.removeEventListener('visibilitychange', look);
+    signal.removeEventListener('abort', stop);
+  }
+}
+
 async function admitMutation(
   pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
@@ -521,6 +546,11 @@ async function admitMutation(
       receipt = record;
       finish();
     };
+
+    // Nothing unsent is sent from a window out of sight: what has become of its place is not known there, and is judged when it shows.
+    if (document.hidden) {
+      await shown(signal);
+    }
 
     dispatch();
     // Hold the native promise itself: an async wrapper would erase its cancellation.
