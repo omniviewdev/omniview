@@ -247,6 +247,8 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 // controller manages resource plugins on the engine side.
 type controller struct {
 	*actions.Hub
+	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
+	ownershipWait    time.Duration
 	app              *application.App
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider

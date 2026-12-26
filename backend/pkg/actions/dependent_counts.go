@@ -124,33 +124,14 @@ func (h *Hub) EvidenceEach(ctx context.Context, plugin string, targets []Depende
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.dependentsBound)
 	defer cancel()
-	h.readTargets(ctx, plugin, targets, evidence, true)
-	return evidence
-}
-
-// LinksEach reads what keys link to each of the targets and counts nothing, for a delete that has its yes: the count is no part of what the yes was to, and is not waited for.
-func (h *Hub) LinksEach(ctx context.Context, plugin string, targets []DependentTarget) []TargetEvidence {
-	evidence := make([]TargetEvidence, len(targets))
-	_, links := h.dependents.(LinkReader)
-	for i := range evidence {
-		evidence[i] = TargetEvidence{Counts: access.NotCounted(), Linked: nil}
-		if links {
-			evidence[i].Linked = new(access.LinksNotChecked())
-		}
-	}
-	if !links {
-		return evidence
-	}
-	ctx, cancel := context.WithTimeout(ctx, CountWait)
-	defer cancel()
-	h.readTargets(ctx, plugin, targets, evidence, false)
+	h.readTargets(ctx, plugin, targets, evidence)
 	return evidence
 }
 
 // readTargets asks the counter about each target in turn, and what keys link to each in turn beside it, and waits for them only as long as ctx lasts, and for the links only as long as their reads were given. The counts and the links run apart, so
 // that no link read costs a count. Each runs on its own goroutine, which ends when its reads return, so that whatever it holds (a place of the graph's read pool) is held until the work is over, and the caller is not held with it. The two share one
 // place of the outstanding counts, given back when both have ended. evidence holds what a read that gave nothing is answered with, and keeps it for such a read.
-func (h *Hub) readTargets(ctx context.Context, plugin string, targets []DependentTarget, evidence []TargetEvidence, count bool) {
+func (h *Hub) readTargets(ctx context.Context, plugin string, targets []DependentTarget, evidence []TargetEvidence) {
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal()
 	if len(targets) == 0 || !h.countSlots.take(owner) {
@@ -159,13 +140,13 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 	counter := h.dependents
 	links, reads := counter.(LinkReader)
 	var running atomic.Int32
-	running.Store(readerCount(count, reads)) // Counts and links are read apart, each on a goroutine of its own.
+	running.Store(readerCount(reads)) // Counts and links are read apart, each on a goroutine of its own.
 	ended := func() {
 		if running.Add(-1) == 0 {
 			h.countSlots.give(owner)
 		}
 	}
-	counted := countEach(ctx, counter, plugin, targets, count, ended)
+	counted := countEach(ctx, counter, plugin, targets, ended)
 	var linked <-chan *access.LinkedEvidence
 	var linkDone <-chan struct{}
 	if reads {
@@ -209,23 +190,18 @@ func (h *Hub) readTargets(ctx context.Context, plugin string, targets []Dependen
 	}
 }
 
-// countEach starts the count of each target, or nothing where the targets are not counted.
-func countEach(ctx context.Context, counter DependentCounter, plugin string, targets []DependentTarget, count bool, ended func()) <-chan access.DependentCounts {
-	if !count {
-		return nil
-	}
+// countEach starts the count of each target.
+func countEach(ctx context.Context, counter DependentCounter, plugin string, targets []DependentTarget, ended func()) <-chan access.DependentCounts {
 	return readEach(ctx, len(targets), ended, func(i int) access.DependentCounts {
 		return counter.CountDependents(ctx, plugin, targets[i].Route, targets[i].Reference)
 	})
 }
 
-// readerCount is how many of the two reads of a question run.
-func readerCount(count, links bool) int32 {
-	var readers int32
-	for _, runs := range []bool{count, links} {
-		if runs {
-			readers++
-		}
+// readerCount is how many reads of a question run: the count, and the links where the counter reads them.
+func readerCount(links bool) int32 {
+	readers := int32(1)
+	if links {
+		readers++
 	}
 	return readers
 }
@@ -266,7 +242,7 @@ func (h *Hub) boundLinkedEvidence(found *access.LinkedEvidence) *access.LinkedEv
 		return new(access.LinksNotChecked())
 	}
 	names, _ := h.host.(interface{ ConsentConnectionName(string, string) string })
-	bounded := access.LinkedEvidence{Items: nil, Omitted: found.Omitted, Partial: found.Partial, Reason: "", Every: found.Every}
+	bounded := access.LinkedEvidence{Items: nil, Omitted: found.Omitted, Partial: found.Partial, Reason: ""}
 	for _, item := range found.Items {
 		if len(bounded.Items) == access.MaxLinkedEvidence {
 			bounded.Omitted++
@@ -319,6 +295,16 @@ func countingContext(ctx context.Context) (context.Context, func()) {
 	return counting, func() {
 		stop()
 		cancel()
+	}
+}
+
+// dialogCountingContext is [countingContext] of the window's dialog, which goes out without a count that does not come in a moment.
+func dialogCountingContext(ctx context.Context) (context.Context, func()) {
+	counting, stop := countingContext(ctx)
+	counting, cancel := context.WithTimeout(counting, CountWait)
+	return counting, func() {
+		cancel()
+		stop()
 	}
 }
 

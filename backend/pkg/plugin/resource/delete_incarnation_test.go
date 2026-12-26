@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -28,6 +29,7 @@ type deleteWorld struct {
 	uncounted  atomic.Bool  // the graph gives no count
 	replaced   atomic.Value // the id of the object that another took the place of
 	gone       atomic.Value // the id of the object that is no longer there
+	sending    sync.Mutex
 	sent       []resourcev2.MutationRequest
 	asked      []access.Confirmation
 }
@@ -75,6 +77,8 @@ func newDeleteWorld(t *testing.T, answer func(w *deleteWorld, question int) bool
 		return record, nil
 	}
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		w.sending.Lock()
+		defer w.sending.Unlock()
 		w.sent = append(w.sent, req)
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
@@ -147,39 +151,20 @@ func TestPersonsDeleteSaysThatTheObjectWasReplacedOrIsGone(t *testing.T) {
 	}
 }
 
-func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
-	for _, tc := range []struct {
-		name, changed string
-		change        func(w *deleteWorld)
-	}{
-		{"a finalizer", "New finalizer: example.org/wait.", func(w *deleteWorld) { w.finalizer.Store(true) }},
-	} {
-		for _, approve := range []bool{true, false} {
-			t.Run(tc.name+"/"+strconv.FormatBool(approve), func(t *testing.T) {
-				w := newDeleteWorld(t, func(w *deleteWorld, question int) bool {
-					if question == 1 {
-						tc.change(w)
-						return true
-					}
-					return approve
-				})
+// What an object holds that its question did not show leaves that object alone and says so: nothing is asked a second time.
+func TestPersonsDeleteLeavesWhatChangedUnderTheQuestion(t *testing.T) {
+	w := newDeleteWorld(t, func(w *deleteWorld, _ int) bool {
+		w.finalizer.Store(true)
+		return true
+	})
 
-				_, err := w.delete(t, "one")
+	_, err := w.delete(t, "one")
 
-				require.Len(t, w.asked, 2)
-				require.Equal(t, "Changed since you were asked", w.asked[1].Title)
-				require.Equal(t, tc.changed+" This cannot be undone.", w.asked[1].Message)
-				require.NotEqual(t, w.asked[0].ArgumentsJSON, w.asked[1].ArgumentsJSON, "the second question shows the new evidence")
-				if approve {
-					require.NoError(t, err)
-					require.Len(t, w.sent, 1)
-				} else {
-					require.Equal(t, "DECLINED", requireAppError(t, err).Code)
-					require.Empty(t, w.sent)
-				}
-			})
-		}
-	}
+	problem := requireAppError(t, err)
+	require.Equal(t, "Changed since you were asked: New finalizer: example.org/wait. It was not deleted.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Len(t, w.asked, 1)
+	require.Empty(t, w.sent)
 }
 
 func TestPersonsDeleteDoesNotAskAgainForFewerDependents(t *testing.T) {
@@ -208,8 +193,7 @@ func TestPersonsBulkDeleteDecidesForEachObject(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, w.asked, 1)
 	require.Len(t, w.sent, 2)
-	require.Equal(t, "one", w.sent[0].Reference.Address.ID)
-	require.Equal(t, "three", w.sent[1].Reference.Address.ID)
+	require.ElementsMatch(t, []string{"one", "three"}, []string{w.sent[0].Reference.Address.ID, w.sent[1].Reference.Address.ID})
 	require.Equal(t, "accepted", result.Outcomes[0].Status)
 	require.Equal(t, "skipped", result.Outcomes[1].Status)
 	require.True(t, result.Outcomes[1].Error.NotDispatched)
@@ -279,56 +263,14 @@ func TestPersonsDeleteComparesWhatTheQuestionCouldNotShow(t *testing.T) {
 
 			_, err := w.delete(t, "one")
 
-			require.NoError(t, err)
-			require.Len(t, w.sent, 1)
+			require.Len(t, w.asked, 1)
 			if tc.said == "" {
-				require.Len(t, w.asked, 1)
+				require.NoError(t, err)
+				require.Len(t, w.sent, 1)
 				return
 			}
-			require.Len(t, w.asked, 2)
-			require.Contains(t, w.asked[1].Message, tc.said)
-		})
-	}
-}
-
-// An object that a delete once found replaced stays left alone, whatever a later read of the same delete says of it.
-func TestPersonsDeleteKeepsWhatItFoundReplaced(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		later func(w *deleteWorld)
-	}{
-		{"then cannot be read", func(w *deleteWorld) {
-			w.replaced.Store("")
-			w.unreadable.Store("one")
-		}},
-		{"then is found again", func(w *deleteWorld) {
-			w.replaced.Store("")
-			w.finalizer.Store(false)
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newDeleteWorld(t, func(w *deleteWorld, question int) bool {
-				switch question {
-				case 1:
-					w.replaced.Store("one")
-					w.finalizer.Store(true)
-				case 2:
-					tc.later(w)
-				}
-				return true
-			})
-
-			result, err := w.delete(t, "one", "two")
-
-			require.NoError(t, err)
-			require.Len(t, w.sent, 1)
-			require.Equal(t, "two", w.sent[0].Reference.Address.ID)
-			require.Equal(t, "skipped", result.Outcomes[0].Status)
-			require.Equal(t, "Resource replaced", result.Outcomes[0].Error.Title)
-			require.Equal(t, "accepted", result.Outcomes[1].Status)
-			for _, question := range w.asked[1:] {
-				require.Contains(t, question.ArgumentsJSON, "This resource was replaced by another one with the same name.", "every later question says so")
-			}
+			require.Contains(t, requireAppError(t, err).Detail, tc.said)
+			require.Empty(t, w.sent)
 		})
 	}
 }

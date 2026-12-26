@@ -303,6 +303,14 @@ func (c *controller) healthPruneLocked(pluginID string) {
 	}
 }
 
+// connectionLost reports whether a connection is told as lost.
+func (c *controller) connectionLost(pluginID, connectionID string) bool {
+	c.health.mu.Lock()
+	defer c.health.mu.Unlock()
+	entry := c.health.entries[healthKey{pluginID, connectionID}]
+	return entry != nil && entry.lost != nil
+}
+
 // withHealth says that a connection the plugin reports CONNECTED is not answering, where the plugin's own report cannot: it
 // reads FAILED with the public error of what the last checks found, and since when. It runs after withStartFailure, which
 // leaves a CONNECTED connection alone.

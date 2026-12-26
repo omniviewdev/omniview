@@ -768,16 +768,13 @@ func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	assert.Equal(t, 1, keptOpenFor(rig.ctrl, scope, k8sCustomOwners))
 }
 
-func deploymentBatch(web resourcev2.ResourceReference, laterScope bool) actions.DeleteBatchRequest {
+func deploymentBatch(web resourcev2.ResourceReference) actions.DeleteBatchRequest {
 	targets := make([]actions.DeleteBatchTarget, 50)
 	for i := range targets {
 		ref := web
 		if i > 0 {
 			ref.Address.ID = fmt.Sprintf("other-%d", i)
 			ref.Incarnation = new("uid-" + ref.Address.ID)
-		}
-		if laterScope && i == len(targets)-1 {
-			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "later"}}
 		}
 		targets[i] = actions.DeleteBatchTarget{Reference: ref}
 	}
@@ -790,6 +787,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 			synctest.Test(t, func(t *testing.T) {
 				rig := newIngestRig(t, resourcev2.QueryScope{})
 				rig.ctrl.sources.maxIdle = maxIdleBytes
+				rig.ctrl.ownershipWait = 0 // The wait itself is what is checked.
 				const kinds = 10
 				_, refs := liveKubernetesOwners(t, rig, kinds, 0, stall)
 				NewGraphLive(rig.ctrl, rig.ctrl.boundary)
@@ -801,7 +799,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 					return nil
 				})
 				rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-					assert.Equal(t, k8sNamespace, req.Reference.Address.Scope[0].Value, "no evidence reads for a later scope after the budget")
+					assert.Equal(t, k8sNamespace, req.Reference.Address.Scope[0].Value)
 					return batchDeleteRecord(req), nil
 				}
 				var arguments string
@@ -809,11 +807,11 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 					arguments = confirmation.ArgumentsJSON
 					return false, nil
 				})))
-				input := deploymentBatch(refs["web"], stall != "")
+				input := deploymentBatch(refs["web"])
 				start := time.Now()
 				_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 				require.Equal(t, "DECLINED", requireAppError(t, err).Code)
-				require.LessOrEqual(t, time.Since(start), deleteReadTimeout)
+				require.Less(t, time.Since(start), 2*time.Second, "a stalled walk takes a moment, not the review's time")
 				var shown struct {
 					Targets []struct {
 						Evidence actions.DeleteEvidence `json:"evidence"`

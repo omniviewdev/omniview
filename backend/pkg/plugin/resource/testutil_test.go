@@ -680,6 +680,8 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	svc := appstate.NewTestService(t)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
+	// Tests check what the ownership walk of a delete finds, on whatever machine: only those of the wait itself leave it at its own.
+	ctrl.ownershipWait = time.Minute
 	tellViewsTo(ctrl.sources, emitter)
 	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery)
 	ctrl.countsArm = viewdata.NewCountsArm(ctrl.countViews, ctrl.sources.delivery)
