@@ -285,7 +285,7 @@ describe('runFrontAction: the run of the page in front', () => {
     const ask = vi.fn(async () => true);
     await expect(runFrontAction({ pluginID, request }, { ask })).resolves.toEqual({ status: 'ok', ...accepted });
     expect(ask).toHaveBeenCalledExactlyOnceWith(question);
-    expect(sent()).toEqual([['Run', 'front', undefined], ['RunApproved', 'front', 'q-1']]);
+    expect(sent()).toEqual([['RunAsking', 'front', undefined], ['RunApproved', 'front', 'q-1']]);
     expect(transport.call.mock.calls[1]?.[3]).toBe(transport.call.mock.calls[0]?.[3]);
   });
 
