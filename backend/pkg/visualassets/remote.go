@@ -594,7 +594,26 @@ func (r *Remote) roomLocked(now time.Time, borrow bool) bool {
 			delete(r.entries, raw)
 		}
 	}
+	if borrow && !room() {
+		r.dropReturnedLocked()
+	}
 	return room()
+}
+
+// dropReturnedLocked gives up the place of the borrowed URL that nothing looks at for the longest time, so that the end of
+// a long catalog has its logos too. One with an image goes before one that failed, which would only fail again.
+func (r *Remote) dropReturnedLocked() {
+	var oldest string
+	for raw, entry := range r.entries {
+		if !entry.returned || r.inflight[raw] {
+			continue
+		}
+		held := r.entries[oldest]
+		if better := (entry.Asset != "") != (held.Asset != ""); oldest == "" || (better && entry.Asset != "") || (!better && entry.Used.Before(held.Used)) {
+			oldest = raw
+		}
+	}
+	delete(r.entries, oldest)
 }
 
 // Close stops the scheduler and fetchers.

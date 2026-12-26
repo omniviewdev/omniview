@@ -825,3 +825,26 @@ func TestBorrowedURLsHaveAPartOfTheTable(t *testing.T) {
 	_, borrowed = held(remote)
 	require.Equal(t, remoteBorrowed-1, borrowed)
 }
+
+func TestTheEndOfALongCatalogHasItsLogosToo(t *testing.T) {
+	now := time.Now()
+	r := &Remote{entries: map[string]remoteEntry{}, inflight: map[string]bool{}, started: now.Add(-time.Hour)}
+	at := func(i int) string { return fmt.Sprintf("https://host%d.dev/a.svg", i) }
+	for i := range remoteBorrowed {
+		r.entries[at(i)] = remoteEntry{Borrowed: true, Used: now, Checked: now}
+	}
+	require.False(t, r.roomLocked(now, true), "all are looked at")
+	drop := func(i int, asset string, used time.Duration) {
+		r.entries[at(i)] = remoteEntry{Borrowed: true, returned: true, Asset: asset, Used: now.Add(-used), Checked: now}
+	}
+	drop(1, "", 3*time.Minute)
+	drop(2, "a", time.Minute)
+	drop(3, "b", 2*time.Minute)
+	for _, gone := range []int{3, 2, 1} {
+		require.True(t, r.roomLocked(now, true))
+		require.NotContains(t, r.entries, at(gone))
+		r.entries[fmt.Sprintf("https://new%d.dev/a.svg", gone)] = remoteEntry{Borrowed: true, Used: now, Checked: now}
+	}
+	require.False(t, r.roomLocked(now, true))
+	require.True(t, r.roomLocked(now, false), "a release has its own places")
+}

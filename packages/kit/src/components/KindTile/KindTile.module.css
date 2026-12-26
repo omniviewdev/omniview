@@ -103,14 +103,62 @@
   }
 
   /* On the tile of a card and of a page header the mark is 12 px: at 8 px beside a 24 px picture nobody reads it. */
-  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge {
+  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge:not([data-ov-plate]) {
     width: 12px;
     height: 12px;
   }
 
-  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge > :is(svg[data-ov-size], .image, .mask[data-ov-size]) {
+  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge:not([data-ov-plate]) > :is(svg[data-ov-size], .image, .mask[data-ov-size]) {
     width: 12px;
     height: 12px;
+  }
+
+  /* What the page does with the object: a filled round plate that stands clear of any picture by a ring of the surface colour. It is centred on the corner of the artwork. */
+  .badge[data-ov-plate] {
+    --_plate: 12px;
+    --_glyph: 10px;
+    --_fill: var(--ov-accent);
+    --_ring: var(--ov-surface-content-cover);
+    --_ink: var(--ov-fg-over-accent);
+
+    inset-block-end: -4px;
+    inset-inline-end: -4px;
+    width: var(--_plate);
+    height: var(--_plate);
+    border: 2px solid var(--_ring);
+    border-radius: 50%;
+    background-color: var(--_fill);
+    background-clip: padding-box;
+    color: var(--_ink);
+  }
+
+  .badge[data-ov-plate='danger'] {
+    --_fill: var(--ov-error-control);
+  }
+
+  .root[data-ov-size='24'] > .badge[data-ov-plate] {
+    --_plate: 14px;
+  }
+
+  .root[data-ov-size='32'] > .badge[data-ov-plate] {
+    --_plate: 16px;
+    --_glyph: 12px;
+  }
+
+  .root > .badge[data-ov-plate] > svg[data-ov-size] {
+    width: var(--_glyph);
+    height: var(--_glyph);
+  }
+
+  /* The fill is what sets the glyph off, so it stays where the system paints the colours. */
+  @media (forced-colors: active) {
+    .badge[data-ov-plate] {
+      --_fill: Highlight;
+      --_ring: Canvas;
+      --_ink: HighlightText;
+
+      forced-color-adjust: none;
+    }
   }
 
   .label {
