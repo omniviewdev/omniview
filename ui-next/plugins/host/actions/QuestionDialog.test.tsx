@@ -237,8 +237,20 @@ describe('who uses what a delete is of', () => {
 
   it('is said at once where the window already holds the answer, beside what the host says goes with it', () => {
     graph.answers.set('web', usedBy('web', 'api-1'));
-    show({ mount: 'early', question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: 'Dependents not known.' } }, [item('web')], catalog());
-    expect(line()).toBe('Dependents not known.Used by 1');
+    show({ mount: 'early', question: { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: '2 gadgets depend on it' } }, [item('web')], catalog());
+    expect(line()).toBe('2 gadgets depend on itUsed by 1');
+  });
+
+  // Beside a count of users, that the dependents are not known would read as a denial of it.
+  it('stands alone where the host does not know the dependents, and leaves that said where no user is counted', () => {
+    const question = { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true, message: 'This is final.', dependents: 'Dependents not known.' };
+    graph.answers.set('web', usedBy('web', 'api-1'));
+    show({ mount: 'early', question }, [item('web')], catalog());
+    expect(line()).toBe('Used by 1');
+    cleanup();
+    graph.answers.set('web', usedBy('web'));
+    show({ mount: 'early', question }, [item('web')], catalog());
+    expect(line()).toBe('Dependents not known.');
   });
 
   it('counts each user of a batch once', () => {

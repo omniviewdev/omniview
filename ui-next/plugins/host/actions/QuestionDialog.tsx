@@ -48,6 +48,8 @@ function useHeldWords({ about: { items, many }, reading, question }: Question) {
 /** A name cut in the middle to fit one line of a tip: what tells two apart is at its end as at its start. */
 const oneLine = (name: string) => (name.length <= 36 ? name : `${name.slice(0, 20)}…${name.slice(-15)}`);
 
+/** The host's line where it has no count of the dependents (`dependentsLine`, backend). */
+const DEPENDENTS_UNKNOWN = 'Dependents not known.';
 /** The names a tip lists before it counts the rest. */
 const TOLD = 10;
 
@@ -81,7 +83,7 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
   const early = mount !== undefined;
   // One line of what goes with it; a second is kept quiet under it.
   const line = message ?? (early ? 'This cannot be undone.' : dependents);
-  const quiet = early || message !== undefined ? dependents : undefined;
+  const goes = early || message !== undefined ? dependents : undefined;
   // A question that shows more than was pressed for starts again from Cancel.
   useEffect(() => {
     if (notice !== undefined) {
@@ -94,6 +96,8 @@ export function QuestionDialog({ dialog, names }: { readonly dialog: Question; r
   const kinds = useHeldKinds(descriptor.connectionOwner ?? target.pluginID, target.route);
   const deletes = about.deletes === true;
   const users = useUsers(deletes ? items : NOTHING, kinds);
+  // Beside who uses it, that the dependents are not known would read as a denial of them.
+  const quiet = goes === DEPENDENTS_UNKNOWN && !users.looking && users.names.length > 0 ? undefined : goes;
   const more = items.length - NAMED;
   return (
     <ConfirmDialog
