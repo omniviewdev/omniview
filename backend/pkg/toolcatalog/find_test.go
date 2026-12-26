@@ -155,6 +155,38 @@ func TestTheIDOfAnEntryMovesWithADeclarationThatTheCallerIsNotToldOf(t *testing.
 	assert.False(t, found)
 }
 
+// A connection that may not be named is in no row, no filter and no Found: the entry still says that a call names one.
+func TestAConnectionThatIsNotNamedIsInNoReply(t *testing.T) {
+	snapshot := snapshotOf(widget("a", "fixture-plugin", sdkaction.EffectRead, "c1", "c2"))
+	for name, one := range map[string]struct {
+		named        []string
+		needs, least bool
+	}{
+		"both":    {[]string{"c1", "c2"}, true, false},
+		"one":     {[]string{"c1"}, false, true},
+		"neither": {[]string{}, true, true},
+	} {
+		access := open()
+		access.Named = func(_, _, connection string) bool { return slices.Contains(one.named, connection) }
+		result, err := Search(snapshot, access, Query{Text: "widget"})
+		require.NoError(t, err)
+		require.Len(t, result.Rows, 1, name)
+		row := result.Rows[0]
+		assert.Equal(t, one.named, row.Connections, name)
+		assert.Equal(t, len(one.named), row.ConnectionCount, name)
+		assert.Equal(t, one.needs, row.NeedsConnection, name)
+		assert.Equal(t, one.least, row.ConnectionCountAtLeast, name)
+		found, ok := Find(snapshot, access, "a")
+		require.True(t, ok, name)
+		assert.ElementsMatch(t, one.named, found.Connections, name)
+		for _, connection := range []string{"c1", "c2"} {
+			result, err = Search(snapshot, access, Query{Text: "widget", Connection: connection})
+			require.NoError(t, err)
+			assert.Equal(t, slices.Contains(one.named, connection), result.Total == 1, "%s: conn %s", name, connection)
+		}
+	}
+}
+
 // randomView is a snapshot of eight entries and a rule that hides some of them and refuses some connections of each.
 func randomView(random *rand.Rand) (Snapshot, Access) {
 	connections := []string{"c1", "c2", "c3"}
@@ -190,6 +222,7 @@ func randomView(random *rand.Rand) (Snapshot, Access) {
 	return snapshot, Access{
 		Entry:      func(e *Entry) bool { return !hidden[e.ID] },
 		Runs:       func(e *Entry, connection string) bool { return !refused[e.ID+"/"+connection] },
+		Named:      func(_, _, connection string) bool { return connection != untold },
 		Connection: func(_, _, connection string) bool { return connection != untold },
 	}
 }
@@ -239,6 +272,7 @@ func TestFindNeedsAWholeView(t *testing.T) {
 		"Entry":      func(a *Access) { a.Entry = nil },
 		"Runs":       func(a *Access) { a.Runs = nil },
 		"Connection": func(a *Access) { a.Connection = nil },
+		"Named":      func(a *Access) { a.Named = nil },
 	} {
 		access := open()
 		strip(&access)

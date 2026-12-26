@@ -44,7 +44,7 @@ func newAccessRig(t *testing.T) *accessRig {
 	}}}
 	host, _ := hostCatalog(families)
 	actionTools := agentActionTools(accessPlugin, "Fixture", declared)
-	catalog := append(resourceGroupTools(accessPlugin, "Fixture"), actionTools...)
+	catalog := withListConnections(append(resourceGroupTools(accessPlugin, "Fixture"), actionTools...))
 	catalog = append(catalog, host...)
 	finalizeCatalog(catalog)
 
@@ -174,10 +174,19 @@ func accessRows(t *testing.T) map[string]Config {
 			c.BlockConnectionsByDefault = true
 			set(c, mine("c2"), actions.AccessAllowed)
 		}),
-		"one blocked":               accessConfig(func(c *Config) { set(c, mine("c1"), actions.AccessBlocked) }),
-		"writes off on one":         accessConfig(func(c *Config) { row(c, "c2", Policy{Preset: actions.PresetReadOnly}) }),
-		"tools off on one":          accessConfig(func(c *Config) { row(c, "c1", Policy{ToolOverrides: off}) }),
-		"tools off everywhere":      accessConfig(func(c *Config) { c.Global.ToolOverrides = off }),
+		"one blocked":          accessConfig(func(c *Config) { set(c, mine("c1"), actions.AccessBlocked) }),
+		"writes off on one":    accessConfig(func(c *Config) { row(c, "c2", Policy{Preset: actions.PresetReadOnly}) }),
+		"tools off on one":     accessConfig(func(c *Config) { row(c, "c1", Policy{ToolOverrides: off}) }),
+		"tools off everywhere": accessConfig(func(c *Config) { c.Global.ToolOverrides = off }),
+		"discover off": accessConfig(func(c *Config) {
+			c.Global.ToolOverrides = map[string]ToolOverride{ident.MCPName(accessPlugin, "resource_discover"): {Enabled: new(false)}}
+		}),
+		"discover off on one": accessConfig(func(c *Config) {
+			row(c, "c1", Policy{ToolOverrides: map[string]ToolOverride{ident.MCPName(accessPlugin, "resource_discover"): {Enabled: new(false)}}})
+		}),
+		"list off": accessConfig(func(c *Config) {
+			c.Global.ToolOverrides = map[string]ToolOverride{ident.MCPName(accessPlugin, listConnectionsTool): {Enabled: new(false)}}
+		}),
 		"one not lent":              accessConfig(func(c *Config) { set(c, borrowed("l2"), actions.AccessBlocked) }),
 		"the owner blocks its lent": accessConfig(func(c *Config) { set(c, Scope{PluginID: accessOwner, ConnectionID: "l1"}, actions.AccessBlocked) }),
 		"nothing but a row on a lent": accessConfig(func(c *Config) {
@@ -198,9 +207,14 @@ func TestTheCatalogRuleIsThatOfTheCalls(t *testing.T) {
 		access := rig.relay.catalogAccess().access()
 		for _, entry := range rig.entries {
 			subject := rig.subjects[entry.ID]
+			// The types of a plugin and the actions of them are learned by its discover tool: without it they are not told.
+			discover := ""
+			if entry.Lane == toolcatalog.LaneOp || entry.Lane == toolcatalog.LaneAction {
+				discover = ident.MCPName(accessPlugin, "resource_discover")
+			}
 			var want []string
 			for _, connection := range entry.Connections {
-				if rig.admitted(t, subject, connection) {
+				if rig.admitted(t, subject, connection) && (discover == "" || rig.admitted(t, discover, connection)) {
 					want = append(want, connection)
 				}
 			}
@@ -210,6 +224,10 @@ func TestTheCatalogRuleIsThatOfTheCalls(t *testing.T) {
 			}
 			found, ok := toolcatalog.Find(snapshot, access, entry.ID)
 			assert.Equal(t, seen, ok, "%s: %s", name, entry.ID)
+			// A connection is named only where list_connections says it.
+			if !rig.admitted(t, ident.MCPName(accessPlugin, listConnectionsTool), "") {
+				want = nil
+			}
 			assert.ElementsMatch(t, want, found.Connections, "%s: %s", name, entry.ID)
 			everFound[entry.ID] = everFound[entry.ID] || ok
 		}

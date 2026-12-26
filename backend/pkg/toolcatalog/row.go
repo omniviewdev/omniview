@@ -62,7 +62,8 @@ func rowOf(found *hit, unlisted, more bool) Row {
 		ID: entry.ID, Title: entry.Title, Summary: entry.Summary, Plugin: entry.Plugin, Kind: kind, Effect: entry.Effect,
 		Connections:     append([]string{}, found.connections...),
 		ConnectionCount: found.count, ConnectionCountAtLeast: more,
-		NeedsConnection: found.count > 1, ActionsUnlisted: unlisted,
+		// An entry that runs on connections of which none is named still needs one.
+		NeedsConnection: found.count > 1 || found.count == 0 && more, ActionsUnlisted: unlisted,
 	}
 }
 
