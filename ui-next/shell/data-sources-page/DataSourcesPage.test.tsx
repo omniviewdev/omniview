@@ -212,7 +212,7 @@ describe('the Data sources page', () => {
   });
 
   it('names a plugin that does not run and does not call its sources missing', async () => {
-    const { client } = world({ providers: [], notRunning: ['Gamma'] });
+    const { client } = world({ providers: [], notRunning: [{ plugin: 'gamma', name: 'Gamma' }] });
     await open(client);
     expect(screen.getByText('Your sources cannot be listed')).toBeTruthy();
     expect(screen.getByText('Gamma is not running. Any sources it keeps come back when it runs.')).toBeTruthy();

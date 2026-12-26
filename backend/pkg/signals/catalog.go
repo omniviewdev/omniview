@@ -43,6 +43,9 @@ func (q CatalogRequest) narrow(options []candidate) []candidate {
 type Catalog struct {
 	Descriptors []Choice
 	Failures    []CatalogFailure
+	// Fills are the kinds of the signals that a further source could answer: those of the recipes of the connection's own plugin. Only
+	// [Hub.ConnectionCatalog] says them.
+	Fills []signals.Kind
 }
 
 // Choice keeps the other applicable claims alongside the selected one, in discovery order.
