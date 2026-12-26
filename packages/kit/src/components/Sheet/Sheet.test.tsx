@@ -930,4 +930,18 @@ describe('a sheet that holds its top edge', () => {
     expect([frame().hasAttribute('data-ov-held'), frame().style.marginBlockStart]).toEqual([true, '214px']);
     vi.restoreAllMocks();
   });
+
+  // The edge was measured in a window of another size: held there, the frame of a smaller one has its footer under the window.
+  it('takes the edge anew, from where the sheet is centred, when the window is resized', () => {
+    const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    render(<Sheet title="Scale" onClose={() => undefined} holdTop>Body</Sheet>);
+    const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    top.mockImplementation(function measured(this: Element) {
+      // Held, it says where it hangs; let go, where it is centred.
+      return { top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214 } as DOMRect;
+    });
+    fireEvent(window, new Event('resize'));
+    expect([frame.hasAttribute('data-ov-held'), frame.style.marginBlockStart]).toEqual([true, '40px']);
+    vi.restoreAllMocks();
+  });
 });

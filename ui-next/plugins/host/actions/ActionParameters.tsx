@@ -489,32 +489,42 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       onClose={onCancel}
       holdTop={sending || failure !== undefined}
       footer={(
-        <FormActions
-          tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
-          cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
-          secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
-            label: 'Preview',
-            onSelect: () => {
-              request('preview');
-            },
-            busy: step.status === 'loading',
-            disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
-          }] : undefined}
-          primary={again === undefined ? {
-            label: actionVerb(item, targets, subject),
-            onSelect: () => {
-              request('continue');
-            },
-            busy: sending,
-            disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : block),
-          } : {
-            label: 'Open again',
-            onSelect: () => {
-              again?.(draft);
-            },
-            disabledReason: again === null ? 'Not ready yet.' : undefined,
-          }}
-        />
+        // The refusal stands with the buttons, outside what scrolls: in view wherever the person is in a long form. What was typed, and the way to close, stay where they are (the sheet holds its top edge from the send on).
+        <Stack gap={8} align="stretch">
+          {failure === undefined || sending ? null : (
+            <div className={styles.refusal}>
+              <Notice tone="error" live="alert">
+                {failure}
+              </Notice>
+            </div>
+          )}
+          <FormActions
+            tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
+            cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
+            secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
+              label: 'Preview',
+              onSelect: () => {
+                request('preview');
+              },
+              busy: step.status === 'loading',
+              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
+            }] : undefined}
+            primary={again === undefined ? {
+              label: actionVerb(item, targets, subject),
+              onSelect: () => {
+                request('continue');
+              },
+              busy: sending,
+              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : block),
+            } : {
+              label: 'Open again',
+              onSelect: () => {
+                again?.(draft);
+              },
+              disabledReason: again === null ? 'Not ready yet.' : undefined,
+            }}
+          />
+        </Stack>
       )}
     >
       <div
@@ -579,12 +589,6 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             )
             : null}
           {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
-          {/* Under the fields: what was typed, and the way to close, stay where they are (the sheet holds its top edge from the send on). */}
-          {failure === undefined || sending ? null : (
-            <Notice tone="error" live="alert">
-              {failure}
-            </Notice>
-          )}
         </Stack>
       </div>
     </ActionSheet>

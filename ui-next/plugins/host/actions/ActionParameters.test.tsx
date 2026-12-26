@@ -883,4 +883,6 @@ it('is busy while its answer is awaited: nothing is sent by a second press or by
   const notice = screen.getByRole('alert');
   expect(notice.textContent).toContain('Refused by a rule.');
   expect(screen.getByRole('textbox').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // With the buttons, outside what scrolls: a form that fills the window would otherwise hold the line below what is in view.
+  expect([notice.closest('[data-ov-part="footer"]') === null, notice.closest('[data-ov-part="body"]')]).toEqual([false, null]);
 });

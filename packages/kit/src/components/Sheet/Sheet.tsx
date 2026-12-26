@@ -107,12 +107,32 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
   useLayoutEffect(() => {
     const frame = holdTop ? dialog.current?.querySelector<HTMLElement>('[data-ov-part="frame"]') : null;
     // The settings window fills the page: it has no edge to hold.
-    if (frame && size !== 'settings' && frame.dataset.ovHeld === undefined) {
-      const top = `${String(frame.getBoundingClientRect().top)}px`;
-      frame.style.marginBlockStart = top;
-      frame.style.maxBlockSize = `calc(100dvh - ${top} - ${tokenVar('--ov-spacing-12')})`;
-      frame.dataset.ovHeld = '';
+    if (!frame || size === 'settings') {
+      return undefined;
     }
+
+    const hold = () => {
+      if (frame.dataset.ovHeld === undefined) {
+        const top = `${String(frame.getBoundingClientRect().top)}px`;
+        frame.style.marginBlockStart = top;
+        frame.style.maxBlockSize = `calc(100dvh - ${top} - ${tokenVar('--ov-spacing-12')})`;
+        frame.dataset.ovHeld = '';
+      }
+    };
+
+    // An edge measured in a window of another size can leave no room for the footer: the sheet is centred anew, and held from there.
+    const again = () => {
+      delete frame.dataset.ovHeld;
+      frame.style.marginBlockStart = '';
+      frame.style.maxBlockSize = '';
+      hold();
+    };
+
+    hold();
+    window.addEventListener('resize', again);
+    return () => {
+      window.removeEventListener('resize', again);
+    };
   }, [holdTop, size]);
 
   // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
