@@ -1,7 +1,7 @@
 import type { RunRow, Severity } from '../../core/notices';
 import { HOST_SOURCE } from '../../panel/activity';
 import type { Operation } from '../../panel/operations/types';
-import { isOpenFailure, nameOf, troubleOf, workedSince } from '../model';
+import { hasRun, isOpenFailure, nameOf, troubleOf, workedSince } from '../model';
 import { rankOf } from '../order';
 
 // Which runs are worth a notice while a person looks elsewhere, and what is said of one. Facts in, a decision out.
@@ -35,7 +35,7 @@ export const isMember = ({ batch }: Operation): boolean => batch?.kind === 'chil
 
 /** What a run is in the bell's list, or `undefined` for one that needs nothing. The same runs that the bar counts: the times below are of the toasts alone. */
 export const listedAs = (row: Operation): Exclude<NoticeClass, 'look' | 'ended'> | undefined =>
-  isMember(row) ? undefined : row.asks === true ? 'asks' : isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown') ? row.state : undefined;
+  isMember(row) ? undefined : row.asks === true ? 'asks' : isOpenFailure(row) && hasRun(row) && (row.state === 'failed' || row.state === 'unknown') ? row.state : undefined;
 
 /** What a toast tells of a run as, or `undefined` for one that has none. */
 export function classOf(row: Operation): NoticeClass | undefined {
@@ -56,10 +56,7 @@ export function classOf(row: Operation): NoticeClass | undefined {
   }
 
   const took = row.endedAt === undefined ? 0 : row.endedAt - workedSince(row);
-  // A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened.
-  const states = row.batch?.kind === 'parent' ? row.batch.states : undefined;
-  const ran = states === undefined || states.failed + states.denied + states.unknown > 0;
-  if (ran && isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
+  if (hasRun(row) && isOpenFailure(row) && (row.state === 'failed' || row.state === 'unknown')) {
     return took >= NOTICE_TIMES.failure || (isPerson(row) && row.ofAction) ? row.state : undefined;
   }
 

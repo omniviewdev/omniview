@@ -871,13 +871,13 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, unanswerable: (title, another) => {
     questionNotShown(notices.store, title, another);
   } });
-  const deletes = createResourceDeletes(notices.store, actions);
-  const onScreen: OnScreen = { dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot, told: deletes.told };
+  const onScreen: OnScreen = { dialog: () => actions.runner.getSnapshot(), records: feed.getSnapshot };
   const clearFailed = (count: number, what: 'clear' | 'undo'): void => {
     notices.store.notify({ severity: 'error', title: what === 'undo' ? 'Couldn\'t undo' : `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
   };
 
   const runs = createRunTeller({ operations, notices: notices.store, take: feed.takeNotices, refused: clearFailed, inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row) });
+  const deletes = createResourceDeletes(notices.store, actions, runs.tellsEnd);
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,

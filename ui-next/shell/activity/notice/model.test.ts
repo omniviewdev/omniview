@@ -61,7 +61,7 @@ describe('which runs are told', () => {
     expect(told(run('a', { state: 'succeeded', took: 200, more: answered(100) }))).toBeUndefined();
   });
 
-  it('tells of a batch that a person ran and that failed at once, and not of one that nothing of ran, which the list has as the bar', () => {
+  it('tells of a batch that a person ran and that failed at once, and says nothing of one that nothing of ran', () => {
     const batch = run('b', { title: 'Restart 2 items', state: 'failed', took: 1, more: { batchSize: 2 } });
     const of = (state: 'failed' | 'cancelled', batchSkipped?: boolean) => {
       const [parent, ...members] = rows(batch, ...[0, 1].map((index) => run(`m${String(index)}`, { state, took: 1, more: { parentId: 'b', batchChild: true, batchSkipped } })));
@@ -69,7 +69,7 @@ describe('which runs are told', () => {
     };
 
     expect(of('failed')).toEqual(['failed', 'failed', undefined, undefined]);
-    expect(of('cancelled', true)).toEqual([undefined, 'failed', undefined, undefined]);
+    expect(of('cancelled', true)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('tells nothing of a failure that was dealt with', () => {

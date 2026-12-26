@@ -441,6 +441,24 @@ describe('what else of the window hears of it', () => {
     expect([f.clear.mock.calls.length, f.refused.mock.calls, f.rows()]).toEqual([2, [[1, 'clear']], []]);
   });
 
+  it('says whether a run of its own is told as failed, once its end is here', async () => {
+    const f = follow();
+    f.begin('one', { batchSize: 1 });
+    f.begin('member', { batchChild: true, parentId: 'one' });
+    const failed = f.runs.tellsEnd('one');
+    await wait(100);
+    f.end('member', 'unknown');
+    f.end('one', 'unknown');
+    await expect(failed).resolves.toBe(true);
+
+    f.begin('two');
+    f.end('two', 'succeeded');
+    await expect(f.runs.tellsEnd('two')).resolves.toBe(false);
+    const absent = f.runs.tellsEnd('gone');
+    await wait(3000);
+    await expect(absent).resolves.toBe(false);
+  });
+
   it('says whether it tells of the failed run of a command', async () => {
     const f = follow();
     const since = Date.now();

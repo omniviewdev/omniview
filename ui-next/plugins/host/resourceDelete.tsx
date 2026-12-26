@@ -66,8 +66,6 @@ export type ResourceDeletes = {
   readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
   /** What of the plugin's is on its way: another set each time that it changes. */
   readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
-  /** Whether the run of this record was told of in the delete's own notice. */
-  readonly told: (id: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
 };
@@ -253,13 +251,15 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
 
 const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
 
-/** One request in flight per object. The native lane owns approval and records the result. */
-export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost): ResourceDeletes {
+/** How the host begins what the run of a batch says that a person stopped (`StoppedByPerson`). */
+const STOPPED_BY_PERSON = 'Stopped by you.';
+
+/** One request in flight per object. The native lane owns approval and records the result. `tellsEnd`: whether the run of this record is told as failed in this window, which then says it alone. */
+export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost, tellsEnd: (id: string) => Promise<boolean>): ResourceDeletes {
   const listeners = new Set<() => void>();
   // An acknowledgement belongs to a plugin load, connection and incarnation, never to a name or displayed row key.
   const requested = new WeakMap<Owner, Set<string>>();
   const sending = new WeakMap<Owner, ReadonlySet<string>>();
-  const toldOf = new Set<string>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
   const running = (owner: Owner) => sending.get(owner);
   const isRunning = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
@@ -335,9 +335,6 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         return;
       }
 
-      // Its notice below says how the run ended, so the run's own notice does not.
-      toldOf.add(result.record.id);
-
       const selection = origin.selection;
       let accepted = 0;
       let uncertain = 0;
@@ -400,7 +397,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           title: 'Deletion requested', severity: 'info', initiator: 'user',
           detail: name ?? `${total} ${total === 1 ? 'resource' : 'resources'}`, source: origin.owner.id,
         });
-      } else {
+      } else if (result.record.presentation.message?.startsWith(STOPPED_BY_PERSON) === true) {
+        // Who stopped it knows.
+      } else if (result.outcomes.every(({ status }) => status === 'skipped') || !await tellsEnd(result.record.id)) {
         const said = Array.from(left, ([why, names]) => `${names.join(', ')}: ${why}`);
         if (uncertain > 0) {
           said.unshift('Verify unconfirmed outcomes before trying again.');
@@ -483,7 +482,6 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     wasRequested,
     isRunning,
     running,
-    told: (id) => toldOf.has(id),
     ask,
     unavailable: (detail = UNAVAILABLE) => {
       refuse(detail);

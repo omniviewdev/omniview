@@ -281,10 +281,10 @@ describe('a run that ended badly', () => {
   it('says what was done before it was stopped', async () => {
     const child = (id: string, state: TaskState): ActivityRecordLike => ({ ...task(id, { title: id, state }), parentId: 'p', batchChild: true });
     const { user } = mount([{ ...task('p', { title: 'Move 5', state: 'cancelled' }), batchSize: 5 }, child('m1', 'succeeded'), child('m2', 'succeeded'), child('m3', 'succeeded'), child('m4', 'cancelled'), task('one', { title: 'Copy', state: 'cancelled', progress: units('3', '5', 'files') })]);
-    expect(cell('Move 5', 'progress')).toHaveTextContent('3 succeeded, 2 left');
+    expect(cell('Move 5', 'progress')).toHaveTextContent('3 of 5 done');
     expect(cell('Copy', 'progress')).toHaveTextContent('3 of 5 files');
     await user.click(screen.getByRole('button', { name: 'Move 5' }));
-    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 succeeded, 2 left');
+    expect(screen.getByRole('region', { name: 'Move 5' })).toHaveTextContent('3 of 5 done');
   });
 });
 

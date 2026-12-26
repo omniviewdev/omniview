@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -149,6 +151,63 @@ func TestAStopOfABatchSaysThatWhatHasBegunGoesOn(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, unfollowed, "the one under way, and neither the batch nor the one that was not sent")
+}
+
+// A person who stops a batch halfway is not told that it failed, unless a member did by itself. What nobody knows the end of is unknown.
+func TestABatchStoppedHalfwayIsStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		byPerson            bool
+		state               sdkaction.Outcome
+	}{
+		{"by a person", "", "CANCELLED", true, sdkaction.OutcomeCancelled},
+		{"by a person, after one failed", "CONFLICT", "CANCELLED", true, sdkaction.OutcomeFailed},
+		{"by a person, and one gave no answer", "", "UNKNOWN", true, sdkaction.OutcomeUnknown},
+		{"by the host", "", "CANCELLED", false, sdkaction.OutcomeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, false, nil)
+			f.catalog.list[0].Cancellation = sdkaction.CancellationStop
+			for i := range f.input.Requests {
+				f.input.Requests[i].ExpectedDescriptor = new(f.catalog.list[0].Clone())
+			}
+			f.approve()
+			entered, reply := make(chan struct{}), make(chan struct{})
+			answer := func(code string) (resourcev2.Value, error) {
+				switch code {
+				case "":
+					return resourcev2.Value{Kind: "null"}, nil
+				case "UNKNOWN":
+					return resourcev2.Value{}, errors.New("reply lost")
+				}
+				return resourcev2.Value{}, resourcev2.NewError(code, "It says "+code+".")
+			}
+			f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+				if request.Reference.Address.ID == "deployment-0" {
+					return answer(tc.first)
+				}
+				close(entered)
+				<-reply
+				return answer(tc.second)
+			}
+			f.provider.stop = func(context.Context, string) (bool, error) { close(reply); return true, nil }
+			windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+			owner, _ := commandWindow(t, windows, 1)
+			batch := receiveConsentTest(t, f.start(owner)).record
+			receiveConsentTest(t, entered)
+			if tc.byPerson {
+				frontend := &hostactivity.FrontendService{Service: f.activity, Realm: windows}
+				_, err := frontend.RequestCancellation(owner, batch.ID)
+				require.NoError(t, err)
+			} else {
+				f.hub.StopConsent()
+			}
+			parent := f.terminal(t, batch)
+			require.Equal(t, string(tc.state), parent.Task.State, parent.Presentation.Message)
+			require.Equal(t, tc.state == sdkaction.OutcomeCancelled, strings.HasPrefix(parent.Presentation.Message, hostactivity.StoppedByPerson), parent.Presentation.Message)
+			require.Equal(t, []string{"deployment-2"}, f.skippedChildren(parent.ID))
+		})
+	}
 }
 
 func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {

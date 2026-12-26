@@ -37,6 +37,9 @@ const QuestionDeclined = "The request was not approved."
 // StoppedByPerson is why a run ended that a person stopped.
 const StoppedByPerson = "Stopped by you."
 
+// StopRequested is the cancellation of a run that somebody asked to stop and that has not ended.
+const StopRequested = cancellationRequested
+
 // WorkGoesOn is what a run says at its end that a person only stopped following.
 const WorkGoesOn = "What it started goes on."
 

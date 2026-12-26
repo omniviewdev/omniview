@@ -22,6 +22,8 @@ export type RunTeller = ToldRuns & {
   readonly attach: () => () => void;
   /** Whether this window tells of a run of `plugin` that a person began since `since` and that failed. Answers when that is known. */
   readonly tells: (plugin: string, since: number) => Promise<boolean>;
+  /** Whether this window has the run as failed, by the id of its record. Answers when its end is here, or does not come. */
+  readonly tellsEnd: (id: string) => Promise<boolean>;
 };
 
 /** What a run is told of: its end, its open question, or that it stalled. */
@@ -376,6 +378,30 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     }
   };
 
+  /** What `isTold` says once `isKnown`, or when that has not come for a while. */
+  async function untilKnown(isKnown: () => boolean, isTold: () => boolean): Promise<boolean> {
+    if (isKnown()) {
+      return isTold();
+    }
+
+    return new Promise((done) => {
+      const finish = (): void => {
+        waiting.delete(look);
+        clearTimeout(end);
+        done(isTold());
+      };
+
+      const look = (): void => {
+        if (isKnown()) {
+          finish();
+        }
+      };
+
+      const end = setTimeout(finish, NOTICE_TIMES.gather + 1000);
+      waiting.add(look);
+    });
+  }
+
   return {
     told: () => told,
     subscribe: (listener) => {
@@ -411,6 +437,16 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
         clearTimeout(timer);
       };
     },
+    tellsEnd: async (id) => {
+      const hasEnded = (): boolean => rowsById().get(id)?.active === false;
+      const isTold = (): boolean => {
+        const row = rowsById().get(id);
+        const kind = row && classOf(row);
+        return kind === 'failed' || kind === 'unknown';
+      };
+
+      return take === undefined ? false : untilKnown(hasEnded, isTold);
+    },
     tells: async (plugin, since) => {
       const candidates = (): string[] => operations.getSnapshot().rows
         .filter((row) => row.source.id === plugin && row.actorLabel === 'You' && row.batch?.kind !== 'child' && row.startedAt >= since).map(idOf);
@@ -420,22 +456,7 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
         return isTold();
       }
 
-      return new Promise((done) => {
-        const finish = (): void => {
-          waiting.delete(look);
-          clearTimeout(end);
-          done(isTold());
-        };
-
-        const look = (): void => {
-          if (isKnown()) {
-            finish();
-          }
-        };
-
-        const end = setTimeout(finish, NOTICE_TIMES.gather + 1000);
-        waiting.add(look);
-      });
+      return untilKnown(isKnown, isTold);
     },
   };
 }

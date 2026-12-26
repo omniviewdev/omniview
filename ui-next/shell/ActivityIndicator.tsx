@@ -1,7 +1,7 @@
 import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
 import { stateOf } from './activity/OperationState';
 import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { useSeen, type Seeable } from './activity/useSeen';
@@ -59,7 +59,7 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
   const took = Math.max(0, Math.floor(((row.endedAt ?? now) - workedSince(row)) / 1000));
   const length = took < 1 ? '<1 s' : formatUnit(took, 'seconds');
   const when = row.active ? length : ended;
-  const why = track === undefined ? row.message : track.text;
+  const why = track === undefined ? whyOf(row) : track.text;
   // The spaces are not drawn: they keep the visible text, read as one string, in the words of the name.
   const words = (
     <>
