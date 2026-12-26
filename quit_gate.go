@@ -271,8 +271,9 @@ func notQuit(unsaved []actions.Draft) resourcev2.ActivityPresentation {
 		where += " and " + strconv.Itoa(more) + " more"
 	}
 	var said resourcev2.ActivityPresentation
-	said.Title = "Not quit: the question could not be shown."
-	said.Message = "Save or discard your changes first: " + where
+	// Short, so that a row of the bell does not cut it.
+	said.Title = "Not quit"
+	said.Message = "The question could not be shown. Save or discard your changes first: " + where
 	return said
 }
 
