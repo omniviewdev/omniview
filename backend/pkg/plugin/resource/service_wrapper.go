@@ -174,7 +174,14 @@ func (s *ServiceWrapper) StopConnectionInUse(ctx context.Context, pluginID strin
 	return err == nil, err
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	underWay := types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: ""}
+	if s.Ctrl.FirstStartRuns(pluginID, connectionID) {
+		return underWay, nil // The plugin would answer when the start is over, which can take longer than a check waits.
+	}
 	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
+	if ranOutOfTime(status, err) && s.Ctrl.FirstStartRuns(pluginID, connectionID) {
+		return underWay, nil // It began beside the check.
+	}
 	if err == nil && status.Status == types.ConnectionStatusDisconnected {
 		// A page starts one that it finds stopped, by itself. One whose login was refused waits for a person.
 		if refusal := s.Ctrl.LoginRefused(pluginID, connectionID); refusal != nil {

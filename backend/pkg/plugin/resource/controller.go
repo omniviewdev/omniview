@@ -115,6 +115,8 @@ type Controller interface {
 	CancelStart(pluginID, connectionID string)
 	// StartRuns says that a start of the connection runs now.
 	StartRuns(pluginID, connectionID string) bool
+	// FirstStartRuns says that a start runs of a connection that is not up.
+	FirstStartRuns(pluginID, connectionID string) bool
 	// LoginPending says that a connection waits for its login.
 	LoginPending(pluginID, connectionID string) bool
 	// LoginRefused is why a connection needs a person to sign in. Nil: it does not.

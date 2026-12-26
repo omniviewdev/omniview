@@ -51,6 +51,11 @@ func (c *controller) StartRuns(pluginID, connectionID string) bool {
 	return runs
 }
 
+// FirstStartRuns says that a start runs of a connection that is not up.
+func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
+	return c.StartRuns(pluginID, connectionID) && !c.connectionStarted(pluginID, connectionID)
+}
+
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
 	_, held := c.held.Load(heldConnection{pluginID, connectionID})
 	return held

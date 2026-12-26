@@ -846,3 +846,39 @@ func TestACheckThatRunsOutOfTimeDuringALoginSaysNothingOfTheServer(t *testing.T)
 	}
 	require.Equal(t, types.ConnectionStatusFailed, check(types.ConnectionStatus{Status: types.ConnectionStatusTimeout}, nil).Readiness, "the plugin said that the server does not answer")
 }
+
+// A plugin answers a check of a connection that starts only when the start is over. A page that opens meanwhile hears that it is under way.
+func TestACheckDuringAFirstStartSaysThatItIsUnderWay(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	begun, finish := make(chan struct{}), make(chan struct{})
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		close(begun)
+		<-finish
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	provider.CheckConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		select {
+		case <-finish:
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+		case <-ctx.Done():
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	started := make(chan error, 1)
+	go func() {
+		_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+		started <- err
+	}()
+	<-begun
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	status, err := wrapper.CheckConnection(ctx, "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	close(finish)
+	require.NoError(t, <-started)
+	status, err = wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, status.Status)
+}
