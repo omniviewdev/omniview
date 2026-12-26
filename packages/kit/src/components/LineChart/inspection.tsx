@@ -1,6 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
 import { Notice } from '../Notice';
 import { RovingGroup } from '../RovingGroup';
+import { Text } from '../Text';
+import { tip } from '../TooltipHost';
+import { eventWords } from './timeWords';
 import styles from './LineChart.module.css';
 
 type Plot = {
@@ -10,9 +14,10 @@ type Plot = {
   readonly xOf: (timeMs: number) => number;
 };
 
-/** One event, or a nonempty interval if endMs is present. Labels include the time or span. */
+/** One event, or a nonempty interval if endMs is present. */
 export type ChartAnnotation = {
   readonly id: string;
+  /** What happened, without its time: the chart puts the time or the span first, in its own zone ("13:35 Rollout"). */
   readonly label: string;
   readonly startMs: number;
   readonly endMs?: number | undefined;
@@ -20,77 +25,91 @@ export type ChartAnnotation = {
 };
 
 export type ChartAnnotations = {
-  /** At most 32, with unique IDs. Two events may share an instant. Of more than four, the latest three labels stand under the plot, and a button shows the others. */
+  /**
+   * With unique IDs, in any order. Two events may share an instant. A chart draws the latest 12 in its window, by when they ended, and says when it left some out. Of more than four, the latest three labels stand under the plot, and a button
+   * shows the others.
+   */
   readonly items: readonly ChartAnnotation[];
-  /** Isolate one visible annotation. null shows the whole set. */
+  /** The one drawn alone, also on a chart whose window does not hold it, which then draws none. `null`, or an ID that no item has, shows the whole set. */
   readonly selectedId: string | null;
   readonly onSelect: (id: string | null) => void;
 };
 
+/** The events on one plot: with more, their lines hide the readings. */
+const DRAWN = 12;
 /** How many labels stand while the others are folded. One fold saves no room, so it takes two. */
 const STANDING = 3;
+/** A label of more characters may not fit its two lines in a narrow card: its tip has all of it. */
+const LONG = 48;
+/** The most a `Date` holds, on both sides of 1970. */
+const isTime = (value: number) => Math.abs(value) <= 8.64e15;
 
-type EventLabelsProps = { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly chosen: ChartAnnotation | undefined; readonly onSelect: ChartAnnotations['onSelect'] };
+/** The latest `count` events by when they ended, so that a long one still under way is not the first to go, with those of `ids` whatever their time. In the order given. */
+function latestOf(events: readonly ChartAnnotation[], count: number, ids: ReadonlyArray<string | null | undefined>): readonly ChartAnnotation[] {
+  const last = ({ startMs, endMs = startMs }: ChartAnnotation) => endMs;
+  const kept = new Set([...events].sort((a, b) => last(a) - last(b)).slice(-count));
+  return events.filter(event => kept.has(event) || ids.includes(event.id));
+}
 
-function EventLabels({ label, events, chosen, onSelect }: EventLabelsProps) {
+type EventLabelsProps = { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly isolates: boolean; readonly selectedId: string | null; readonly onSelect: ChartAnnotations['onSelect'] };
+
+function EventLabels({ label, events, isolates, selectedId, onSelect }: EventLabelsProps) {
   const [open, setOpen] = useState(false);
-  // The label pressed last: it has the focus, so it stays when it is let go.
-  const [pressed, setPressed] = useState<string>();
+  // The label that had the focus last: it stays, or the focus would go with it. WebKit does not focus a button that is pressed.
+  const [held, setHeld] = useState<string>();
   const folds = events.length > STANDING + 1;
-  const standing = new Set(folds && !open ? [...events].sort((a, b) => a.startMs - b.startMs).slice(-STANDING) : events);
-  for (const event of events) {
-    if (event === chosen || event.id === pressed) {
-      standing.add(event);
-    }
-  }
+  const standing = folds && !open ? latestOf(events, STANDING, [selectedId, held]) : events;
 
   return (
     <RovingGroup label={`${label} annotations`} wrap gap={4}>
-      {events.filter(event => standing.has(event)).map(event => (
-        <button key={event.id} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={event.tone} data-ov-band={event.endMs === undefined ? undefined : true}
-          data-ov-hidden={chosen && chosen !== event ? true : undefined} aria-pressed={chosen === event} onClick={() => {
-            setPressed(event.id);
-            onSelect(chosen === event ? null : event.id);
+      {standing.map(event => (
+        <button key={event.id} {...dataAttributes(event.label.length > LONG ? tip(event.label) : {})} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={event.tone} data-ov-band={event.endMs === undefined ? undefined : true}
+          data-ov-hidden={isolates && event.id !== selectedId ? true : undefined} aria-pressed={event.id === selectedId} onFocus={() => {
+            setHeld(event.id);
+          }} onClick={() => {
+            setHeld(event.id);
+            onSelect(event.id === selectedId ? null : event.id);
           }}>
-          {event.label}
+          <span className={styles.words}>{event.label}</span>
         </button>
       ))}
-      {folds && (
+      {folds && (open || events.length > standing.length) && (
         <button key="more" className={`${styles.annotation} ${styles.more}`} type="button" aria-expanded={open} onClick={() => {
           setOpen(!open);
         }}>
-          {open ? 'Show fewer' : `${String(events.length - standing.size)} more`}
+          {open ? 'Show fewer' : `${String(events.length - standing.length)} more`}
         </button>
       )}
     </RovingGroup>
   );
 }
 
-export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot) {
-  if (items.length > 32) {
-    return { key: <Notice tone="warning" title="Events are not shown: there are more than 32." /> };
-  }
-
+export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot, timeZone: string) {
   const ids = new Set<string>();
-  const visible: ChartAnnotation[] = [];
+  const inside: ChartAnnotation[] = [];
   for (const item of items) {
     const { id, startMs, endMs } = item;
-    if (!id.trim() || !item.label.trim() || ids.has(id) || !Number.isFinite(startMs) || (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= startMs))) {
+    if (!id.trim() || !item.label.trim() || ids.has(id) || !isTime(startMs) || (endMs !== undefined && !(isTime(endMs) && endMs > startMs))) {
       return { key: <Notice tone="warning" title="Events are not shown: one has no label, no ID of its own or no valid time." /> };
     }
 
     ids.add(id);
     if (endMs === undefined ? startMs >= start && startMs <= end : startMs < end && endMs > start) {
-      visible.push(item);
+      inside.push(item);
     }
   }
 
-  if (!visible.length) {
+  if (!inside.length) {
     return undefined;
   }
 
-  const chosen = visible.find(item => item.id === selectedId);
-  const drawn = chosen ? [chosen] : visible;
+  inside.sort((a, b) => a.startMs - b.startMs);
+  const kept = latestOf(inside, DRAWN, [selectedId]);
+  const words = eventWords(kept, start, end, timeZone);
+  const visible = kept.map(event => ({ ...event, label: `${words(event)} ${event.label}` }));
+  const isolates = selectedId !== null && ids.has(selectedId);
+  const drawn = isolates ? visible.filter(({ id }) => id === selectedId) : visible;
+  const cut = visible.length < inside.length ? <Text tone="muted" variant="caption">Earlier events not shown</Text> : null;
   // Events at one instant share its line: each draws its own dash of it, so none covers another.
   const shared = new Map<number, { count: number; taken: number }>();
   for (const { startMs, endMs } of drawn) {
@@ -106,8 +125,11 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
 
   return {
     visible,
+    cut,
     overlay: (
       <svg className={styles.annotations} data-ov-part="annotations" viewBox={`0 0 ${String(scale)} 1`} preserveAspectRatio="none" aria-hidden="true">
+        {/* Or a line is lost on a bar of its own colour. */}
+        {[...shared.keys()].map(time => <line key={time} className={styles.halo} x1={xOf(time)} x2={xOf(time)} y2={1} vectorEffect="non-scaling-stroke" />)}
         {drawn.map(({ id, tone, startMs, endMs }) => {
           const x = xOf(Math.max(start, startMs));
           if (endMs !== undefined) {
@@ -124,7 +146,12 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
         })}
       </svg>
     ),
-    key: <EventLabels label={label} events={visible} chosen={chosen} onSelect={onSelect} />,
+    key: (
+      <>
+        <EventLabels label={label} events={visible} isolates={isolates} selectedId={selectedId} onSelect={onSelect} />
+        {cut}
+      </>
+    ),
   };
 }
 

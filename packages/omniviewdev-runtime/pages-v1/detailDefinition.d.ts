@@ -351,11 +351,11 @@ export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTa
 export type DetailEvent = {
   /** Tells it apart, and keeps it chosen through a refresh: unique among the events of the Overview. */
   readonly id: string;
-  /** What happened, short and without its time, which the page puts first ("Release orders:42"). At most 128 characters are shown. */
+  /** What happened, short and without its time, which the chart puts first ("Release orders:42"). At most 128 characters are shown. */
   readonly label: string;
   /** When it happened, or began, in epoch milliseconds. */
   readonly startMs: number;
-  /** When a span ended, at or after its start. Absent: a moment. */
+  /** When a span ended, at or after its start. Left out, not `null`: a moment. */
   readonly endMs?: number | undefined;
   /** Default: `info`. */
   readonly tone?: 'info' | 'warning' | 'error' | undefined;
@@ -374,8 +374,9 @@ export type DetailTabContent =
     /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
     readonly sections: readonly DetailSection[];
     /**
-     * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time and says when it left some out; the page reads the first 1,000. One with no id of its own, no label or no valid time is
-     * left out, and the others are drawn. Keep the list between renders while it is the same. A host that does not know the member draws the charts without them, so say nothing here alone.
+     * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time, by when they ended, and says when it left some out. One with no id, no label or no valid time is left out, as is a
+     * second one of an id, and the others are drawn. The page reads the first 10,000. Give the list with the sections, since its labels take a line under each chart; keep it between renders while it is the same, and give a new one when it changes. A host that does not know the member draws the charts without them,
+     * so say nothing here alone.
      */
     readonly events?: readonly DetailEvent[] | undefined;
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */

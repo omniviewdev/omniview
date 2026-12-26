@@ -1090,7 +1090,7 @@ describe('the charts of an Overview (kit wave B)', () => {
     };
 
     const event = (id: string, name: RegExp) => within(section(id)).getByRole('button', { name });
-    const lines = (id: string) => section(id).querySelectorAll('[data-ov-part="annotations"] line').length;
+    const lines = (id: string) => section(id).querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]').length;
 
     it('draws each on every chart, with its time, and one that is chosen alone on all of them', () => {
       const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));

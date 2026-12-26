@@ -1,4 +1,4 @@
-import { timeWords } from './timeWords';
+import { spanText, timeWords } from './timeWords';
 import type { LineChartSeries } from './LineChart';
 
 const DAY = 86_400_000;
@@ -107,13 +107,5 @@ export function bucketWords(starts: readonly number[], bucketMs: number, timeZon
   }
 
   const { text } = timeWords(starts.flatMap((time) => [time, time + bucketMs]), timeZone);
-  return {
-    daily: false,
-    text: (timeMs) => {
-      const from = text(timeMs);
-      const to = text(timeMs + bucketMs);
-      const day = from.lastIndexOf(', ') + 2;
-      return `${from}–${to.startsWith(from.slice(0, day)) ? to.slice(day) : to}`;
-    },
-  };
+  return { daily: false, text: (timeMs) => spanText(text(timeMs), text(timeMs + bucketMs)) };
 }
