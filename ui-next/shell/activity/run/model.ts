@@ -116,9 +116,12 @@ export function rowsOfPhases(phases: readonly RunPhase[]): ReadonlyArray<{ reado
   return rows;
 }
 
-/** The counts of a group as the parts of its track. */
-export function partsOf({ done = 0, failed = 0, old = 0 }: RunGroup): readonly ActivityTrackPart[] {
-  return [{ role: 'good', count: done, label: 'done' }, { role: 'bad', count: failed, label: 'failed' }, { role: 'old', count: old, label: 'old' }];
+/** The parts of a group's track, which are never more than its total. What the group replaces is none of them. Where the counts are more than the total, what failed is kept. */
+export function partsOf({ done = 0, failed = 0, total = Infinity }: RunGroup, items: readonly RunItem[]): readonly ActivityTrackPart[] {
+  const bad = Math.min(failed, total);
+  const good = Math.min(done, total - bad);
+  const near = Math.min(items.filter((item) => item.state === 'running' && item.old !== true).length, total - bad - good);
+  return [{ role: 'good', count: good, label: 'done' }, { role: 'near', count: near, label: 'running' }, { role: 'bad', count: bad, label: 'failed' }];
 }
 
 const two = (value: number): string => String(value).padStart(2, '0');

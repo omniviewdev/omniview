@@ -36,6 +36,8 @@ import {
 } from '@omniviewdev/kit';
 import { createContext, Suspense, use, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { CoveredChecks } from './coveredChecks';
+import { useKeptView } from './useKeptView';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
 import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
@@ -303,6 +305,10 @@ type OverviewProps = {
 /** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
 const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'meters', 'chart', 'buckets']);
 
+/** The checks that sections say they have told of. A plugin's data, so only its words are taken. */
+const coveredBy = (sections: readonly DetailSection[]): readonly string[] =>
+  sections.flatMap(({ covers }) => (Array.isArray(covers) ? covers.filter((id): id is string => typeof id === 'string') : []));
+
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
@@ -314,6 +320,11 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   const { main, aside } = overviewColumns(limited.sections, arranged);
   const mainKeys = keysOf(main);
   const asideKeys = keysOf(aside);
+  // What the sections on screen have said: a section the person put away says nothing.
+  const said = coveredBy([...main, ...aside]).join('\n');
+  const covered = new Set(said === '' ? [] : said.split('\n'));
+  const root = useRef<HTMLDivElement>(null);
+  useKeptView(root, [...mainKeys, ...asideKeys].join('\n'));
   const column = (
     <Stack gap={12}>
       <SectionGrid sections={main.map((section, index) => ({
@@ -321,14 +332,14 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
         span: WIDE.has(section.kind) ? 'full' : undefined,
         content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
       }))} />
-      {hostSections}
+      <CoveredChecks value={covered}>{hostSections}</CoveredChecks>
       {relationships}
       {afterMainSections}
     </Stack>
   );
   if (aside.length === 0) {
     return (
-      <div className={styles.single} data-detail-part="overview">
+      <div ref={root} className={styles.single} data-detail-part="overview">
         {column}
       </div>
     );
@@ -336,7 +347,7 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
 
   return (
     <div className={styles.pair} data-detail-part="overview">
-      <div className={styles.main} data-detail-part="main">
+      <div ref={root} className={styles.main} data-detail-part="main">
         {column}
       </div>
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">

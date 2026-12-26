@@ -140,14 +140,13 @@ describe('what a long line keeps', () => {
   const VERB = 'Upgrade payments-reconciliation-worker-europe-west-4-primary-canary-blue-group-b';
   const CAUSE = 'timed out after 5 minutes: 2 of 6 instances of the new version are not ready';
 
-  it('keeps the object and the connection whole, and both ends of what gives way', () => {
+  it('keeps the object and the connection whole, both ends of what is done, and the cause', () => {
     const row = { ...task('a'), title: VERB, object: 'orders-api', target: 'north' };
     const line = fit({ class: 'failed', rows: [row as never], title: `${VERB} orders-api`, object: 'orders-api', place: 'north', word: 'failed', cause: CAUSE, stays: true });
     expect(line.object).toBe('orders-api');
     expect(line.place).toBe('north');
     expect(line.before).toMatch(/^Upgrade .*….*group-b $/u);
-    expect(line.cause).toMatch(/^timed out.*….*ready$/u);
-    expect(Object.values(line).join('').length).toBeLessThanOrEqual(84);
+    expect(line.cause).toBe(CAUSE);
   });
 
   it('cuts nothing that has room, and a very long object last', () => {
@@ -155,5 +154,17 @@ describe('what a long line keeps', () => {
       .toEqual({ before: 'Restart ', object: 'web', after: ' now', place: 'north', word: 'failed', cause: 'exit status 1' });
     const long = 'payments-reconciliation-worker-europe-west';
     expect(fit({ class: 'failed', rows: [], title: `Upgrade ${long}`, object: long, place: 'production-europe-west-4-primary', word: 'failed', cause: CAUSE, stays: true }).object).toBe(long);
+  });
+
+  it('cuts a cause at its end, after a word, and has it whole on hover', () => {
+    const cause = `Not ready: Deployment checkout has 1 of 3 instances. ${'The new version did not start. '.repeat(6)}Rolled back to r1`;
+    const of = { class: 'failed', rows: [], title: 'Upgrade checkout', object: 'checkout', place: 'north', word: 'failed', cause, raw: 'exit status 1', stays: true } as const;
+    const drawn = fit(of).cause;
+    expect(drawn).toMatch(/^Not ready: Deployment checkout has 1 of 3 instances\. .*\w…$/u);
+    expect(cause.startsWith(drawn.slice(0, -1))).toBe(true);
+    expect(cause.charAt(drawn.length - 1)).toMatch(/[ .]/u);
+    expect(drawn.length).toBeGreaterThan(90);
+    const { container } = render(<RunNoticeView notice={of} first actions={{ open: vi.fn(), answer: vi.fn(), close: vi.fn() }} />);
+    expect(container.innerHTML).toContain(`failed: ${cause}\nexit status 1`);
   });
 });

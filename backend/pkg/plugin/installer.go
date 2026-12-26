@@ -76,7 +76,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			err = apperror.Internal(fmt.Errorf("panic: %v", r), "Install in dev mode failed")
 		}
 		if errors.Is(err, errInvalidPluginManifest) {
-			err = incompatibleManifestError(err)
+			l.Warnw(pm.ctx, "plugin manifest refused", "error.type", telemetryutil.ErrorClass(err))
+			l.Debugw(pm.ctx, "plugin manifest refused", "error", err)
+			err = folderManifestError(err)
 			return
 		}
 		if err != nil && !errors.As(err, new(pluginIDError)) {
@@ -691,6 +693,8 @@ func (pm *pluginManager) installPluginArchive(
 		if errors.Is(err, errInvalidPluginManifest) {
 			log.Warnw(ctx, "plugin package rejected", "reason", "incompatible_manifest", "pluginID", requestedID,
 				"errorClass", telemetryutil.ErrorClass(err))
+			// The line and the key that refused it: of the package's own text, so it stays on this computer.
+			log.Debugw(ctx, "plugin package rejected", "error", err)
 			return nil, incompatibleManifestError(err)
 		}
 		log.Warnw(ctx, "plugin package rejected", "reason", "corrupt_tarball", "pluginID", requestedID,
@@ -769,6 +773,16 @@ func (pm *pluginManager) installPluginArchive(
 // A manifest refused for its id is the host's refusal of that id instead
 // (manifestIDRefusal), with the host's own sentence.
 func incompatibleManifestError(err error) error {
+	refusal := folderManifestError(err)
+	var problem *apperror.AppError
+	if errors.Is(err, errBuiltForOlderOmniview) && errors.As(refusal, &problem) {
+		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
+	}
+	return refusal
+}
+
+// folderManifestError is the refusal of a development folder's manifest: its author reads the line and the key that refused it, however old the format.
+func folderManifestError(err error) error {
 	if refusal, refused := manifestIDRefusal(err); refused {
 		return refusal
 	}

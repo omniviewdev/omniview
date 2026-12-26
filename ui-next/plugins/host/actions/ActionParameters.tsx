@@ -495,6 +495,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
                 fill={fill}
                 fields={fields}
                 additional={additional}
+                // The form is the yes: a run that destroys is sent by a press of its button, never by a key that was on its way to a field.
+                enterSubmits={descriptor.effect !== 'destructive'}
                 value={draft}
                 onValueChange={change}
                 errors={errors}

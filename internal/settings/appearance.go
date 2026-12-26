@@ -19,7 +19,7 @@ var themeIDPattern = regexp.MustCompile(`^[A-Za-z0-9._~%:/-]+$`)
 var Appearance = settings.Category{
 	ID:          pageAppearance,
 	Label:       labelAppearance,
-	Description: "Customize the look and feel of the application",
+	Description: "",
 	Icon:        "LuPaintbrush",
 	Order:       orderAppearance,
 	Groups:      appearanceGroups(),
@@ -64,7 +64,8 @@ var Appearance = settings.Category{
 			Type:        settings.Text,
 			Label:       "Motion",
 			Default:     choiceSystem,
-			Description: "Follow the system accessibility preference or choose animation behavior.",
+			Description: "",
+			Keywords:    []string{"animation"},
 			Options: []settings.SettingOption{
 				{Value: choiceSystem, Label: "Follow system"},
 				{Value: "normal", Label: "Normal"},

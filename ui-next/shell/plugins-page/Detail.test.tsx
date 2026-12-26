@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 /** A model over `entries`, attached and read, and the pane for `id` rendered over it. */
-async function open(entries: readonly InventoryEntry[], id: string | null = entries[0]?.id ?? null): Promise<Opened> {
+async function open(entries: readonly InventoryEntry[], id: string | null = entries[0]?.id ?? null, onOpenPlugin?: () => void): Promise<Opened> {
   const h = harness(entries);
   const model = createPluginsModel(h.deps);
   stops.push(model.attach());
@@ -44,7 +44,7 @@ async function open(entries: readonly InventoryEntry[], id: string | null = entr
   const onUninstall = vi.fn<(id: string) => void>();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Detail model={model} source="installed" id={id} onUninstall={onUninstall} />
+      <Detail model={model} source="installed" id={id} onUninstall={onUninstall} onOpenPlugin={onOpenPlugin} />
     </QueryClientProvider>,
     { wrapper: MenuHost },
   );
@@ -114,6 +114,18 @@ describe('each state of a plugin', () => {
     expect(slotButtons('slot-primary')).toEqual(primary);
     expect(slotButtons('slot-secondary')).toEqual(secondary);
     expect(part('head-progress') !== null).toBe(progress);
+  });
+
+  it('opens a running plugin with its first command, says each thing once and gives no instructions', async () => {
+    const pressed = vi.fn<() => void>();
+    await open([inventoryEntry('alpha')], 'alpha', pressed);
+
+    expect(slotButtons('slot-primary')).toEqual(['Open']);
+    expect(slotButtons('slot-secondary')).toEqual(['Reload']);
+    // No box that only says it runs: the chip in the header does.
+    expect(part('lane')).toHaveAttribute('data-pl-silent', 'true');
+    fireEvent.click(within(part('slot-primary')!).getByRole('button', { name: 'Open' }));
+    expect(pressed).toHaveBeenCalledOnce();
   });
 
   it('says a quiet lane in two lines, the title and then the sentence, and no glyph', async () => {
@@ -444,11 +456,11 @@ describe('work under way', () => {
 
 describe('the details card', () => {
   it('has a row for each fact the plugin has, and none for what it lacks', async () => {
-    await open([inventoryEntry('alpha', { metadata: { license: '', category: '', author: null, capabilities: ['ui', 'resource', 'exec', 'networker', 'log', 'metric', 'settings', 'tools', 'odd'] } })]);
+    await open([inventoryEntry('alpha', { metadata: { license: '', category: '', author: null, capabilities: ['ui', 'resource', 'exec', 'networker', 'log.v2', 'metric', 'signals', 'settings', 'tools', 'odd'] } })]);
 
     expect(rowLabels()).toEqual(['Version', 'Signature', 'Source', 'Provides']);
     expect(part('card')).toHaveTextContent('Not recorded for this installation');
-    expect(part('card')).toHaveTextContent('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Settings, Tools, Odd');
+    expect(part('card')).toHaveTextContent('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Events, Settings, Tools, Odd');
   });
 
   it('says where the plugin came from', async () => {
@@ -502,16 +514,28 @@ describe('what a plugin reads of another and shares', () => {
     ...over,
   });
 
+  it('counts many types, with the list behind the count, and words the credential capability as what there are many of', async () => {
+    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'], exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:a.example/*', 'acme:b.example/*', 'acme:c.example/*'] } } } })]);
+    expect(part('card')).toHaveTextContent('Shares4 types, for reading');
+    expect(part('card')?.querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', 'Widgets, all of a.example, all of b.example, all of c.example');
+    expect(part('card')).toHaveTextContent('Credentials, Resource icons');
+  });
+
+  it('names each type by its own word, not by the pattern that selects it', async () => {
+    await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:acme.example/gadgetclaims', 'acme:other.example/*'] } } } })]);
+    expect(part('card')).toHaveTextContent('SharesWidgets, Gadgetclaims, all of other.example, for reading');
+  });
+
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
     await open([borrower(), owner]);
 
-    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Widget, all of acme.example');
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Widget, all of acme.example');
   });
 
   it('says that a borrowed type can be changed where the requirement asks to update', async () => {
     await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Node'], operations: ['get', 'update'] }] } } }), owner]);
 
-    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Node, for reading and changing');
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Node, for reading and changing');
   });
 
   it('says that an export of every type holds back the sensitive ones', async () => {

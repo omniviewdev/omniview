@@ -26,7 +26,7 @@ const (
 var Network = settings.Category{
 	ID:          "network",
 	Label:       "Network & Proxy",
-	Description: "How the app reaches the network",
+	Description: "",
 	Icon:        "LuNetwork",
 	Parent:      pageGeneral,
 	Order:       orderNetwork,

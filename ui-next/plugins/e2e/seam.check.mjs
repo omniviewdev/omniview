@@ -913,7 +913,8 @@ async function startHostOnce(work, port, built, write) {
   // SEAM_SHELL=<path> gives the host that SHELL, for a developer who runs the terminal scenarios (`r`, `r2`) against the shell of another machine (the CI image has bash, a Mac has zsh); by default the host picks its own.
   const shell = process.env.SEAM_SHELL === undefined ? {} : { SHELL: process.env.SEAM_SHELL };
   const child = spawn(server, [], {
-    env: { PATH, TMPDIR, LANG, USER, ...shell, HOME: home, OMNIVIEW_CHANNEL: 'feature-ui-next', WAILS_SERVER_HOST: '127.0.0.1', WAILS_SERVER_PORT: String(port) },
+    // A UTF-8 locale whatever the author's shell has: in the C locale zsh counts bytes, and the wide-character scenario compares its count with the emulator's.
+    env: { PATH, TMPDIR, LANG: /utf-?8/i.test(LANG ?? '') ? LANG : 'en_US.UTF-8', USER, ...shell, HOME: home, OMNIVIEW_CHANNEL: 'feature-ui-next', WAILS_SERVER_HOST: '127.0.0.1', WAILS_SERVER_PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const lines = [];
@@ -1054,7 +1055,7 @@ const RUNTIME_ALLOW = [
   {
     phases: [CONNECTIONS_GROUP],
     reason: "scenario u makes the start of south fail on purpose, with the connections fixture's file `connection-mode` (`unauthorized`, `unreachable`): the host answers StartConnection for it with a 422 (the class of the refusal is in the body), and the window says the refusal on the row, which is what the scenario asserts",
-    test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'StartConnection'))},`) && failure.asked.includes(SOUTH_KEY) && ['omniview:resource/unauthorized', 'omniview:connection/failed'].some((type) => failure.answered.includes(type)),
+    test: (failure) => failure.status === 422 && (failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'ConnectConnection'))},`) || failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.ConnectConnection"`)) && failure.asked.includes(SOUTH_KEY) && ['omniview:resource/unauthorized', 'omniview:connection/failed'].some((type) => failure.answered.includes(type)),
   },
   {
     phases: [CONNECTIONS_GROUP],
@@ -4152,11 +4153,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const errors = [];
   const windows = [];
   const modeFile = path.join(stateRoot(dir), 'plugins', CONNECTIONS_ID, 'connection-mode');
-  const startId = methodIdOf(RESOURCE_SERVICE, 'StartConnection');
+  // A window starts a connection for a person with `ConnectConnection` (#2047); the host's operator, the check's own calls, with `StartConnection`.
+  const startId = methodIdOf(RESOURCE_SERVICE, 'ConnectConnection');
   const northRows = ['orders-api', 'ledger-sync', 'billing-sync'].map((name) => [name, 'north']);
   const southRows = ['harbor-gate', 'tide-table', 'keel-check'].map((name) => [name, 'south']);
   /** What the window says of a start that the host refused, by the class of the refusal: the word of the state and the one line of the reason (the host's own sentence for the class, never the plugin's text). */
-  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The connection needs you to sign in.' };
+  const NEEDS_SIGN_IN = { state: 'Needs sign-in', reason: 'The provider requires authentication.' };
   const NOT_RESPONDING = { state: 'Not responding', reason: 'The server did not answer.' };
   let mac = false;
   let pluginPid;
@@ -4186,7 +4188,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   /** Nothing in the window can stop a connection, so the check does it as the host's operator: `south` is Disconnected again, and the window follows the host's event. */
   const stopSouth = async () => callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, SOUTH_KEY);
-  /** A window with nothing saved that is not opened yet, and what it asks of the host: the starts, each the plugin and the connection `StartConnection` was called with, in the order it asks. */
+  /** A window with nothing saved that is not opened yet, and what it asks of the host: the starts, each the plugin and the connection `ConnectConnection` was called with, in the order it asks. */
   const newWindow = async () => {
     const page = await freshPage(browser, host.base);
     windows.push(page);
@@ -4199,7 +4201,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       if (!request.url().endsWith('/wails/runtime')) return;
       try {
         const { args } = JSON.parse(request.postData() ?? 'null') ?? {};
-        if (args?.methodID === startId) starts.push(args.args);
+        if (args?.methodID === startId || args?.methodName === `${RESOURCE_SERVICE}.ConnectConnection`) starts.push(args.args);
       } catch {
         // not a call
       }
@@ -4226,8 +4228,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   };
   /** The plugin's entry in the empty window's list of the plugins that can be opened. */
   const pluginEntry = (target) => target.getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: 'Seam Connections', exact: true });
-  /** The next `StartConnection` the page makes is held on its way to the host: the window has said Connecting… (it says it at once) and the host has done nothing, so what the page shows is a state that lasts. */
-  const holdStart = async (target) => holdCall(target, 'StartConnection', 'before', RESOURCE_SERVICE);
+  /** The next `ConnectConnection` the page makes is held on its way to the host: the window has said Connecting… (it says it at once) and the host has done nothing, so what the page shows is a state that lasts. */
+  const holdStart = async (target) => holdCall(target, 'ConnectConnection', 'before', RESOURCE_SERVICE);
   const strip = (target) => target.getByRole('tablist', { name: 'Open tabs' });
   const tabsOf = async (target) => strip(target).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => ({ title: tab.textContent ?? '', name: tab.getAttribute('aria-label') ?? '', selected: tab.getAttribute('aria-selected') === 'true' })));
   const tabShape = (tabs) => tabs.map(({ title, name, selected }) => [title, name, selected]);
@@ -12121,7 +12123,7 @@ async function checkTerminalFindMenu(page, base, engine) {
   };
   page.on('request', onFileCall);
   await toTerminal();
-  await typeLine(page, 'D=$(mktemp -d) && mkdir -p "$D/src" "$D/other" && printf "package a\\n" > "$D/src/a.go" && printf "package b\\n" > "$D/other/long_name_b.go" && ln -s /etc/hostname "$D/link.txt" && cd "$D" && echo "FILELINKS_DIR_$(pwd -P)_END"');
+  await typeLine(page, 'D=$(mktemp -d) && mkdir -p "$D/src" "$D/other" && printf "package a\\n" > "$D/src/a.go" && printf "package b\\n" > "$D/other/long_name_b.go" && ln -s /etc/hostname "$D/link.txt" && cd -P "$D" && echo "FILELINKS_DIR_$(pwd -P)_END"');
   const made = await shellSays(base, id, /FILELINKS_DIR_(\/\S+?)_END/, 'the directory of the file links to be made and entered');
   const real = made?.[1] ?? '';
   assert.ok(real.startsWith('/'), `${engine}: the check's directory for the file links is a real path (${JSON.stringify(real)})`);
@@ -12351,7 +12353,7 @@ async function checkTerminalOpenWhere(page, base, engine) {
   };
   const chooseShell = async (name) => {
     await page.locator('[data-shell-part="sessionAddChoice"]').click();
-    await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
+    await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
   };
   const isBusy = async (id) => (await busyOf(base, id)).state === 'busy';
   const isIdle = async (id) => (await busyOf(base, id)).state === 'idle';
@@ -12927,7 +12929,7 @@ async function checkTerminalIntegration(page, host, engine) {
     };
     const chooseShell = async (name) => {
       await page.locator('[data-shell-part="sessionAddChoice"]').click();
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
     };
     /** The gutter as drawn on the screen that is shown: the states of the marks in view, top to bottom. */
     const gutter = async () =>
@@ -17636,7 +17638,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
         .evaluateAll((trs) =>
           trs.map((tr) => {
             const cells = [...tr.querySelectorAll('td')];
-            return { title: (cells[0]?.textContent ?? '').trim(), state: (cells[3]?.querySelector('[data-ov-role]')?.textContent ?? '').trim() };
+            return { title: (cells[0]?.textContent ?? '').trim(), state: (cells[1]?.querySelector('[data-ov-role]')?.textContent ?? '').trim() };
           }),
         );
       return rows.find((row) => row.title === TASK);

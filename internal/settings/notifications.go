@@ -20,7 +20,7 @@ const (
 var Notifications = settings.Category{
 	ID:          "notifications",
 	Label:       "Notifications",
-	Description: "How the app tells you things",
+	Description: "",
 	Icon:        "LuBell",
 	Parent:      pageGeneral,
 	Order:       orderNotifications,
@@ -30,7 +30,7 @@ var Notifications = settings.Category{
 			ID:          settingToastDuration,
 			Type:        settings.Integer,
 			Label:       "Notification duration",
-			Description: "How long a notice stays on screen before it closes by itself. Failures and notices that ask for a decision stay until you close them.",
+			Description: "Failures and questions stay until closed.",
 			Default:     DefaultToastSeconds,
 			Validator:   validateToastDuration,
 		},

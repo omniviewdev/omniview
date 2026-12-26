@@ -13,7 +13,7 @@ const (
 var Editor = settings.Category{
 	ID:          "editor",
 	Label:       "Editor",
-	Description: "Change settings within the code editor",
+	Description: "",
 	Icon:        "LuCode",
 	Order:       orderEditor,
 	Groups:      editorGroups(),
@@ -35,21 +35,21 @@ var Editor = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Code folding",
 			Default:     true,
-			Description: "Collapse and expand blocks of code from the gutter.",
+			Description: "",
 		},
 		"foldingHighlight": {
 			ID:          "foldingHighlight",
 			Type:        settings.Toggle,
 			Label:       "Highlight folded regions",
 			Default:     true,
-			Description: "Shade the lines of a collapsed block so it stands out.",
+			Description: "",
 		},
 		settingFontSize: {
 			ID:          settingFontSize,
 			Type:        settings.Integer,
 			Label:       "Font size",
 			Default:     defaultEditorFontSize,
-			Description: "The size of the editor font, in pixels.",
+			Description: "",
 		},
 		"fontWeight": {
 			ID:          "fontWeight",
@@ -104,7 +104,7 @@ var Editor = settings.Category{
 			Type:        settings.Toggle,
 			Label:       "Show minimap",
 			Default:     true,
-			Description: "Draw a small overview of the file beside the code.",
+			Description: "",
 		},
 		"minimapScale": {
 			ID:          "minimapScale",

@@ -909,6 +909,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return parent, children, nil, err
 	}
+	if err = KeepRunning(approval.ctx); err != nil {
+		finishBatchRefusal(wait, parent, children, err)
+		approval.end()
+		return parent, children, nil, err
+	}
 	return parent, children, approval, nil
 }
 

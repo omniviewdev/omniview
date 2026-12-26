@@ -112,22 +112,29 @@ const placeOf = (plugin = '', place = ''): string => [plugin, place].filter((par
 /** What is drawn of a notice, part by part. */
 export type Line = { readonly before: string; readonly object: string; readonly after: string; readonly place: string; readonly word: string; readonly cause: string };
 
-/** About what the widest notice holds, in characters. The stylesheet cuts what is still too wide, in the same order. */
+/** About what a line of the widest notice holds, in characters. The name stays on the first, and the cause has the rest of both. The stylesheet cuts what is still too long, at its end. */
 const ROOM = 80;
 const LEAST = 16;
 
-/** The object of a run stays whole longest, then the connection. What is done to it and the cause give way first, and keep both their ends. */
+/** A sentence that is too long loses its end, after a whole word. */
+function sentence(text: string, most: number): string {
+  if (text.length <= most) {
+    return text;
+  }
+
+  const kept = text.slice(0, most);
+  const at = kept.lastIndexOf(' ');
+  return `${(at > most / 2 ? kept.slice(0, at) : kept.slice(0, -1)).replace(/[\s.,:;]+$/u, '')}…`;
+}
+
+/** The object of a run stays whole longest, then the connection. Names keep both their ends, and what is done to the object gives way first. */
 export function fit({ title, object = '', plugin = '', place = '', word = '', cause = '' }: RunNotice): Line {
   const at = object === '' ? -1 : ` ${title} `.indexOf(` ${object} `);
-  const [before, on, after] = at < 0 ? [title, '', ''] : [title.slice(0, at), middle(object, 48), title.slice(at + object.length)];
+  const [first, on, after] = at < 0 ? [title, '', ''] : [title.slice(0, at), middle(object, 48), title.slice(at + object.length)];
   const where = placeOf(middle(plugin, 20), middle(place, on.length > 24 ? 16 : 24));
-  const left = ROOM - on.length - after.length - where.length - word.length;
-  // What one of them does not need, the other has.
-  const half = Math.max(LEAST, Math.floor(left / 2));
-  return {
-    before: middle(before, Math.max(half, left - cause.length)), object: on, after, place: where, word,
-    cause: middle(cause, Math.max(half, left - before.length)),
-  };
+  const rest = on.length + after.length + where.length + word.length;
+  const before = middle(first, Math.max(LEAST, ROOM - rest));
+  return { before, object: on, after, place: where, word, cause: sentence(cause, (2 * ROOM) - rest - before.length) };
 }
 
 /** A line that a toast has no room for. The width is chosen by the words, not measured, so that it never changes while the notice stands. */

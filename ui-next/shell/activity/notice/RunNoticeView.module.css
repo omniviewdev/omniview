@@ -1,4 +1,4 @@
-/* The notice of a run, in the toast layer: the box of a toast (notices/Toasts.module.css), one line high. */
+/* The notice of a run, in the toast layer: the box of a toast (notices/Toasts.module.css), one line high, or two in the same height. */
 @layer ov.shell {
   .notice {
     display: flex;
@@ -57,49 +57,21 @@
     color: var(--ov-warning-fg);
   }
 
-  /* One line, whose parts are cut to the widest notice already (`fit`). In a narrower one the cause gives way first, then what is done, then the place, and the object last. */
+  /* Its parts are cut to two lines of the widest notice already (`fit`). In a narrower one the end goes, which is the cause's. */
   .line {
-    display: flex;
-    gap: var(--ov-spacing-4);
+    display: -webkit-box;
     min-inline-size: 0;
-    white-space: pre;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .name {
-    display: flex;
-    flex: 0 1 auto;
-    min-inline-size: 0;
     font-weight: 600;
   }
 
-  .verb,
-  .object,
-  .place,
-  .cause {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .verb {
-    flex: 0 100 auto;
-    min-inline-size: 0;
-  }
-
-  .object {
-    flex: 0 1 auto;
-  }
-
-  .place {
-    flex: 0 1 auto;
-    color: var(--ov-fg-muted);
-  }
-
-  .word {
-    flex: none;
-  }
-
-  .cause {
-    flex: 0 10000 auto;
+  .muted {
     color: var(--ov-fg-muted);
   }
 }

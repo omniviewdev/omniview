@@ -21,7 +21,7 @@ const (
 var Graph = settings.Category{
 	ID:          "graph",
 	Label:       "Graph",
-	Description: "Choose what the graph shows.",
+	Description: "",
 	Icon:        "LuNetwork",
 	Order:       orderGraph,
 	Groups:      numbered([]settings.Group{{ID: groupStatus, Label: "Status"}}),
@@ -29,7 +29,7 @@ var Graph = settings.Category{
 		settingGraphLiveStatus: {
 			ID:          settingGraphLiveStatus,
 			Label:       "Live status",
-			Description: "Show the current status of resources on graph nodes.",
+			Description: "",
 			Type:        settings.Toggle,
 			Default:     false,
 		},

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bodyOf, type Body, type BodyFacts } from './body';
 import { rowsOf } from './model';
 import { bindingsOf, credentialsOf } from './read';
-import { stampOf } from './text';
+import { localOf } from './text';
 import type { PluginFacts, Row, StorePanel } from './types';
 
 // What the main area is: the list, its skeleton, or ONE panel in place of the list. A panel is never a banner over a list: a store that cannot be used, a read that waits, nothing yet and every read failed each take the main area.
@@ -53,7 +53,7 @@ describe('bodyOf', () => {
         id: 'reset',
         tone: 'warning',
         title: 'Store reset',
-        line: `Every stored credential is erased. 2 leases could not be confirmed revoked before the store was erased, and nothing records them any more. They may stay valid until ${stampOf(lost.until)} at the latest.`,
+        line: `Every stored credential is erased. 2 leases could not be confirmed revoked before the store was erased, and nothing records them any more. They may stay valid until ${localOf(lost.until)} at the latest.`,
         action: undefined,
         reason: '',
         recovery: 'none',

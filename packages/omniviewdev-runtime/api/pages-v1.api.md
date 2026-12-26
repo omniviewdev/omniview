@@ -347,6 +347,7 @@ export type DetailSectionBase = {
     readonly count?: number | undefined;
     readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
     readonly priority?: number | undefined;
+    readonly covers?: readonly string[] | undefined;
 };
 
 // @public
