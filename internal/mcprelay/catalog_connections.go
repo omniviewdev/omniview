@@ -83,11 +83,12 @@ type catalogConnectionsDoc struct {
 type connectionTools struct{ plugin, owner string }
 
 // connectionRoutes are whose connections the published tools run on, with the connection actions of each. A plugin with
-// such a tool lists its own connections, and those of an owner that a tool of it borrows from.
+// such a tool lists its own connections, and those of an owner that a tool of it borrows from. One whose list_connections
+// is not there is left out: a person who switched it off has said that agents do not see its connections.
 func (a *catalogAccess) connectionRoutes(only string) map[connectionTools][]*ToolInfo {
 	routes := map[connectionTools][]*ToolInfo{}
 	add := func(plugin, owner string, tool *ToolInfo) {
-		if only != "" && plugin != only {
+		if only != "" && plugin != only || !a.listed(plugin) {
 			return
 		}
 		own := connectionTools{plugin: plugin, owner: ""}

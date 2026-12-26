@@ -73,6 +73,7 @@ func switchHarness(t *testing.T) *harness {
 	h.relay.mu.Lock()
 	h.relay.listing.AddTool(searchCatalogTool(), h.relay.searchCatalog)
 	h.relay.mu.Unlock()
+	serveConnections(h.relay)
 	return h
 }
 
@@ -214,6 +215,21 @@ func (one switchRow) proves(t *testing.T, rows map[string]toolcatalog.Row, said 
 	}
 }
 
+// saysNoMoreThanTheLists holds the list of connections to what each plugin's list_connections says, and to nothing where
+// that tool is not there.
+func saysNoMoreThanTheLists(t *testing.T, session *mcp.ClientSession) {
+	t.Helper()
+	tools := toolNames(t, session)
+	answer, _ := connectionsOf(t, session, nil)
+	for _, plugin := range []string{"alpha", "flux", "kubernetes"} {
+		var want []string
+		if slices.Contains(tools, ident.MCPName(plugin, listConnectionsTool)) {
+			want = listedOfPlugin(t, session, plugin)
+		}
+		assert.ElementsMatch(t, want, rowsOfPlugin(answer, plugin), plugin)
+	}
+}
+
 // Each switch that a person has today takes from the catalog at least what it takes from the agent's own tools: what is
 // hidden here is in no row, no overview and no reply, and the rest stays.
 func TestTheCatalogShowsNoMoreThanTheSwitchesOfTodayAllow(t *testing.T) {
@@ -227,8 +243,10 @@ func TestTheCatalogShowsNoMoreThanTheSwitchesOfTodayAllow(t *testing.T) {
 				require.NoError(t, c.SetConnectionAccess(lent, actions.AccessAllowed))
 				one.edit(c)
 			})
-			rows, said := everyRow(t, h.connect(t, nil))
+			session := h.connect(t, nil)
+			rows, said := everyRow(t, session)
 			one.proves(t, rows, said)
+			saysNoMoreThanTheLists(t, session)
 			// A connection on which the entry's tool, or its discover tool, is off is not one of the entry's.
 			switch name {
 			case "discover off on one":

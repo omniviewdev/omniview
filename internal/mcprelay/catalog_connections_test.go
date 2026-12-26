@@ -273,3 +273,19 @@ func TestTheConnectionsAreReadUnderTheSessionOverTheController(t *testing.T) {
 	assert.ElementsMatch(t, listedOfPlugin(t, session, "alpha"), rowsOfPlugin(answer, "alpha"))
 	assert.Equal(t, started, provider.starts.Load(), "no connection is started")
 }
+
+// A plugin whose list_connections a person switched off is left out, and is answered as a plugin that is not there.
+func TestAPluginWhoseListIsOffIsAnsweredAsOneThatIsNotThere(t *testing.T) {
+	h := lendingHarness(t)
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.ToolOverrides = map[string]ToolOverride{"kubernetes_list_connections": {Enabled: new(false)}}
+	})
+	session := h.connect(t, nil)
+	answer, data := connectionsOf(t, session, nil)
+	assert.Empty(t, rowsOfPlugin(answer, "kubernetes"))
+	assert.NotEmpty(t, rowsOfPlugin(answer, "flux"), "a borrower's list is its own switch")
+	assert.NotContains(t, data, `"plugin":"kubernetes"`)
+	_, off := connectionsOf(t, session, map[string]any{"plugin": "kubernetes"})
+	_, unknown := connectionsOf(t, session, map[string]any{"plugin": "no-such-plugin"})
+	assert.Equal(t, unknown, off)
+}
