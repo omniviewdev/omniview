@@ -345,7 +345,7 @@ func TestArmedActionIsAskedOfTheProviderBeforeExactConsentAndRecord(t *testing.T
 
 // The hub's refusal of an action that a plugin cannot run reaches the agent as the host says it.
 func TestTheRefusalOfAPluginThatCannotRunActionsIsPassedOn(t *testing.T) {
-	result, err := toolResponse(t.Context(), nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
+	result, err := toolResponse(t.Context(), ToolInfo{}, nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
 
 	text, failed := toolText(t, result, err)
 

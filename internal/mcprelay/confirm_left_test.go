@@ -670,7 +670,7 @@ func TestAnAgentHearsHowItsStoppedWriteEnded(t *testing.T) {
 		if outcome != "" {
 			require.NoError(t, run.Finish(outcome))
 		}
-		reply, err := toolResponse(t.Context(), nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
+		reply, err := toolResponse(t.Context(), ToolInfo{}, nil, stoppedWriteError{cause: errResultRetired, said: saidOfStopped(run)})
 		require.NoError(t, err)
 		encoded, err := json.Marshal(reply)
 		require.NoError(t, err)

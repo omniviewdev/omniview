@@ -206,7 +206,7 @@ const (
 	ChangeNotValid    = "The change is not valid."
 	ChangeConflicts   = "The resource changed since it was read."
 	ChangeExists      = "The resource already exists."
-	ChangeGone        = "The resource no longer exists."
+	ChangeGone        = "The resource was not found."
 	ChangeReplaced    = "The resource was replaced since it was read."
 	ChangeUnsupported = "This change is not supported."
 )

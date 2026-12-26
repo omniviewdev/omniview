@@ -1304,14 +1304,14 @@ func (r *Relay) callTool(
 	ctx = context.WithValue(ctx, agentClientKey{}, agentClient{name: clientName(req.Session), stays: req.Params.GetProgressToken() != nil})
 	ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 	if err != nil {
-		return toolResponse(requestCtx, nil, errAuthority)
+		return toolResponse(requestCtx, tool, nil, errAuthority)
 	}
 	if pin != nil {
 		r.authority.WatchLifetimes(ctx, pin.lifetimes...)
 	}
 
 	result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
-	return toolResponse(requestCtx, result, err)
+	return toolResponse(requestCtx, tool, result, err)
 }
 
 func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, error) {

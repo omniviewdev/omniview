@@ -688,6 +688,21 @@ func TestAnAgentReadsWhyItsEditWasRefused(t *testing.T) {
 	}
 }
 
+// A create read nothing that could have changed: its conflict is with what is there.
+func TestAnAgentReadsThatACreateConflictsWithWhatIsThere(t *testing.T) {
+	conflict := resourcev2.WriteRefused(resourcev2.NewError("CONFLICT", "a word of the plugin"))
+	for verb, says := range map[string]string{
+		"create": "The change conflicts with what is there. Refused. Nothing was written.",
+		"update": "The resource changed since it was read. Refused. Nothing was written.",
+	} {
+		result, err := toolResponse(t.Context(), ToolInfo{Resource: &ResourceBinding{Verb: verb}}, nil, conflict)
+		require.NoError(t, err)
+		said, failed := toolText(t, result, nil)
+		require.True(t, failed)
+		require.Equal(t, says, said)
+	}
+}
+
 func TestAConflictOfAnUnknownOutcomeIsNotTriedAgain(t *testing.T) {
 	h, object, write := newPinnedHarness(t)
 	object.set("one", "7", nil)

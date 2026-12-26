@@ -574,6 +574,7 @@ async function admitMutation(
   approval?: Approval,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
+  let handed = false;
   const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
@@ -601,6 +602,7 @@ async function admitMutation(
     }
 
     dispatch();
+    handed = true;
     // Hold the native promise itself: an async wrapper would erase its cancellation.
     const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
       : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
@@ -629,7 +631,18 @@ async function admitMutation(
     // A lost readiness fence cannot undo a durable admission the host acknowledged.
     if (receipt === undefined) {
       // Only the person's decline is DECLINED; a refused permission stays FORBIDDEN and is reported as the failure it is.
-      throw parseAppError(error).code === 'DECLINED' ? new DeniedIssue() : error;
+      const { code, notDispatched } = parseAppError(error);
+      if (code === 'DECLINED') {
+        throw new DeniedIssue();
+      }
+
+      // The host answers a start before anything is sent, and says so with every failure. A call that was handed over and ended without that word lost its
+      // answer on the way: the host may have taken the write. What the window ended itself keeps its own reason.
+      if (handed && notDispatched !== true && !signal.aborted) {
+        throw new RunIssue(unknown);
+      }
+
+      throw error;
     }
 
     return receipt;

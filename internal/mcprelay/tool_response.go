@@ -21,12 +21,17 @@ const (
 	codeForbidden        = "FORBIDDEN"
 	codeNotFound         = "NOT_FOUND"
 	codeConflict         = "CONFLICT"
-	codeUnauthorized     = "UNAUTHORIZED"
-	codeUnavailable      = "UNAVAILABLE"
-	codeCancelled        = "CANCELLED"
-	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
-	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
-	toolFailed           = "tool invocation failed"
+	// These name what the agent has to get before it calls again.
+	codeConnectionNotStarted = "CONNECTION_NOT_STARTED"
+	codeGrantDenied          = "GRANT_DENIED"
+	codeDelegationNotActive  = "DELEGATION_NOT_ACTIVE"
+	verbCreate               = "create"
+	codeUnauthorized         = "UNAUTHORIZED"
+	codeUnavailable          = "UNAVAILABLE"
+	codeCancelled            = "CANCELLED"
+	ownerUnavailable         = codeOwnerUnavailable + ": The connection owner is unavailable."
+	grantDenied              = "GRANT_DENIED: Cross-plugin connection access is not permitted."
+	toolFailed               = "tool invocation failed"
 	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
 	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
@@ -37,6 +42,8 @@ const (
 	mayBeDone       = "This may have been done. Check before you retry."
 	// refusedNothingWritten follows why a write was refused, where the plugin proved that nothing was written.
 	refusedNothingWritten = " Refused. Nothing was written."
+	nothingWritten        = " Nothing was written."
+	createConflicts       = "The change conflicts with what is there."
 	callTimedOut          = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
@@ -77,7 +84,7 @@ func relayToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Rep
 	return out, nil
 }
 
-func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
+func toolResponse(ctx context.Context, tool ToolInfo, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
 	if err == nil {
 		return result, nil
 	}
@@ -107,15 +114,31 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 		// Only the closed error code selects a host-owned reply.
 		code := resourcev2.ErrorCode(err)
 		switch {
+		// A read changes nothing: there is nothing to say of what was written.
+		case tool.ReadOnly:
 		// Only the proof says that nothing was written.
 		case resourcev2.IsWriteRefused(err) && code != codeCancelled:
-			return errorResult(apperror.ChangeSentence(code) + refusedNothingWritten), nil
+			switch code {
+			// The host's own sentences for these tell the agent what to do.
+			case codeConnectionNotStarted, codeOwnerUnavailable, codeGrantDenied, codeDelegationNotActive:
+				return errorResult(safeToolFailure(code) + nothingWritten), nil
+			}
+			return errorResult(changeSentence(tool, code) + refusedNothingWritten), nil
 		// A write that the plugin answered says why it was not made.
 		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
-			return errorResult(apperror.ChangeSentence(code)), nil
+			return errorResult(changeSentence(tool, code)), nil
 		}
 		return errorResult(safeToolFailure(code)), nil
 	}
+}
+
+// changeSentence is why a write of tool was not made.
+func changeSentence(tool ToolInfo, code string) string {
+	// A create read nothing that could have changed since.
+	if code == codeConflict && tool.Resource != nil && tool.Resource.Verb == verbCreate {
+		return createConflicts
+	}
+	return apperror.ChangeSentence(code)
 }
 
 // unknownEnd says that the write of err may have been done. A class by which the plugin answered that it was not says more than the host's mark on every
@@ -138,13 +161,13 @@ func stoppedResult(err error) *mcp.CallToolResult {
 
 func safeToolFailure(code string) string {
 	switch code {
-	case "CONNECTION_NOT_STARTED":
+	case codeConnectionNotStarted:
 		return "CONNECTION_NOT_STARTED: The owner connection is not started."
 	case codeOwnerUnavailable:
 		return ownerUnavailable
-	case "GRANT_DENIED":
+	case codeGrantDenied:
 		return grantDenied
-	case "DELEGATION_NOT_ACTIVE":
+	case codeDelegationNotActive:
 		return "DELEGATION_NOT_ACTIVE: The delegated tool call is not active."
 	case "RESET_REQUIRED":
 		return targetChanged
