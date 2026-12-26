@@ -248,6 +248,8 @@ type Item = {
   parent: number;
   quotedId?: string;
   into?: Item;
+  /** For a card that stacks on its one neighbour: which way its connections go and how they look, each once. Their number and roles are left out. */
+  side?: string;
   pills?: string[];
   pinned: boolean;
   opened: boolean;
@@ -487,22 +489,38 @@ function dock(items: readonly Item[], links: Uint32Array, refold: Refold | undef
   return reopenable;
 }
 
-/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there, also when its line leads the ranks to that node. A docked leaf has its place already. */
+/** Gives a card that asks for it the one node it is connected to in the place of a parent, so that it stacks with the others there, also when it has a parent or its line leads the ranks to that node. A docked leaf has its place already. */
 function adopt(items: readonly Item[], links: Uint32Array): void {
   for (const leaf of items) {
-    if (leaf.parent >= 0 || leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
+    if (leaf.sample.fold?.stackOnNeighbour !== true || leaf.into !== undefined || leaf.degree === 0) {
       continue;
     }
 
-    const neighbour = otherSlot(links[leaf.start]!);
-    let i = leaf.start + 1;
-    while (i < leaf.end && otherSlot(links[i]!) === neighbour) {
-      i += 1;
+    let neighbour: number | undefined;
+    let isEquivalent = true;
+    const ways = new Set<number>();
+    for (let i = leaf.start; i < leaf.end; i += 1) {
+      const link = links[i]!;
+      const other = otherSlot(link);
+      if (items[other]!.into === leaf) {
+        // Docked on this card: it goes where the card goes.
+        continue;
+      }
+
+      neighbour ??= other;
+      if (other !== neighbour) {
+        neighbour = undefined;
+        break;
+      }
+
+      isEquivalent &&= (link & EQUIVALENT) !== 0;
+      ways.add(Math.floor((link % EQUIVALENT) / 4));
     }
 
     // A loop on one card is a connection to no other.
-    if (i === leaf.end && neighbour !== leaf.slot) {
+    if (neighbour !== undefined && neighbour !== leaf.slot) {
       leaf.parent = neighbour * 2 + roleOrder.flow;
+      leaf.side = [...ways].sort((a, b) => a - b).join() + (isEquivalent ? '=' : '');
     }
   }
 }
@@ -588,6 +606,10 @@ function byFamily(a: Item, b: Item): number {
 }
 
 function byLinks(a: Item, b: Item, links: Uint32Array): number {
+  if (a.side !== undefined || b.side !== undefined) {
+    return compare(a.side ?? '', b.side ?? '');
+  }
+
   const difference = (a.end - a.start) - (b.end - b.start);
   if (difference !== 0) {
     return difference;
@@ -663,6 +685,10 @@ function siblings(items: readonly Item[], links: Uint32Array): Item[] {
 /** Reconstruct the stable, slot-independent name only when a card needs one.
  * Numeric order groups duplicates; the name orders distinct ids lexically. */
 function signature(items: readonly Item[], leaf: Item, links: Uint32Array): string {
+  if (leaf.side !== undefined) {
+    return `side:${leaf.side}`;
+  }
+
   const parts: Array<{ id: string; count: number }> = [];
   for (let i = leaf.start; i < leaf.end;) {
     const link = links[i]!;
@@ -866,7 +892,12 @@ function collapse(items: Item[], reserved: Set<string>): void {
   }
 }
 
-type Bundle = { edge: CanvasEdge; from: Item; to: Item; equivalent: boolean; readonly ids: string[] };
+/** The words of a line that stands for several connections. Their own word is left out where they do not all have the same: it would say of each what is true of one. */
+export function mergedLabel(label: string | undefined, count: number): string {
+  return `${label ? `${label} ` : ''}×${String(count)}`;
+}
+
+type Bundle = { edge: CanvasEdge; /** The word of every connection in it, if they share one. */ label: string | undefined; from: Item; to: Item; equivalent: boolean; readonly ids: string[] };
 
 function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, style: number, from: Item, to: Item): void {
   if (from.outside === true || to.outside === true || (from === to && edge.from !== edge.to)) {
@@ -879,11 +910,15 @@ function merge(lines: Map<number, Bundle>, width: number, edge: CanvasEdge, styl
   const key = pair * CONNECTION_CODES + style;
   const bundle = lines.get(key);
   if (bundle === undefined) {
-    lines.set(key, { edge, from, to, equivalent: edge.equivalent === true, ids: [edge.id] });
+    lines.set(key, { edge, label: edge.label, from, to, equivalent: edge.equivalent === true, ids: [edge.id] });
     return;
   }
 
   bundle.ids.push(edge.id);
+  if (edge.label !== bundle.label) {
+    bundle.label = undefined;
+  }
+
   bundle.equivalent &&= edge.equivalent === true;
   const role = roleOrder[edge.role ?? 'reference'];
   const best = roleOrder[bundle.edge.role ?? 'reference'];
@@ -1142,7 +1177,7 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
       bundles.set(line.edge.id, line.ids);
     }
   } else {
-    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, from, to, equivalent, ids }) => {
+    projected = [...lines.values()].sort((a, b) => byId(a.edge, b.edge)).map(({ edge, label: word, from, to, equivalent, ids }) => {
       if (!sorted && ids.length > 1) {
         ids.sort();
       }
@@ -1153,7 +1188,7 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
       }
 
       reductions.merged += ids.length - 1;
-      const label = `${edge.label ? `${edge.label} ` : ''}×${ids.length}`;
+      const label = mergedLabel(word, ids.length);
       const merged = { ...edge, from: from.id, to: to.id, label };
       // A line is double only when every connection on it is.
       return equivalent || edge.equivalent !== true ? merged : { ...merged, equivalent };
