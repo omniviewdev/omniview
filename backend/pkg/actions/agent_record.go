@@ -74,6 +74,9 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
 	title := agentOperationTitle(req.MCPName)
+	if said, _ := ctx.Value(recordedTitleKey{}).(string); validActionRecordTitle(said) {
+		title = said
+	}
 	lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner)
 	if lent.owner != "" {
 		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
@@ -113,13 +116,21 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
 
-// Only the name the agent called identifies the tool. A plugin's local ID
-// can itself look like a host tool name. Never use it or consent text here.
+// agentOperationTitle is the title of an operation that says nothing of what it does. Only the name the agent called identifies the tool: a
+// plugin's local ID can itself look like a host tool name.
 func agentOperationTitle(mcpName string) string {
 	if !ident.ValidMCPName(mcpName) {
 		return "Agent activity"
 	}
 	return mcpName
+}
+
+type recordedTitleKey struct{}
+
+// WithRecordedTitle says what the operation that Begin records does, in the words of the row of a window's run. The relay makes it, of text it
+// cleaned.
+func WithRecordedTitle(ctx context.Context, title string) context.Context {
+	return context.WithValue(ctx, recordedTitleKey{}, title)
 }
 
 type recordedOwnerKey struct{}
@@ -304,6 +315,20 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 // Began says that the write of the run began, and lets a person stop it: stop is called once at their yes.
 func (r *AgentRun) Began(stop func()) error {
 	return r.service.AgentWriteBegan(r.owner, r.id, func() error { stop(); return nil })
+}
+
+// Retitle says what the run does, once that is known.
+func (r *AgentRun) Retitle(title string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !validActionRecordTitle(title) || title == r.committed.Presentation.Title {
+		return nil
+	}
+	record, err := r.service.RetitleAgentTask(r.owner, r.id, title)
+	if err == nil {
+		r.committed = record
+	}
+	return err
 }
 
 // Explain keeps why the run ends without having been done, which its activity then says.

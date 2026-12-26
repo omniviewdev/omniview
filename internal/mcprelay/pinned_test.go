@@ -247,6 +247,7 @@ func TestAnObjectWithoutAnIdentityIsAskedAboutAsBefore(t *testing.T) {
 				_, failed := toolText(t, reply.result, reply.err)
 				require.False(t, failed)
 				require.Len(t, object.written(), 1)
+				require.Equal(t, "Delete an Items", requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title, "no word of the agent's")
 			})
 		}
 	}
@@ -297,7 +298,7 @@ func TestAnUpdateOfABusyObjectIsTriedAgain(t *testing.T) {
 			_, failed := toolText(t, reply.result, reply.err)
 			require.False(t, failed)
 			require.Len(t, object.written(), 1)
-			requireAgentActivity(t, h, sdkaction.OutcomeSucceeded)
+			require.Equal(t, "Update Items item", requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title)
 		})
 	}
 }

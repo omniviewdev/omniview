@@ -1,10 +1,12 @@
 package mcprelay
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +45,8 @@ type agentAttempt struct {
 	hostOutcome sdkaction.Outcome
 	unresolved  bool
 	dispatched  bool
+	// title is what the run does, as a person reads it.
+	title string
 	// written are the arguments of an action that is not yet known to read or to write.
 	written []byte
 }
@@ -69,7 +73,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 	defer r.requests.leave(asks)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, written: args}
+	attempt := &agentAttempt{stop: func() { r.requests.stop(asks); stop(errStoppedByPerson) }, begun: false, limit: nil, call: asks, connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false, title: runTitle(tool, nil), written: args}
 	if tool.Group != "" {
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
@@ -186,6 +190,9 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	// A write group's row may already exist. Only this resolution can add
 	// resource evidence, even when policy does not require another question.
 	if exact != nil && attempt.run != nil && !tool.ReadOnly {
+		if err := attempt.run.Retitle(attempt.title); err != nil {
+			r.log.Warnw(ctx, "MCP operation keeps the title of its group", errorLogFields(err)...)
+		}
 		if request, ok := tool.Resource.runEvidence(exact); ok {
 			attempt.run.BindEvidence(ctx, tool.PluginID, request)
 		}
@@ -250,8 +257,43 @@ func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error)
 	return err
 }
 
+// maxTitleRunes is the most that a title has of one word of a plugin.
+const maxTitleRunes = 100
+
+// runTitle says what a call does: "Restart Deployment api". The words are the plugin's declared ones, and the name is of the object that the
+// host read. Without that, the title has no word of the agent's: "Restart a Deployment". A group says its own title until it knows more.
+func runTitle(tool ToolInfo, exact *resourceInvocation) string {
+	does, _ := apperror.PublicText(cmp.Or(tool.Title, tool.MCPName), maxTitleRunes)
+	if tool.Resource == nil || exact == nil {
+		return does
+	}
+	switch {
+	case tool.isResourceAction():
+		does, _ = apperror.PublicText(tool.Resource.ActionDescriptor.Label, maxTitleRunes)
+	case tool.Resource.Operation == opResourceMutate:
+		does = strings.ToUpper(tool.Resource.Verb[:1]) + tool.Resource.Verb[1:]
+	}
+	kind, ok := apperror.PublicText(tool.Resource.declared(exact.args).DisplayName, maxTitleRunes)
+	if !ok {
+		return does
+	}
+	if exact.observed != nil {
+		if name, shown := apperror.PublicText(exact.observed.Reference.Address.ID, maxTitleRunes); shown {
+			return strings.TrimSpace(does + " " + kind + " " + name)
+		}
+	}
+	if exact.args.Reference == nil {
+		return strings.TrimSpace(does + " " + kind)
+	}
+	article := "a"
+	if strings.ContainsRune("AEIOUaeiou", []rune(kind)[0]) {
+		article = "an"
+	}
+	return strings.TrimSpace(does + " " + article + " " + kind)
+}
+
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {
-	recordCtx, run, err := r.recorder.Begin(ctx, req)
+	recordCtx, run, err := r.recorder.Begin(actions.WithRecordedTitle(ctx, attempt.title), req)
 	if err != nil {
 		r.authority.Record(ctx, "activity-begin-failed")
 		r.log.Warnw(context.WithoutCancel(ctx), "MCP operation record could not be started", errorLogFields(err)...)

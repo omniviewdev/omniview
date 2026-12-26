@@ -170,7 +170,11 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
 			require.Equal(t, tc.calls, provider.completedActions())
 			record := requireAgentActivity(t, h, tc.outcome)
-			require.Equal(t, groupActionName, record.Presentation.Title)
+			want := descriptor.Label + " Items"
+			if tc.stage == "group" {
+				want = "alpha resource action"
+			}
+			require.Equal(t, want, record.Presentation.Title)
 			if tc.stage != "group" {
 				require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
 			}

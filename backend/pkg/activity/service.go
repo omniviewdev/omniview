@@ -1069,6 +1069,22 @@ func (s *Service) AgentWriteBegan(owner, id string, stop func() error) error {
 	return err
 }
 
+// RetitleAgentTask gives the row of an agent's write the title of what the agent was found to want.
+func (s *Service) RetitleAgentTask(owner, id, title string) (sdk.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	if !active(v.Record) || v.Actor == nil || v.Actor.Kind != actorAgent {
+		return sdk.Record{}, errors.New("task is not active")
+	}
+	v = detach(v)
+	v.Record.Presentation.Title = title
+	return s.persistAndPublishLocked(v)
+}
+
 // questionOf is the question that a task waits for the answer to, or none.
 func (s *Service) questionOf(id string) string {
 	s.mu.Lock()
