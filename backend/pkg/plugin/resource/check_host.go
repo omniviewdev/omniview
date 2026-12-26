@@ -324,6 +324,11 @@ func (h *CheckHost) askRefused(pluginID, connection string) bool {
 		return false
 	}
 	refused := held.state.denied
+	if refused {
+		// The catalog itself was refused. One that was read stays as it is: another would have every type decided again,
+		// those that are left out as unsupported or for a limit too.
+		held.stale = true
+	}
 	for _, entry := range held.table {
 		follower := entry.follower
 		if follower == nil || !follower.parked() {
@@ -333,9 +338,8 @@ func (h *CheckHost) askRefused(pluginID, connection string) bool {
 		denied := follower.reason == CheckCoverageDenied
 		follower.mu.Unlock()
 		if denied {
-			// The next table gives the type another follower (retableLocked).
-			follower.cancel()
-			entry.follower, entry.reason = nil, CheckCoverageDenied
+			// The next table gives the type another follower (retableLocked). This one says what it says until then.
+			follower.reask = true
 			refused = true
 		}
 	}
@@ -347,10 +351,7 @@ func (h *CheckHost) askRefused(pluginID, connection string) bool {
 	if !refused {
 		return false
 	}
-	// Read again as for a connection that is connected again: the signal sources are asked too.
-	h.mu.Lock()
-	held.stale = true
-	h.mu.Unlock()
+	// The table is made again of the catalog that is held, and the signal sources are asked with it.
 	held.wake()
 	return true
 }

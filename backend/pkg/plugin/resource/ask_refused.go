@@ -32,8 +32,15 @@ func (c *controller) askRefused(pluginID, connectionID string, person bool) {
 	recorded := c.graphIngest.Load().askRefused(pluginID, connectionID)
 	if !checked && !recorded {
 		// Nothing was refused: what is refused next is asked again as the first was.
-		c.forgetRefusedAsking(pluginID, connectionID)
+		c.restartRefusedWaits(pluginID, connectionID)
 	}
+}
+
+// askRefusedAfterRefresh is askRefused for a person's Refresh, once the page's own read is made. That read has the first
+// turn of the connection's sources, so what is asked again comes after it, one at a time (sourceRetrySpacing).
+func (c *controller) askRefusedAfterRefresh(pluginID, connectionID string) {
+	c.sources.retryTurn(healthKey{pluginID, connectionID})
+	c.askRefused(pluginID, connectionID, true)
 }
 
 // refusedDue says whether what a connection refused is to be asked now, and notes that it is.
@@ -66,7 +73,21 @@ func (c *controller) refusedDue(pluginID, connectionID string, person bool) bool
 	return due
 }
 
-// forgetRefusedAsking begins the waits of a connection anew: it has a new client, or refused nothing.
+// restartRefusedWaits makes the next wait of a connection the first one again.
+func (c *controller) restartRefusedWaits(pluginID, connectionID string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return
+	}
+	if held, known := state.refused[connectionID]; known {
+		held.wait = refusedAskFirst
+		state.refused[connectionID] = held
+	}
+}
+
+// forgetRefusedAsking begins the waits of a connection anew: it has a new client.
 func (c *controller) forgetRefusedAsking(pluginID, connectionID string) {
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()

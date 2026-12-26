@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 // refusingPods refuses the sources of pods until the rights are granted, and counts what was asked of them.
@@ -33,23 +35,39 @@ func refusingPods(provider *ingestProvider) (*atomic.Int32, *atomic.Bool) {
 func TestARefusedTypeIsAskedAgainRarelyWhileTheConnectionIsUsed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
-		opens, _ := refusingPods(rig.provider)
-		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-		denied := []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageDenied}}
+		var opens, unsupported atomic.Int32
+		rig.provider.refusing(func(request resourcev2.SourceOpenRequest) error {
+			if request.Target.Type == "pods" {
+				opens.Add(1)
+				return resourcev2.NewError("FORBIDDEN", "no")
+			}
+			unsupported.Add(1)
+			return resourcev2.NewError("UNSUPPORTED", "no source")
+		})
+		running := func(typ string) check.Check {
+			return check.Check{
+				ID: "p1/" + typ, Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
+				Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: typ},
+				When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			}
+		}
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{running("pods"), running("nodes")}}}))
+		told := []CheckTypeCoverage{{Type: "nodes", Reason: CheckCoverageUnsupported}, {Type: "pods", Reason: CheckCoverageDenied}}
 
 		var asked []int
 		for minute := range 100 {
 			before := opens.Load()
 			rig.start(t, "p1", checkRigConnection)
 			rig.judge()
-			if opens.Load() != before {
+			for range opens.Load() - before {
 				asked = append(asked, minute)
 			}
-			require.Equal(t, denied, rig.coverage(), "minute %d", minute)
+			require.Equal(t, told, rig.coverage(), "minute %d", minute)
 			time.Sleep(time.Minute)
 		}
 
-		require.Equal(t, []int{0, 5, 15, 35, 65, 95}, asked)
+		require.Equal(t, []int{0, 5, 15, 35, 65, 95}, asked, "once each time")
+		require.EqualValues(t, 1, unsupported.Load(), "a type that is left out as unsupported is not refused")
 
 		// A connection that nothing uses asks nothing.
 		before := opens.Load()
@@ -77,6 +95,8 @@ func TestARefreshOfAPageAsksWhatWasRefusedAtOnce(t *testing.T) {
 		granted.Store(true)
 		require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, view.ViewID))
 		synctest.Wait()
+		require.EqualValues(t, 1, opens.Load(), "the page's own read has the first turn")
+		time.Sleep(sourceRetrySpacing)
 		rig.judge()
 
 		require.EqualValues(t, 2, opens.Load())
@@ -147,4 +167,21 @@ func TestARefusedRecordedTypeIsAskedAgainWhileTheConnectionIsUsed(t *testing.T) 
 	}, 10*time.Second, 10*time.Millisecond)
 	require.Equal(t, GraphHistoryTypeStopped, said())
 	close(answer)
+}
+
+// The Refresh of a Graph page asks too: it says "No access" of a type that was refused.
+func TestARefreshOfAGraphViewAsksWhatItsConnectionsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(1)
+		view := rig.open(reader, infoBinding("busy"))
+
+		require.NoError(t, rig.arm.Refresh(reader.ctx, view.ViewID))
+		synctest.Wait()
+
+		ctrl := rig.ingest.ctrl
+		ctrl.pluginsMu.RLock()
+		defer ctrl.pluginsMu.RUnlock()
+		require.False(t, ctrl.plugins["p1"].refused["busy"].refreshed.IsZero())
+	})
 }

@@ -37,6 +37,10 @@ type checkFollower struct {
 
 	// body says a check on the type reads bodies, and revision is the catalog's whose schema was last asked for, which
 	// the connection's goroutine keeps.
+	// reask says that the follower was refused and its type is to be asked again (guarded by host.mu), and reasked that
+	// this follower does the asking.
+	reask, reasked bool
+
 	body     bool
 	revision string
 	// asks holds the schema that is to be read next: nil where none ever is. The follower's goroutine takes it, and
@@ -196,6 +200,10 @@ func (f *checkFollower) run() {
 	case ask := <-f.asks:
 		f.readSchema(ask)
 	default:
+	}
+	// One that asks again after a refusal takes its turn among the sources of the connection that are opened again.
+	if f.reasked && !h.ctrl.sources.waitTurn(f.ctx, 0, healthKey{f.conn.key.pluginID, f.conn.key.connection}) {
+		return
 	}
 	backoff := graphIngestBackoffFloor
 	unread := 0

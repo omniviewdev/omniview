@@ -466,6 +466,11 @@ func (s *ingestSource) run() {
 		s.poll()
 		return
 	}
+	// One that is begun for a type that was refused takes its turn among the sources of the connection that are opened again.
+	if s.refused.Load() && !g.ctrl.sources.waitTurn(s.ctx, 0, healthKey{s.conn.key.pluginID, s.conn.key.connection}) {
+		s.finish(s.ctx.Err())
+		return
+	}
 	for {
 		interest, err := s.acquire()
 		if err == nil {
