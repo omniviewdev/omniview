@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 18,
+  "revision": 19,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:c2e3866b4930d76ce7982f231e01f9a2c10abc359988c6356a1fa957844d122e",
+  "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -283,6 +283,10 @@
     {
       "key": "export:LogFeedOptionsV1",
       "since": 0
+    },
+    {
+      "key": "export:LogFeedRetryingV1",
+      "since": 19
     },
     {
       "key": "export:LogFeedSnapshotV1",
@@ -4257,6 +4261,14 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedRetryingV1.failureClass",
+      "since": 19
+    },
+    {
+      "key": "member:LogFeedRetryingV1.message",
+      "since": 19
+    },
+    {
       "key": "member:LogFeedSnapshotV1.cause",
       "since": 0
     },
@@ -4275,6 +4287,10 @@
     {
       "key": "member:LogFeedSnapshotV1.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.retrying",
+      "since": 19
     },
     {
       "key": "member:LogFeedSnapshotV1.revoked",

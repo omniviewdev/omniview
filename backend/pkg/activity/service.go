@@ -142,8 +142,8 @@ type Service struct {
 	// writtenRevision is the revision the file holds, and checkpoint the timer that writes it: nil while nothing is unwritten.
 	writtenRevision uint64
 	checkpoint      *time.Timer
-	// weights are of the records at their revisions, see [Service.weightLocked].
-	weights map[string]weighed
+	// tally is how much the state holds, see [Service.tallyLocked].
+	tally *tally
 	// hostWindows says which viewers are windows the host created itself, which are shown the label of the session of an agent. It is nil for a service that
 	// shows no viewer one.
 	hostWindows invocation.HostWindows
@@ -368,10 +368,10 @@ func (s *Service) commitWaitingLocked(v storedRecord) (sdk.Record, error) {
 		return s.persistAndPublishLocked(v)
 	}
 	s.state.Revision = v.Record.Revision
-	s.state.Records[v.Record.ID] = v
+	s.putLocked(&v, after.weight)
 	var removed []string
 	if v.Record.Kind == kindMessage {
-		removed = s.pruneLocked(v.Owner, v.Record.ID)
+		removed = idsOf(s.pruneLocked(v.Owner, v.Record.ID))
 	}
 	s.armCheckpointLocked()
 	s.publishLocked(removed, &v)
@@ -566,19 +566,36 @@ func (s *Service) commitPreparedLocked(keep string, records ...*storedRecord) er
 	if revision == math.MaxUint64 {
 		return errActivityRevisionExhausted
 	}
-	old := diskState{Version: s.state.Version, Revision: s.state.Revision, Records: maps.Clone(s.state.Records)}
+	weights, err := weighAll(records)
+	if err != nil {
+		return err
+	}
+	before, former := s.state.Revision, make([]storedRecord, 0, len(records))
 	s.state.Revision = revision
-	for _, v := range records {
-		s.state.Records[v.Record.ID] = *v
+	for i, v := range records {
+		if was, ok := s.state.Records[v.Record.ID]; ok {
+			former = append(former, was)
+		}
+		s.putLocked(v, weights[i])
 	}
-	removed := s.pruneLocked(records[len(records)-1].Owner, keep)
+	gone := s.pruneLocked(records[len(records)-1].Owner, keep)
 	if uint64(len(s.state.Records)) > math.MaxUint64-revision {
-		s.state = old
-		return errActivityRevisionExhausted
+		err = errActivityRevisionExhausted
+	} else {
+		err = s.persistStateLocked()
 	}
-	if err := s.persistStateLocked(); err != nil {
-		s.state = old
-		s.weights = nil // The next record of this revision is another.
+	if err != nil {
+		// What went was there before, but for a record that came with this write.
+		s.state.Revision, s.tally = before, nil
+		for _, v := range gone {
+			s.state.Records[v.Record.ID] = v
+		}
+		for _, v := range records {
+			delete(s.state.Records, v.Record.ID)
+		}
+		for _, v := range former {
+			s.state.Records[v.Record.ID] = v
+		}
 		return err
 	}
 	retained := records[:0]
@@ -587,8 +604,19 @@ func (s *Service) commitPreparedLocked(keep string, records ...*storedRecord) er
 			retained = append(retained, v)
 		}
 	}
-	s.publishLocked(removed, retained...)
+	s.publishLocked(idsOf(gone), retained...)
 	return nil
+}
+
+func idsOf(records []storedRecord) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	ids := make([]string, len(records))
+	for i := range records {
+		ids[i] = records[i].Record.ID
+	}
+	return ids
 }
 
 func (s *Service) snapshotLocked(principal invocation.Principal) Snapshot {

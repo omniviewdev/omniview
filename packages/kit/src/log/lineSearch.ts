@@ -15,11 +15,20 @@
 //     line is read twice (MNR-L4). Each kept line carries the matches counted in it, not only that it has one, so the budget stays exact when the head goes.
 //     The carried engine's time guard is the other stop: a slow pattern, not a full result, which resuming would meet again. That stop stays until the
 //     query or the view changes.
+//   - A line that is drawn as other text than it was written (a JSON line's message and fields) is searched in two passes. The first reads the written lines, as for any log. The second reads, newest first, the drawn text of the lines the
+//     first did not match, and only where the two can differ for the query: a query with what the drawn form adds or changes (a space, `=`, a quote, a backslash, a character beyond ASCII, any regular expression), or a line with an escape.
 import type { LineView } from './lineView';
 import { compileSearchPattern, execSafeSearchRange, MAX_MATCH_COUNT } from './regexSafety';
+import type { LineEntry, LogEntry } from './types';
 
 /** Lines a slice scans between two readings of the clock: the interval the carried engine reads it at (every 512 lines). */
 export const SEARCH_CHUNK_LINES = 512;
+/** How often the clock is read while lines are read as they are drawn. */
+const DRAWN_CHUNK_LINES = 32;
+/** A query that can match the drawn form of a line that has no escape, and not the written one: it holds what that form adds or changes. */
+const DRAWN_ONLY = /[\s="\\]|\P{ASCII}/u;
+/** A written line whose drawn form can hold what it does not: it has an escape, or a character the drawn form says as one. */
+const REWRITTEN = /[\\\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
 export type SearchOptions = {
   readonly query: string;
@@ -38,6 +47,14 @@ export type SearchStatus = 'idle' | 'invalid' | 'scanning' | 'done' | 'capped';
 export class LineSearch {
   private options: SearchOptions = { query: '', regex: false, caseSensitive: false };
   private compiled: RegExp | null = null;
+  /** What a line is drawn as where that is not its text (`drawnText` of structured.ts): a line the query does not match as written is looked for there. */
+  private drawn: ((entry: LineEntry) => string | undefined) | undefined;
+  /** The query, or a line that was read, is one whose drawn form can match where the written one does not: the second pass runs. */
+  private differs = false;
+  /** The ordinals the second pass has read, `[low, high)`; it grows down to the oldest line and up with the lines the first pass read. */
+  private second: { low: number; high: number } | undefined;
+  /** The second pass is what is left to do. */
+  private secondLeft = false;
   private state: SearchStatus = 'idle';
   private revision = 0;
   /** The ordinals of the lines with a match, ascending. */
@@ -70,6 +87,11 @@ export class LineSearch {
 
   get status(): SearchStatus {
     return this.state;
+  }
+
+  /** The written lines are read, and the drawn ones are being read: the count is of what was found so far. */
+  get deepening(): boolean {
+    return this.state === 'scanning' && this.secondLeft;
   }
 
   /** The pattern, global, for finding where a line matches; null while there is no usable query. */
@@ -115,6 +137,17 @@ export class LineSearch {
     this.restart();
   }
 
+  /** Looks into `drawn` as well as into the written lines. False when that is what it did already; else a full pass again. */
+  readAlso(drawn: ((entry: LineEntry) => string | undefined) | undefined): boolean {
+    if (drawn === this.drawn) {
+      return false;
+    }
+
+    this.drawn = drawn;
+    this.restart();
+    return true;
+  }
+
   /** The same query over a different view (a new minimum level): a full pass again. */
   restart(): void {
     this.found = [];
@@ -123,6 +156,9 @@ export class LineSearch {
     this.scanned = 0;
     this.cappedBy = undefined;
     this.resume = undefined;
+    this.differs = this.options.regex || DRAWN_ONLY.test(this.options.query);
+    this.second = undefined;
+    this.secondLeft = false;
     this.state = this.options.query === '' ? 'idle' : this.compiled === null ? 'invalid' : 'scanning';
     this.revision += 1;
   }
@@ -169,7 +205,15 @@ export class LineSearch {
     const started = this.now();
     const getLine = (lineIndex: number): string => {
       const entry = this.lines.at(lineIndex);
-      return entry.kind === 'line' ? entry.text : '';
+      if (entry.kind !== 'line') {
+        return '';
+      }
+
+      if (!this.differs && this.drawn !== undefined && entry.text.startsWith('{') && REWRITTEN.test(entry.text)) {
+        this.differs = true;
+      }
+
+      return entry.text;
     };
 
     while (index < end) {
@@ -223,7 +267,19 @@ export class LineSearch {
       }
     }
 
-    const more = index < end;
+    let more = index < end;
+    const second = !more && this.drawn !== undefined && this.differs && this.readDrawn(budgetMs, started);
+    // The second pass can reach the cap too.
+    if (this.status === 'capped') {
+      return false;
+    }
+
+    if (second !== this.secondLeft) {
+      this.secondLeft = second;
+      this.revision += 1;
+    }
+
+    more ||= second;
     if (more && this.state === 'done') {
       // Lines that came after a finished search are not all read: its result is partial until the last slice has run, and it says so.
       this.state = 'scanning';
@@ -234,6 +290,80 @@ export class LineSearch {
     }
 
     return more;
+  }
+
+  /**
+   * The second pass, over lines the first has read: the newer ones first as they come, then older and older. A line is read as it is drawn when it did not match as written and can differ. The drawn texts are made before the engine runs,
+   * whose guard times the pattern, and a chunk ends where the slice's budget does; one chunk always runs. Returns true while lines are left.
+   */
+  private readDrawn(budgetMs: number, started: number): boolean {
+    const lines = this.lines;
+    const pattern = this.compiled!;
+    const top = lines.lowerBound(this.scanned);
+    const second = (this.second ??= { low: this.scanned, high: this.scanned });
+    const queried = this.options.regex || DRAWN_ONLY.test(this.options.query);
+    for (;;) {
+      const upward = lines.lowerBound(second.high) < top;
+      let at = upward ? lines.lowerBound(second.high) : lines.lowerBound(second.low) - 1;
+      if (at < 0) {
+        return false;
+      }
+
+      const texts: string[] = [];
+      const ordinals: number[] = [];
+      for (let read = 1; upward ? at < top : at >= 0; read += 1, at += upward ? 1 : -1) {
+        const entry: LogEntry = lines.at(at);
+        if (entry.kind === 'line' && entry.text.startsWith('{') && (queried || REWRITTEN.test(entry.text)) && !this.hit(entry.n)) {
+          const text = this.drawn?.(entry);
+          if (text !== undefined) {
+            texts.push(text);
+            ordinals.push(entry.n);
+          }
+        }
+
+        if (upward) {
+          second.high = lines.ordinalAt(at) + 1;
+        } else {
+          second.low = lines.ordinalAt(at);
+        }
+
+        if (read === SEARCH_CHUNK_LINES || (read % DRAWN_CHUNK_LINES === 0 && this.now() - started >= budgetMs)) {
+          break;
+        }
+      }
+
+      const { results, capped } = execSafeSearchRange(pattern, 0, texts.length, (index) => texts[index] ?? '', (index) => ordinals[index] ?? 0, MAX_MATCH_COUNT - this.matches);
+      this.matches += results.length;
+      for (const n of results) {
+        const place = this.lowerBound(n);
+        if (this.found[place] === n) {
+          this.counts[place] = (this.counts[place] ?? 0) + 1;
+        } else {
+          this.found.splice(place, 0, n);
+          this.counts.splice(place, 0, 1);
+        }
+      }
+
+      if (results.length > 0) {
+        this.revision += 1;
+      }
+
+      if (capped) {
+        this.state = 'capped';
+        this.cappedBy = this.matches >= MAX_MATCH_COUNT ? 'matches' : 'time';
+        this.secondLeft = false;
+        this.revision += 1;
+        return false;
+      }
+
+      if (lines.lowerBound(second.high) >= top && lines.lowerBound(second.low) === 0) {
+        return false;
+      }
+
+      if (this.now() - started >= budgetMs) {
+        return true;
+      }
+    }
   }
 
   /** The first place in `found` holding an ordinal that is at least `n`. */

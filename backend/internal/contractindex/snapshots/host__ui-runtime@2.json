@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 52,
+  "revision": 53,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ca080175fe4851416fb55322cb50dbf5b891d35e6874145c1f4ae244b768c696",
+  "digest": "sha256:77e38bed6cfd8615a1d05eec26f757c7b6d9003ff7b21ec462b9b726ad8c9d64",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -752,6 +752,10 @@
     {
       "key": "export:LogSessionOrigin",
       "since": 0
+    },
+    {
+      "key": "export:LogSessionRetrying",
+      "since": 52
     },
     {
       "key": "export:LogSessionSnapshot",
@@ -2707,7 +2711,7 @@
     },
     {
       "key": "member:Coverage.fields",
-      "since": 52
+      "since": 53
     },
     {
       "key": "member:Coverage.kind",
@@ -6278,6 +6282,14 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionRetrying.failureClass",
+      "since": 52
+    },
+    {
+      "key": "member:LogSessionRetrying.message",
+      "since": 52
+    },
+    {
       "key": "member:LogSessionSnapshot.cause",
       "since": 0
     },
@@ -6300,6 +6312,10 @@
     {
       "key": "member:LogSessionSnapshot.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSnapshot.retrying",
+      "since": 52
     },
     {
       "key": "member:LogSessionSnapshot.revoked",

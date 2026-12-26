@@ -660,12 +660,19 @@ export type LogFeedOptionsV1 = {
 };
 
 // @public
+export type LogFeedRetryingV1 = {
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+};
+
+// @public
 export type LogFeedSnapshotV1 = LogFeedSnapshot & {
     readonly sources?: readonly LogFeedSourceV1[] | undefined;
     readonly dimensions?: readonly LogFeedDimensionV1[] | undefined;
     readonly summary?: LogFeedSummaryV1 | undefined;
     readonly options?: LogFeedOptionsV1 | undefined;
     readonly stalled?: LogFeedStalledV1 | undefined;
+    readonly retrying?: LogFeedRetryingV1 | undefined;
     readonly revoked?: boolean | undefined;
     readonly endMessage?: string | undefined;
 };

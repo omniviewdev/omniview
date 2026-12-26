@@ -9,9 +9,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Redact runs a cheap test before its patterns and skips them when the test says
-// that none can match. A wrong "none" leaves a credential in the output with no
+// Redact runs a cheap test before its patterns and skips each one that the test says
+// cannot match. A wrong answer leaves a credential in the output with no
 // error anywhere, so these tests compare Redact with the patterns themselves.
+
+// redactPatterns applies every rule, in order, to text.
+func redactPatterns(text string) string {
+	for _, r := range rules() {
+		text = r.replace(text)
+	}
+	return text
+}
+
+// runsAPattern says whether Redact would run a pattern on text.
+func runsAPattern(text string) bool {
+	has := traitsOf(text)
+	for _, r := range rules() {
+		if r.canMatch(has) {
+			return true
+		}
+	}
+	return false
+}
 
 // expandWords writes the alternation list out: api[_-]?key becomes apikey, api_key and
 // api-key; a word with two optional separators becomes nine.
@@ -82,7 +101,7 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 	requireFound := func(t *testing.T, text string) {
 		t.Helper()
 		require.NotEqual(t, text, redactPatterns(text), "the example no longer holds a credential: %q", text)
-		require.True(t, couldCarryCredential(text),
+		require.True(t, runsAPattern(text),
 			"the patterns would change this text and the fast path skips them: %q", text)
 		require.Equal(t, redactPatterns(text), Redact(text))
 	}
@@ -113,6 +132,12 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 		requireFound(t, "sent bEaReR abc123secret")
 	})
 
+	t.Run("the login of a registry, whatever stands before its flag", func(t *testing.T) {
+		for _, space := range []string{" ", "\t", "\n"} {
+			requireFound(t, "docker login -u me"+space+"-p hunter2")
+		}
+	})
+
 	t.Run("urls", func(t *testing.T) {
 		requireFound(t, "fetching https://user:pass@example.com/a")
 		requireFound(t, "GET https://example.com/a?token=1")
@@ -132,7 +157,7 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 			}
 		}
 		require.ElementsMatch(t, []rune{'\u017f', '\u212a'}, folding,
-			"a new character folds onto ASCII: couldCarryCredential has to know it")
+			"a new character folds onto ASCII: traitsOf has to know it")
 
 		// \b is ASCII only, so a key that starts with the folded character needs a
 		// prefix: the match begins at the prefix.
@@ -157,7 +182,7 @@ func TestRedactSkipsThePatternsOnOrdinaryText(t *testing.T) {
 		"watching pods.v1 in namespace kube-system resourceVersion=48213917",
 		"GET https://10.96.0.1:443/api/v1/namespaces/default/pods 200 OK",
 	} {
-		require.False(t, couldCarryCredential(text), "ordinary text takes the slow path: %q", text)
+		require.False(t, runsAPattern(text), "ordinary text takes the slow path: %q", text)
 		require.Equal(t, text, Redact(text))
 	}
 }
@@ -255,6 +280,7 @@ func generatedFragments(t *testing.T) ([]string, []string) {
 		"ghp_", "gho_", "gh_", "ghx_", "github_pat_", "glpat-", "xox", "xoxb-", "xoxz-",
 		"--", " --", `\"`, `\":\"`, "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", "|\n", "ASIA", "AKIA", "AKIAIOSFODNN7", "eyJ", "eyJ.", "a.b.c",
 		"0123456789abcdefghij", "abc123def456ghi789", "pods", "namespace", "failed", "ok", "123", "sha256:deadbeef",
+		"cookie", "COO\u212aIE: ", "a=b; c=d", "Set-Cookie: sid=1", ": Invalid value: ", " VALUE:", `\\\"`, "docker login", "-p ", "\t-p x",
 		"\u017f", "\u212a", "\u00e9", "\u65e5\u672c\u8a9e", "\U0001f642", "\u00a0",
 	}
 	return fixed, words
@@ -302,6 +328,11 @@ func TestRedactAgreesWithThePatternsOnGeneratedText(t *testing.T) {
 			changed++
 		}
 		require.Equal(t, want, Redact(text), "input %q", text)
+		// Each pattern alone, over the text as it came: this is what Spans finds with it.
+		has := traitsOf(text)
+		for _, r := range rules() {
+			require.True(t, r.canMatch(has) || !r.pattern.MatchString(text), "%s would match and is skipped: %q", r.pattern, text)
+		}
 	}
 	// Half the inputs or so hold a credential; if none did the comparison would prove nothing.
 	require.Greater(t, changed, 2000, "the generated text rarely holds a credential")

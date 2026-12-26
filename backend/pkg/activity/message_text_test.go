@@ -2,6 +2,7 @@ package activity
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -48,7 +49,13 @@ func TestWhatTheAuditGatewayReachesHasNoTextOfAMessage(t *testing.T) {
 		const token = "made-up-token-5f3a"
 		f := newFeedFrontend(t)
 		heard := map[string][]byte{}
-		f.Feeds.broadcast = func(topic string, change Change) { heard[topic] = append(heard[topic], encodedView(t, change)...) }
+		var mu sync.Mutex // Each subscription is flushed by itself.
+		f.Feeds.broadcast = func(topic string, change Change) {
+			view := encodedView(t, change)
+			mu.Lock()
+			defer mu.Unlock()
+			heard[topic] = append(heard[topic], view...)
+		}
 		_, gateway := newFeedWindow(1)
 		_, page := newFeedWindow(2)
 		reporter := f.Service.Reporter("acme", "1")

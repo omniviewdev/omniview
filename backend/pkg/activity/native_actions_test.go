@@ -244,6 +244,7 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 		run.ID, run.Revision, run.Task = id, s.state.Revision, &sdk.Task{State: stateSucceeded, Cancellation: cancellationUnsupported}
 		run.Action, run.Presentation = nil, taskSpec("Retained history").Presentation
 		s.state.Records[id] = storedRecord{Owner: nativeAttemptOwner, Actor: nil, NativeAction: nil, Record: run}
+		s.tally = nil
 	}
 	endedTask(t, s, nativeAttemptOwner, "later", stateSucceeded)
 	_, err = s.CurrentOwnedTask(nativeAttemptOwner, second.ID)
@@ -384,6 +385,7 @@ func TestNativeActionBatchCountsEveryActivityAgainstCapacity(t *testing.T) {
 			record.Record.ID = id
 			record.Record.Revision = s.state.Revision
 			s.state.Records[id] = record
+			s.tally = nil
 		}
 	}
 	before := s.Snapshot()

@@ -57,5 +57,5 @@ var loginPassword = regexp.MustCompile(`(\b(?:docker|podman|nerdctl|buildah|skop
 
 // mayLogin says whether loginPassword can match.
 func mayLogin(text string) bool {
-	return strings.Contains(text, "login") && strings.Contains(text, " -p")
+	return strings.Contains(text, "login") && strings.Contains(text, "-p")
 }

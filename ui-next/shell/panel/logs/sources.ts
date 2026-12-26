@@ -1,6 +1,6 @@
 import type { PagedPickerRow, PagedPickerState } from '@omniviewdev/kit';
 import type { LogSourceFilter, LogSourceRow, LogSourceRule, LogSourceSelection } from './catalog';
-import type { LogFeedStatus, LogSourceListing, LogStalled, LogSummary } from './feed';
+import type { LogFeedStatus, LogSourceListing, LogRetrying, LogStalled, LogSummary } from './feed';
 
 // What the host says and decides about the sources of a Logs session, as plain functions (LOGS-MS S4b): which listed source is selected, the selection a press of a chip makes, the words of the summary button, the picker's
 // footer and the limit it offers to raise, why nothing streams, and what a refused change says. Nothing here names a kind of source or a dimension: everything comes from the feed's own counts, labels and words.
@@ -311,12 +311,16 @@ export function stalledText(stalled: LogStalled, held = 0): string {
 
 /**
  * What the list says when it has no line to show and no source streams: the feed's own fact that every selected source failed (`stalled`), or the failures it carries in its counts while the sources it holds back wait, which that fact
- * does not cover (it is made only when no source waits). Nothing while a source streams, and while the limit is why sources wait.
+ * does not cover (it is made only when no source waits). While every source it follows is opened again after a failure (`retrying`), why, and that it goes on. Nothing while a source streams, and while the limit is why sources wait.
  */
-export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailure | undefined): string | undefined {
+export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailure | undefined, retrying?: LogRetrying): string | undefined {
   const held = failure?.held ?? 0;
   if (stalled !== undefined) {
     return stalledText(stalled, held);
+  }
+
+  if (retrying !== undefined) {
+    return `${withoutStop(retrying.message)}. Retrying…`;
   }
 
   return failure?.idle === true && failure.failed > 0 ? stalledText({ failureClass: failure.failureClass, failed: failure.failed, message: failure.said }, held) : undefined;

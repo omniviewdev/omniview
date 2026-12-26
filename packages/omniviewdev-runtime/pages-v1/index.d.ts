@@ -298,6 +298,8 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
 // wrote it and invents none: it has no vocabulary of what a source is.
 //
+// Why a log feed goes on trying (`LogFeedSnapshotV1.retrying`) is minor: a NEW and optional member. A feed without it is drawn as before, and a host that predates it never reads it.
+//
 // The graph of the plugin's own connections is `ContextV1.graph` (`GraphHostV1`, declared in the runtime's entry), a member that the HOST fills in on every page: a host that predates it leaves it absent, so a plugin tests for it. It REPLACES the `history` member of
 // the context, which is gone: a bundle that reads that finds it absent, as on a host with no history, and offers no view of it (docs/graph/MIGRATING.md has the member table). Its requests name the connection, and the resource where a read is about one, as the hub's reads do, and the host refuses any plugin's but the page's. It reads and never writes,
 // and holds no statement of the history's own language: a statement is the host's. A page follows what changes through `useBinding({ source: 'graph' })`.
@@ -1339,6 +1341,13 @@ export type LogFeedOptionsV1 = {
   readonly tail?: { readonly label: string } | undefined;
 };
 
+/** Why nothing streams while the feed goes on trying: no source streams, and the sources that are followed are opened again after a failure that may pass. Held through each new attempt. */
+export type LogFeedRetryingV1 = {
+  readonly failureClass?: string | undefined;
+  /** One sentence to show: the class of the failure in words. */
+  readonly message: string;
+};
+
 /** Why nothing streams while the session stays open: every selected source failed, and none waits for a slot or is not openable yet, so nothing starts by itself. */
 export type LogFeedStalledV1 = {
   /** The class of the failure that holds promotions back, or else of the first source that failed. */
@@ -1360,6 +1369,7 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
   readonly summary?: LogFeedSummaryV1 | undefined;
   readonly options?: LogFeedOptionsV1 | undefined;
   readonly stalled?: LogFeedStalledV1 | undefined;
+  readonly retrying?: LogFeedRetryingV1 | undefined;
   /** True, and for good, once what the feed gave may no longer be shown: a view lets go of every line, source and copy at once. */
   readonly revoked?: boolean | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */

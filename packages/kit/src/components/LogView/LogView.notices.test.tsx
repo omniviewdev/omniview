@@ -84,6 +84,22 @@ describe('LogView: the notice of an empty list', () => {
     expect(onSourcesChange).toHaveBeenCalledTimes(1);
   });
 
+  it('says "No answer yet." when a log is still starting after ten seconds with nothing to show, and its own words once it starts', () => {
+    const feed = new SyntheticFeed({ rate: 0, state: 'starting' });
+    const view = render(<LogView label="worker" feed={feed} />);
+    frame();
+    expect(within(listStatus(view)).getByText('Connecting…')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(within(listStatus(view)).getByText('No answer yet.')).toBeTruthy();
+    act(() => {
+      feed.setState('streaming');
+    });
+    frame();
+    expect(within(listStatus(view)).getByText('Waiting for lines…')).toBeTruthy();
+  });
+
   it('offers nothing to choose when the host gave nothing to ask', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     const view = render(<LogView label="worker" feed={feed} emptyNotice={NOTICE} />);

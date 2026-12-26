@@ -28,6 +28,7 @@ import type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
@@ -40,7 +41,7 @@ import type {
   LogSourceVisualInput,
 } from '../logSessionTypes';
 import { LEVELS, nonNegativeInteger, ORIGINS, positiveInteger, required, sameLabels } from '../logSessionWire';
-import { createGuard, createVisuals, isOpening, stalledOf } from '../logSources';
+import { createGuard, createVisuals, isOpening, retryingOf, stalledOf } from '../logSources';
 import type { SignalFrame, SignalLabel, SignalSource } from './frame';
 import { admitSignals, admitSubject, own, type SignalSubjectRequest } from './request';
 import { openSession, type SessionEvent, type SessionPayload, type SessionState } from './session';
@@ -243,6 +244,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
   let listStale = false;
   let stalledStale = false;
   let stalled: LogSessionStalled | undefined;
+  let retrying: LogSessionRetrying | undefined;
   let summary: LogSessionSummary | undefined;
   let dimensions: readonly LogSessionDimension[] | undefined;
   let supported: LogSessionSupportedOptions = NO_OPTIONS;
@@ -326,6 +328,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     cause: failure,
     endMessage: undefined,
     stalled,
+    retrying,
     sources: sourceList,
     dimensions,
     summary,
@@ -345,6 +348,7 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     if (stalledStale) {
       stalledStale = false;
       stalled = stalledOf(sources.values(), summary, stalled);
+      retrying = retryingOf(sources.values(), summary, retrying);
     }
     snapshot = takeSnapshot();
     notify();
