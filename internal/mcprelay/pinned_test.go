@@ -361,3 +361,30 @@ func TestTheRowOfAFailedRunSaysWhyInTheWordsOfTheHost(t *testing.T) {
 		})
 	}
 }
+
+func TestATitleNeverPassesForAnother(t *testing.T) {
+	const secret = "password=hunter2hunter2"
+	name := func(id string) *resourcev2.Record {
+		return &resourcev2.Record{Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{ID: id}}}
+	}
+	for _, tc := range []struct {
+		label, kind string
+		read        *resourcev2.Record
+		want        string
+	}{
+		{label: "Restart", kind: "Secret", read: name("api"), want: "Restart Secret api"},
+		{label: secret, kind: "Secret", read: name("api"), want: "Run an action on Secret api"},
+		{label: "omniview_graph_find", kind: "Secret", read: name("api"), want: "Run an action on Secret api"},
+		{label: "Omniview_graph_find", kind: "Secret", want: "Run an action on a Secret"},
+		{label: "omniview_graph_find", kind: "omniview_x", read: name("api"), want: "Run an action"},
+		{label: "Restart", kind: "Secret", read: name(secret), want: "Restart a Secret"},
+	} {
+		exact := &resourceInvocation{observed: tc.read}
+		exact.args.Reference = &resourcev2.ResourceReference{}
+		tool := ToolInfo{MCPName: "alpha_resource_action", Resource: &ResourceBinding{
+			Operation: opResourceAction, ActionDescriptor: &sdkaction.Descriptor{Label: tc.label}, Descriptor: resourcev2.ResourceType{DisplayName: tc.kind},
+		}}
+		require.Equal(t, tc.want, runTitle(tool, exact))
+	}
+	require.Empty(t, runTitle(ToolInfo{MCPName: "acme_sync", Title: "omniview_graph_find"}, nil), "the name that the agent called stands there")
+}

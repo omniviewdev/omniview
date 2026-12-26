@@ -263,36 +263,47 @@ func (r *Relay) explained(ctx context.Context, attempt *agentAttempt, err error)
 // maxTitleRunes is the most that a title has of one word of a plugin.
 const maxTitleRunes = 100
 
+// titleWord is a word of a plugin as a title has it, or "" for one that is left out: it may hold a secret, or reads as a tool of the host.
+func titleWord(said string) string {
+	word, _ := apperror.PublicText(said, maxTitleRunes)
+	if strings.HasPrefix(strings.ToLower(word), "omniview_") {
+		return ""
+	}
+	return word
+}
+
 // runTitle says what a call does: "Restart Deployment api". The words are the plugin's declared ones, and the name is of the object that the
 // host read. Without that, the title has no word of the agent's: "Restart a Deployment". A group says its own title until it knows more.
 func runTitle(tool ToolInfo, exact *resourceInvocation) string {
-	does, _ := apperror.PublicText(cmp.Or(tool.Title, tool.MCPName), maxTitleRunes)
 	if tool.Resource == nil || exact == nil {
-		return does
+		return titleWord(tool.Title)
 	}
+	does := titleWord(tool.Title)
 	switch {
 	case tool.isResourceAction():
-		does, _ = apperror.PublicText(tool.Resource.ActionDescriptor.Label, maxTitleRunes)
+		does = titleWord(tool.Resource.ActionDescriptor.Label)
 	case tool.Resource.Operation == opResourceMutate:
 		does = strings.ToUpper(tool.Resource.Verb[:1]) + tool.Resource.Verb[1:]
 	}
-	kind, ok := apperror.PublicText(tool.Resource.declared(exact.args).DisplayName, maxTitleRunes)
-	if !ok {
-		return does
+	kind := titleWord(tool.Resource.declared(exact.args).DisplayName)
+	switch {
+	case kind == "":
+		return cmp.Or(does, "Run an action")
+	case does == "":
+		does = "Run an action on"
 	}
 	if exact.observed != nil {
-		if name, shown := apperror.PublicText(exact.observed.Reference.Address.ID, maxTitleRunes); shown {
-			return strings.TrimSpace(does + " " + kind + " " + name)
+		if name := titleWord(exact.observed.Reference.Address.ID); name != "" {
+			return does + " " + kind + " " + name
 		}
 	}
-	if exact.args.Reference == nil {
-		return strings.TrimSpace(does + " " + kind)
+	switch {
+	case exact.args.Reference == nil:
+		return does + " " + kind
+	case strings.ContainsRune("AEIOUaeiou", []rune(kind)[0]):
+		return does + " an " + kind
 	}
-	article := "a"
-	if strings.ContainsRune("AEIOUaeiou", []rune(kind)[0]) {
-		article = "an"
-	}
-	return strings.TrimSpace(does + " " + article + " " + kind)
+	return does + " a " + kind
 }
 
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {
