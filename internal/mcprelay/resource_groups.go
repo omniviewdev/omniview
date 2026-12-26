@@ -16,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -473,6 +474,16 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 			attempt.unresolved = false // Refused for its arguments, with nobody asked: there is no run to tell of.
 		}
 		return errorFitting(err.Error(), size), nil
+	}
+	// A call of the catalog runs the action that was described: one that the plugin changed since is not run, and nobody
+	// is asked about it.
+	if described := calledFrom(ctx).digest; described != "" && op.operation == opResourceAction {
+		if live, digestErr := sdkaction.DescriptorDigest(*tool.Resource.ActionDescriptor); digestErr != nil || live != described {
+			if up {
+				attempt.unresolved = false
+			}
+			return errorFitting(catalogDescribeAgain, size), nil
+		}
 	}
 	reached := r.reaches(t.PluginID, connection.ID)
 	return r.dispatchResolvedResource(ctx, tool, args, func() (ToolInfo, error) {

@@ -286,7 +286,7 @@ func describeFound(snapshot toolcatalog.Snapshot, view *catalogAccess, args *des
 		entry := found.Entry
 		subject := view.subject(entry) // Find saw the entry, so it has one.
 		out.say(found, subject)
-		connection, known := describedOn(snapshot.Inventory, access, found, args.ConnectionID)
+		connection, known := entryConnection(snapshot.Inventory, access, found, args.ConnectionID)
 		if !known {
 			// A connection that the agent may not use and one that is not there are one answer.
 			out.refuse(codeNotFound, noteNoConnection)
@@ -324,9 +324,9 @@ func (d *describedEntry) say(found toolcatalog.Found, subject *ToolInfo) {
 	d.Connections = found.Connections[:min(len(found.Connections), maxShownConnections)]
 }
 
-// describedOn is the connection that an entry is described on: the one that is given, else the first that it runs on, and
-// none for an entry of no connection. It answers false for a given one that is not one the entry may be used on.
-func describedOn(inventory toolcatalog.Inventory, access toolcatalog.Access, found toolcatalog.Found, given string) (string, bool) {
+// entryConnection is the connection that an entry is described or called on: the one that is given, else the first that it
+// runs on, and none for an entry of no connection. It answers false for a given one that is not one the entry may be used on.
+func entryConnection(inventory toolcatalog.Inventory, access toolcatalog.Access, found toolcatalog.Found, given string) (string, bool) {
 	entry := found.Entry
 	switch {
 	case entry.Lane == toolcatalog.LaneHost || entry.Lane == toolcatalog.LanePluginAction:

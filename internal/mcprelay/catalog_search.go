@@ -286,7 +286,7 @@ func (r *Relay) catalogRead(
 ) (*mcp.CallToolResult, error) {
 	agent, err := r.authority.Session(ctx, session)
 	if err != nil {
-		return r.refusalResult("authenticated session is unavailable"), nil //nolint:nilerr // The refusal is the answer.
+		return r.refusalResult(sessionUnavailable), nil //nolint:nilerr // The refusal is the answer.
 	}
 	read, call, err := r.authority.BindRead(agent, operation, name, "", r.access)
 	if err != nil {
