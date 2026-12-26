@@ -123,6 +123,9 @@ type Question struct {
 	Apart bool `json:"apart,omitempty"`
 	// Dependents is one quiet line of what else it takes with it, where the host knows.
 	Dependents string `json:"dependents,omitempty"`
+	// UsedBy is one quiet line of how many use what is deleted, and UsedByNames who, where links that say so were read in time. It stops nothing.
+	UsedBy      string   `json:"usedBy,omitempty"`
+	UsedByNames []string `json:"usedByNames,omitempty"`
 	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
 	Given []access.Given `json:"given,omitempty"`
 	// Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.

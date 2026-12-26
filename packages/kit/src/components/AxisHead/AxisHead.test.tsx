@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { Profiler } from 'react';
+import { Profiler, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, type DataTableColumn } from '../DataTable';
 import { LaneCell } from '../LaneCell/LaneCell';
@@ -220,5 +220,104 @@ describe('the row the axis keys read', () => {
     fireEvent.keyDown(slider, { key: 'ArrowUp' });
     fireEvent.keyDown(slider, { key: 'Enter' });
     expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'a build' }));
+  });
+});
+
+describe('the times of the axis', () => {
+  const DAY = 86_400_000;
+  const FROM = Date.parse('2026-11-30T00:00:00Z');
+  let width = 600;
+
+  function Head({ domain }: { readonly domain: readonly [number, number] }) {
+    const cursor = useAxisCursor(domain, 'UTC');
+    held = cursor;
+    return <AxisHead cursor={cursor} label="Time" />;
+  }
+
+  // A column `width` px wide with times of 40 px, placed as the stylesheet places them.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const element = this as HTMLElement;
+      if (element.dataset.ovPart === 'tick') {
+        const share = { start: 0, end: 1 }[element.dataset.ovAlign as 'start' | 'end'] ?? 0.5;
+        return box(Number(element.style.getPropertyValue('--_at')) * width - share * 40, element.hidden ? 0 : 40);
+      }
+
+      return box(0, element.dataset.ovPart === 'readout' ? 90 : width);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const times = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-ov-part="tick"]')];
+  const drawn = (container: HTMLElement) => times(container).filter((tick) => !tick.hidden && tick.style.visibility !== 'hidden').map((tick) => tick.textContent);
+
+  it('are every one where there is room, and every second or third where there is not, so that none touch', () => {
+    width = 600;
+    const wide = render(<Head domain={[FROM, FROM + 28 * DAY]} />);
+    expect(drawn(wide.container)).toEqual(['Dec 3', 'Dec 10', 'Dec 17', 'Dec 24']);
+    wide.unmount();
+    width = 160;
+    const narrow = render(<Head domain={[FROM, FROM + 28 * DAY]} />);
+    expect(drawn(narrow.container)).toEqual(['Dec 3', 'Dec 17']);
+  });
+
+  it('give way to the time of the cursor where it covers them', () => {
+    width = 600;
+    const { container } = render(<Head domain={[FROM, FROM + 28 * DAY]} />);
+    act(() => {
+      held.set(FROM + 10 * DAY);
+    });
+    expect(drawn(container)).toEqual(['Dec 3', 'Dec 17', 'Dec 24']);
+    act(() => {
+      held.set(undefined);
+    });
+    expect(drawn(container)).toEqual(['Dec 3', 'Dec 10', 'Dec 17', 'Dec 24']);
+  });
+
+  it('are thinned before the first frame is painted', () => {
+    width = 160;
+    let atLayout: Array<string | null> = [];
+    function Looked() {
+      const ref = useRef<HTMLDivElement>(null);
+      // Runs after the head's own layout effects and before any passive one.
+      useLayoutEffect(() => {
+        atLayout = drawn(ref.current!);
+      });
+      return (
+        <div ref={ref}>
+          <Head domain={[FROM, FROM + 28 * DAY]} />
+        </div>
+      );
+    }
+
+    render(<Looked />);
+    expect(atLayout).toEqual(['Dec 3', 'Dec 17']);
+  });
+
+  it('keep the time of the cursor within the right end of a narrow column', () => {
+    width = 120;
+    const { container } = render(<Head domain={[FROM, FROM + 28 * DAY]} />);
+    const readout = container.querySelector<HTMLElement>('[data-ov-part="readout"]')!;
+    const at = (day: number) => {
+      act(() => {
+        held.set(FROM + day * DAY);
+      });
+      return readout.style.transform;
+    };
+
+    // 90 px of words in 120 px: at the line in the first half would end 30 px past the column, and at the line in the second would start before it.
+    expect(at(12)).toBe('translateX(30px)');
+    expect(at(16)).toBe('translateX(0px)');
+    width = 60;
+  });
+
+  it('say the cursor to the minute when the ends of the axis are not round', () => {
+    const { container } = render(<Head domain={[FROM + 12_345, FROM + DAY + 678]} />);
+    act(() => {
+      held.set(FROM + 3_600_000 + 4_567);
+    });
+    expect(container.querySelector('[data-ov-part="readout"]')?.textContent).toBe('Nov 30, 01:00');
   });
 });

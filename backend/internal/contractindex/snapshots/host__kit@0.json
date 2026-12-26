@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 51,
+  "revision": 52,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bd58aa5c0d2a658e5b6170508f2ac43318a0124630bd46dd1c5d3c12a9f8fde5",
+  "digest": "sha256:99af23b66703974dcebfa6e51b02e551b382ec19a0560e7b280ad25bd8ae8dd2",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5806,12 +5806,20 @@
       "since": 0
     },
     {
+      "key": "member:DataTableSelection.onRange",
+      "since": 52
+    },
+    {
       "key": "member:DataTableSelection.onToggle",
       "since": 0
     },
     {
       "key": "member:DataTableSelection.selected",
       "since": 0
+    },
+    {
+      "key": "member:DataTableSelection.view",
+      "since": 52
     },
     {
       "key": "member:DataTableSort.column",
@@ -12008,6 +12016,10 @@
     {
       "key": "member:PageLiveChoice.value",
       "since": 23
+    },
+    {
+      "key": "member:PageLiveProvider.(0).asOf",
+      "since": 52
     },
     {
       "key": "member:PageLiveProvider.(0).children",

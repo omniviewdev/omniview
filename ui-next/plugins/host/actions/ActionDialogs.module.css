@@ -22,6 +22,39 @@
     overflow-wrap: anywhere;
   }
 
+  /* What goes with a delete and who uses what it deletes. One line that is kept from the start: what arrives late moves no button. */
+  .consequences {
+    display: flex;
+    align-items: baseline;
+    column-gap: var(--ov-spacing-8);
+    white-space: nowrap;
+  }
+
+  .quiet {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .usedBy {
+    display: inline-flex;
+    flex: none;
+    line-height: inherit;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    cursor: default;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+  }
+
+  .usedBy:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
   /* What an action is given: each a name and its value on one line, quiet under the question's own. */
   .given {
     margin: 0;

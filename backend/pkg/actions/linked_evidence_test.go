@@ -23,8 +23,8 @@ type linkingCounter struct {
 	links func(context.Context, resourcev2.ResourceReference) *access.LinkedEvidence
 }
 
-func (c linkingCounter) LinkedResources(ctx context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) *access.LinkedEvidence {
-	return c.links(ctx, reference)
+func (c linkingCounter) LinkedResources(ctx context.Context, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) (*access.LinkedEvidence, Users) {
+	return c.links(ctx, reference), Users{}
 }
 
 func countsTwo(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {

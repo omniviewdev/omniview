@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -87,15 +88,15 @@ var _ actions.LinkReader = (*GraphDependents)(nil)
 
 // LinkedResources reads what keys link to the target: its neighbourhood one hop up and down, as the window that is asked, so that what a person may not read is told as the page of the target tells it, a plugin and a type. It walks a connection
 // that records nothing live, as that page does, and starts none. Every refusal, error or timeout is [access.LinksNotChecked], which never says why.
-func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) *access.LinkedEvidence {
+func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) (*access.LinkedEvidence, actions.Users) {
 	unread := new(access.LinksNotChecked())
 	target := graphquery.Target{PluginID: plugin, Route: route, Reference: &reference}
 	if err := graphquery.ValidateTarget(target, graphquery.TargetResource); err != nil || g.hub == nil || g.reads == nil {
-		return unread
+		return unread, actions.Users{Read: nil, More: true}
 	}
 	admitted, err := g.boundary.Admit(ctx, graphquery.OperationNeighbourhood, referenceTarget(plugin, route, reference))
 	if err != nil {
-		return unread
+		return unread, actions.Users{Read: nil, More: true}
 	}
 	var answer graphquery.Neighbourhood
 	err = g.reads.Run(admitted, func(ctx context.Context) error {
@@ -107,9 +108,45 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 		return readErr
 	})
 	if err != nil {
-		return unread
+		return unread, actions.Users{Read: nil, More: true}
 	}
-	return linkedOf(plugin, &answer)
+	return linkedOf(plugin, &answer), usersOf(&answer)
+}
+
+// scopeSaid is the values of a scope, as a person reads them.
+func scopeSaid(scope []resourcev2.ScopeEntry) string {
+	values := make([]string, len(scope))
+	for i, entry := range scope {
+		values[i] = entry.Value
+	}
+	return strings.Join(values, "/")
+}
+
+// usersOf is who the answer says uses the resource it starts with: the far ends of the links of the relationship "uses" that point at it, however each was made, one of a declared reference as one that keys made.
+func usersOf(answer *graphquery.Neighbourhood) actions.Users {
+	users := actions.Users{Read: nil, More: linksReadInPart(answer)}
+	read := make(map[int]bool)
+	for _, edge := range answer.Edges {
+		if edge.Type != "uses" || edge.Sense == graphquery.SenseSymmetric || edge.Source != 0 && edge.Target != 0 {
+			continue
+		}
+		far := edge.Source + edge.Target
+		if far <= 0 || far >= len(answer.Nodes) {
+			continue
+		}
+		switch node := &answer.Nodes[far]; {
+		case node.Stub != nil:
+			// The walk gives a hidden end no direction: it may be one that uses the target.
+			users.More = true
+		case edge.Target == 0 && node.Resource.Reference != nil && !read[far]:
+			read[far] = true
+			users.Read = append(users.Read, actions.User{
+				Plugin: node.Resource.PluginID, Type: node.Resource.Reference.Address.Type, Connection: node.Resource.Route.Connection,
+				Scope: access.ScopeKey(node.Resource.Reference.Address.Scope), Name: node.Resource.Reference.Address.ID, In: scopeSaid(node.Resource.Reference.Address.Scope),
+			})
+		}
+	}
+	return users
 }
 
 // linkedOf is what a question carries of the hub's answer about the resource it starts with: the resources that an edge keys made joins to it, those of other plugins than the target's first, then by type and name, at most

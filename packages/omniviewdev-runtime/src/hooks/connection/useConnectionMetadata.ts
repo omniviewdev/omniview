@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { Events } from '@wailsio/runtime';
+import { onConnectionReturned } from '../../connection/returned';
 import { GetConnectionMetadata, RefreshConnectionMetadata } from '../../resource/v2/client';
 import type { ConnectionMetadataEnvelope, ConnectionMetadataSnapshot } from '../../connection/metadata';
 import { useResolvedPluginId } from '../useResolvedPluginId';
@@ -139,7 +140,15 @@ function request(cache: Cache, refresh: boolean): Promise<void> {
 }
 function subscribe(cache: Cache, listener: () => void) {
   cache.listeners.add(listener);
-  if (subscribers++ === 0) unsubscribe = Events.On('resource/connection/metadata', event => accept(event.data as ConnectionMetadataEnvelope, true));
+  if (subscribers++ === 0) {
+    const events = Events.On('resource/connection/metadata', event => accept(event.data as ConnectionMetadataEnvelope, true));
+    // A connection whose server answers again is asked for its facts again.
+    const returns = onConnectionReturned((pluginID, connectionID) => {
+      const held = providers.get(pluginID)?.connections.get(connectionID);
+      if (held) void request(held, true);
+    });
+    unsubscribe = () => { events(); returns(); };
+  }
   if (cache.listeners.size === 1) void request(cache, false);
   return () => {
     cache.listeners.delete(listener);

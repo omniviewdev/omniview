@@ -199,6 +199,8 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
+const outOfDate = (title: string): string => `${title} may be out of date. Showing the last results received. Refresh to update.`;
+
 function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -224,6 +226,9 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
     focusList(event.currentTarget);
   };
 
+  // A read that failed beside its rows leaves them as the last that was read: the page says so, and nothing is done to them until a read answers.
+  const old = source.state.kind === 'failed' && source.rows.length > 0;
+
   return (
     <ListLayout
       {...shell}
@@ -232,9 +237,11 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       memory={memory}
       opened={opened}
       rows={view.rows}
-      actionRows={source.rows}
+      actionRows={old ? undefined : source.rows}
       state={view.state}
-      footer={view.footer}
+      stale={old ? { label: outOfDate(definition.title) } : undefined}
+      staleReply={old}
+      footer={old && view.footer !== undefined ? { ...view.footer, status: { text: 'Load failed' } } : view.footer}
       lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
@@ -512,7 +519,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
-    ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
+    ? { label: outOfDate(definition.title) }
     : undefined;
   const list = (
     <ListLayout
@@ -807,10 +814,16 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
+    view,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {
         selected.toggle(row);
+      }
+    },
+    onRange: (some: readonly TRow[], checked: boolean) => {
+      if (canSelect()) {
+        selected.set(some, checked);
       }
     },
     all: allState === undefined ? undefined : {

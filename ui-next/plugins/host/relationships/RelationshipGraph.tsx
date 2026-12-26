@@ -68,8 +68,8 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData) {
     const stateLabel = row?.states.length ? row.states.map((state) => ROW_MARKS[state].label).join(', ') : node.stateLabel;
     // A kind is said by the catalog of the plugin of the resource, as its row says it: two plugins that share a token have two kinds, so the card names its own.
     const kind = row === undefined || projection.kinds[node.kind]?.label === row.kind ? node.kind : `${node.kind}\u0000${row.kind}`;
-    // Many of one kind stand on one card. Their owner may not be drawn, so they stack by the object, which is all that they are connected to here.
-    return { ...node, live, stateLabel, kind, fold: { ...node.fold, stackOnNeighbour: true } };
+    // What the object refers to stands beside it on cards of its own: docked on the object, three names would share the width of one card. Many of one kind stand on one card. Their owner may not be drawn, so they stack by the object, which is all that they are connected to here.
+    return { ...node, live, stateLabel, kind, fold: { ...node.fold, dock: false, stackOnNeighbour: true } };
   });
   const kinds = { ...projection.kinds };
   for (const [index, card] of cards.entries()) {
