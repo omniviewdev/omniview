@@ -1897,8 +1897,9 @@ func main() {
 			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
 		})
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
-		webviewHealth.WatchWindow(mainWindow)
-		app.Window.OnCreate(webviewHealth.WatchWindow)
+		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, resourceUIRealm.EndPage) }
+		watchPage(mainWindow)
+		app.Window.OnCreate(watchPage)
 		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)
 		var onUnresponsive func()
 		if runtime.GOOS == "linux" {
@@ -1963,6 +1964,7 @@ func main() {
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
 		ReportClosed:   reportService.Discard,
+		PageStarted:    resourceUIRealm.EndPage,
 		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
 		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
 		MainWindowShown: func(at time.Time) {

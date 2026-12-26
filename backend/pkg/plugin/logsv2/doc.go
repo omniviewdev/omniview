@@ -28,9 +28,9 @@
 // exist (type session-not-found, status 404), whatever its ID, so the answer says nothing about who has what.
 // ListSessions lists the sessions of the caller's window, plugin and connection only.
 //
-// A window that reloads is the same window: its new runtime finds the sessions of the old one with ListSessions and
-// closes them (the table of the sources of a session is sent once, so a runtime cannot take a session over). When a
-// window closes, or the host retires it, the host closes its sessions at the plugin as CloseSession does, and sends
+// A window that reloads is the same window. The host closes the sessions of the page that was there before the new one
+// begins, or when the process of the page ends (the table of the sources of a session is sent once, so a page cannot
+// take a session over). When a window closes, or the host retires it, the host closes its sessions at the plugin as CloseSession does, and sends
 // nothing to anyone. CreateSession answers FORBIDDEN to a call that no window made and CANCELLED to a window that
 // the host has retired, and the host's RESOURCE_LIMIT to a window it has no slot for. The sessions of a headless
 // read (see Not the window's) have no window.

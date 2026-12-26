@@ -91,7 +91,10 @@ func (s *ServiceWrapper) admitWindow(ctx context.Context) (application.Window, c
 		return nil, ctx, noWindowError()
 	}
 	// The wrapper hears of the retirement of a window from before the first session of one is made, so that no session outlives its window.
-	s.retireOnce.Do(func() { s.Realm.OnRetire(s.Ctrl.RetireWindow) })
+	s.retireOnce.Do(func() {
+		s.Realm.OnRetire(s.Ctrl.RetireWindow)
+		s.Realm.OnPageEnd(s.Ctrl.EndPage)
+	})
 	scope, err := s.Realm.AdmitWindow(window)
 	if err != nil {
 		return nil, ctx, windowRefusal(err)

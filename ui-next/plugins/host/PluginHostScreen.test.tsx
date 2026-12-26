@@ -48,6 +48,8 @@ const world = vi.hoisted(() => {
     reads: [] as string[],
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
+    /** The host's `PageStarted`, which the screen tells of a new page before it draws the host. */
+    pageStarted: vi.fn<() => Promise<void>>(async () => undefined),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
     openSettings: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     /** The host's `GetRailLayout`, `MoveRailEntry` and `SetRailEntryHidden`, which the screen's order of the rail calls through to. */
@@ -75,6 +77,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
     },
     List: async () => Promise.resolve([{ name: 'main' }]),
     OpenSettings: async (...args: unknown[]) => world.openSettings(...args),
+    PageStarted: async () => world.pageStarted(),
   },
   // the host's opener: the screen gives the Terminal tool this one, never the runtime's own browser call
   openExternalURL: async (...args: unknown[]) => world.openExternal(...args),
@@ -865,5 +868,60 @@ describe('the order of the rail the screen gives the host', () => {
     });
     expect([...(drawn()?.rail?.hidden ?? [])]).toEqual([]);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('[rail]'), expect.any(Error));
+  });
+});
+
+describe('a new page of the window', () => {
+  const TOLD = Symbol.for('omniview.window.pageStarted');
+  beforeEach(() => {
+    Reflect.deleteProperty(window, TOLD);
+    world.pageStarted.mockReset();
+    world.pageStarted.mockResolvedValue(undefined);
+    world.given.length = 0;
+  });
+
+  it('is told to the host before anything of a plugin is drawn, and once in the life of the document', async () => {
+    let answer = (): void => undefined;
+    world.pageStarted.mockReturnValueOnce(new Promise<void>((resolve) => {
+      answer = resolve;
+    }));
+    const first = render(<PluginHostScreen />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(world.pageStarted).toHaveBeenCalledOnce();
+    expect(world.given, 'the host is not drawn before the answer').toEqual([]);
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    first.unmount();
+    world.given.length = 0;
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    expect(world.pageStarted, 'the same page, drawn again').toHaveBeenCalledOnce();
+  });
+
+  it('is not told by a document in a frame, whose window has a living page', async () => {
+    const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({} as Window & typeof globalThis);
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    expect(world.pageStarted).not.toHaveBeenCalled();
+    parent.mockRestore();
+  });
+
+  it('is drawn all the same when the host does not know the call', async () => {
+    world.pageStarted.mockRejectedValue(new Error('unknown method'));
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
   });
 });

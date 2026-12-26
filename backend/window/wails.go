@@ -38,6 +38,10 @@ type ServiceOptions struct {
 	// ReportClosed is called when the Report a problem window has closed, so
 	// that the draft it held is dropped. Nil is not called.
 	ReportClosed func()
+	// PageStarted is called with a native window whose new page has begun, before
+	// that page asks for anything that the one before it could hold too: what the
+	// earlier page held ends in it. Nil is not called.
+	PageStarted func(window application.Window)
 }
 
 // NewService creates the window service around the existing main window:
@@ -61,6 +65,7 @@ func NewService(
 		dropTimeout:   dropResponseTimeout,
 		settingsGrace: 0,
 		reportClosed:  options.ReportClosed,
+		pageStarted:   options.PageStarted,
 	}
 	if host.paint != nil {
 		// Only the new UI has a first paint gate, and only its Settings page says

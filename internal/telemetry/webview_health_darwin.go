@@ -8,12 +8,15 @@ import (
 )
 
 // WatchWindow records the end of window's WebKit content process and reloads the window. Call
-// it for every window, as the window is made.
-func (w *WebviewHealth) WatchWindow(window application.Window) {
+// it for every window, as the window is made. ended runs before the reload, while no page is there.
+func (w *WebviewHealth) WatchWindow(window application.Window, ended func(application.Window)) {
 	if w == nil {
 		return
 	}
 	window.OnWindowEvent(events.Mac.WebViewWebContentProcessDidTerminate, func(*application.WindowEvent) {
-		w.ContentProcessTerminated(window.Reload)
+		w.ContentProcessTerminated(func() {
+			ended(window)
+			window.Reload()
+		})
 	})
 }

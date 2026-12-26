@@ -126,6 +126,8 @@ type serviceDependencies struct {
 	// Settings page to say it has drawn it. Zero is for a host whose page does
 	// not say so: the window is then shown at once.
 	settingsGrace time.Duration
+	// pageStarted is told of a window whose new page has begun (PageStarted).
+	pageStarted func(application.Window)
 	// reportClosed is called, without the service's lock, when the Report a
 	// problem window has closed. Nil is not called.
 	reportClosed func()
@@ -173,6 +175,7 @@ type Service struct {
 	// reportClosed what runs when it closes. Guarded by mu.
 	reportState  ReportLaunch
 	reportClosed func()
+	pageStarted  func(application.Window)
 
 	// changed and loaded are what [Observe] is told. Guarded by mu.
 	changed func()
@@ -211,6 +214,7 @@ func newService(deps serviceDependencies) *Service {
 		settingsRender:  nil,
 		reportState:     ReportLaunch{RequestID: 0, Category: "", Plugin: "", CrashID: ""},
 		reportClosed:    deps.reportClosed,
+		pageStarted:     deps.pageStarted,
 		changed:         func() {},
 		loaded:          func(string) {},
 		mu:              sync.Mutex{},
@@ -645,6 +649,17 @@ func (s *Service) applicationPutAway(away bool) {
 		s.applicationAway = away
 		s.changed()
 	}
+}
+
+// PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
+// once, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+// sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
+func (s *Service) PageStarted(ctx context.Context) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if browser, valid := callerWindow(ctx, browserWindow); !ok || !valid || browser != "" || s.pageStarted == nil {
+		return
+	}
+	s.pageStarted(window)
 }
 
 func (s *Service) windowLoaded(name string) {

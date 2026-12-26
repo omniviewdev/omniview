@@ -82,7 +82,9 @@ type WindowRealm struct {
 	closed   map[WindowIdentity]time.Time
 	onRetire func(string)
 	// subscribers hear of each retirement after onRetire: the registries keyed by window.
-	subscribers   []func(WindowIdentity, *Scope)
+	subscribers []func(WindowIdentity, *Scope)
+	// pageEnds hear that a page of a native window is over while the window stays: it was loaded again, or its process ended.
+	pageEnds      []func(WindowIdentity)
 	browserWindow func(client string) application.Window
 	every         time.Duration
 	// native holds exact windows registered before their first request. Nil
@@ -150,7 +152,7 @@ func WithNativeWindowCreation(onCreate func(func(application.Window))) WindowRea
 func NewWindowRealm(onRetire func(string), options ...WindowRealmOption) *WindowRealm {
 	r := &WindowRealm{
 		mu: sync.Mutex{}, scopes: make(map[WindowIdentity]*windowEntry), closed: make(map[WindowIdentity]time.Time), onRetire: onRetire,
-		subscribers: nil, browserWindow: registeredPage, every: pageSweepEvery, native: nil, sweeper: nil, log: nil, now: time.Now,
+		subscribers: nil, pageEnds: nil, browserWindow: registeredPage, every: pageSweepEvery, native: nil, sweeper: nil, log: nil, now: time.Now,
 		refused: make(map[WindowIdentity]time.Time), suppressed: 0,
 	}
 	for _, option := range options {
@@ -179,6 +181,31 @@ func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 	r.mu.Lock()
 	r.subscribers = append(r.subscribers, fn)
 	r.mu.Unlock()
+}
+
+// OnPageEnd registers fn to run each time a page of a native window is over and the window stays (EndPage): it ends what the page held that no later page can take over.
+// What outlives a page on purpose, as a terminal does, does not subscribe. fn lets go of it before it returns, since the next page begins then; what takes long, as asking a plugin, it leaves to a goroutine.
+// The scope of the window stays as it is. A page of a browser is a window of its own to the realm, so its end is a retirement (OnRetire).
+func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity)) {
+	if fn == nil {
+		return
+	}
+	r.mu.Lock()
+	r.pageEnds = append(r.pageEnds, fn)
+	r.mu.Unlock()
+}
+
+// EndPage says that the page a native window had is over, and returns when every subscriber has let go of what it held. The caller knows it for certain: the process of the page ended, or the document
+// that takes its place has begun and has asked for nothing yet. It does nothing for a page of a browser.
+func (r *WindowRealm) EndPage(window application.Window) {
+	if r == nil || window == nil || IsBrowserPage(window) {
+		return
+	}
+	key := IdentityOf(window)
+	r.mu.Lock()
+	subscribers := slices.Clone(r.pageEnds)
+	r.mu.Unlock()
+	r.concurrently(len(subscribers), func(i int) { subscribers[i](key) })
 }
 
 func registeredPage(client string) application.Window {
