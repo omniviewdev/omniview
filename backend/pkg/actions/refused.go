@@ -36,6 +36,7 @@ func refusalReason(err error) string {
 const (
 	refusalReasonRunes     = 300
 	actionUnauthorizedCode = "UNAUTHORIZED"
+	actionInvalidCode      = "INVALID_REQUEST"
 )
 
 // refused reports whether the provider answered that it did not make the write. Its refusals are outcomes; a timeout, a lost transport or an internal failure says nothing of the write. Neither does
@@ -61,5 +62,5 @@ func refusedRun(err error) bool {
 		return false
 	}
 	var answer refusalError
-	return refused(err) || errors.As(err, &answer) && resourcev2.ErrorCode(answer.error) == "INVALID_REQUEST"
+	return refused(err) || errors.As(err, &answer) && resourcev2.ErrorCode(answer.error) == actionInvalidCode
 }
