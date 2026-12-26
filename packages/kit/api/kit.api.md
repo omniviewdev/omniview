@@ -4104,6 +4104,7 @@ export type PageLiveChoice = {
 // @public
 export function PageLiveProvider(input: {
     readonly choice: PageLiveChoice | undefined;
+    readonly asOf?: string | undefined;
     readonly children?: ReactNode;
 }): JSX.Element;
 
