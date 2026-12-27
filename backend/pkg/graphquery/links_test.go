@@ -59,6 +59,30 @@ func widget(id, name string, live, refused bool) linktest.Resource {
 	}
 }
 
+// The keys that join two resources of one connection are read while the person does not record it, as those that join it with another connection are.
+func TestAKeyJoinsTwoResourcesOfOneConnectionThatIsNotRecorded(t *testing.T) {
+	root, far := gadget(), widget("part", "part-1", true, false)
+	root.Live, far.Plugin, far.Environment = true, root.Plugin, root.Environment
+	for name, tc := range map[string]struct {
+		refused bool
+		want    []string
+	}{
+		"a far end that the caller reads":        {false, []string{"gadget", "part"}},
+		"a far end that the host's rules refuse": {true, []string{"gadget"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			far.Outside = tc.refused
+			w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far}, 1, access.WithRecording(func(string, string) bool { return false }))
+			clear(w.gate.recorded)
+
+			hood, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksStrong})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, nodeIDs(w, hood))
+		})
+	}
+}
+
 // seen is what a caller is shown of a link whose far end it may or may not read.
 type seen string
 
