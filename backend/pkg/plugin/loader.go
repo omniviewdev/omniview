@@ -692,6 +692,10 @@ func controllerFailure(err error) error {
 	return err
 }
 
+// endedReapBound is the longest that a teardown waits for the end of a process whose provider is out of reach. One that has
+// ended is reaped in a few milliseconds.
+const endedReapBound = 500 * time.Millisecond
+
 // teardownFailure is controllerFailure for a plugin that is stopped. A provider that cannot be reached because its process
 // has ended is closed, so that is no failure: a crashed plugin can be reloaded, updated and turned off.
 func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err error) error {
@@ -701,10 +705,16 @@ func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err e
 	pm.recordsMu.RLock()
 	backend := record.Backend
 	pm.recordsMu.RUnlock()
-	if backend != nil && backend.Exited() && telemetryutil.ErrorClass(err) == "UNAVAILABLE" {
-		return nil
+	if backend == nil || telemetryutil.ErrorClass(err) != "UNAVAILABLE" {
+		return controllerFailure(err)
 	}
-	return controllerFailure(err)
+	// The connection of a process that ends is gone a moment before the host has reaped it. A quit does not wait for that.
+	for deadline := time.Now().Add(endedReapBound); !backend.Exited(); time.Sleep(refusedReapPoll) {
+		if pm.quit.retiring.Load() || time.Now().After(deadline) {
+			return controllerFailure(err)
+		}
+	}
+	return nil
 }
 
 // startFailure is the error of a capability controller's failed start, as the load reports it.

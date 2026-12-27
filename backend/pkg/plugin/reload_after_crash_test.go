@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
@@ -79,4 +80,13 @@ func TestAReloadThatFailsLogsItsCause(t *testing.T) {
 			require.Contains(t, said[0].ContextMap()[telemetryutil.LogKeyErrorText], "shutdown resource")
 		})
 	}
+}
+
+// A provider is out of reach a moment before the host knows that its process has ended.
+func TestAPluginThatDiesWhileItIsShutDownIsShutDown(t *testing.T) {
+	pm, process, _ := closingPlugin(t, resourcev2.NewError("UNAVAILABLE", ""))
+	timer := time.AfterFunc(50*time.Millisecond, func() { process.dead.Store(true) })
+	defer timer.Stop()
+	_, err := pm.ReloadPlugin("fixture-plugin")
+	require.NoError(t, err)
 }
