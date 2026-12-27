@@ -8,6 +8,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
+import { createDrawnRows } from '../../page/drawnRows';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
@@ -517,7 +518,7 @@ describe('with the module of the columns', () => {
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
       current: {
-        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined,
+        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined, drawn: createDrawnRows((row: Row) => row.name),
       },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
@@ -661,9 +662,11 @@ describe('with the module of the columns', () => {
     await authority.replaceSources([gears()]);
     const many = rowsOf(...Array.from({ length: 25_000 }, (_, i) => `n${String(i)}`));
     wire.held.set('n24999', { pool: 'far' });
+    const drawn = createDrawnRows((row: Row) => row.name);
+    drawn.list(many, recordOf);
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
-      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined },
+      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined, drawn },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
       made = next;
@@ -676,9 +679,10 @@ describe('with the module of the columns', () => {
     const column = made!.columns(layout)[0];
     expect(column.sortKey).toBeUndefined();
     wire.calls.length = 0;
-    const drawn = render(<>{column.cell(many[24_999])}</>);
+    const cell = render(<>{column.cell(many[24_999])}</>);
+    drawn.report(['n24999']);
     await waitFor(() => {
-      expect(drawn.container).toHaveTextContent('far');
+      expect(cell.container).toHaveTextContent('far');
     });
     expect(wire.calls.map((call) => call.keys)).toEqual([['n24999']]);
     follower.stop();

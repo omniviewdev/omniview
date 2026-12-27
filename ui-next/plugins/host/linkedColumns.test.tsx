@@ -1,8 +1,9 @@
 import { GraphQueryClient } from '@omniviewdev/runtime/api';
 import type { GraphLinked, GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createDrawnRows, ROWS_REST_MS } from '../../page/drawnRows';
 import { useLinkedColumns } from './linkedColumns';
 import type { WindowGraph } from './graphHost';
 
@@ -121,7 +122,13 @@ let columns: Columns | undefined;
 type HarnessProps = { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[]; readonly readIn?: string };
 
 function Harness({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: HarnessProps) {
-  columns = useLinkedColumns(graph, 'acme', readIn, recordOf as never, rows);
+  // The table's part: every row of the harness is mounted.
+  const [register] = useState(() => createDrawnRows((row: Row) => row.name));
+  useLayoutEffect(() => {
+    register.list(rows, recordOf);
+    register.report(rows.map((row) => row.name));
+  }, [register, rows]);
+  columns = useLinkedColumns(graph, 'acme', readIn, recordOf as never, rows, register);
   const drawn = columns?.columns({ order, ...(hidden === undefined ? {} : { hidden }) }).filter(({ id }) => hidden?.includes(id) !== true) ?? [];
   return (
     <>
@@ -133,6 +140,10 @@ function Harness({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: Ha
 
 const settle = async () => act(async () => {
   await vi.dynamicImportSettled();
+  // The table has rested.
+  await new Promise<void>((done) => {
+    setTimeout(done, ROWS_REST_MS + 10);
+  });
   for (let turn = 0; turn < 8; turn += 1) {
     await new Promise<void>((done) => {
       queueMicrotask(done);
@@ -218,7 +229,7 @@ it('shows what the host tells next, so that no mark of indexing and no failure i
   host.answer = answered({ found: true, n: 0, atLeast: true }, true);
   render(<Harness rows={rowsOf(0, 1)} />);
   await settle();
-  expect(text('w0')).toBe('Indexing…');
+  expect(reason('w0')).toBe('Still listing.');
 
   host.answer = () => ({ data: undefined, state: { phase: 'failed' } });
   act(() => {
@@ -226,7 +237,7 @@ it('shows what the host tells next, so that no mark of indexing and no failure i
   });
   await settle();
   // What was read stands while a later read fails.
-  expect(text('w0')).toBe('Indexing…');
+  expect(reason('w0')).toBe('Still listing.');
 
   host.answer = answered();
   act(() => {
@@ -297,7 +308,7 @@ it('reads each column apart and none that is hidden, and keeps what one shows wh
   await settle();
 
   expect(text('w0')).toBe('3 · gear-1');
-  expect(text('w0', 'cogs')).toBe('…');
+  expect(text('w0', 'cogs')).toBe('');
   expect(host.asked.map((request) => request.types)).toEqual([['gears'], ['cogs']]);
 });
 
@@ -432,3 +443,35 @@ it('reads through the connection the list is read in now, and no other', async (
 
   expect([...host.open.values()].map((request) => [request.target.route.connection, roots(request)])).toEqual([['west', ['w9']]]);
 });
+
+const picture = (row: string) => {
+  const cell = screen.getByTestId(`${row} linked:gears`);
+  const mark = cell.querySelector('[role="img"]');
+  return mark === null ? cell.textContent : `${mark.getAttribute('data-ov-words') ?? 'none'}: ${String(mark.getAttribute('data-ov-tip'))}`;
+};
+
+it.each([
+  ['history off', () => ({ data: undefined, state: { phase: 'unavailable', error: { reason: 'not_recorded', message: 'Not recorded.' } } }), 'Not known: Not recorded.'],
+  ['still listing', answered({ found: true, n: 0, atLeast: true }, true), 'Not known: Still listing.'],
+  ['found none', answered({ found: true, n: 0 }), '0'],
+  ['not permitted', () => ({ data: undefined, state: { phase: 'denied' } }), 'Not shared: Not permitted.'],
+])('draws %s as its own picture', async (_name, answer, drawn) => {
+  host.answer = answer;
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  expect(picture('w0')).toBe(drawn);
+});
+
+it('shows what was read of a row at once when the row is drawn again', async () => {
+  const view = render(<Harness rows={rowsOf(0, 10)} />);
+  await settle();
+  view.rerender(<Harness rows={rowsOf(10, 20)} />);
+  await settle();
+
+  host.held = true;
+  view.rerender(<Harness rows={rowsOf(0, 10)} />);
+
+  expect(text('w0')).toBe('3 · gear-1');
+});
+

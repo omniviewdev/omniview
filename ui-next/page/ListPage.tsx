@@ -58,6 +58,8 @@ type ListMenus<TRow> = {
   readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
+  /** Host-only: which rows the table has mounted (`DataTableProps.onDrawnRows`). */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
   /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
   /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
@@ -747,7 +749,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1059,6 +1061,7 @@ function ListCollection<TRow>({
         columns,
         layout,
         onLayoutChange,
+        onDrawnRows,
         lines: definition.lines,
         rowGlyph: definition.rowGlyph,
         sort,
