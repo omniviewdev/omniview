@@ -75,7 +75,8 @@ type signIn struct {
 
 // startFresh starts a connection. A start joins the client that a started connection has, and that one keeps the login it was made with. So where the
 // server refuses that login the connection is stopped first. The person is asked about what that ends, once, and a no leaves it all as it is.
-// over says that a person asked for it by name: only then a login that is not done yet is ended as well.
+// A login that is not done yet is ended as well where a person asked for it by name, which over says, and at any press after its start gave up: a
+// start would only wait for the same login again.
 func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string, over bool) (types.ConnectionStatus, error) {
 	key := connectionKey{pluginID, connectionID}
 	ctx, left := s.signIns.called(ctx, key)
@@ -86,7 +87,8 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	// A connection that is not started says so without asking its server.
 	status := types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: ""}
 	var err error
-	ends := over && s.Ctrl.LoginPending(pluginID, connectionID) // A check would wait for the login.
+	// A check would wait for the login.
+	ends := (over || startsByPress(ctx) && !s.Ctrl.StartRuns(pluginID, connectionID) && !s.Ctrl.ConnectionStarted(pluginID, connectionID)) && s.Ctrl.LoginPending(pluginID, connectionID)
 	if !ends {
 		status, err = s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
 		ends = err == nil && status.Status == types.ConnectionStatusUnauthorized

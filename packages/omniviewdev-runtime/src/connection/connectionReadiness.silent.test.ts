@@ -204,10 +204,10 @@ describe('a connection whose server stops answering', () => {
 
     const failing = { type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' };
     emit({ ...lost(new Date(2026, 11, 7, 14, 5)), error: failing });
-    expect(result.current.message).toBe(failing.detail);
+    expect(result.current.message).toBe('No reason was given.');
     transport.check.mockRejectedValue(failing);
     await act(() => result.current.retry());
-    expect(result.current.message).toBe(failing.detail);
+    expect(result.current.message).toBe('No reason was given.');
   });
 
   it('leaves the words of a refused certificate alone', async () => {

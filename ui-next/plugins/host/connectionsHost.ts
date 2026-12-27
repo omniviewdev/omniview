@@ -38,7 +38,9 @@ function toldOf(connection: HostConnection): ConnectionV1 {
   }
 
   const { role, word } = faceOf(connection);
-  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, ...(isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy: connection.busy });
+  // A page draws `busy` over the word, which says more of a start that waits for a login. The state says that it is connecting.
+  const busy = connection.loggingIn === true && connection.busy === 'connecting' ? undefined : connection.busy;
+  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, ...(isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy });
   told.set(connection, made);
   return made;
 }
@@ -88,6 +90,7 @@ function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, o
     // The plugin is the handle's, whatever the key: a page opens a connection of its own plugin and of no other.
     open: async (key: string, options?: ConnectionOpenOptionsV1): Promise<ConnectionOpenResultV1> => actions.go(plugin, key, { how: howOf(options), source: PAGE_SOURCE }),
     connect: async (key: string) => verbs.connect(plugin, key),
+    cancel: async (key: string) => store.cancel(plugin, key),
     check: async (key: string) => verbs.check(plugin, key),
     disconnect: async (key: string) => verbs.disconnect(plugin, key),
     remove: async (key: string) => verbs.remove(plugin, key),

@@ -116,6 +116,8 @@ type Controller interface {
 	CancelStart(pluginID, connectionID string)
 	// StartRuns says that a start of the connection runs now.
 	StartRuns(pluginID, connectionID string) bool
+	// ConnectionStarted says that the host takes the connection to be running.
+	ConnectionStarted(pluginID, connectionID string) bool
 	// FirstStartRuns says that a start runs of a connection that is not up.
 	FirstStartRuns(pluginID, connectionID string) bool
 	// MayStartByItself says whether the connection may be started now that nobody pressed. An AppError is the failure that stands.

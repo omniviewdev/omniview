@@ -427,7 +427,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     try {
       return outcomeOfStatus(await start(plugin, key));
     } catch (error) {
-      return { status: 'failed', ...failureOf(error) };
+      return { status: 'failed', ...failureOf(error), ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}) };
     }
   };
 

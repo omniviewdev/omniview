@@ -1308,3 +1308,31 @@ func TestOnlyAPressOfTheHostBeginsALoginAgain(t *testing.T) {
 		}
 	}
 }
+
+// The login program of a start that gave up can still run, and a start would only wait for it again. A press begins another login, also one
+// that does not name it, such as Retry. While a start runs, or where the connection is up, a press joins.
+func TestAPressAfterAStartThatGaveUpOnALoginBeginsAnother(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	var did []string
+	gaveUp := false
+	provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		did = append(did, "stop")
+		return types.Connection{ID: id}, nil
+	}
+	provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		did = append(did, "start")
+		if gaveUp = !gaveUp; gaveUp {
+			return types.ConnectionStatus{}, sdkresource.NewError("CONFLICT", "The login command has not finished.")
+		}
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+	}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	press := func() error {
+		_, err := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
+		return err
+	}
+	require.Error(t, press())
+	did = nil
+	require.NoError(t, press())
+	require.Equal(t, []string{"stop", "start"}, did, "it waited for the old login again")
+}

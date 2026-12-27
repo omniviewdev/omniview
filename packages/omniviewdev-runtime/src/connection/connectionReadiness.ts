@@ -12,6 +12,7 @@ import { observeEventsLink, onEventsReconnect, type EventsLink } from '../events
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
 import { tellConnectionReturned } from './returned';
+import { connectionSentence } from './connectionSentence';
 import { isSilent, noAnswer, silentSentence } from './silentSentence';
 
 /**
@@ -254,7 +255,7 @@ function phaseForStatus(status: string): ConnectionReadinessPhase {
 }
 
 function safeMessage(value?: string): string | undefined {
-  const message = value?.trim();
+  const message = connectionSentence(value?.trim());
   if (!message) return undefined;
   if (message.startsWith('{') || message.startsWith('[')) return 'The connection operation could not be completed.';
   if (message.length > 512 || /[\r\n]|\bgoroutine\b|\bat\s+\S+\s+\(.*:\d+:\d+\)/.test(message)) {

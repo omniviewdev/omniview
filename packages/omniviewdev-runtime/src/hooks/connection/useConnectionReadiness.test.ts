@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useEffect } from 'react';
 import { waitFor } from '../../../tests/waitFor';
+import { connectionSentence } from '../../connection/connectionSentence';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
 
@@ -540,7 +541,7 @@ describe('a start that fails with an error', () => {
   }
 
   describe.each(failures)('of the class $code', (failure) => {
-    const expected = { phase: failure.phase, message: failure.detail };
+    const expected = { phase: failure.phase, message: connectionSentence(failure.detail) };
 
     it('is its class and its sentence when only the rejection is heard', async () => {
       const { result, reject } = await starting();
@@ -582,7 +583,7 @@ describe('a start that fails with an error', () => {
     const { result, reject } = await starting();
     emit('connection/status', failedEvent(error));
     await reject(rejection(failures[0]));
-    expect(shown(result)).toEqual({ phase: 'error', message: 'The operation could not be completed.' });
+    expect(shown(result)).toEqual({ phase: 'error', message: 'No reason was given.' });
   });
 });
 
@@ -615,7 +616,7 @@ describe('recovery of a page that saw the server fail', () => {
       pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED',
       error: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' },
     });
-    expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The server did not answer.' });
   });
 });
 
@@ -706,5 +707,5 @@ it('says that its start was cancelled, also where another window cancelled it', 
   act(() => { void result.current.connect(); });
   await waitFor(() => { expect(result.current.phase).toBe('connecting'); });
   await act(async () => { start.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }); });
-  expect(result.current).toMatchObject({ phase: 'error', message: 'The operation was cancelled.' });
+  expect(result.current).toMatchObject({ phase: 'error', message: 'Connecting was cancelled.' });
 });
