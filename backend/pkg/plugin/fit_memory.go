@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/omniview/backend/internal/contractindex"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
+	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
@@ -46,10 +49,13 @@ func (pm *pluginManager) rememberUnfit(pluginID, version, checksum, fit string) 
 		return r.Version == version && r.Checksum == checksum
 	})
 	kept = append(kept, plugintypes.UnfitRelease{
-		Version: version, Checksum: checksum, Fit: fit, Build: contractindex.Build(),
+		Version: version, Checksum: checksum, Fit: fit, Build: contractindex.Build(), App: appBuild(),
 	})
 	record.UnfitReleases = kept[max(len(kept)-maxUnfitReleases, 0):]
 }
+
+// appBuild names this build of the app.
+func appBuild() string { return version.Version + "+" + version.GitCommit }
 
 // unfitReason is the sentence for a release that this build of the app has refused, or empty.
 func (pm *pluginManager) unfitReason(pluginID, version, checksum string) string {
@@ -60,7 +66,7 @@ func (pm *pluginManager) unfitReason(pluginID, version, checksum string) string 
 		return ""
 	}
 	for _, r := range record.UnfitReleases {
-		if r.Version == version && r.Checksum == checksum && r.Build == contractindex.Build() {
+		if r.Version == version && r.Checksum == checksum && r.Build == contractindex.Build() && r.App == appBuild() {
 			words := contract.Fit(r.Fit).Words()
 			if words != "" && semver.IsValid("v"+version) {
 				return version + " " + words + "."
@@ -80,34 +86,23 @@ func (pm *pluginManager) markUnfit(pluginID string, versions []registry.VersionI
 	return versions
 }
 
-// listUnfit puts what this build refused among what is in the way, and nowhere else: not offered, and not also failed.
-// failed is the failures by plugin, which the caller has yet to list.
-func (pm *pluginManager) listUnfit(result *PluginUpdates, failed map[string]PluginUpdateFailure) {
-	result.Available = slices.DeleteFunc(result.Available, func(update PluginUpdate) bool {
-		return pm.unfitReason(update.PluginID, update.Version, update.Release.ArtifactChecksum) != ""
-	})
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	for id, record := range pm.records {
-		installed := "v" + record.Metadata.Version
-		var newest plugintypes.UnfitRelease
-		for _, r := range record.UnfitReleases {
-			if r.Build == contractindex.Build() && semver.Compare("v"+r.Version, installed) > 0 &&
-				semver.Compare("v"+r.Version, "v"+newest.Version) > 0 {
-				newest = r
-			}
-		}
-		words := contract.Fit(newest.Fit).Words()
-		if words == "" {
+// unfitAhead is what is in the way of a newer release: the newest of versions, which are newest first, that this build
+// refused, unless one as new or newer is to be had. It goes by what the registry answers now, so a release that was
+// withdrawn, published anew or left behind with its channel is not spoken of. had says that a release can be installed.
+func (pm *pluginManager) unfitAhead(
+	plugin pluginUpdateCandidate, channel string, versions []registry.VersionInfo, had func(registry.VersionInfo) bool,
+) *PluginUpdateBlocked {
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	for _, v := range versions {
+		if on := cmp.Or(v.Channel, releasechannel.Stable); on != channel && on != releasechannel.Stable {
 			continue
 		}
-		delete(failed, id)
-		result.Blocked = slices.DeleteFunc(result.Blocked, func(b PluginUpdateBlocked) bool {
-			return b.PluginID == id && b.Version == newest.Version
-		})
-		result.Blocked = append(result.Blocked, PluginUpdateBlocked{
-			PluginID: id, Name: cmp.Or(record.Metadata.Name, id), Version: newest.Version,
-			Message: newest.Version + " " + words + ".",
-		})
+		if had(v) || semver.Compare("v"+v.Version, installed) <= 0 {
+			return nil
+		}
+		if reason := pm.unfitReason(plugin.id, v.Version, v.ArtifactChecksum); reason != "" {
+			return &PluginUpdateBlocked{PluginID: plugin.id, Name: plugin.name, Version: v.Version, Message: reason}
+		}
 	}
+	return nil
 }

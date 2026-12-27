@@ -279,10 +279,12 @@ func (r *PluginRecord) ToStateRecord() PluginStateRecord {
 }
 
 // UnfitRelease is a release that did not fit: the package by its checksum, which way (contract.Fit), and the offer of
-// the app build that said so (contractindex.Build).
+// the app build that said so (contractindex.Build), and that build itself.
 type UnfitRelease struct {
 	Version  string `json:"version"`
 	Checksum string `json:"checksum"`
 	Fit      string `json:"fit"`
 	Build    string `json:"build"`
+	// App is the version and commit of that app build: a later one may judge the same offer better.
+	App string `json:"app"`
 }

@@ -228,7 +228,12 @@ func (pm *pluginManager) recordHostChannelInstall(plugin hostChannelCandidate, v
 	case applied:
 		pm.syncResults.recordApplied(PluginAutoUpdate{PluginID: plugin.id, Name: name, FromVersion: plugin.version, Version: version})
 	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errPluginInUse):
-		pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err)})
+		failure := PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err), refused: ""}
+		var unfit *plugintypes.IncompatibleError
+		if errors.As(err, &unfit) && unfit.Unfit != nil && unfit.WaitsFor == "" {
+			failure.refused = version
+		}
+		pm.syncResults.recordFailed(failure)
 	}
 }
 

@@ -44,7 +44,7 @@ func TestARefusedReleaseIsNotDownloadedAgain(t *testing.T) {
 	require.NoError(t, update())
 
 	assert.Equal(t, before, downloads())
-	assert.Equal(t, []plugintypes.UnfitRelease{{Version: "2.0.0", Checksum: release.checksum, Fit: "too-new", Build: contractindex.Build()}},
+	assert.Equal(t, []plugintypes.UnfitRelease{{Version: "2.0.0", Checksum: release.checksum, Fit: "too-new", Build: contractindex.Build(), App: appBuild()}},
 		pm.records[themeOwner].UnfitReleases)
 
 	versions, err := pm.GetPluginChannelVersions(themeOwner, "stable")
@@ -63,6 +63,7 @@ func TestARefusedReleaseIsNotDownloadedAgain(t *testing.T) {
 func TestAnotherBuildOrAnotherPackageIsJudgedAgain(t *testing.T) {
 	for name, change := range map[string]func(*plugintypes.UnfitRelease){
 		"another app build": func(r *plugintypes.UnfitRelease) { r.Build = "older" },
+		"a new app version": func(r *plugintypes.UnfitRelease) { r.App = "older" },
 		"another package":   func(r *plugintypes.UnfitRelease) { r.Checksum = "other" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -103,4 +104,47 @@ func TestARefusedReleaseIsListedOnceAsBlocked(t *testing.T) {
 	assert.Empty(t, listed.Failed)
 	require.Len(t, listed.Blocked, 1)
 	assert.Equal(t, "2.0.0 needs a newer Omniview.", listed.Blocked[0].Message)
+}
+
+// What fails after a refusal is still said, beside it.
+func TestALaterFailureStaysListedBesideARefusal(t *testing.T) {
+	pm, _, _, _ := refusedOnce(t)
+	pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: themeOwner, Name: "Arctic", Message: "The registry did not answer in time."})
+
+	listed := pm.ListPluginUpdates(t.Context())
+
+	require.Len(t, listed.Failed, 1)
+	assert.Equal(t, "The registry did not answer in time.", listed.Failed[0].Message)
+	assert.Len(t, listed.Blocked, 1)
+}
+
+// Another package under the refused version is offered, and nothing is said of the old one.
+func TestARepublishedVersionIsOnlyOffered(t *testing.T) {
+	pm, _, _, _ := refusedOnce(t)
+	release, key := signedTestRelease(t, fitArchive(t, "2.0.0", "", kitFacts(t, "2.0.0", fitManifest("2.0.0", ""), 0, nil)))
+	server, _ := serveIntegrityReleases(t, map[string]integrityRelease{"2.0.0": release})
+	pm.registryClient = registry.NewClient(server.URL)
+	pm.registryClient.Configure(server.URL, key)
+	pm.records[themeOwner].ArchiveProvenance = plugintypes.ArchiveProvenance{}
+
+	listed := pm.ListPluginUpdates(t.Context())
+
+	require.Len(t, listed.Available, 1)
+	assert.Empty(t, listed.Blocked)
+}
+
+// A newer version that is never offered, such as a prerelease on the stable channel, does not hide why.
+func TestAVersionThatIsNeverOfferedDoesNotHideTheReason(t *testing.T) {
+	pm, release, _, _ := refusedOnce(t)
+	yes := true
+	versions := []registry.VersionInfo{
+		{Version: "3.0.0-rc.1", Compatible: true, PlatformAvailable: &yes, ArtifactChecksum: release.checksum},
+		{Version: "2.0.0", PlatformAvailable: &yes, ArtifactChecksum: release.checksum},
+	}
+	offerable := func(v registry.VersionInfo) bool { return v.Compatible && stableVersion(v.Version) }
+
+	blocked := pm.unfitAhead(pluginUpdateCandidate{id: themeOwner, name: "Arctic", version: "1.0.0"}, "stable", versions, offerable)
+
+	require.NotNil(t, blocked)
+	assert.Equal(t, "2.0.0", blocked.Version)
 }
