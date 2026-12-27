@@ -94,7 +94,9 @@ export class ExtensionWindow {
     const startupOff = rows.some(row => row.extensionsOff === true);
     const absent = rows.flatMap((row) => absentOf(row, startupOff) ?? []);
     this.authority.setStartupOverride(startupOff);
-    this.authority.setListed(rows.filter((row) => row.enabled && row.idRefused == null).map((row) => row.id));
+    // One that runs and gave no source publishes nothing: there is nothing of it to wait for.
+    const silent = rows.filter((row) => row.phase === 'Running' && !sources.some((source) => source.id === row.id));
+    this.authority.setListed(rows.filter((row) => row.enabled && row.idRefused == null).map((row) => row.id), silent.map((row) => row.id));
     this.authority.setNotRunning(absent.filter(({ running }) => !running).map(({ plugin }) => plugin));
     this.authority.setNotRead(absent.filter(({ running }) => running).map(({ plugin }) => plugin));
     this.admitted = owners;

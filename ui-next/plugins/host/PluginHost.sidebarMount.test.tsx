@@ -1202,6 +1202,27 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
+  it('stops waiting, with the window open, once the contributor turns out to run and publish nothing', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setListed([owner, peer]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+
+    // The same list of installed plugins: only which of them publish nothing is another.
+    act(() => {
+      authority.setListed([owner, peer], [peer]);
+    });
+    await waitFor(() => {
+      expect(seen()).toBe(true);
+    });
+    expect(busy()).toBeNull();
+  });
+
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {
     catalog.types = ['acme:widgets/Widget'];
     await serving({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useOutletContext: () => undefined } } });

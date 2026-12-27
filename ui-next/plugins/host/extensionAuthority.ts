@@ -361,7 +361,7 @@ export class ExtensionAuthority {
   });
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
-  #listed: ReadonlySet<string> | undefined;
+  #listed: ReadonlyMap<string, boolean> | undefined;
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -796,15 +796,20 @@ export class ExtensionAuthority {
     }
   }
 
-  /** Told by the window from its inventory: every installed plugin that is on. One of them that is not yet a source here is on its way; one that is not among them is off or not installed. */
-  setListed(ids: readonly string[]): void {
-    if (!this.#disposed && (this.#listed === undefined || ids.length !== this.#listed.size || ids.some((id) => !this.#listed!.has(id)))) {
-      this.#listed = new Set(ids);
+  /** Told by the window from its inventory: every installed plugin that is on, and which of them run and publish nothing. Another of them that is not yet a source here is on its way; one that is not among them is off or not installed. */
+  setListed(ids: readonly string[], silent: readonly string[] = []): void {
+    const next = new Map(ids.map((id) => [id, false]));
+    for (const id of silent) {
+      next.set(id, true);
+    }
+
+    if (!this.#disposed && (this.#listed === undefined || next.size !== this.#listed.size || [...next].some(([id, quiet]) => this.#listed!.get(id) !== quiet))) {
+      this.#listed = next;
       this.#changed();
     }
   }
 
-  /** Nothing is known of a plugin until the window's list of plugins has been told here. */
+  /** Nothing is said of a plugin until the window's list of plugins has been told here, or of one that runs and publishes nothing. */
   standing(id: string): Standing | undefined {
     if (this.#sources.has(id)) {
       return 'ready';
@@ -815,7 +820,8 @@ export class ExtensionAuthority {
       return absent.state ?? 'off';
     }
 
-    return this.#listed === undefined ? undefined : this.#listed.has(id) ? 'starting' : 'off';
+    const silent = this.#listed?.get(id);
+    return this.#listed === undefined || silent === true ? undefined : silent === false ? 'starting' : 'off';
   }
 
   /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
