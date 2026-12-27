@@ -24,8 +24,7 @@ const definition: ListPageDefinition<Item> = {
   columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => row.name, sortKey: row => row.name }],
   lines: 1,
   getRowKey: row => row.key,
-  searchText: row => row.name,
-  quickFilters: { label: 'Item state', filters: [{ id: 'open', label: 'Open', tone: 'success', test: row => row.open }] },
+  searchText: row => `${row.name} ${row.open ? 'open' : 'shut'}`,
 };
 
 const getRowIdentity = (row: Item) => row.incarnation;
@@ -36,6 +35,12 @@ const all = () => screen.getByRole('checkbox', { name: 'Select all loaded rows' 
 const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
 const inspect = () => screen.getByRole('button', { name: 'Inspect selected' });
 const search = () => screen.getByRole('searchbox', { name: 'Search Items' });
+/** Applies a search at once, as Enter does. */
+const find = (text: string) => {
+  fireEvent.change(search(), { target: { value: text } });
+  fireEvent.keyDown(search(), { key: 'Enter' });
+};
+
 const unavailable = 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.';
 
 afterEach(() => {
@@ -113,8 +118,8 @@ describe('ListPage: selected rows', () => {
     const selection: ListSelectionOptions<Item> = { actions: [inspectAction(() => undefined)], getRowIdentity };
     const { rerender } = render(page(selection, { rows }));
     fireEvent.click(checkbox('alpha'));
-    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
+    find('open');
+    find('');
     fireEvent.click(checkbox('gamma'), { shiftKey: true });
     expect(checkbox('beta')).not.toBeChecked();
     expect(screen.getByText('2 selected')).toBeVisible();
@@ -166,7 +171,7 @@ describe('ListPage: selected rows', () => {
       getRowIdentity,
     };
     const { rerender } = render(page(selection, { rows, complete: false }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open 32' }));
+    find('open');
     expect(screen.queryByRole('checkbox', { name: 'Select item-62' })).not.toBeInTheDocument();
     fireEvent.click(all());
     expect(all()).toBeChecked();
@@ -192,7 +197,7 @@ describe('ListPage: selected rows', () => {
     expect(inspectRows.mock.results[1]?.value).toEqual([...rows.filter(row => row.open), GAMMA]);
   });
 
-  it('keeps what an applied search or quick filter hides, counted and with its commands off, and checked again when it shows', () => {
+  it('keeps what an applied search hides, counted and with its commands off, and checked again when it shows', () => {
     vi.useFakeTimers();
     const onSelect = vi.fn();
     render(page({ actions: [inspectAction(onSelect)] }));
@@ -208,10 +213,6 @@ describe('ListPage: selected rows', () => {
     act(() => {
       vi.advanceTimersByTime(SEARCH_DELAY_MS);
     });
-    expect(checkbox('beta')).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
-    expect(inspect()).toHaveAccessibleDescription('1 of 1 not shown');
-    fireEvent.click(screen.getByRole('button', { name: 'Open 2' }));
     expect(checkbox('beta')).toBeChecked();
     expect(inspect()).not.toHaveAccessibleDescription('1 of 1 not shown');
     expect(onSelect).not.toHaveBeenCalled();
@@ -245,13 +246,6 @@ describe('ListPage: selected rows', () => {
     const twin: Item = { key: 'd', incarnation: '1d', name: 'alpha twin', open: true };
     const selection = { actions: [inspectAction(vi.fn())], getRowIdentity, getSelectionKey: (row: Item) => row.name.startsWith('alpha') ? 'one' : row.key };
     const { rerender } = render(page(selection, { rows: [ALPHA, twin, GAMMA] }));
-    const find = (text: string) => {
-      fireEvent.change(search(), { target: { value: text } });
-      act(() => {
-        vi.advanceTimersByTime(SEARCH_DELAY_MS);
-      });
-    };
-
     fireEvent.click(checkbox('alpha'));
     fireEvent.click(checkbox('alpha twin'));
     find('gamma');
@@ -457,7 +451,7 @@ describe('ListPage: selected rows', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     rerender(page(selection, { rows: [BETA] }));
     expect(all()).not.toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Open 0' }));
+    find('open');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });

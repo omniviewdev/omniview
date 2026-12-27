@@ -692,35 +692,6 @@ describe('the filter list through the real toolbar and table', () => {
     expect(names()).toEqual(['zeta']);
   });
 
-  it.each([
-    ['search', { search: 'alpha' }, ['alpha/core']],
-    ['mapped preset', { filter: 'pending' }, ['beta/core', 'epsilon/core']],
-  ] as const)('pins an untouched legacy %s to its first scope without a memory write', (_case, saved, expected) => {
-    let kept: unknown = saved;
-    const memory: PageMemory = { read: () => kept, write: vi.fn((next: unknown) => {
-      kept = next; 
-    }) };
-    const definition: ListFilterDefinition<Item> = {
-      ...DEFINITION,
-      filters: { ...DEFINITION.filters, legacy: { pending: { field: 'state', value: 'pending' } } },
-    };
-    const { rerender } = render(<ListPage kind="filter-list" definition={definition} source={source()} memory={memory} />);
-    expect(names()).toEqual(expected);
-    expect(memory.write).not.toHaveBeenCalled();
-
-    rerender(<ListPage kind="filter-list" definition={definition} source={source({ access: 'unavailable' })} memory={memory} />);
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    rerender(<ListPage kind="filter-list" definition={definition} source={source({ contextKey: 'items/new' })} ownerKey="another connection" memory={memory} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(memory.write).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear saved filters' }));
-    expect(names()).toContain('gamma/core');
-    expect(memory.write).toHaveBeenCalledOnce();
-  });
-
   it('reports incomplete field evidence and fails closed on a broken active reader', () => {
     const definition: ListFilterDefinition<Item> = { ...DEFINITION, filters: { ...DEFINITION.filters,
       fields: DEFINITION.filters.fields.map((field) => field.kind !== 'choice' ? field : {
@@ -1960,21 +1931,6 @@ describe('a stale reply: the last rows stay on screen', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText('zeta')).toBeNull();
-  });
-
-  it('does not let a stale reply claim legacy criteria that no readable one bound', () => {
-    let kept: unknown = { search: 'alpha' };
-    const memory: PageMemory = { read: () => kept, write: vi.fn((next: unknown) => {
-      kept = next;
-    }) };
-    const { rerender } = render(page(stale(), memory));
-    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(document.querySelector('table[data-ov-loading]')).not.toBeNull();
-    expect(memory.write).not.toHaveBeenCalled();
-
-    rerender(page(source(), memory));
-    expect(names()).toEqual(['alpha/core']);
-    expect(memory.write).not.toHaveBeenCalled();
   });
 });
 

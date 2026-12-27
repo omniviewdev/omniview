@@ -226,11 +226,10 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     };
   });
   const definition = { ...widgets.definition, nouns: { one: 'Widget', other: 'Widgets' }, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) };
-  const { quickFilters: _legacy, ...structured } = definition;
   const filtered: FilterListPageV1<Widget> | undefined = filters === undefined ? undefined : {
     kind: 'filter-list',
     definition: {
-      ...structured,
+      ...definition,
       filters: { fields: [{
         id: 'labels', label: 'Labels', kind: 'keyed',
         keys: () => ({ names: ['track'], complete: true }),

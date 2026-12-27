@@ -1,6 +1,6 @@
-// What the list page writes down for the host to give back (`PageMemory`) besides its sort (`sort.ts`): the search the person applied, the quick filter they chose, and where the table is scrolled. Each is one member
+// What the list page writes down for the host to give back (`PageMemory`) besides its sort (`sort.ts`): the search the person applied, and where the table is scrolled. Each is one member
 // of the plain record the host keeps for the tab (its `pageState`), written only by a `keep…` and read only by a `kept…`, and the host's record holds other members too (what else the host keeps, what an older
-// version of the page wrote), so a write keeps the others as they are and a read trusts nothing: a value that is not what the member should hold is no search, no filter and no position, and is not an error.
+// version of the page wrote), so a write keeps the others as they are and a read trusts nothing: a value that is not what the member should hold is no search and no position, and is not an error.
 // The member `scroll` is the one the tab model knows (ch16 S141): a navigation to a place the tab has been at takes the rest of what it kept, and leaves the offset (`shell/core/tabs/resolve.ts`, `seeded`).
 
 /** The longest search that is kept: a longer text is not a search, and neither is written nor given back (the host keeps at most 16 KiB for a tab, and the search is one member of it). */
@@ -32,15 +32,6 @@ export function keptSearch(kept: unknown): string {
 
 /** What the page writes once the search `search` is applied: with the search set in what the host held, or taken out when there is none or it is too long to be one. */
 export const keepSearch = (kept: unknown, search: string): unknown => withMember(kept, 'search', search === '' || search.length > SEARCH_KEPT_MAX ? undefined : search);
-
-/** The quick filter the page was left with: the one it kept while this list still has a filter of that id (a plugin that came back with other filters is drawn with none chosen), else none. */
-export function keptFilter(kept: unknown, filters: ReadonlyArray<{ readonly id: string }> | undefined): string | null {
-  const filter = memberOf(kept, 'filter');
-  return typeof filter === 'string' && filters?.some((candidate) => candidate.id === filter) === true ? filter : null;
-}
-
-/** What the page writes once the quick filter is `filter` (`null`: All): with the filter set in what the host held, or taken out. */
-export const keepFilter = (kept: unknown, filter: string | null): unknown => withMember(kept, 'filter', filter ?? undefined);
 
 /** The longest tab id that is kept: a longer text is no tab of any page. */
 const TAB_KEPT_MAX = 128;

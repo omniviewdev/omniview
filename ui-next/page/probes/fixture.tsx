@@ -2,7 +2,7 @@
 // and the real `PageHeader` on its own. It is a second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it, because
 // that build has ui-next/index.html as its only input. The words are neutral; the status words are the design mock's own.
 //
-//   ?case=list         89 items (78 Running, 9 Completed, 2 Failed, 0 Pending): the quick filters of the mock's list, a two-line identity, the default columns
+//   ?case=list         89 items (78 Running, 9 Completed, 2 Failed, 0 Pending): a two-line identity, the default columns
 //   ?case=refresh      the same, with a Refresh that stays open until the probe lets it end (window.__fixture.release())
 //   ?case=transition   the same page, loading, until the probe asks for the rows (window.__fixture.ready())
 //   ?case=loading      the states of the mock's `states` section, in its words (`items`, lower case) and its counts: 0 rows, still on their way
@@ -183,15 +183,6 @@ function definitionOf(words: Words, sortable = false): ListPageDefinition<Item> 
     lines: 2,
     getRowKey: (row) => row.key,
     searchText: (row) => `${row.name} ${row.group} ${row.status}`.toLowerCase(),
-    quickFilters: {
-      label: 'Item state',
-      filters: [
-        { id: 'running', label: 'Running', tone: 'success', test: (row) => row.status === 'Running' },
-        { id: 'pending', label: 'Pending', tone: 'warning', test: (row) => row.status === 'Pending' },
-        { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.status === 'Failed' },
-        { id: 'completed', label: 'Completed', tone: 'muted', test: (row) => row.status === 'Completed' },
-      ],
-    },
   };
 }
 

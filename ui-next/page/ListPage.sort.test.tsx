@@ -48,13 +48,6 @@ const definition: ListPageDefinition<Item> = {
   getRowKey: (row) => row.key,
   searchText: (row) => `${row.name}\n${row.state}`.toLowerCase(),
   defaultSort: { column: 'name', direction: 'ascending' },
-  quickFilters: {
-    label: 'Item state',
-    filters: [
-      { id: 'running', label: 'Running', tone: 'success', test: (row) => row.state === 'Running' },
-      { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.state === 'Failed' },
-    ],
-  },
 };
 
 const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
@@ -284,20 +277,17 @@ describe('ListPage: the order follows the rows as they change (the mock re-sorts
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'gamma', 'beta-one', 'beta-two']);
   });
 
-  it('sorts what the search and the quick filter keep, and the counts do not change when the sort does', async () => {
+  it('sorts what the search keeps', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(page());
     press('Count');
-    fireEvent.click(screen.getByRole('button', { name: 'Running 3' }));
-    expect(rowNames()).toEqual(['gamma', 'beta-one', 'beta-two']);
-    press('Count');
-    expect(rowNames()).toEqual(['beta-two', 'beta-one', 'gamma']);
     await user.type(screen.getByRole('searchbox', { name: 'Search Items' }), 'beta');
     act(() => {
       vi.advanceTimersByTime(SEARCH_DELAY_MS);
     });
+    expect(rowNames()).toEqual(['beta-one', 'beta-two']);
+    press('Count');
     expect(rowNames()).toEqual(['beta-two', 'beta-one']);
-    expect(screen.getByRole('button', { name: 'Running 2' })).toBeInTheDocument();
   });
 
   it('keeps the table\'s header, with the sort in it, when a search leaves nothing', async () => {
@@ -311,10 +301,11 @@ describe('ListPage: the order follows the rows as they change (the mock re-sorts
 });
 
 describe('ListPage: the work a press costs', () => {
-  it('is one commit, with no work on the rows the list is made of: the strip is not counted again and the source is not asked again', () => {
+  it('is one commit, with no work on the rows the list is made of: the search does not run again and the source is not asked again', () => {
     const rows = Array.from({ length: 5000 }, (_, index) => item(`k${String(index)}`, `row-${String(index).padStart(4, '0')}`, index % 3 === 0 ? 'Running' : 'Failed', (index * 7919) % 1000));
-    const running = vi.fn((row: Item) => row.state === 'Running');
-    const counted: ListPageDefinition<Item> = { ...definition, quickFilters: { label: 'Item state', filters: [{ id: 'running', label: 'Running', tone: 'success', test: running }] } };
+    const searched = vi.fn(definition.searchText);
+    const counted: ListPageDefinition<Item> = { ...definition, searchText: searched };
+    const kept = memoryOf({ search: 'row' });
     const commits: string[] = [];
     render(
       <Profiler
@@ -323,15 +314,15 @@ describe('ListPage: the work a press costs', () => {
           commits.push(phase);
         }}
       >
-        {page({ rows }, counted)}
+        {page({ rows }, counted, kept.memory)}
       </Profiler>,
     );
     const mounted = commits.length;
-    const filtered = running.mock.calls.length;
+    const filtered = searched.mock.calls.length;
     expect(filtered).toBeGreaterThanOrEqual(5000);
     press('Count');
     expect(commits.length - mounted).toBe(1);
-    expect(running.mock.calls.length).toBe(filtered);
+    expect(searched.mock.calls.length).toBe(filtered);
     expect(marks()).toEqual(['none', 'none', 'ascending', null]);
   });
 });
