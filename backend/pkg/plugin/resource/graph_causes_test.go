@@ -19,7 +19,7 @@ func TestTheHostReadsWhatAResourceIsLinkedTo(t *testing.T) {
 	admission := NewGraphHistoryAdmission(set.ctrl.validateBoundReference, nil, set.boundary, &historySettings{inactive: true}, nil, nil)
 	host := NewGraphCauses(set.boundary, set.live, NewGraphReadPool(admission))
 
-	answer, err := host.Linked(t.Context(), graphquery.LinkedRequest{ //nolint:exhaustruct // Now, strong links.
+	answer, err := host.Linked(t.Context(), graphquery.LinkedRequest{
 		Target: set.connection, Types: []string{"owners"}, Links: graphquery.LinksOff, Relationships: []string{string(resourcev2.RelOwns)},
 		Roots: []resourcev2.ResourceReference{*set.target(set.workers, "member-00001").Reference},
 	})
@@ -38,7 +38,7 @@ func TestTheHostWalksALiveConnectionOnceForManyRoots(t *testing.T) {
 	set.list(t, "children", 120)
 	admission := NewGraphHistoryAdmission(set.ctrl.validateBoundReference, nil, set.boundary, &historySettings{inactive: true}, nil, nil)
 	host := NewGraphCauses(set.boundary, set.live, NewGraphReadPool(admission))
-	request := graphquery.LinkedRequest{ //nolint:exhaustruct // Now.
+	request := graphquery.LinkedRequest{
 		Target: set.connection, Types: []string{"owners"}, Relationships: []string{string(resourcev2.RelOwns)}, Links: graphquery.LinksOff,
 	}
 	for i := range 120 {
