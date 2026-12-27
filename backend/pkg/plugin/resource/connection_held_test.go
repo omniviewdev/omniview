@@ -487,6 +487,7 @@ func TestStartsThatWaitedForARefusedLoginMakeNone(t *testing.T) {
 		for range 3 {
 			go press()
 		}
+		synctest.Wait() // A page that came before every press would hear that one is under way.
 		for range 2 {
 			go func() {
 				_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
