@@ -422,6 +422,9 @@ export type CellTag = {
 };
 
 // @public
+export function cellTip(cell: Cell, now?: number): string | undefined;
+
+// @public
 export function CellView(input: CellViewProps): ReactNode;
 
 // @public (undocumented)
@@ -3803,6 +3806,7 @@ export type NavListProps = {
 // @public
 export type NoneCell = {
     readonly kind: 'none';
+    readonly state?: Exclude<MissingValueState, 'none'>;
     readonly reason?: string;
 };
 

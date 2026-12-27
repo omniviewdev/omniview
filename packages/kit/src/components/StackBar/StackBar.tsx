@@ -53,6 +53,23 @@ export function shares(values: readonly number[], total: number): number[] {
   return whole;
 }
 
+const figureOf = (part: StackBarPart): string => part.valueText ?? NUMBER.format(part.value);
+
+/** The segments of the parts that have an amount, each named by its words, its figure and its share. Kit-internal (not exported from the package): a cell says the same names in its tip. */
+export function segmentsOf(parts: readonly StackBarPart[]): { readonly segments: readonly MeterPart[]; readonly total: number } {
+  const drawn = parts.filter((part) => Number.isFinite(part.value) && part.value > 0);
+  const total = drawn.reduce((sum, part) => sum + part.value, 0);
+  const percents = shares(
+    drawn.map((part) => part.value),
+    total,
+  );
+  const segments = drawn.map((part, index): MeterPart => {
+    const percent = percents[index] ?? 0;
+    return { value: part.value, tone: part.tone, label: `${part.label} ${figureOf(part)} (${percent === 0 ? '<1' : String(percent)}%)` };
+  });
+  return { segments, total };
+}
+
 /**
  * The parts of a whole in one bar (the mock's `H.stackbar` with its `H.legend`): a segment for each part, as long as its share of the total (or of `max`), in its
  * tone, on the track of a `Meter`. The bar is one image named by `label` and each part's words, figure and share ("Capacity mix: On-demand 14 nodes (45%); Spot
@@ -62,23 +79,12 @@ export function shares(values: readonly number[], total: number): number[] {
  * @category Charts & metrics
  */
 export function StackBar({ label, parts, max, size = 'standard', legend, ...rest }: StackBarProps) {
-  // The figure of a part is the same words in the bar's name, in its segment's tip and in the legend.
-  const figured = parts.map((part) => ({ part, figure: part.valueText ?? NUMBER.format(part.value) }));
-  const drawn = figured.filter(({ part }) => Number.isFinite(part.value) && part.value > 0);
-  const total = drawn.reduce((sum, { part }) => sum + part.value, 0);
-  const percents = shares(
-    drawn.map(({ part }) => part.value),
-    total,
-  );
-  const segments: MeterPart[] = drawn.map(({ part, figure }, index) => {
-    const percent = percents[index] ?? 0;
-    return { value: part.value, tone: part.tone, label: `${part.label} ${figure} (${percent === 0 ? '<1' : String(percent)}%)` };
-  });
+  const { segments, total } = segmentsOf(parts);
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="stack-bar">
       <Meter label={label} max={max ?? total} parts={segments} size={size} />
-      {legend === undefined ? null : <Legend layout={legend} items={figured.map(({ part, figure }) => ({ label: part.label, tone: part.tone, value: figure }))} />}
+      {legend === undefined ? null : <Legend layout={legend} items={parts.map((part) => ({ label: part.label, tone: part.tone, value: figureOf(part) }))} />}
     </div>
   );
 }

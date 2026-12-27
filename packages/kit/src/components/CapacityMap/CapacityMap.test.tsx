@@ -156,6 +156,16 @@ describe('the name of a group', () => {
     expect(screen.getByRole('group', { name: 'Three' }).textContent).toContain('Three');
   });
 
+  it('is one Tab stop with the other names in a map to look at, with Up and Down between them, and the map is named once', () => {
+    render(<LinkProvider handler={handler}>{map([], { groups })}</LinkProvider>);
+    const [one, two] = screen.getAllByRole('link');
+    expect([one, two].map((link) => link?.getAttribute('tabindex'))).toEqual(['0', '-1']);
+    one?.focus();
+    fireEvent.keyDown(one!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(two);
+    expect(screen.getAllByRole('group', { name: 'Disks' })).toHaveLength(1);
+  });
+
   it('is in the one Tab stop of a map that is chosen from, and Down leads to the tiles under it', () => {
     render(<LinkProvider handler={handler}>{map([], { groups, onSelect: () => undefined })}</LinkProvider>);
     const link = screen.getByRole('link', { name: 'One' });

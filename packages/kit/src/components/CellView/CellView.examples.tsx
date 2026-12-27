@@ -103,6 +103,9 @@ export const References = () => (
 /** A value the thing does not state: the dash, never a zero or a phrase. The reason is in its accessible name. */
 export const Missing = () => <Column cells={[{ kind: 'none' }, { kind: 'none', reason: 'No selector' }]} />;
 
+/** A value that is not told is not a missing one: nobody knows it, it is not shared with the plugin, or the person has no access. */
+export const NotTold = () => <Column cells={[{ kind: 'none', state: 'unknown' }, { kind: 'none', state: 'refused' }, { kind: 'none', state: 'forbidden', reason: 'Needs ListQueues' }]} />;
+
 /** Figures in the code face: a count, a percent, a number cut to a precision. */
 export const Figures = () => (
   <Column
