@@ -167,7 +167,7 @@ const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', 
 
 - `label` is the heading, 1 to 24 UTF-16 units. `size` is the height of the body: `small`, `medium` or `large`, 5, 10 or 15 rows. Longer content scrolls inside.
 - A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
-- `opens` is the id of a view offer of your own at a sidebar: the heading offers it, in the same connection. Where the view is bound to more than one sidebar, the heading opens the one of the page's plugin.
+- `opens` is the id of a view offer of your own: the heading offers it, in the same connection. It is a view at a sidebar (where it is bound to more than one, the one of the page's plugin), or, for a panel of a resource, the tab you add to that page with `hostPoints.resourceTab`, which the heading switches to.
 - `requests` may be left out. `order` places the panel among the others, as at every host point.
 
 ### Columns on another plugin's lists
