@@ -52,8 +52,9 @@ type PluginInfo struct {
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
-	// RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
-	// inventory reads (ListPlugins, GetPlugin).
+	// RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
+	// nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
+	// reads (ListPlugins, GetPlugin).
 	RefusedRequirements []RefusedRequirement `json:"refusedRequirements,omitempty"`
 	// IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
 	IDRefused *IDRefusal `json:"idRefused,omitempty"`
@@ -67,10 +68,20 @@ type PluginInfo struct {
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
 }
 
-// RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+// MissingPair is an operation on a type that a plugin asks of an owner and the owner does not export, as the manifest
+// of the one who asks writes them.
+type MissingPair struct {
+	Operation string `json:"operation"`
+	Type      string `json:"type"`
+}
+
+// RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and
+// the pairs that the owner does not offer.
 type RefusedRequirement struct {
 	Plugin string `json:"plugin"`
 	Code   string `json:"code"`
+	// Missing are the asked pairs that the owner does not export; empty where the reason is another.
+	Missing []MissingPair `json:"missing,omitempty"`
 }
 
 // IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry

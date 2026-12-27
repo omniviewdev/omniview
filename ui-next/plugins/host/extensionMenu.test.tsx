@@ -509,7 +509,7 @@ describe('a named backend action', () => {
     // A page may hand the menu more than a reference holds: the host reads a reference strictly, so only its members are sent.
     const handed = { address: { ...reference.address, title: 'Node' }, shownAt: 1 };
     const standing = surface();
-    const asked = (...types: string[]) => ({ connections: [{ plugin: 'owner', resource_types: types }] });
+    const asked = (...types: string[]) => ({ connections: [{ plugin: 'owner', operations: ['catalog', 'update'], resource_types: types }] });
     const { user, show } = await trigger(
       [contributor('alpha', [
         { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
@@ -539,7 +539,7 @@ describe('a named backend action', () => {
     };
 
     // A type that the contributor does not ask the page's plugin for is not offered on: it could not be lent.
-    for (const requires of [undefined, asked('others', 'nodes.example/*'), { connections: [{ plugin: 'another', resource_types: ['nodes'] }] }]) {
+    for (const requires of [undefined, asked('others', 'nodes.example/*'), { connections: [{ plugin: 'another', operations: ['catalog', 'update'], resource_types: ['nodes'] }] }]) {
       const none = await at(requires);
       expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
       await none.user.keyboard('{Escape}');

@@ -1,0 +1,173 @@
+package plugin
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/themepack"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The guest may change nodes and claims, and only read pools.
+func nodesAndClaimsOnly(optional bool) config.ConnectionRequirement {
+	return config.ConnectionRequirement{Plugin: "owner", Optional: optional, Grants: []config.RequirementGrant{
+		{Operations: []string{"catalog", "get", "update"}, ResourceTypes: []string{"acme/nodes", "acme/claims"}},
+		{Operations: []string{"catalog", "get"}, ResourceTypes: []string{"acme/pools"}},
+	}}
+}
+
+func exportingAll(types ...string) config.PluginMeta {
+	return config.PluginMeta{ID: "owner", Name: "Acme", Capabilities: []string{"resource"}, Exports: &config.ExportsSpec{
+		Connections: &config.ConnectionExport{Operations: []string{"catalog", "get", "enumerate", "update"}, ResourceTypes: types},
+	}}
+}
+
+func guestAsking(requirement config.ConnectionRequirement) config.PluginMeta {
+	return config.PluginMeta{ID: "guest", Name: "Guest", Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{requirement}}}
+}
+
+type pairController struct{ lendingController }
+
+func (pairController) ObserveCatalog(ctx context.Context, plugin string, route v2.AccessRoute) (v2.Catalog, hostresource.Observation, error) {
+	catalog, observation, err := lendingController{}.ObserveCatalog(ctx, plugin, route)
+	for _, typ := range []string{"acme/claims", "acme/nodes", "acme/pools"} {
+		catalog.Types = append(catalog.Types, v2.ResourceType{Type: typ})
+	}
+	return catalog, observation, err
+}
+
+func (pairController) HeldIncarnation(string, string, string) (string, bool) { return "uid", true }
+
+// runningPair is a manager that runs the guest beside the owner.
+func runningPair(t *testing.T, guest, owner config.PluginMeta) *pluginManager {
+	t.Helper()
+	pm := newTestManager(t)
+	pm.sharing = &sharingState{resources: pairController{}, processes: map[string]*sharingProcess{
+		"guest": {service: connshare.New("guest", pairController{}, nil), stop: func() {}},
+	}}
+	for _, meta := range []config.PluginMeta{guest, owner} {
+		record := newLoadRecord(meta.ID, meta, nil)
+		record.Phase, record.StateMachine = lifecycle.PhaseRunning, nil
+		pm.records[meta.ID] = record
+	}
+	return pm
+}
+
+func chosenOf(typ string) *v2.ResourceReference {
+	return &v2.ResourceReference{Address: v2.ResourceAddress{Provider: "owner", Authority: "a", Type: typ, ID: "x"}}
+}
+
+func TestABorrowedActionChangesNoTypeThatWasAskedForReadingAlone(t *testing.T) {
+	pm := runningPair(t, guestAsking(nodesAndClaimsOnly(false)), exportingAll("acme/nodes", "acme/claims", "acme/pools"))
+	writes := sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}
+	reads := sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"}
+
+	loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster", nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"acme/claims", "acme/nodes"}, loan.Reach, "the question names what can be changed")
+
+	loan, err = pm.Borrow(t.Context(), "guest", reads, "cluster", nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"acme/claims", "acme/nodes", "acme/pools"}, loan.Reach)
+
+	_, err = pm.Borrow(t.Context(), "guest", writes, "cluster", chosenOf("acme/pools"))
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "a chosen object of a type that is read alone")
+	_, err = pm.Borrow(t.Context(), "guest", reads, "cluster", chosenOf("acme/pools"))
+	require.NoError(t, err)
+	loan, err = pm.Borrow(t.Context(), "guest", writes, "cluster", chosenOf("acme/nodes"))
+	require.NoError(t, err)
+	require.NoError(t, loan.Check())
+
+	// The owner stops exporting a required type while the question is up: the loan is over.
+	pm.records["owner"].Metadata = exportingAll("acme/nodes", "acme/claims")
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(loan.Check()))
+}
+
+func TestAWriteWithNothingToChangeIsNotAsked(t *testing.T) {
+	requirement := nodesAndClaimsOnly(true)
+	owner := exportingAll("acme/nodes", "acme/claims", "acme/pools")
+	owner.Exports.Connections.Operations = []string{"catalog", "get"}
+	pm := runningPair(t, guestAsking(requirement), owner)
+
+	_, err := pm.Borrow(t.Context(), "guest",
+		sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}, "cluster", nil)
+
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err))
+}
+
+func TestAWindowsLendingHoldsEachPairAlone(t *testing.T) {
+	pm := runningPair(t, guestAsking(nodesAndClaimsOnly(true)), exportingAll("acme/nodes", "acme/claims"))
+	lenders := hostresource.NewLenders(func(contributor, owner string) hostresource.PluginLending {
+		return LendingOf(pm, contributor, owner)
+	}, nil)
+	terms := func(operation string) map[string][3]bool {
+		types := []string{"acme/nodes", "acme/pools", "acme/other"}
+		got, err := lenders.Terms(t.Context(), "guest", access.Key{Plugin: "owner", Connection: "c"}, operation, types)
+		require.NoError(t, err)
+		out := map[string][3]bool{}
+		for i, typ := range types {
+			out[typ] = [3]bool{got[i].Asked, got[i].Exported, got[i].Granted}
+		}
+		return out
+	}
+	// Asked, exported by the owner, granted.
+	assert.Equal(t, map[string][3]bool{"acme/nodes": {true, true, true}, "acme/pools": {true, false, false}, "acme/other": {}}, terms("get"))
+	assert.Equal(t, map[string][3]bool{"acme/nodes": {true, true, true}, "acme/pools": {}, "acme/other": {}}, terms("update"),
+		"pools were not asked for update")
+	assert.Equal(t, map[string][3]bool{"acme/nodes": {}, "acme/pools": {}, "acme/other": {}}, terms("enumerate"))
+}
+
+func TestARequiredTypeThatIsNotExportedStopsThePluginAndIsNamed(t *testing.T) {
+	pm := newTestManager(t)
+	pm.ctx = t.Context()
+	installManifest(t, pm, "owner", "id: owner\nname: Acme\ncapabilities: [resource]\nexports:\n  connections:\n"+
+		"    operations: [catalog, get, update]\n    resource_types: [acme/nodes, acme/claims]\n")
+
+	err := pm.validateDependencies(guestAsking(nodesAndClaimsOnly(false)))
+
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err))
+	assert.Contains(t, err.Error(), "Acme does not offer acme/pools")
+	require.NoError(t, pm.validateDependencies(guestAsking(nodesAndClaimsOnly(true))), "an optional one loses the pools alone")
+
+	missing := []plugintypes.MissingPair{{Operation: "catalog", Type: "acme/pools"}, {Operation: "get", Type: "acme/pools"}}
+	refused := func(requirement config.ConnectionRequirement) []plugintypes.RefusedRequirement {
+		return pm.refusedRequirements(guestAsking(requirement))
+	}
+	assert.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "owner", Code: "GRANT_DENIED", Missing: missing}}, refused(nodesAndClaimsOnly(false)))
+	owner := newLoadRecord("owner", exportingAll("acme/nodes", "acme/claims"), nil)
+	owner.Phase, owner.StateMachine = lifecycle.PhaseRunning, nil
+	pm.records["owner"] = owner
+	assert.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "owner", Code: codeNotOffered, Missing: missing}}, refused(nodesAndClaimsOnly(true)))
+}
+
+// What a person was shown for a released plugin is what it has: every operation on each of its types, and nothing more.
+func TestAReleasedRequirementIsGrantedAsItIsWritten(t *testing.T) {
+	released := func(name string) config.PluginMeta {
+		data, err := os.ReadFile(filepath.Join("testdata", "released", name+".yaml"))
+		require.NoError(t, err)
+		manifest, err := themepack.DecodeInstalled(data)
+		require.NoError(t, err)
+		return manifest.Meta
+	}
+	flux, kubernetes := released("flux-0.4.2"), released("kubernetes-0.21.2")
+
+	grant, err := grantConnections(flux, kubernetes)
+
+	require.NoError(t, err)
+	for _, operation := range []string{"catalog", "get", "enumerate", "update"} {
+		assert.True(t, grant.Allows(operation, "k8s:source.toolkit.fluxcd.io/gitrepositories"), operation)
+		assert.False(t, grant.Allows(operation, "k8s:/pods"), operation)
+	}
+}

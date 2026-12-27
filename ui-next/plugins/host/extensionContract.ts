@@ -1,6 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
+import type { RequiredConnection } from './requirement';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
@@ -22,7 +23,7 @@ export type ExtensionSource = {
   /** Whether the plugin has a process that serves data (any capability but `ui`), as the inventory says. A contribution's data calls are refused for one that has none; when the inventory does not say, the host is asked and answers. */
   readonly backend?: boolean;
   /** `requires` of its manifest: the types it asks other plugins' connections for. A menu item that fills a parameter is offered on such a type alone. */
-  readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
+  readonly requires?: { readonly connections?: ReadonlyArray<RequiredConnection> | null } | null | undefined;
   /** The plugin is linked to its source tree (a development link): its dev server serves its interface and each edit of its source is another generation. The Extensions page says so. */
   readonly dev?: boolean;
   readonly mark?: SourceMark;

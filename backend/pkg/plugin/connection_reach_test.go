@@ -33,7 +33,7 @@ func TestTheReachOfABorrowedActionIsWhatTheGrantLendsOnTheConnection(t *testing.
 		borrower, owner := manifests(operations...)
 		grant, err := grantConnections(borrower, owner)
 		require.NoError(t, err)
-		return lentReach(grant, catalog, borrower.Requires.Connections[0], effect)
+		return lentReach(loanParties{grant: grant, requirement: borrower.Requires.Connections[0]}, catalog, effect)
 	}
 
 	// By name, so that the borrower's manifest does not choose which are read first. A type the catalog does not list stands by its key, and so does a group of

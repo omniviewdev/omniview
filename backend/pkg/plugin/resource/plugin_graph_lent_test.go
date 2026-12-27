@@ -51,6 +51,7 @@ func (m *lentManifests) of(contributor, owner string) PluginLending {
 		lending.Requirement = m.borrower.Requires.Connections[0]
 	}
 	lending.Grant, _ = config.GrantConnections(m.borrower, m.owner, config.LendEveryType())
+	lending.Offered = lending.Grant
 	return lending
 }
 

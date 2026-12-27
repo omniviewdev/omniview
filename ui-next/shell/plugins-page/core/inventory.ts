@@ -1,12 +1,13 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
+import { grantsOf, type RequiredConnection } from '../../../plugins/host/requirement';
 import type { Installed, InventoryEntry } from './types';
-import { readsSentence, sharesSentence, typesWords } from './words';
+import { readsSentence, sharesSentence, typesWords, type TypePair } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12, path: 1024 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12, asked: 1000, path: 1024 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -39,6 +40,14 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
+/** The pairs that a requirement asks, grant by grant: the operations of one are never paired with the types of another. */
+function pairsOf(connection: RequiredConnection): readonly TypePair[] {
+  return grantsOf(connection).flatMap((grant) => {
+    const types = wordsOf(grant.resource_types, BOUNDS.type, BOUNDS.asked);
+    return wordsOf(grant.operations, BOUNDS.type, BOUNDS.types).flatMap((operation) => types.map((type) => ({ operation, type })));
+  });
+}
+
 /** What an entry reads through other plugins, each named as the inventory names it. */
 function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
   const connections = entry.metadata.requires?.connections;
@@ -46,15 +55,16 @@ function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string 
     return '';
   }
 
-  return connections.slice(0, BOUNDS.requires).map((connection) => {
+  return (connections as readonly RequiredConnection[]).slice(0, BOUNDS.requires).map((connection) => {
     const owner = bounded(connection.plugin, BOUNDS.required);
-    const types = wordsOf(connection.resource_types, BOUNDS.type, BOUNDS.types);
-    if (owner === '' || types.length === 0) {
+    const asked = pairsOf(connection);
+    if (owner === '' || asked.length === 0) {
       return '';
     }
 
     const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
-    return readsSentence(nameOf(connection.plugin), types, connection.operations?.includes('update') === true, refused?.code);
+    const missing = (refused?.missing ?? []).slice(0, BOUNDS.asked).map(({ operation, type }) => ({ operation, type: bounded(type, BOUNDS.type) }));
+    return readsSentence(nameOf(connection.plugin), asked, refused === undefined ? undefined : { code: refused.code, missing });
   }).filter((sentence) => sentence !== '').join(' ');
 }
 

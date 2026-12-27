@@ -174,8 +174,13 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 		requires := *meta.Requires
 		requires.Connections = slices.Clone(requires.Connections)
 		for index := range requires.Connections {
-			requires.Connections[index].Operations = slices.Clone(requires.Connections[index].Operations)
-			requires.Connections[index].ResourceTypes = slices.Clone(requires.Connections[index].ResourceTypes)
+			connection := &requires.Connections[index]
+			connection.Operations, connection.ResourceTypes = slices.Clone(connection.Operations), slices.Clone(connection.ResourceTypes)
+			connection.Grants = slices.Clone(connection.Grants)
+			for at := range connection.Grants {
+				grant := &connection.Grants[at]
+				grant.Operations, grant.ResourceTypes = slices.Clone(grant.Operations), slices.Clone(grant.ResourceTypes)
+			}
 		}
 		meta.Requires = &requires
 	}

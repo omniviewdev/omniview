@@ -19,21 +19,45 @@ function typeWords(pattern: string): string {
 
 export const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
 
-/** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
-export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
+/** One operation that a manifest asks on a type pattern. */
+export type TypePair = { readonly operation: string; readonly type: string };
+
+/** How many types one list of a sentence names; the rest are counted, so that none is left out unsaid. */
+const NAMED = 12;
+
+function listed(types: readonly string[]): string {
+  const unique = [...new Set(types)];
+  const more = unique.length - NAMED;
+  return more > 0 ? `${typesWords(unique.slice(0, NAMED))} and ${String(more)} more` : typesWords(unique);
+}
+
+/** Pairs in few words: what is read and what is changed, each list of its own pairs alone. `update` changes; every other operation reads. */
+export function pairsWords(pairs: readonly TypePair[]): string {
+  const read = listed(pairs.filter(({ operation }) => operation !== 'update').map(({ type }) => type));
+  const change = listed(pairs.filter(({ operation }) => operation === 'update').map(({ type }) => type));
+  return [read === '' ? '' : `Read ${read}.`, change === '' ? '' : `Change ${change}.`].filter((part) => part !== '').join(' ');
+}
+
+/** What a plugin borrows through another, or why that gives less than it asks. `refused` is the host's own: its code, and the asked pairs that the owner does not offer. */
+export function readsSentence(owner: string, asked: readonly TypePair[], refused: { readonly code: string; readonly missing: readonly TypePair[] } | undefined): string {
+  const code = refused?.code;
+  const missing = refused?.missing ?? [];
+  const unoffered = missing.length === 0 ? '' : `${owner} doesn't offer: ${pairsWords(missing)}`;
   if (code === 'DEPENDENCY_CYCLE') {
     return `${owner} reads this plugin too, so it isn't started for it.`;
   }
 
   if (code === 'GRANT_DENIED') {
-    return `${owner} doesn't share what it asks for.`;
+    return unoffered === '' ? `${owner} doesn't share what it asks for.` : unoffered;
   }
 
-  if (code !== undefined) {
+  if (code !== undefined && code !== 'NOT_OFFERED') {
     return `${owner} isn't installed or didn't start.`;
   }
 
-  return `Through ${owner}: ${typesWords(types)}${changes ? ', for reading and changing' : ''}`;
+  // A type that is not offered is not said to be read. A group may be offered in part, and stays: nothing that is lent goes unsaid.
+  const given = asked.filter((pair) => pair.type.endsWith('/*') || !missing.some((one) => one.operation === pair.operation && one.type === pair.type));
+  return [`Through ${owner}: ${pairsWords(given)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */

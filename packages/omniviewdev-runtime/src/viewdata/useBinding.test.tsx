@@ -1152,6 +1152,14 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     expect(view.result.current.state.error?.message).not.toContain('words of a plugin');
   });
 
+  it('says apart that the owner does not offer the type, which is still not shared', async () => {
+    mocks.open.mockRejectedValue({ ...refusal('GRANT_DENIED'), detail: 'The owner of this does not offer it to other plugins.' });
+    const view = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('denied'); });
+    expect(view.result.current.state.error).toMatchObject({ code: 'GRANT_DENIED', reason: 'not_lent', message: 'The owner of this does not offer it to other plugins.' });
+  });
+
   it('forgets what it was told when the host ends the lending, and asks again only when it is told to', async () => {
     const view = await readyAs(lent({ of: 'plugin', source: 'object' }), [row('a', 'secret')]);
 

@@ -255,6 +255,35 @@ export class KeptPluginFiles {
 }
 
 /**
+ * MissingPair is an operation on a type that a plugin asks of an owner and the owner does not export, as the manifest
+ * of the one who asks writes them.
+ */
+export class MissingPair {
+    "operation": string;
+    "type": string;
+
+    /** Creates a new MissingPair instance. */
+    constructor($$source: Partial<MissingPair> = {}) {
+        if (!("operation" in $$source)) {
+            this["operation"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MissingPair instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MissingPair {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MissingPair($$parsedSource as Partial<MissingPair>);
+    }
+}
+
+/**
  * PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
  */
 export class PluginInfo {
@@ -301,8 +330,9 @@ export class PluginInfo {
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
-     * RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
-     * inventory reads (ListPlugins, GetPlugin).
+     * RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
+     * nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
+     * reads (ListPlugins, GetPlugin).
      */
     "refusedRequirements"?: RefusedRequirement[];
 
@@ -441,11 +471,17 @@ export class ProtocolRange {
 }
 
 /**
- * RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+ * RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and
+ * the pairs that the owner does not offer.
  */
 export class RefusedRequirement {
     "plugin": string;
     "code": string;
+
+    /**
+     * Missing are the asked pairs that the owner does not export; empty where the reason is another.
+     */
+    "missing"?: MissingPair[];
 
     /** Creates a new RefusedRequirement instance. */
     constructor($$source: Partial<RefusedRequirement> = {}) {
@@ -463,7 +499,11 @@ export class RefusedRequirement {
      * Creates a new RefusedRequirement instance from a string or object.
      */
     static createFrom($$source: any = {}): RefusedRequirement {
+        const $$createField2_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField2_0($$parsedSource["missing"]);
+        }
         return new RefusedRequirement($$parsedSource as Partial<RefusedRequirement>);
     }
 }
@@ -486,3 +526,5 @@ const $$createType13 = IDRefusal.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = InterruptedProcess.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = MissingPair.createFrom;
+const $$createType18 = $Create.Array($$createType17);

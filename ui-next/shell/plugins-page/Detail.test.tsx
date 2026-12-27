@@ -510,7 +510,7 @@ describe('what a plugin reads of another and shares', () => {
     metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
   });
   const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
-    metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Widget', 'acme.example/*'] }] } },
+    metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['catalog', 'get'], resource_types: ['core/v1/Widget', 'acme.example/*'] }] } },
     ...over,
   });
 
@@ -529,13 +529,46 @@ describe('what a plugin reads of another and shares', () => {
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
     await open([borrower(), owner]);
 
-    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Widget, all of acme.example');
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Widget, all of acme.example.');
   });
 
   it('says that a borrowed type can be changed where the requirement asks to update', async () => {
     await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Node'], operations: ['get', 'update'] }] } } }), owner]);
 
-    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Node, for reading and changing');
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Node. Change Node.');
+  });
+
+  const nodesAndClaims = { plugin: 'gadgets', grants: [
+    { operations: ['catalog', 'get', 'update'], resource_types: ['k8s:/nodes', 'k8s:acme.example/claims'] },
+    { operations: ['catalog', 'get'], resource_types: ['k8s:acme.example/pools'] },
+  ] };
+  const pools = [{ operation: 'catalog', type: 'k8s:acme.example/pools' }, { operation: 'get', type: 'k8s:acme.example/pools' }];
+
+  it('says what is read and what is changed apart, each of its own grant', async () => {
+    await open([borrower({ metadata: { requires: { connections: [nodesAndClaims] } } }), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Nodes, Claims, Pools. Change Nodes, Claims.');
+    expect(part('card')).not.toHaveTextContent('Change Nodes, Claims, Pools');
+  });
+
+  it('says which pairs the owner does not offer, and does not say that they are read', async () => {
+    await open([borrower({ metadata: { requires: { connections: [{ ...nodesAndClaims, optional: true }] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pools }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Through Gadgets: Read Nodes, Claims. Change Nodes, Claims. Gadgets doesn\'t offer: Read Pools.');
+  });
+
+  it('names what a required connection misses, and says nothing of what it would read', async () => {
+    await open([borrower({ metadata: { requires: { connections: [nodesAndClaims] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED', missing: pools }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer: Read Pools.');
+    expect(part('card')).not.toHaveTextContent('Through Gadgets');
+  });
+
+  it('counts the types of a long list instead of leaving them out', async () => {
+    const types = Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`);
+    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['update'], resource_types: types }] } } }), owner]);
+
+    expect(part('card')).toHaveTextContent('T11 and 3 more.');
   });
 
   it('says that an export of every type holds back the sensitive ones', async () => {
