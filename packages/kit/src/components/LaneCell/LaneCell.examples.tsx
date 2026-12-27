@@ -36,7 +36,7 @@ const DAYS = [
   { from: 78, to: 100, label: 'Commit 4b07 live', text: '4b07', tone: 'success' as const, open: true },
 ];
 
-/** A release that failed while another commit was live is a mark on its bar. With an `id` it is taken by a click, or by Enter on the axis. */
+/** A release that failed while another commit was live is a mark on its bar. With an `id` and `onSelectMark` it is taken by a click, or by Enter on the axis. */
 export const Release = () => {
   const [taken, setTaken] = useState('Nothing taken');
   return (
@@ -47,8 +47,11 @@ export const Release = () => {
         width={420}
         spans={DAYS}
         marks={[{ at: 40, id: 'd1', label: 'Release of 77d0 failed', tone: 'error' }]}
-        onSelect={(target) => {
-          setTaken(target.kind === 'mark' ? target.mark.label : target.span.label);
+        onSelect={(span) => {
+          setTaken(span.label);
+        }}
+        onSelectMark={(mark) => {
+          setTaken(mark.label);
         }}
       />
       <Text variant="caption" tone="muted">{taken}</Text>

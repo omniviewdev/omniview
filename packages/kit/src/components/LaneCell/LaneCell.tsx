@@ -22,11 +22,6 @@ export type LaneSpan = TimelineSpan & {
   readonly text?: string | undefined;
 };
 
-/** What a click on a lane, or Enter on its column's axis, takes: the span or the mark, as the caller gave it. */
-export type LaneTarget =
-  | { readonly kind: 'span'; readonly span: LaneSpan }
-  | { readonly kind: 'mark'; readonly mark: TimelineMark };
-
 export type LaneCellProps = {
   /** What the lane is of ("parse"): the start of its accessible name. */
   readonly label: string;
@@ -40,12 +35,14 @@ export type LaneCellProps = {
    * the lane fills its place.
    */
   readonly width?: number | undefined;
+  /** Takes a span, by a click or by Enter on the column's axis at its time. */
+  readonly onSelect?: ((span: LaneSpan) => void) | undefined;
   /**
-   * Takes what is drawn, by a click or by Enter on the column's axis at its time: a mark with an `id`, over the span under it, or a span. Of
-   * several marks the nearest is meant, then the worst; where that one has no `id`, the span is taken. A span narrower than a mark is taken where
-   * the click is nearer its middle than the mark's.
+   * Takes a mark that has an `id`, by a click or by Enter on the axis, over the span under it. Only a drawn mark is taken: of several the
+   * nearest is meant, then the worst, and where that one has no `id`, the span. A span narrower than a mark is taken where the click is nearer
+   * its middle than the mark's. Without this a press on a mark is a press on what is under it.
    */
-  readonly onSelect?: ((target: LaneTarget) => void) | undefined;
+  readonly onSelectMark?: ((mark: TimelineMark) => void) | undefined;
 } & DataAttributes;
 
 /** A lane with this many spans or marks, or fewer, names each; with more it says how many. */
@@ -117,30 +114,56 @@ const widthOf = (span: LaneSpan) => (span.open === true ? Infinity : Math.abs(sp
 /** How far a time is outside a span: 0 on it. */
 const outside = (span: LaneSpan, time: number) => Math.max(0, Math.min(span.from, span.to) - time, span.open === true ? 0 : time - Math.max(span.from, span.to));
 
+type Takers = Pick<LaneCellProps, 'onSelect' | 'onSelectMark'>;
+
 /**
- * What is meant at a time of a lane, of what is drawn: the one a click or Enter takes, and the words of all that stands there with it first.
- * The click and the keys ask this one function, so that what is said is what is taken. A mark with an `id` is over the span under it; of
- * several marks the nearest, then the worst, and where that one has no `id` the span is meant.
+ * What is meant at a time of a lane, of what is drawn: the mark or the span a click or Enter takes, and the words of all that stands there with
+ * it first. The click and the keys ask this one function, so that what is said is what is taken. A mark is meant only where `marksTaken`; then
+ * it is over the span under it: of several marks the nearest, then the worst, and where that one has no `id` the span is meant.
  */
-function aim(spans: readonly LaneSpan[], marks: readonly DrawnMark[], time: number, reach: Reach): { readonly target: LaneTarget | undefined; readonly said: readonly string[] } {
+function aim(spans: readonly LaneSpan[], marks: readonly DrawnMark[], time: number, reach: Reach, marksTaken: boolean): { readonly mark?: TimelineMark | undefined; readonly span?: LaneSpan | undefined; readonly said: readonly string[] } {
   const here = spans.filter((span) => outside(span, time) <= reach.near).sort((a, b) => outside(a, time) - outside(b, time) || spanRank(a) - spanRank(b) || widthOf(a) - widthOf(b));
   const pins = marks.filter((mark) => Math.abs(mark.at - time) <= reach.mark).sort((a, b) => Math.abs(a.at - time) - Math.abs(b.at - time) || markRank(a) - markRank(b));
   const [span] = here;
   const [pin] = pins;
   const thin = span !== undefined && widthOf(span) < reach.narrow && (pin === undefined || Math.abs((span.from + span.to) / 2 - time) < Math.abs(pin.at - time));
-  if (pin?.of.id !== undefined && !thin) {
-    return { target: { kind: 'mark', mark: pin.of }, said: [pin, ...here, ...pins.slice(1)].map((item) => item.label) };
+  if (marksTaken && pin?.of.id !== undefined && !thin) {
+    return { mark: pin.of, said: [pin, ...here, ...pins.slice(1)].map((item) => item.label) };
   }
 
-  return { target: span === undefined ? undefined : { kind: 'span', span }, said: [...here, ...pins].map((item) => item.label) };
+  return { span, said: [...here, ...pins].map((item) => item.label) };
 }
 
-/** What the axis of a column asks of the lanes under it: half a step of its keys reaches the shortest span, and so do 2 px. */
-function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly DrawnMark[], [start, end]: readonly [number, number], onSelect: LaneCellProps['onSelect']): LaneReader {
+/** What a click reaches at `px` of the domain to the pixel: 2 px of a span's edge, half a mark, and a narrow span by its middle. */
+const reachOf = (px: number): Reach => ({ near: 2 * px, mark: MARK_REACH * px, narrow: NARROW * px });
+
+/** Takes what is meant, where there is a taker for it. Says whether one took it. */
+function take({ mark, span }: ReturnType<typeof aim>, { onSelect, onSelectMark }: Takers): boolean {
+  if (mark !== undefined) {
+    onSelectMark?.(mark);
+    return true;
+  }
+
+  if (span !== undefined && onSelect !== undefined) {
+    onSelect(span);
+    return true;
+  }
+
+  return false;
+}
+
+/** What the axis of a column asks of the lanes under it: what a click reaches, and where that finds nothing, half a step of its keys. */
+function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly DrawnMark[], [start, end]: readonly [number, number], takers: Takers): LaneReader {
   const meant = (time: number) => {
     const px = (end - start) / (element.getBoundingClientRect().width || UNMEASURED);
+    const click = reachOf(px);
+    const at = aim(spans, marks, time, click, takers.onSelectMark !== undefined);
+    if (at.said.length > 0) {
+      return at;
+    }
+
     const step = 0.005 * (end - start);
-    return aim(spans, marks, time, { near: Math.max(step, 2 * px), mark: Math.max(step, MARK_REACH * px), narrow: NARROW * px });
+    return aim(spans, marks, time, { near: Math.max(step, click.near), mark: Math.max(step, click.mark), narrow: click.narrow }, takers.onSelectMark !== undefined);
   };
 
   return {
@@ -151,10 +174,7 @@ function readerOf(label: string, row: string | undefined, element: Element, span
       return said.length === 0 ? 'nothing here' : said.length > 3 ? `${said.slice(0, 3).join('; ')} and ${String(said.length - 3)} more` : said.join('; ');
     },
     select(time) {
-      const { target } = meant(time);
-      if (target !== undefined) {
-        onSelect?.(target);
-      }
+      take(meant(time), takers);
     },
   };
 }
@@ -257,7 +277,7 @@ function Drawing({ spans, marks, scale, high }: { readonly spans: readonly LaneS
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function LaneCell({ label, domain, spans = [], marks = [], width, onSelect, ...rest }: LaneCellProps) {
+export function LaneCell({ label, domain, spans = [], marks = [], width, onSelect, onSelectMark, ...rest }: LaneCellProps) {
   const [column, row] = useContext(CellColumn) ?? [];
   const widths = useContext(ColumnWidths);
   const drawn = column === undefined ? undefined : widths?.get(column);
@@ -274,22 +294,20 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
   const shown = runs === undefined ? worstLast(readable(within), spanRank) : undefined;
   const ref = (element: HTMLSpanElement | null) => {
     if (element !== null) {
-      lanes.set(element, readerOf(label, row, element, within, shownMarks, domain, onSelect));
+      lanes.set(element, readerOf(label, row, element, within, shownMarks, domain, { onSelect, onSelectMark }));
       refreshSlot(element, pixels, counted, undefined, hit);
     }
   };
 
-  const onClick = onSelect === undefined
+  const onClick = onSelect === undefined && onSelectMark === undefined
     ? undefined
     : (event: MouseEvent<HTMLSpanElement>) => {
       const box = event.currentTarget.getBoundingClientRect();
       const time = domain[0] + ((event.clientX - box.left) / box.width) * (domain[1] - domain[0]);
       const px = (domain[1] - domain[0]) / box.width;
-      const { target } = aim(within, shownMarks, time, { near: 2 * px, mark: MARK_REACH * px, narrow: NARROW * px });
-      if (target !== undefined) {
+      if (take(aim(within, shownMarks, time, reachOf(px), onSelectMark !== undefined), { onSelect, onSelectMark })) {
         // Not also the row's click.
         event.preventDefault();
-        onSelect(target);
       }
     };
 
@@ -364,9 +382,7 @@ export function SpanCell({ label, domain, span, value, width, onSelect, ...rest 
       <span
         ref={(element) => {
           if (element !== null) {
-            lanes.set(element.parentElement!, readerOf(label, row, element, shown === undefined ? [] : [shown], [], domain, onSelect && (() => {
-              onSelect(shown!);
-            })));
+            lanes.set(element.parentElement!, readerOf(label, row, element, shown === undefined ? [] : [shown], [], domain, { onSelect }));
           }
         }}
         className={styles.root}

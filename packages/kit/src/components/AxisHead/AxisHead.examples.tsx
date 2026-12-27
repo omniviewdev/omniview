@@ -160,8 +160,8 @@ export const Timeline = () => {
   const columns = useMemo<ReadonlyArray<DataTableColumn<Line>>>(
     () => [
       name,
-      { id: 'time', header: 'Time', fit: 'flex', width: 440, head: <AxisHead cursor={cursor} label="Time in the hour" />, cell: (line) => <LaneCell label={line.name} domain={cursor.domain} spans={line.spans} marks={[{ at: START + 45 * 60_000, label: 'Release' }]} onSelect={(target) => {
-        setTaken(target.kind === 'mark' ? target.mark.label : target.span.label);
+      { id: 'time', header: 'Time', fit: 'flex', width: 440, head: <AxisHead cursor={cursor} label="Time in the hour" />, cell: (line) => <LaneCell label={line.name} domain={cursor.domain} spans={line.spans} marks={[{ at: START + 45 * 60_000, label: 'Release' }]} onSelect={(span) => {
+        setTaken(span.label);
       }} /> },
       { id: 'took', header: 'Took', fit: 'fixed', width: 90, align: 'end', cell: (line) => took(line.took) },
     ],
