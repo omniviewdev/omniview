@@ -59,6 +59,9 @@ type Config struct {
 	Damaged func(pluginID, connection string) bool
 	// Background says a person lets checks run in the background.
 	Background func() bool
+	// Holding says which new findings of a connection, of those that are live, to list a little later, because their
+	// causes are being read. It may be nil, and so may what it answers.
+	Holding func(pluginID, connection string, live checks.Snapshot) func(*checks.Finding) bool
 }
 
 type connection struct{ plugin, id string }
@@ -79,7 +82,9 @@ type Source struct {
 	closed bool
 	// rebuilding are the connections of the rebuild that runs, nil while none does, and followers are told when it has ended.
 	rebuilding map[connection]bool
-	followers  []*func()
+	// withheld are the connections whose last rebuild left a finding out for a while.
+	withheld  map[connection]bool
+	followers []*func()
 
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
@@ -128,15 +133,29 @@ func (s *Source) Follow(rebuilt func()) func() {
 	}
 }
 
-// Behind says that a change of a connection waits for a rebuild, or that one runs: the list may lack what the checks say of it now. With no connection it is a change of any.
+// Behind says that a change of a connection waits for a rebuild, that one runs, or that the last one held a finding
+// back: the list may lack what the checks say of it now. With no connection it is a change of any.
 func (s *Source) Behind(pluginID, connectionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if connectionID == "" {
-		return s.timer != nil || s.rebuilding != nil
+		return s.timer != nil || s.rebuilding != nil || len(s.withheld) > 0
 	}
 	of := connection{plugin: pluginID, id: connectionID}
-	return s.dirty[of] || s.rebuilding[of]
+	return s.dirty[of] || s.rebuilding[of] || s.withheld[of]
+}
+
+func (s *Source) withhold(of connection, held bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !held {
+		delete(s.withheld, of)
+		return
+	}
+	if s.withheld == nil {
+		s.withheld = map[connection]bool{}
+	}
+	s.withheld[of] = true
 }
 
 // Close stops the rebuilds. It waits for one that runs.
@@ -190,6 +209,7 @@ func (s *Source) flush() {
 
 // rebuild publishes all that is said of one connection. flushing is held.
 func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.LoadedCheck) {
+	s.withhold(of, false)
 	before := s.said[of]
 	next := map[string]held{}
 	// kept says the findings of the connection are still looked at, so that one that is cleared may cool down.
@@ -325,12 +345,23 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 	if coverage.Off {
 		return false
 	}
-	var live checks.Query
-	for f := range s.config.Host.Findings(of.plugin, of.id, live).All() {
+	var query checks.Query
+	live := s.config.Host.Findings(of.plugin, of.id, query)
+	var holds func(*checks.Finding) bool
+	if s.config.Holding != nil {
+		holds = s.config.Holding(of.plugin, of.id, live)
+	}
+	for f := range live.All() {
 		key := FindingKey + f.ID
 		// A finding that is the same is not made into a record again.
-		if was, ok := before[key]; ok && was.finding == f {
+		was, listed := before[key]
+		if listed && was.finding == f {
 			next[key] = was
+			continue
+		}
+		// A new one whose cause is being read is listed once, under it.
+		if !listed && holds != nil && holds(f) {
+			s.withhold(of, true)
 			continue
 		}
 		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check))}
@@ -446,7 +477,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),
 		SourceName: of.plugin, TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
-		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: f.Count, State: state, Stale: f.Stale != nil,
+		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: int(f.Count), State: state, Stale: f.Stale != nil,
 		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
 	}
 }

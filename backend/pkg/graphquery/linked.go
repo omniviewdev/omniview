@@ -17,10 +17,23 @@ import (
 // MaxLinkedRoots is fifty. Only the host can set this mask; it can only narrow a request.
 func (r *LinkedRequest) OmitRoot(index int) { r.omitted |= 1 << index }
 
+// MaxHostRoots is the most resources one linked read of the host itself names, and only of a connection that the history
+// holds nothing of: such a read lists what it walks once for all its roots, so that fifty at a time would list it again
+// for each fifty. What is recorded is read [MaxLinkedRoots] at a time.
+const MaxHostRoots = 2000
+
+// ErrManyRootsRecorded refuses a read of the host that names more than [MaxLinkedRoots] resources of a connection that
+// the history records.
+var ErrManyRootsRecorded = errors.New("graphquery: a recorded linked read names no more than fifty resources")
+
 // Linked lists one hop in either direction for each admitted root. Named incarnations are checked
 // before the shared scan. An absent batch root retains its position; an absent single target fails.
 func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, request LinkedRequest, opts ...Option) (Linked, error) {
-	if err := validateLinked(&request); err != nil {
+	most := MaxLinkedRoots
+	if principal.Kind() == invocation.KindHost {
+		most = MaxHostRoots
+	}
+	if err := validateLinked(&request, most); err != nil {
 		return Linked{}, err
 	}
 	c, err := h.openFor(ctx, OperationLinked, principal, request.Target, anchoring(OperationLinked, principal, &request.Target, opts))
@@ -30,6 +43,9 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 	}
 	if live {
 		return c.liveLinked(ctx, &request)
+	}
+	if len(request.Roots) > MaxLinkedRoots {
+		return Linked{}, ErrManyRootsRecorded
 	}
 	if request.exact != nil && !request.exact.narrow(c.reach, &request) {
 		var nothing Linked
@@ -199,6 +215,10 @@ func (c *call) visibleLinkedCoverage(asked *graphhistory.LinkedQuery, out *graph
 // ValidateRoots checks the roots of a read about resources of one connection before the host is asked about any of them: the call is about a connection, it names from one to MaxLinkedRoots resources, and
 // each is named by a type and an identifier that the history can keep, in a scope that is written once for each dimension. A call about one resource names it as its target and names no roots.
 func ValidateRoots(target Target, roots []resourcev2.ResourceReference) error {
+	return validateRoots(target, roots, MaxLinkedRoots)
+}
+
+func validateRoots(target Target, roots []resourcev2.ResourceReference, most int) error {
 	if target.Reference != nil {
 		if len(roots) != 0 {
 			return Invalid("A linked read names its roots, or one resource as its target, and not both.")
@@ -208,8 +228,8 @@ func ValidateRoots(target Target, roots []resourcev2.ResourceReference) error {
 	if err := ValidateTarget(target, TargetConnection); err != nil {
 		return err
 	}
-	if n := len(roots); n == 0 || n > MaxLinkedRoots {
-		return Invalid(fmt.Sprintf("A linked read names from one to %d resources.", MaxLinkedRoots))
+	if n := len(roots); n == 0 || n > most {
+		return Invalid(fmt.Sprintf("A linked read names from one to %d resources.", most))
 	}
 	for i := range roots {
 		address := &roots[i].Address
@@ -224,8 +244,8 @@ func ValidateRoots(target Target, roots []resourcev2.ResourceReference) error {
 }
 
 // validateLinked checks what a linked read asks before the host is asked about it.
-func validateLinked(request *LinkedRequest) error {
-	if err := ValidateRoots(request.Target, request.Roots); err != nil {
+func validateLinked(request *LinkedRequest, most int) error {
+	if err := validateRoots(request.Target, request.Roots, most); err != nil {
 		return err
 	}
 	if err := validateInstant(request.At); err != nil {

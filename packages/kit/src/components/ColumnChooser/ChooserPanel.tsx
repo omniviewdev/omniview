@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Checkbox } from '../Checkbox';
@@ -24,10 +24,12 @@ export type ChooserPanelProps = {
   /** The person showed, hid or moved a row, or reset the choice: the whole next layout. The panel keeps no layout of its own: what is drawn is what `layout` says. */
   readonly onLayoutChange: (next: DataTableLayout) => void;
   /**
-   * Rows the caller does not declare yet, that it finds only when asked: called once each time the panel opens, never while it is closed, and listed beside `columns` (under their `group`) as rows that are not drawn until the person shows them.
+   * Rows the caller does not declare yet, that it finds only when asked: called each time the panel opens, never while it is closed, and again while it is open if the caller gives another function (it has learned of more), and listed beside `columns` (under their `group`) as rows that are not drawn until the person shows them.
    * Showing one says a layout that names it; the ones `columns` declares already are not listed twice.
    */
   readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+  /** What to call a row the person has chosen that is not declared now, where the caller kept its name; without one it is called by its id. */
+  readonly missing?: ((id: string) => string | undefined) | undefined;
   /** Why the person cannot change anything now ("Column choices are loading"). The panel still lists the rows, but every box, move and reset is unavailable with this as its description, nothing is said to `onLayoutChange`, and the panel prints it. */
   readonly disabledReason?: string | undefined;
   /**
@@ -79,12 +81,13 @@ function matches(row: Choice, needle: string): boolean {
  * @category Tables & lists
  * @icon eye
  */
-export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, note, reset: resetting, widthReset, chosen }: ChooserPanelProps) {
+export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, note, reset: resetting, widthReset, chosen, missing }: ChooserPanelProps) {
   const [query, setQuery] = useState('');
-  // Asked once, when the panel opens (it is mounted only while it is open): what the caller finds is as of that moment, and typing or choosing does not ask again.
-  const [offered] = useState(() => available?.());
+  // Asked when the panel opens (it is mounted only while it is open) and when the caller gives another function: typing or choosing does not ask again.
+  const offered = useMemo(() => available?.(), [available]);
   const { columns: listed, extra } = withOffered(columns, offered);
-  const choices = readChoices(listed, layout);
+  const read = readChoices(listed, layout);
+  const choices = missing === undefined ? read : { ...read, rows: read.rows.map((row) => (row.kind === 'missing' ? { ...row, name: missing(row.id) ?? row.name } : row)) };
   const locked = disabledReason !== undefined;
 
   // A change says what the person chose: the offered rows they have not chosen are not written into the layout.

@@ -1,17 +1,25 @@
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { UserConfig } from 'vite';
-import { inNodeModules, slashed } from './paths';
+import { inside } from './extensions/data';
+import { inNodeModules } from './paths';
 
 /**
- * Whether a module is one of the project's own: a file under it that is no installed package. Both sides are the real path with `/`, which is how Vite names a module, whatever link the project is reached by and on every system.
+ * Whether a module is one of the project's own: a file under it that is no installed package. A module is named from the root as it was typed (the extension files) or as the disk writes it (the page, which Vite resolves), so both
+ * forms of the root are accepted, whatever link the project is reached by; on Windows `inside` also takes a drive letter or folder in another case.
  */
 export function ownModules(root: string): (id: string) => boolean {
-  const base = `${slashed(realpathSync(root))}/`;
-  return id => {
-    const file = slashed(id);
-    return file.startsWith(base) && !inNodeModules(file);
-  };
+  const bases = [realpathSync(root), onDisk(root)];
+  return id => path.isAbsolute(id) && !inNodeModules(id) && bases.some(base => inside(base, id));
+}
+
+/** The real path as the disk writes it, where the system can say: some Windows RAM disks cannot, and Vite then does without too. */
+function onDisk(root: string): string {
+  try {
+    return realpathSync.native(root);
+  } catch {
+    return realpathSync(root);
+  }
 }
 
 export function configureWorkspaceOutput(config: UserConfig): void {

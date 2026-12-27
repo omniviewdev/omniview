@@ -1,4 +1,4 @@
-import { MiddleEllipsis, MissingValue, type DataTableColumn } from '@omniviewdev/kit';
+import { MiddleEllipsis, MissingValue, type DataTableColumn, Text } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { AccessRoute, DataState, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -12,9 +12,19 @@ import type { WindowGraph } from './graphHost';
 // for the rows that are drawn by then. The list's Refresh reads again.
 
 /** A row as its page vouches for it: what a read of its links is made with. */
-type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
+export type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
 
-type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean };
+/** A value read before what would have replaced it was read: muted, cut like any value, and said in the tip before when it was read. `said`: what the tip says where the drawn text is a mark. */
+export function OldValue({ text, said = text, readAt }: { readonly text: string; readonly said?: string; readonly readAt: number }) {
+  const tip = `${said} · Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return <Text as="p" tone="muted"><MiddleEllipsis data-ov-tip={tip}>{text}</MiddleEllipsis></Text>;
+}
+
+/** How long after a read that changes overtook it is made again, and the longest it waits as that goes on. */
+const REREAD_MS = 2000;
+const REREAD_MOST_MS = 30_000;
+
+type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
 /** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
 type Answer = Count | { readonly missing: string };
 type Shown = { readonly key: string; readonly subject: LinkedSubject };
@@ -52,13 +62,13 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
   }
 
   return {
-    n: root.count.n, atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
+    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
     // A type that is polled is known as of its last listing; the others named are not known yet.
     indexing: answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') === true,
   };
 }
 
-function signal() {
+export function signal() {
   const listeners = new Set<() => void>();
   return {
     subscribe: (listener: () => void) => {
@@ -76,7 +86,7 @@ function signal() {
 }
 
 /** The rows that are drawn, by column, and what is known of each. */
-function linkedRows() {
+export function linkedRows() {
   const drawn = new Map<string, Map<string, { readonly subject: LinkedSubject; cells: number }>>();
   const answers = new Map<string, Answer>();
   const membership = signal();
@@ -169,6 +179,8 @@ function linkedRows() {
         } else if (missing !== undefined && (missing.final || before === undefined || 'missing' in before)) {
           // Lost access, a connection that is gone and one that is not recorded take the count away; another failure says nothing of a count that was read.
           next = { missing: missing.missing };
+        } else if (missing !== undefined && before !== undefined && 'n' in before) {
+          next = { ...before, stale: true };
         }
 
         if (next !== undefined) {
@@ -185,7 +197,8 @@ function linkedRows() {
   };
 }
 
-type Rows = ReturnType<typeof linkedRows>;
+export type LinkedRows = ReturnType<typeof linkedRows>;
+type Rows = LinkedRows;
 type Refreshes = ReturnType<typeof signal>;
 
 type ReadProps = { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly weak: boolean; readonly batch: Batch };
@@ -208,13 +221,39 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
   useEffect(() => {
     rows.hear(batch.type, asked.rows, data, state);
   }, [rows, batch.type, asked, data, state]);
+  // A read that the graph threw away because resources changed under it is made again, calmly: in a busy connection something always changes, and nothing else would ask.
+  const overtaken = state.phase !== 'ready' && state.error?.reason === 'population_changed';
+  useEffect(() => {
+    if (!overtaken) {
+      return undefined;
+    }
+
+    let wait = REREAD_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const later = () => {
+      timer = setTimeout(() => {
+        // A window that nobody sees asks nothing. A refresh that fails says so in the read's state.
+        if (!document.hidden) {
+          wait = Math.min(2 * wait, REREAD_MOST_MS);
+          refresh().catch(() => undefined);
+        }
+
+        later();
+      }, wait);
+    };
+
+    later();
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [overtaken, refresh]);
   useEffect(() => refreshes.subscribe(() => {
     void refresh();
   }), [refreshes, refresh]);
   return null;
 }
 
-function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
+export function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
   const version = useSyncExternalStore(rows.membership, rows.version);
   const { weakLinks } = window.relationships;
   const weak = useSyncExternalStore(weakLinks.subscribe, weakLinks.getSnapshot);
@@ -224,17 +263,25 @@ function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Row
   return batches.map((batch) => <LinkedRead key={batch.id} rows={rows} refreshes={refreshes} pluginID={pluginID} weak={weak} batch={batch} />);
 }
 
-function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+/** What is known of the links of a drawn row to a type: the row is read with the others that are drawn for as long as the caller is mounted. Nothing until it is answered. */
+export function useLinked(rows: Rows, subject: LinkedSubject, type: string) {
   const { address, incarnation } = subject.reference;
   const key = JSON.stringify([subject.route, address, incarnation]);
   // The key says all of the subject.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => rows.show(type, key, subject), [rows, type, key]);
-  const answer = useSyncExternalStore(rows.answered, () => rows.get(type, key));
+  return useSyncExternalStore(rows.answered, () => rows.get(type, key));
+}
+
+function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+  const answer = useLinked(rows, subject, type);
 
   if (answer === undefined) {
     return '…';
   }
+
+  // What was read before changes overtook the next read is shown as old.
+  const oldSince = 'stale' in answer && answer.stale ? answer.readAt : undefined;
 
   if (!('missing' in answer) && answer.n === 0) {
     // Zero is told only where the read says that there is none: a lower bound of nothing is no count.
@@ -243,7 +290,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
     }
 
     if (!answer.atLeast) {
-      return '0';
+      return oldSince === undefined ? '0' : <OldValue text="0" readAt={oldSince} />;
     }
   }
 
@@ -254,10 +301,10 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
 
   const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
   const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
-  return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  return oldSince === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <OldValue text={text} readAt={oldSince} />;
 }
 
-function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
+export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
   try {
     const evidence = recordOf?.(row);
     return evidence === undefined ? undefined : { route: evidence.route, reference: evidence.record.reference };

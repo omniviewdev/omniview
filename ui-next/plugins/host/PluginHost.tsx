@@ -194,6 +194,7 @@ import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { useLinkedColumns } from './linkedColumns';
+import { useContributedColumns } from './useContributedColumns';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
@@ -1420,8 +1421,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const choosing = useColumnLayoutWait(columnLayout);
   // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
   const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
+  // The columns that other plugins add to lists of this type, after the linked ones.
+  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked });
+  const waiting = choosing || contributed.waiting;
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
-  useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
+  useReportSettled(!waiting && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1561,7 +1565,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     frames.publish(routeKey(route), lastAbout.current === undefined ? frame : { ...frame, about: lastAbout.current });
   }, [frames, route, frame, typeTarget, generation]);
 
-  if (choosing) {
+  if (waiting) {
     return <><SelectionCleared /><StatePage title={page.definition.title} state={{ kind: 'loading' }} /></>;
   }
 
@@ -1572,10 +1576,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       asked={'params' in route && typeof route.params.filter === 'string' ? route.params.filter : undefined}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

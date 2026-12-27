@@ -1,6 +1,7 @@
 import { ChooserPanel, ColumnChooser, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
+import { OFFERED_COLUMN } from './linkedColumns';
 import styles from './ListPage.module.css';
 import { ROW_BUTTON_LIMIT } from './pageButtons';
 import type { OfferedRowButton } from './rowButtons';
@@ -25,6 +26,8 @@ export type ColumnsSeatState = {
   readonly onLayoutChange: ((next: DataTableLayout) => void) | undefined;
   /** The columns the rows could offer, asked when the chooser opens. */
   readonly available: () => readonly ColumnChooserColumn[];
+  /** What columns of other owners were last called, by id: one that is no longer declared is still said by its name. */
+  readonly names?: Readonly<Record<string, string>> | undefined;
   /** Why a choice cannot be kept now; `undefined` when it can. */
   readonly reason: string | undefined;
 };
@@ -36,6 +39,16 @@ export const OfferedButtonsContext = createContext<readonly OfferedRowButton[]>(
 export const ColumnsSeatContext = createContext<ColumnsSeatState | undefined>(undefined);
 
 const NOTHING = (): void => undefined;
+
+/** A column of another plugin that is gone and whose name was not kept (`offer:<plugin>/<offer>@<source>`): its own word and its plugin's id, never the whole id. */
+function goneColumn(id: string): string | undefined {
+  if (!id.startsWith(OFFERED_COLUMN)) {
+    return undefined;
+  }
+
+  const [plugin, offer = ''] = id.slice(OFFERED_COLUMN.length).split('@')[0].split('/');
+  return `${offer}, from ${plugin}`;
+}
 
 /** The row buttons, under the columns: the added ones in their order, then the ones that can be added. */
 function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readonly offered: readonly OfferedRowButton[] }) {
@@ -69,6 +82,7 @@ export function ColumnsSeat() {
           layout={seat.layout}
           onLayoutChange={seat.onLayoutChange ?? NOTHING}
           available={seat.available}
+          missing={(id) => (seat.names && Object.hasOwn(seat.names, id) ? seat.names[id] : goneColumn(id))}
           disabledReason={seat.reason}
           below={offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : <RowButtons seat={seat} offered={offered} />}
         />

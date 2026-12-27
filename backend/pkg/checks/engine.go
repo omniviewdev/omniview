@@ -385,6 +385,12 @@ func (e *Engine) Checks() []LoadedCheck {
 	return loaded
 }
 
+// Check is the loaded check of an id, which declares the links between findings: see [eval.DeclaredLinks].
+func (e *Engine) Check(id string) (*eval.Check, bool) {
+	c := e.lib.find(id)
+	return c, c != nil
+}
+
 // Findings answers a query with the findings of every connection, in the order of a Snapshot.
 func (e *Engine) Findings(query Query) Snapshot { return e.store.Findings(query) }
 
