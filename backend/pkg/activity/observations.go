@@ -357,6 +357,7 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 		requested := cancel
 		requested.actionState = cancellationRequested
 		s.cancellations[id] = requested
+		s.setPendingLocked(id, true)
 	} else {
 		v = detach(v)
 		v.Record.Task.Cancellation = cancellationRequested
@@ -364,6 +365,7 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 	r, err := s.commitViewLocked(v, principal)
 	if err != nil && cancel.actionState != "" {
 		s.cancellations[id] = cancel
+		delete(s.pendingStops, id)
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -372,6 +374,20 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 	// The provider may finish concurrently, including inside the callback.
 	// Only the producer's terminal observation acknowledges cancellation.
 	stopErr := cancel.run()
+	if cancel.actionState != "" && notGiven(stopErr) {
+		heard := stopCode(stopErr) == stopTimedOut
+		if !s.tryStop(id, heard) {
+			return r, stopErr // The run has ended, or the host does.
+		}
+		go s.giveStop(id, cancel.run, heard)
+		return r, nil
+	}
+	if stopErr == nil && cancel.actionState != "" {
+		r.StopPending = false
+		if given := s.stopGiven(id, principal); given != nil {
+			r = *given
+		}
+	}
 	if stopErr != nil && cancel.actionState != "" {
 		if restoreErr := s.restoreFailedActionStop(id); restoreErr != nil {
 			return r, errors.Join(stopErr, restoreErr)
@@ -472,10 +488,12 @@ func (s *Service) restoreFailedActionStop(id string) error {
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
 	if !ok || !active(v.Record) || s.stopping || cancel.actionState != cancellationRequested {
+		delete(s.pendingStops, id)
 		return nil
 	}
 	cancel.actionState = cancellationAvailable
 	s.cancellations[id] = cancel
+	delete(s.pendingStops, id)
 	if _, err := s.persistAndPublishLocked(v); err != nil {
 		s.withdrawActionStopLocked(&v)
 		return fmt.Errorf("restore action stop availability: %w", err)

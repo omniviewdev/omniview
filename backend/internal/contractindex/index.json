@@ -1721,12 +1721,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 23,
+      "revision": 24,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
+      "digest": "sha256:c9d1880f481835825e3109353efb7cbcdee5f63830fe436465a3d178b6847f34",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2319,6 +2319,14 @@
         {
           "key": "export:SidebarV1",
           "since": 0
+        },
+        {
+          "key": "export:StopRunResultV1",
+          "since": 24
+        },
+        {
+          "key": "export:StopRunTargetV1",
+          "since": 24
         },
         {
           "key": "export:TerminalMenuOriginV1",

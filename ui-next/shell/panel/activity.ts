@@ -61,6 +61,8 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** A person stopped following it, and its work goes on. */
   readonly unfollowed?: boolean | undefined;
+  /** The person's stop is not known to have reached the plugin: the host gives it again while the run lives. */
+  readonly stopPending?: boolean | undefined;
   /** The provider answered that it did not make the write, before anything of the run was reported: it can be asked again. */
   readonly refused?: boolean | undefined;
   /** The run waits for the answer to its question. */
@@ -127,8 +129,8 @@ export type ActivityFeed = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The host's question before a task is stopped. `apart`: a window of the host's asks it. `undefined`: it asks nothing. */
   readonly askStop: (id: string) => Promise<StopAsked | undefined>;
-  /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the host's answer, rejects with its error. */
-  readonly cancel: (id: string, question?: string) => Promise<unknown>;
+  /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the run as the host has it then, or with nothing where the person said no in a window of the host's, and rejects with its error. */
+  readonly cancel: (id: string, question?: string) => Promise<ActivityRecordLike | undefined>;
   /** Marks records read (`MarkRead`), all with one write: the host keeps it, so every window and the next run agree. */
   readonly markRead: (ids: readonly string[]) => Promise<unknown>;
   /** Keeps that a person has dealt with a record (`SetPresentation { toastDismissed: true }`): no window asks for a look at it again. */

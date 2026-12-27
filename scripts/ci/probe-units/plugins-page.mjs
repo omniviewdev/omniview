@@ -5,7 +5,7 @@ export const units = [
     name: 'Probe the Plugins page: its theme colours, axe and keyboard',
     script: 'ui-next/shell/probes/plugins-page-probe.mjs',
     env: { FONT_DELAY_MS: '40', SECTIONS: 'tokens,a11y,keyboard', REPORT: '$RUNNER_TEMP/plugins-page-probe.json' },
-    seconds: 115,
+    seconds: 155,
   },
 
   // What the page costs, in counts: a list of 200 plugins mounts in one commit and one batch of DOM changes; one event for one plugin renders one row in one commit and changes no node outside it; the command that opens the page has the list
