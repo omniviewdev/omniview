@@ -101,7 +101,8 @@ type CheckConnectionCoverage struct {
 	// Dimensions say how the objects of each type that the catalog lists and a check that is on reads are scoped, in the catalog's order.
 	Dimensions []CheckTypeDimensions
 	// NotRun are the checks of other plugins that are on and do not run on a type, ordered by type and check. Only the
-	// Checks page lists them: no verdict says anything of them.
+	// Checks page lists them, and no verdict counts them. A type that only checks of other plugins target, none of which
+	// runs, is one of Types: nothing looks at it.
 	NotRun []CheckNotRun
 }
 

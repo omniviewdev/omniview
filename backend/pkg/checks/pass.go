@@ -404,7 +404,12 @@ func (p *pass) finish() {
 	for _, run := range runs {
 		a := p.accounts[run]
 		if p.budgeted && a.skipped > 0 && !run.retired.Load() {
-			p.standing(func() { p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped) })
+			p.standing(func() {
+				// Which checks run on the type may have changed since the pass judged.
+				if p.c.judges(run, p.ts.typ) {
+					p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped)
+				}
+			})
 		}
 		// A pass that ended over its budget is a breach, and so is each evaluation the limit stopped: a stop that took
 		// the budget with it is one breach, not two.

@@ -45,7 +45,7 @@ Such a check reads less than on your own connections:
 
 **Only what is already read.** A lent check runs on a type only where all of this holds: your plugin asks for the type and is lent it, a check of the connection's own plugin, or one of the person's, reads the type already, a check that reads a body finds one that such a check reads, and the check reads no signals and no fact that is not lent. It opens no source and asks for no schema of its own.
 
-**A check that does not run is not counted.** It adds nothing to what is said of an object: not to the number of checks, not to the ones that could not judge, and not to the Problems list. The Checks page of the connection lists it, with why (`not-asked`, `not-lent`, `not-followed`, `reads-signals`, `reads-facts`). When the connection's own checks stop reading a type, the findings of lent checks on it are withdrawn.
+**A check that does not run is not counted.** It adds nothing to what is said of an object: not to the number of checks, not to the ones that could not judge, and not to the Problems list. The one exception is a type that only checks of other plugins target, none of which runs: since nothing looks at it, it is listed as not checked, on the Problems list too. The Checks page of the connection lists it, with why (`not-asked`, `not-lent`, `not-followed`, `reads-signals`, `reads-facts`). When the connection's own checks stop reading a type, the findings of lent checks on it are withdrawn.
 
 ## Metric bindings
 
