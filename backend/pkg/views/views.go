@@ -85,8 +85,9 @@ func Admit(plugin string, files []File) Set {
 	results, issues := view.Check(plugin, read)
 	for _, issue := range issues {
 		set.Refused = append(set.Refused, Refusal{
+			// Some sentences name a file.
 			Plugin: plugin, File: named(issue.File), Line: issue.Line, Path: issue.Path,
-			Message: issue.Message, Hint: issue.Hint,
+			Message: shown(issue.Message), Hint: shown(issue.Hint),
 		})
 	}
 	for i, result := range results {
@@ -111,17 +112,22 @@ func Admit(plugin string, files []File) Set {
 	return set
 }
 
-// named is the name of a file as it may be shown: no character that reorders or hides what is drawn around it.
+// named is the name of a file as it may be shown, cut where it is very long.
 func named(file string) string {
 	if len(file) > maxFileNameBytes {
 		file = strings.ToValidUTF8(file[:maxFileNameBytes], "")
 	}
+	return shown(file)
+}
+
+// shown is text with no character that reorders or hides what is drawn around it.
+func shown(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
-	}, file)
+	}, text)
 }
 
 // Store holds the set of each plugin that runs. The zero value holds none.

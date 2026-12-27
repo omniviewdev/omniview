@@ -93,13 +93,15 @@ func (pm *pluginManager) readViewFiles(id string) *viewRead {
 		read.watch = pm.watchViewFiles(id, source, declared)
 	}
 	root, err := pm.openPluginBundleRoot(id, source, linked)
-	if err != nil {
-		pm.warnViewFiles(id, len(declared))
-		return read
+	if err == nil {
+		defer root.Close()
 	}
-	defer root.Close()
 	files := make([]views.File, len(declared))
 	for i, name := range declared {
+		if err != nil {
+			files[i] = views.File{Name: name, Data: nil, Unread: "The folder of the plugin could not be opened."}
+			continue
+		}
 		files[i] = readViewFile(root, name)
 	}
 	read.set = views.Admit(id, files)
@@ -172,31 +174,42 @@ func (pm *pluginManager) retireViewFiles(id string, machine *lifecycle.PluginSta
 }
 
 // watchViewFiles has the files of a linked folder read again after one was written, replaced or removed. It watches the
-// folders that hold them, so that a file which an editor replaces is seen. It returns nil where nothing can be watched;
-// a reload of the plugin reads the files then.
+// folders from the source down to each file, so that a file which an editor replaces is seen, and a folder which is
+// removed and made again. It returns nil where nothing can be watched; a reload of the plugin reads the files then.
 func (pm *pluginManager) watchViewFiles(id, source string, declared []string) *fsnotify.Watcher {
 	watch, err := fsnotify.NewWatcher()
 	if err != nil {
 		pm.warnViewWatch(id, err)
 		return nil
 	}
-	files := make(map[string]bool, len(declared))
+	source = filepath.Clean(source)
+	// named holds the files and the folders between them and the source: a change of one is read again.
+	named := make(map[string]bool, len(declared))
+	folders := []string{source}
 	for _, name := range declared {
 		if !config.ValidCheckPackPath(name) {
 			continue
 		}
 		file := filepath.Join(source, filepath.FromSlash(name))
-		files[file] = true
-		if addErr := watch.Add(filepath.Dir(file)); addErr != nil {
+		named[file] = true
+		for folder := filepath.Dir(file); folder != source && !named[folder]; folder = filepath.Dir(folder) {
+			named[folder] = true
+			folders = append(folders, folder)
+		}
+	}
+	// A folder sorts before what it holds: one made after its watch failed is then seen by the one around it.
+	slices.Sort(folders)
+	for _, folder := range folders {
+		if addErr := watch.Add(folder); addErr != nil {
 			pm.warnViewWatch(id, addErr)
 		}
 	}
-	go pm.followViewFiles(id, watch, files)
+	go pm.followViewFiles(id, watch, named)
 	return watch
 }
 
-// followViewFiles queues a read once the edits of the files have settled, until the watch is closed.
-func (pm *pluginManager) followViewFiles(id string, watch *fsnotify.Watcher, files map[string]bool) {
+// followViewFiles queues a read once the edits of the named files have settled, until the watch is closed.
+func (pm *pluginManager) followViewFiles(id string, watch *fsnotify.Watcher, named map[string]bool) {
 	var settled <-chan time.Time
 	for {
 		select {
@@ -204,7 +217,7 @@ func (pm *pluginManager) followViewFiles(id string, watch *fsnotify.Watcher, fil
 			if !open {
 				return
 			}
-			if files[filepath.Clean(event.Name)] && event.Op != fsnotify.Chmod {
+			if named[filepath.Clean(event.Name)] && event.Op != fsnotify.Chmod {
 				settled = time.After(viewSettle)
 			}
 		case watchErr, open := <-watch.Errors:

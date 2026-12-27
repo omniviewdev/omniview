@@ -70,6 +70,18 @@ func TestTheSeventeenthFileIsRefused(t *testing.T) {
 	require.Equal(t, "views/16.yaml", set.Refused[0].File)
 }
 
+// Some sentences of a check name a file, and a manifest's path may hold a mark that turns the line around.
+func TestNoSentenceOfARefusalHoldsADirectionMark(t *testing.T) {
+	marked := "views/\u202epump.yaml"
+	set := views.Admit("acme", []views.File{
+		{Name: marked, Data: viewOf("acme:pumps")},
+		{Name: "views/again.yaml", Data: viewOf("acme:pumps")},
+	})
+	require.Len(t, set.Refused, 1)
+	require.Contains(t, set.Refused[0].Hint, "views/pump.yaml")
+	require.NotContains(t, set.Refused[0].Hint+set.Refused[0].Message, "\u202e")
+}
+
 func TestTheStoreSaysOnlyWhatChanged(t *testing.T) {
 	store := new(views.Store)
 	require.Empty(t, store.List().Views)

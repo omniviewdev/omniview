@@ -184,33 +184,42 @@ func TestARefusedViewFileIsNamedAndThePluginRuns(t *testing.T) {
 	require.NoError(t, host.pm.UnloadPlugin("pages"))
 }
 
-func TestLinkedViewFilesAreReadAgainAfterAnEditAndThroughNoLink(t *testing.T) {
-	host := newViewHost(t)
+// link installs the plugin as a development link to a source folder, which it returns.
+func (h *viewHost) link(t *testing.T) string {
+	t.Helper()
 	source, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	writeBundleFile(t, host.pm.pluginsRoot.ResolvePath("pages"), pluginMetaFile, viewsOnlyMeta)
+	writeBundleFile(t, h.pm.pluginsRoot.ResolvePath("pages"), pluginMetaFile, viewsOnlyMeta)
 	writeBundleFile(t, source, pluginMetaFile, viewsOnlyMeta)
 	writeBundleFile(t, source, "views/pump.yaml", pumpView)
-	_, err = host.pm.LoadPlugin("pages", &LoadPluginOptions{DevMode: true, DevModePath: source,
+	_, err = h.pm.LoadPlugin("pages", &LoadPluginOptions{DevMode: true, DevModePath: source,
 		ExistingState: &plugintypes.PluginStateRecord{ID: "pages", Enabled: true, DevMode: true, DevPath: source}})
 	require.NoError(t, err)
-	host.requireViews(t, "pages pages:pumps Machines")
+	h.requireViews(t, "pages pages:pumps Machines")
+	return source
+}
 
-	shows := func(title string) {
-		t.Helper()
-		require.Eventually(t, func() bool {
-			listing := host.store.List()
-			return len(listing.Views) == 1 && listing.Views[0].Sections[0].Title == title
-		}, 5*time.Second, 10*time.Millisecond, title)
-	}
+// shows waits for the one view to have the title, as an edit of a linked folder gives it.
+func (h *viewHost) shows(t *testing.T, title string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		listing := h.store.List()
+		return len(listing.Views) == 1 && listing.Views[0].Sections[0].Title == title
+	}, 5*time.Second, 10*time.Millisecond, title)
+}
+
+func TestLinkedViewFilesAreReadAgainAfterAnEditAndThroughNoLink(t *testing.T) {
+	host := newViewHost(t)
+	source := host.link(t)
+
 	file := filepath.Join(source, "views", "pump.yaml")
 	require.NoError(t, os.WriteFile(file, []byte(retitled("Motors")), 0o600))
-	shows("Motors")
+	host.shows(t, "Motors")
 	// An editor that saves beside the file and renames it into place.
 	beside := file + ".tmp"
 	require.NoError(t, os.WriteFile(beside, []byte(retitled("Pumps")), 0o600))
 	require.NoError(t, os.Rename(beside, file))
-	shows("Pumps")
+	host.shows(t, "Pumps")
 
 	outside := t.TempDir()
 	writeBundleFile(t, outside, "escaped.yaml", pumpView)
@@ -223,4 +232,28 @@ func TestLinkedViewFilesAreReadAgainAfterAnEditAndThroughNoLink(t *testing.T) {
 	require.NoError(t, host.pm.UnloadPlugin("pages"))
 	host.requireViews(t)
 	require.Empty(t, host.pm.viewFiles.owners)
+}
+
+// A change of branch removes the folder of the views and makes it again.
+func TestALinkedViewFolderThatIsMadeAgainIsSeen(t *testing.T) {
+	host := newViewHost(t)
+	source := host.link(t)
+	require.NoError(t, os.RemoveAll(filepath.Join(source, "views")))
+	require.Eventually(t, func() bool { return len(host.store.List().Refused) == 1 }, 5*time.Second, 10*time.Millisecond)
+	writeBundleFile(t, source, "views/pump.yaml", retitled("Motors"))
+	host.shows(t, "Motors")
+	require.NoError(t, os.WriteFile(filepath.Join(source, "views", "pump.yaml"), []byte(retitled("Pumps")), 0o600))
+	host.shows(t, "Pumps")
+	require.NoError(t, host.pm.UnloadPlugin("pages"))
+}
+
+func TestAViewFolderThatCannotBeOpenedIsSaidOfEachFile(t *testing.T) {
+	host := newViewHost(t)
+	source := host.link(t)
+	require.NoError(t, os.RemoveAll(source))
+	host.pm.publishViewFiles("pages", host.pm.readViewFiles("pages"))
+	admitted, refused := host.listed(t)
+	require.Empty(t, admitted)
+	require.Equal(t, []string{"views/pump.yaml"}, refused)
+	require.NoError(t, host.pm.UnloadPlugin("pages"))
 }
