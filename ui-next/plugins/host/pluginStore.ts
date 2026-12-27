@@ -256,12 +256,14 @@ export class PluginStore {
     const held = this.entries.get(descriptor.id);
     if (held) {
       // No generation because nothing is served is no other generation: a plugin that crashed is not read while its process is gone, which would draw it as running. One the host now holds as failed, or refused, is still taken as that.
-      if (descriptor.unserved === true && descriptor.incompatible === undefined && (descriptor.failed !== true || held.phase === 'failed')) {
+      // A reload that was announced ends in what the host says of it, also where the window was not told and reads it in the list: without that it says "Starting again" for good, with no Retry.
+      const ended = descriptor.failed === true && held.phase === 'failed' && held.failure.kind === 'unloaded' && held.failure.cause === 'reloaded';
+      if (descriptor.unserved === true && descriptor.incompatible === undefined && !ended && (descriptor.failed !== true || held.phase === 'failed')) {
         return;
       }
 
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
-      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+      if (!ended && held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
         if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
           this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });
