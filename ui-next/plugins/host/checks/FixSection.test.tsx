@@ -246,6 +246,7 @@ describe('a fix of every finding of the check', () => {
     await user.click(inSheet('Fix all 2')!);
 
     expect(await within(await section()).findByText('Nothing can be fixed now.')).toBeInTheDocument();
+    expect(screen.getAllByText('Nothing can be fixed now.')).toHaveLength(1);
     findings.offers({ state: 'fires', fixes: [offerOf({ several: 2, firing: 2, offer: '', reason: 'running' })] });
     findings.says();
     await waitFor(() => {
