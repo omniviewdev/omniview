@@ -127,7 +127,7 @@ type Stood = { readonly tab: TabsItem; readonly at: number; readonly scope: Deta
  * The tab of another's that a person chose, for the page's own plugin being loaded again: that draws the page anew, and nothing of the page survives it. It is kept by window and tab, with the route it was chosen on and the owner's build that drew it: a page of
  * the same route that a later build draws takes it back.
  */
-type Chosen = { readonly route: DetailHost['route']; readonly generation: string | undefined; readonly point: string; readonly offer: string; readonly tab: TabsItem; readonly at: number };
+type Chosen = { readonly route: DetailHost['route']; readonly generation: string | undefined; readonly point: string; readonly offer: string; readonly tab: TabsItem; readonly before: readonly TabsItem[] };
 const chosenTabs = new WeakMap<DetailHost['tabs'], Map<DetailHost['tabId'], Chosen>>();
 
 /** The tabs of others, after the owner's: the owner's point first and then the host's. */
@@ -392,18 +392,26 @@ function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, fil
     return kept && kept.route === host.route && kept.generation !== generation ? kept : undefined;
   });
   const back = returning && faces.find(face => face.binding.point === returning.point && face.binding.offer === returning.offer);
-  // It is given up where the page says why it has nothing to show (failed, denied, gone, with its Retry), which stands where the tab would; and once the page has read all it reads, the points are of what is there now and its plugin is not on its way: an
-  // offer that is not among them is not coming, whether or not anything else is offered at its point.
+  // It is given up where the page says why it has nothing to show (failed, denied, gone, with its Retry), which stands where the tab would.
   const { kind } = host.source.state;
-  const given = returning !== undefined && (kind === 'failed' || kind === 'denied' || kind === 'not-found' || (snapshot() === displayed && !pending && !awaited && kind !== 'loading' && !host.source.refreshing &&
-    authority?.standing(pluginOf(returning.offer)) !== 'starting' &&
-    (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true))));
+  const given = kind === 'failed' || kind === 'denied' || kind === 'not-found';
   if (returning && (back !== undefined || given || choice !== undefined)) {
     setReturning(undefined);
     if (back && !choice) {
       choose({ scope: back.scope, point: returning.point, offer: returning.offer, focusPanel: false });
     }
   }
+
+  // And once the page has read all it reads, the points are of what is there now and its plugin is not on its way: an offer that is not among them is not coming, whether or not anything else is offered at its point. Judged after the points were looked at
+  // (`useDetailPoints`, whose effect comes first), for the draw that brings the page's scope has not looked yet.
+  const refreshing = host.source.refreshing;
+  useLayoutEffect(() => {
+    if (returning && !back && snapshot() === displayed && !pending && !awaited && kind !== 'loading' && !refreshing && authority?.standing(pluginOf(returning.offer)) !== 'starting' &&
+        (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true))) {
+      // oxlint-disable-next-line react/set-state-in-effect -- only here is it known that the points were looked at, and it happens once.
+      setReturning(undefined);
+    }
+  }, [returning, back, snapshot, displayed, pending, awaited, kind, refreshing, authority, hosted]);
 
   const restarting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && authority?.restarting(pluginOf(choice.offer)) === true);
 
@@ -466,20 +474,23 @@ function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, fil
   const away = returning && !selected && !coming ? returning : undefined;
   const selectedId = selected?.id ?? (coming?.tab.id ?? away?.tab.id ?? strip.selected);
   const others = tabsOfOthers.map(one => faces.find(face => face.id === one.tab.id) ?? one.tab);
-  if (away && !others.some(tab => tab.id === away.tab.id)) {
-    others.splice(away.at, 0, away.tab);
-  }
+  // Where it stood, with what stood before it: the tab does not move as the others come in again.
+  [...away?.before ?? [], ...away ? [away.tab] : []].forEach((tab, at) => {
+    if (!others.some(other => other.id === tab.id)) {
+      others.splice(at, 0, tab);
+    }
+  });
 
   const at = faces.findIndex(face => face === selected);
   useLayoutEffect(() => {
     const byTab = chosenTabs.get(tabs) ?? new Map<DetailHost['tabId'], Chosen>();
     chosenTabs.set(tabs, byTab);
     if (selected) {
-      byTab.set(tabId, { route, generation, point: selected.binding.point, offer: selected.binding.offer, tab: heldTab(selected), at });
+      byTab.set(tabId, { route, generation, point: selected.binding.point, offer: selected.binding.offer, tab: heldTab(selected), before: faces.slice(0, at).map(heldTab) });
     } else if (!choice && !returning) {
       byTab.delete(tabId);
     }
-  }, [tabs, tabId, route, generation, selected, at, choice, returning]);
+  }, [tabs, tabId, route, generation, selected, at, faces, choice, returning]);
   const contributor = selected && pluginOf(selected.binding.offer);
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));

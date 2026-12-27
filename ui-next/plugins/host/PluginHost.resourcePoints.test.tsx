@@ -1134,6 +1134,24 @@ describe('a row menu that the host is slow or unable to fill', () => {
     expect(host.asks).toHaveLength(asked);
   });
 
+  it('keeps the keyboard on an item where it was on the row that says it is reading', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    openRow('row-3');
+    await userEvent.keyboard('{End}');
+    act(() => {
+      item('Reading…').focus();
+    });
+    await answer();
+    await waitFor(() => {
+      expect(menuNames().at(-1)).toBe('Drain');
+    });
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+    });
+  });
+
   it('gives what destroys after a second without an answer, and takes a later answer into the next opening only', async () => {
     host.actions = ACTIONS;
     const answer = holdAnswers();
@@ -2511,9 +2529,19 @@ describe('a reload of the page’s own plugin', () => {
     });
     const chosen = () => screen.queryAllByRole('tab', { selected: true }).map(tab => tab.textContent).join();
     const before = chosen();
+    // Where the chosen tab stands: what is before it in its strip.
+    const place = () => {
+      const strip = screen.queryByRole('tab', { name: 'Gear face' })?.closest('[role="tablist"]');
+      const names = [...strip?.querySelectorAll('[role="tab"]') ?? []].map(tab => tab.textContent);
+      return strip ? names.slice(0, names.indexOf('Gear face')).join() : undefined;
+    };
+
+    const stood = place();
+    const places = new Set<string | undefined>();
     const frames = new Set<string>();
     const observer = new MutationObserver(() => {
       frames.add(chosen());
+      places.add(place());
     });
     observer.observe(document.body, { subtree: true, childList: true, attributes: true });
     const [entry] = plugins.getSnapshot();
@@ -2528,6 +2556,7 @@ describe('a reload of the page’s own plugin', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
     observer.disconnect();
     expect(chosen()).toBe(before);
+    expect([...places].filter(one => one !== undefined && one !== stood)).toEqual([]);
     // A frame with the window's tab alone is one with no strip yet.
     expect([...frames].filter(tabs => tabs.includes(',') && tabs !== before)).toEqual([]);
   });
