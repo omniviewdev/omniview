@@ -30,6 +30,7 @@ import type { RelationshipsSource } from './relationships/port';
 import { answered, failuresOf } from './servedNeeds';
 import type { Graphs } from './graphHost';
 import { reloadable } from './reloadable';
+import { ViewStays } from './ViewStays';
 import { useDetailLayout } from '../../page/columnLayout';
 import type { PanelsHeld, PanelVisit, ResourcePanelsProps } from './ResourcePanels';
 
@@ -180,7 +181,7 @@ function PanelsSeat(props: ResourcePanelsProps) {
     setSeen(true);
   }
 
-  return seen ? <ResourcePanels {...props} /> : null;
+  return seen ? <ViewStays authority={props.scope.authority}><ResourcePanels {...props} /></ViewStays> : null;
 }
 
 /** The host's points of an object's page: its tabs, its cards, its panels and the items of the header's menu, published to the page's strip and header. */

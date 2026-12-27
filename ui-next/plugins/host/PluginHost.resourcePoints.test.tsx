@@ -1552,12 +1552,13 @@ const PANELS = {
   stalls: 'function(){throw new Promise(function(){});}',
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
+  leaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
 } as const;
 const panelCode = new Map<string, string>();
 
 /** A plugin of panels, each named `<Plugin> <offer>`, on the pages of items. */
 function paneled(id: string, offers: ReadonlyArray<keyof typeof PANELS> = ['shows'], when: ExtensionEdge['when'] = [{ type: ITEMS }]): ExtensionSource {
-  panelCode.set(id, `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){${offers.map((offer) => `ex('${offer}',${PANELS[offer]});`).join('')}}};});`);
+  panelCode.set(id, `System.register(['react/jsx-runtime','react'],function(ex){var jsx,R;return {setters:[function(m){jsx=m.jsx;},function(m){R=m;}],execute:function(){${offers.map((offer) => `ex('${offer}',${PANELS[offer]});`).join('')}}};});`);
   return contributor(id,
     offers.map((offer) => ({ id: offer, label: `${id} ${offer}`, kind: 'view', protocol: 'host/resource-panel@1', requests: ['name'], size: 'small' })),
     offers.map((offer) => ({ target: 'host/resource-panel', offer, when })));
@@ -1699,6 +1700,40 @@ describe('the host\'s panels on the page of a resource', () => {
     }
 
     expect(authority.catalogue().waiting).toEqual([]);
+  });
+
+  it('keeps the owner\'s page when a panel throws as it is taken away: on close, on the next object and when the plugin is turned off', async () => {
+    const { authority, show } = await mount('detail', [paneled('pools', ['leaves'])], { overview: true, layouts: stored() });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const drawn = async () => {
+      await waitFor(() => {
+        expect(bodyOf('pools leaves')).toHaveTextContent('Leaving');
+      });
+    };
+
+    await shownCards('pools leaves');
+    await open('pools leaves', 'pools');
+    await drawn();
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse pools leaves, from pools' }));
+    await shownCards('pools leaves');
+    expect(screen.getByText('Owner facts')).toBeVisible();
+    // Said of the plugin whose code threw, and not of the page's.
+    await waitFor(() => {
+      expect([...authority.diagnostics.getSnapshot().records].filter(([, record]) => record.failure !== undefined).map(([key]) => key.includes('pools'))).toEqual([true]);
+    });
+    await open('pools leaves', 'pools');
+    await drawn();
+    hold('next', 'Axle');
+    show(recordOf('next'));
+    await drawn();
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['pools/leaves']) });
+    });
+    await waitFor(() => {
+      expect(bodyOf('pools leaves')).not.toHaveTextContent('Leaving');
+    });
+    expect(screen.getByText('Owner facts')).toBeVisible();
+    expect(screen.queryByText(/failed to display|couldn.t show/i)).toBeNull();
   });
 });
 

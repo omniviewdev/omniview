@@ -20,6 +20,7 @@ import { LentReaderContext, type LentRow } from '../../../packages/omniviewdev-r
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 import styles from './DetailOutlets.module.css';
+import { leaving } from './ViewStays';
 
 type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
@@ -33,6 +34,8 @@ type Props = {
   readonly why?: string | undefined;
   /** What Retry does where the reason is one that the host can try again. */
   readonly onReread?: (() => void) | undefined;
+  /** Told once the view's Body is drawn. */
+  readonly onDrawn?: (() => void) | undefined;
   /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
   readonly unserved?: boolean | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
@@ -357,6 +360,7 @@ export class ExtensionView extends Component<Props, State> {
     this.live = undefined;
     this.lentRows.clear();
     if (live) {
+      leaving(live.authority, live.demand.binding);
       live.demand.signal.removeEventListener('abort', this.withdraw);
       live.authority.endDemand(live.demand);
     }
@@ -403,6 +407,7 @@ export class ExtensionView extends Component<Props, State> {
       this.rendered(demand);
       visit.committed = true;
       visit.authority.viewCommitted(demand);
+      this.props.onDrawn?.();
     }
   };
 

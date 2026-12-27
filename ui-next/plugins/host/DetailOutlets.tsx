@@ -8,6 +8,7 @@ import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
 import { ExtensionView } from './ExtensionView';
+import { ViewStays } from './ViewStays';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
@@ -269,6 +270,10 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 /** The host's points while the code that makes them is on its way: nothing of them yet, and not settled. */
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
+/** The tab's content behind the rule of a view that leaves (`ViewStays`), where the page has an authority. */
+const contributing = (authority: ExtensionAuthority | undefined, binding: ExtensionBinding | undefined, content: ReactNode): ReactNode =>
+  authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
+
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
 function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
@@ -282,6 +287,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
 
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const navigation = useContext(ExtensionMenuNavigationContext);
+  // The window's, and not a scope's, which is away while the next object is looked up: the boundary of a view that leaves must stay.
+  const authority = useContext(ExtensionAuthorityContext) ?? undefined;
   const lanes = useMemo<readonly Lane[]>(() => [[scope, displayed[0], undefined], [hosted?.scope, hosted?.point, hosted?.subject]], [scope, displayed, hosted?.scope, hosted?.point, hosted?.subject]);
   const faces = tabFaces(strip.tabs, lanes, host.route.plugin, entries);
   const [choice, choose] = useState<Selection>();
@@ -359,10 +366,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
-        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
+        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
           : strip.panel(strip.overview && (outleted
             ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip, graphOf)}</OwnerCards>
-            : <Fragment key={strip.selected}>{cards?.(strip, graphOf)}</Fragment>))}
+            : <Fragment key={strip.selected}>{cards?.(strip, graphOf)}</Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

@@ -1801,7 +1801,8 @@ export class ExtensionAuthority {
     const held = place === undefined ? undefined : this.#arrangements.get(place);
     // A card on screen is not replaced while it applies: what is shown comes first, then what may come, in the host's order.
     if (lease.kept?.length) {
-      const kept = lease.kept.flatMap(offer => snapshot.rows.get(offer) ?? []);
+      // One the person hid keeps no place: it makes room under the limit.
+      const kept = lease.kept.flatMap(offer => (this.#hidden(lease, offer) ? [] : snapshot.rows.get(offer) ?? []));
       return [...kept, ...snapshot.list.filter(row => !kept.includes(row))];
     }
 
