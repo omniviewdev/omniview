@@ -717,6 +717,14 @@ describe('a plugin that does not fit', () => {
     expect(within(lacks).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['host/kit@0: needs 19, has 17', 'export:usageScale in host/kit@0: not here', '3 more']);
   });
 
+  it('says of an unknown key that it is not known, not that it is not there', async () => {
+    await open([inventoryEntry('alpha', { phase: 'Failed', incompatible: { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true, contract: true }, unfit: { fit: 'missing', lacks: [{ surface: 'plugin.yaml', item: 'key:sparkles' }] } })]);
+
+    expect(part('lane')).toHaveTextContent('plugin.yaml has "sparkles", which this Omniview does not know.');
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(within(part('lacks')!).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['"sparkles" in plugin.yaml: not known here']);
+  });
+
   it('a plugin that was judged and fits says so in the details', async () => {
     await open([inventoryEntry('alpha', { fits: true })]);
 
