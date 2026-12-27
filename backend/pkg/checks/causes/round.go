@@ -27,11 +27,15 @@ const (
 	quiet = 250 * time.Millisecond
 	// again is how often a connection with a cause looks for findings whose objects changed with no transition.
 	again = time.Second
+	// lingers is how long a link is still said after one of its ends is no longer open: the list may hear of that later
+	// than the linker saw it, and only then keeps the link for as long as the end cools down.
+	lingers = time.Second
 	// holdFor is the longest that the list holds a new problem back for its cause to be read.
 	holdFor = 2 * time.Second
 	// readTimeout ends one read of the graph.
 	readTimeout = 5 * time.Second
-	// An answer is read again after fresh, and one that was not read after retry.
+	// An answer is read again after fresh. One that was not read, or is of an object that changed since, is read again
+	// after retry and no sooner.
 	fresh = 5 * time.Minute
 	retry = 30 * time.Second
 	// readsInFlight is how many reads run at once over all connections. One connection has one.
@@ -72,10 +76,10 @@ type connection struct{ plugin, id string }
 // question is one walk from one finding.
 type question struct{ walk, finding string }
 
-// answer is what was read for a question, of a finding as it was then.
+// answer is what was read for a question, of a finding as it was then. good is when its ends were last read.
 type answer struct {
-	of *checks.Finding
-	at time.Time
+	of       *checks.Finding
+	at, good time.Time
 	reached
 }
 
@@ -94,7 +98,13 @@ type state struct {
 	// said are the open findings that the links were last said of, and linked that there were any.
 	said   []*checks.Finding
 	linked bool
+	// links are the links said last, and ended since when those of them have been said that lost an end.
+	links []problems.Link
+	ended map[pair]time.Time
 }
+
+// pair names the two ends of a link of one connection.
+type pair struct{ to, from string }
 
 // Linker reads why and links findings. It is safe for concurrent use.
 type Linker struct {
@@ -206,7 +216,7 @@ func (l *Linker) run(of connection) {
 // round links the findings of a connection as they are, and says whether to look again though none makes a transition.
 func (l *Linker) round(of connection, st *state) bool {
 	if !l.config.Host.Connected(of.plugin, of.id) {
-		l.say(of, st, nil, nil, nil)
+		l.say(of, st, nil, nil)
 		clear(st.answers)
 		st.said = nil
 		return false
@@ -214,12 +224,13 @@ func (l *Linker) round(of connection, st *state) bool {
 	found := l.open(of)
 	plan := l.plan(found)
 	if len(plan.findings) > eval.MaxLinkFindings {
-		l.say(of, st, nil, nil, map[string]int{problems.UnreadOverLimit: len(plan.explained)})
+		l.say(of, st, nil, map[string]int{problems.UnreadOverLimit: len(plan.explained)})
 		l.settle(of, st, plan, found)
-		return true
+		// Nothing is planned of so many again until the findings change.
+		return false
 	}
 	// With nothing read and no finding another, the links are what they were.
-	if !l.ask(of, st, plan) && slices.Equal(st.said, found) {
+	if !l.ask(of, st, plan) && slices.Equal(st.said, found) && len(st.ended) == 0 {
 		return len(plan.walks) > 0
 	}
 	// What was read of a connection that closed meanwhile is not said.
@@ -229,10 +240,43 @@ func (l *Linker) round(of connection, st *state) bool {
 	// What recovered while it was read links nothing.
 	now := l.open(of)
 	links, unread := l.declared(st, plan, now)
-	l.say(of, st, now, links, unread)
+	l.say(of, st, st.linger(l.records(of, now, links), now), unread)
 	l.settle(of, st, plan, found)
 	st.said = now
-	return len(plan.walks) > 0
+	return len(plan.walks) > 0 || len(st.ended) > 0
+}
+
+// linger adds to the links of now those said before that lost an end among the open findings, for lingers.
+func (st *state) linger(out []problems.Link, open []*checks.Finding) []problems.Link {
+	if len(st.links) == 0 {
+		return out
+	}
+	live := make(map[string]bool, len(open))
+	for _, f := range open {
+		live[problemsource.FindingKey+f.ID] = true
+	}
+	still := make(map[pair]bool, len(out))
+	for _, link := range out {
+		still[pair{link.To.Key, link.From.Key}] = true
+	}
+	ended := map[pair]time.Time{}
+	for _, link := range st.links {
+		ends := pair{link.To.Key, link.From.Key}
+		// A link of two findings that are open and that is not declared now is no link.
+		if still[ends] || live[ends.to] && live[ends.from] {
+			continue
+		}
+		since, ok := st.ended[ends]
+		if !ok {
+			since = time.Now()
+		}
+		if time.Since(since) < lingers {
+			ended[ends] = since
+			out = append(out, link)
+		}
+	}
+	st.ended = ended
+	return out
 }
 
 // open are the findings of a connection that a link can be of.
@@ -379,17 +423,17 @@ func changed(old, now *checks.Finding) bool {
 func (l *Linker) ask(of connection, st *state, p plan) bool {
 	kept := make(map[question]answer, len(st.answers))
 	read := false
+	causes := opening(p.causes)
 	for _, key := range slices.Sorted(maps.Keys(p.walks)) {
 		t := p.walks[key]
 		var unknown []*checks.Finding
 		for _, f := range t.findings {
 			q := question{key, f.ID}
 			known, ok := st.answers[q]
-			if !ok || due(known, f) {
+			if !ok || due(known, f) || remade(known, causes) {
 				unknown = append(unknown, f)
 				continue
 			}
-			known.of = f
 			kept[q] = known
 		}
 		if len(unknown) == 0 {
@@ -399,11 +443,14 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 		at := time.Now()
 		for i, got := range l.read(l.ctx, of, t.walk, unknown) {
 			q := question{key, unknown[i].ID}
-			// A link that was read is held while its reading again fails: one missed read takes nothing apart.
-			if before, ok := st.answers[q]; ok && got.unread != "" && len(got.ends) == 0 && len(before.ends) > 0 {
-				got = reached{ends: before.ends, unread: ""}
+			good := at
+			// A link that was read is held while its reading again fails: one missed read takes nothing apart. It is
+			// still to be read, and after the next miss it stands no longer.
+			before, ok := st.answers[q]
+			if ok && got.unread != "" && len(got.ends) == 0 && time.Since(before.good) <= fresh+retry {
+				got.ends, good = before.ends, before.good
 			}
-			kept[q] = answer{of: unknown[i], at: at, reached: got}
+			kept[q] = answer{of: unknown[i], at: at, good: good, reached: got}
 		}
 	}
 	read = read || len(kept) != len(st.answers)
@@ -411,9 +458,50 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 	return read
 }
 
-// due says that an answer is to be read again, for a finding as it is now.
+// due says that an answer is to be read again, for a finding as it is now. An object that changes all the time is read
+// no more often than one that could not be read, but one made anew under its name is read at once.
 func due(known answer, f *checks.Finding) bool {
-	return changed(known.of, f) || time.Since(known.at) > fresh || known.unread != "" && time.Since(known.at) > retry
+	age := time.Since(known.at)
+	if age > fresh {
+		return true
+	}
+	if age < retry {
+		was, _ := endOf(known.of.Reference)
+		is, _ := endOf(f.Reference)
+		return was != is
+	}
+	return known.unread != "" || changed(known.of, f)
+}
+
+// cause is the object of an open cause, and when its finding last opened.
+type cause struct {
+	end
+	opened time.Time
+}
+
+func opening(findings []*checks.Finding) []cause {
+	out := make([]cause, 0, len(findings))
+	for _, f := range findings {
+		if e, ok := endOf(f.Reference); ok {
+			out = append(out, cause{end: e, opened: opened(f)})
+		}
+	}
+	return out
+}
+
+// remade says that an answer got to an object that has since been made again, under its name, and is now a cause.
+func remade(known answer, causes []cause) bool {
+	for _, one := range causes {
+		if !one.opened.After(known.at) {
+			continue
+		}
+		for _, got := range known.ends {
+			if got.address == one.address && !got.is(one.end) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // declared are the links that the checks declare between the findings that are still open, and how many problems have
@@ -510,8 +598,8 @@ func unread(st *state, p plan, live map[string]bool, links []eval.Link) map[stri
 	return out
 }
 
-// say publishes the links of a connection, in one go. found are the findings that the links are of.
-func (l *Linker) say(of connection, st *state, found []*checks.Finding, links []eval.Link, unread map[string]int) {
+// records are the links between findings as links between their records.
+func (l *Linker) records(of connection, found []*checks.Finding, links []eval.Link) []problems.Link {
 	source := problems.Source{Name: problemsource.Name, Plugin: of.plugin, Connection: of.id, Window: ""}
 	record := func(finding string) problems.Ref {
 		return problems.Ref{Source: source, Key: problemsource.FindingKey + finding}
@@ -533,11 +621,20 @@ func (l *Linker) say(of connection, st *state, found []*checks.Finding, links []
 			Reason: l.reason(reasons[link.From], link.Reason),
 		})
 	}
+	return out
+}
+
+// say publishes the links of a connection, in one go.
+func (l *Linker) say(of connection, st *state, out []problems.Link, unread map[string]int) {
+	st.links = out
+	if len(out) == 0 {
+		st.ended = nil
+	}
 	if len(out) == 0 && len(unread) == 0 && !st.linked {
 		return
 	}
 	st.linked = len(out) > 0 || len(unread) > 0
-	source.Window = window
+	source := problems.Source{Name: problemsource.Name, Plugin: of.plugin, Connection: of.id, Window: window}
 	l.config.Links.Link(source, out, unread)
 }
 

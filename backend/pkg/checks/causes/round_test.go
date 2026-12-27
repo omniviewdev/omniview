@@ -77,6 +77,7 @@ type graph struct {
 	running     int
 	most        int
 	answerAs    string
+	partial     bool
 	err         error
 	wait        chan struct{}
 	lastRequest graphquery.LinkedRequest
@@ -109,6 +110,7 @@ func (g *graph) Linked(
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var out graphquery.Linked
+	out.Coverage.Partial = g.partial
 	for _, root := range request.Roots {
 		slot := graphquery.LinkedRoot{Found: true, Nodes: []graphquery.Node{}, Edges: nil, Count: graphquery.Count{N: 0, AtLeast: false}}
 		if machine, ok := g.on[request.Target.Route.Connection+"/"+root.Address.ID]; ok {
@@ -201,12 +203,18 @@ func (r *rig) told(connection string) {
 
 // apply has a check fire on an object, or clear.
 func (r *rig) apply(connection, id, typ, name, incarnation string, fires bool) {
+	r.verdict(connection, id, typ, name, incarnation, name, fires)
+	r.told(connection)
+}
+
+// verdict changes the findings and tells nobody yet.
+func (r *rig) verdict(connection, id, typ, name, incarnation, message string, fires bool) {
 	ref := reference(typ, name, incarnation)
 	result := check.Result{
 		Outcome: check.OutcomeClear,
 	}
 	if fires {
-		result = check.Result{Outcome: check.OutcomeFire, Message: name}
+		result = check.Result{Outcome: check.OutcomeFire, Message: message}
 		if id == causeCheck {
 			result.Reasons = []string{"it runs on " + name}
 		}
@@ -218,7 +226,6 @@ func (r *rig) apply(connection, id, typ, name, incarnation string, fires bool) {
 		Check:       checks.FindingCheck{Plugin: plugin, ID: id, Version: "1.0.0", Major: 1, Severity: severity.Error, Declared: ""},
 		Evaluations: []eval.Evaluation{{Check: id, Part: nil, Result: result}},
 	}})
-	r.told(connection)
 }
 
 func (r *rig) down(connection, machine string) {
@@ -326,9 +333,95 @@ func TestOneReadThatFailsTakesNoLinkApart(t *testing.T) {
 		r.graph.mu.Lock()
 		r.graph.err = errors.New("broken")
 		r.graph.mu.Unlock()
-		wait(6 * time.Minute)
-		assert.Greater(t, r.graph.asked(), 1)
+		wait(5*time.Minute + 5*time.Second)
+		require.Equal(t, 2, r.graph.asked())
 		assert.Equal(t, []string{"m1 +1"}, r.rows())
+		assert.Empty(t, r.unread())
+
+		// A link that is not read again stands no longer: it may be of an object that has moved.
+		wait(time.Minute)
+		assert.Equal(t, []string{"j1", "m1"}, r.rows())
+		assert.Equal(t, map[string]int{"not read": 1}, r.unread())
+	})
+}
+
+// The linker's own look may come after a finding cleared and before the list was told.
+func TestARecoveryThatTheListHearsLateKeepsItsGroup(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		r.stuck("c1", "j2", "m1")
+		wait(time.Second)
+		require.Equal(t, []string{"m1 +2"}, r.rows())
+		r.verdict("c1", causeCheck, machineType, "m1", "1", "m1", false)
+		wait(1050 * time.Millisecond)
+		r.told("c1")
+		wait(500 * time.Millisecond)
+		assert.Equal(t, []string{"m1 +2"}, r.rows())
+		wait(3 * time.Minute)
+		assert.Equal(t, []string{"j1", "j2"}, r.rows())
+	})
+}
+
+func TestAListThatHoldsAProblemBackIsBehind(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.wait = make(chan struct{})
+		r.down("c1", "m1")
+		wait(time.Second)
+		require.False(t, r.source.Behind())
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		assert.True(t, r.source.Behind())
+		wait(2 * time.Second)
+		assert.False(t, r.source.Behind())
+	})
+}
+
+func TestAProblemWhoseObjectKeepsChangingIsNotReadEverySecond(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		require.Equal(t, 1, r.graph.asked())
+		for i := range 20 {
+			r.verdict("c1", jobCheck, jobType, "j1", "1", "restart "+strconv.Itoa(i), true)
+			r.told("c1")
+			wait(time.Second)
+		}
+		assert.Equal(t, 1, r.graph.asked())
+		// What changed is read once the answer is old enough.
+		wait(15 * time.Second)
+		assert.Equal(t, 2, r.graph.asked())
+	})
+}
+
+func TestACauseThatIsMadeAgainIsReadAtOnce(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		// Another cause keeps the walk, and so what was read of it.
+		r.down("c1", "m9")
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		require.Equal(t, []string{"m1 +1", "m9"}, r.rows())
+		r.apply("c1", causeCheck, machineType, "m1", "1", false)
+		wait(3 * time.Minute)
+		r.graph.mu.Lock()
+		r.graph.on["c1/j1"] = reference(machineType, "m1", "2")
+		r.graph.mu.Unlock()
+		r.apply("c1", causeCheck, machineType, "m1", "2", true)
+		wait(time.Second)
+		assert.Equal(t, []string{"m1 +1", "m9"}, r.rows())
+	})
+}
+
+func TestAnAnswerThatMayMissObjectsSaysSo(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.partial = true
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m2")
+		wait(time.Second)
+		assert.Equal(t, []string{"j1", "m1"}, r.rows())
+		assert.Equal(t, map[string]int{"not observed": 1}, r.unread())
 	})
 }
 

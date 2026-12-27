@@ -82,7 +82,9 @@ type Source struct {
 	closed bool
 	// rebuilding is set while a rebuild runs, and followers are told when it has ended.
 	rebuilding bool
-	followers  []*func()
+	// withheld are the connections whose last rebuild left a finding out for a while.
+	withheld  map[connection]bool
+	followers []*func()
 
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
@@ -131,11 +133,25 @@ func (s *Source) Follow(rebuilt func()) func() {
 	}
 }
 
-// Behind says that a change waits for a rebuild, or that one runs: the list may lack what the checks say now.
+// Behind says that a change waits for a rebuild, that one runs, or that the last one of a connection held a finding
+// back: the list may lack what the checks say now.
 func (s *Source) Behind() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.timer != nil || s.rebuilding
+	return s.timer != nil || s.rebuilding || len(s.withheld) > 0
+}
+
+func (s *Source) withhold(of connection, held bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !held {
+		delete(s.withheld, of)
+		return
+	}
+	if s.withheld == nil {
+		s.withheld = map[connection]bool{}
+	}
+	s.withheld[of] = true
 }
 
 // Close stops the rebuilds. It waits for one that runs.
@@ -187,6 +203,7 @@ func (s *Source) flush() {
 
 // rebuild publishes all that is said of one connection. flushing is held.
 func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.LoadedCheck) {
+	s.withhold(of, false)
 	before := s.said[of]
 	next := map[string]held{}
 	// kept says the findings of the connection are still looked at, so that one that is cleared may cool down.
@@ -338,6 +355,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 		}
 		// A new one whose cause is being read is listed once, under it.
 		if !listed && holds != nil && holds(f) {
+			s.withhold(of, true)
 			continue
 		}
 		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check))}

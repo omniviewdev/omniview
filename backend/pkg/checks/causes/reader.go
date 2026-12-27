@@ -248,7 +248,7 @@ func neighbours(of connection, depth int, root graphquery.LinkedRoot, partial bo
 			out.to = append(out.to, *node.Resource.Reference)
 		}
 	}
-	if partial && len(out.to) == 0 && out.unread == "" {
+	if partial && out.unread == "" {
 		out.unread = unreadNotObserved
 	}
 	return out
