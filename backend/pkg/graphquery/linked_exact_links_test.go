@@ -130,6 +130,31 @@ func TestACountThatCannotBeProvedExactIsALowerBound(t *testing.T) {
 			},
 			nil, Count{N: 1, AtLeast: true},
 		},
+		"a type asked for that the connection of the root leaves out of its record": {
+			[]linktest.Resource{gadget(), recorded},
+			func(w *hubWorld) {
+				for i := range w.src.bearing {
+					w.src.bearing[i].LeftOut = []string{"parts"}
+				}
+			},
+			[]string{"widgets", "parts"}, Count{N: 1, AtLeast: true},
+		},
+		"the same for a root that holds no key": {
+			[]linktest.Resource{keyless(), recorded},
+			func(w *hubWorld) {
+				w.src.bearing = []KeyBearing{{Plugin: "acme", Connection: "c-" + acmeEnv, Planned: true, Types: nil, LeftOut: []string{"parts"}}}
+			},
+			[]string{"widgets", "parts"}, Count{N: 0, AtLeast: true},
+		},
+		"a type that was not asked for and that the connection leaves out of its record": {
+			[]linktest.Resource{gadget(), recorded},
+			func(w *hubWorld) {
+				for i := range w.src.bearing {
+					w.src.bearing[i].LeftOut = []string{"parts"}
+				}
+			},
+			nil, Count{N: 1, AtLeast: false},
+		},
 		"a bearing type that nothing observes or follows": {
 			[]linktest.Resource{gadget(), recorded},
 			func(w *hubWorld) {
@@ -165,6 +190,13 @@ func TestACountThatCannotBeProvedExactIsALowerBound(t *testing.T) {
 			assert.Equal(t, tc.want, got.Roots[0].Count)
 		})
 	}
+}
+
+// keyless is the gadget without the key it holds.
+func keyless() linktest.Resource {
+	root := gadget()
+	root.Keys = nil
+	return root
 }
 
 func TestACountOfAResourceTheHostRecordsOfItselfIsALowerBound(t *testing.T) {

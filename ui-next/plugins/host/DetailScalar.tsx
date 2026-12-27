@@ -53,7 +53,7 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
       {result !== undefined && result !== 'failed' && 'value' in result && <KeyValue rows={[{ label: result.label, value: result.value }]} />}
     </div>
     <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? (slow ? 'Still loading…' : announced ? 'Loading…' : '') : result === 'failed' ? 'Information unavailable.' : ''}</span>
-    {result === 'failed' && onRetry && <Button size="compact" onClick={onRetry}>Retry</Button>}
+    {result === 'failed' && onRetry && <> <Button size="compact" onClick={onRetry}>Retry</Button></>}
   </div>;
 }
 

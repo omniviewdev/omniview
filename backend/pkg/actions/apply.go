@@ -705,7 +705,8 @@ func applyPreview(diff applyDiff, sensitive bool, blockers []string, lead ...str
 		preview := sdkaction.Preview{Changes: changes, Warnings: warnings, Blockers: append([]string{}, blockers...)}
 		err := resourcev2.ValidateActionPreview(preview)
 		if err == nil {
-			return redactPreview(preview, sensitive)
+			// The values that may be secrets were taken out of the diff (see [ApplyPlan.scope]).
+			return redactPreview(preview, sensitive, nil)
 		}
 		if !errors.Is(err, sdkaction.ErrLimit) || len(changes) == 0 {
 			return sdkaction.Preview{}, err

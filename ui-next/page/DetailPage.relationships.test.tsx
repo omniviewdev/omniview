@@ -44,7 +44,7 @@ describe('the Relationships section of the Overview', () => {
     expect(screen.queryByTestId('relationships')).toBeNull();
   });
 
-  it('stands before what the strip adds after the main sections', () => {
+  it('is the last card: after what the strip adds after the main sections, which its late arrival so does not push', () => {
     render(
       <DetailPage
         definition={definition}
@@ -60,7 +60,7 @@ describe('the Relationships section of the Overview', () => {
       />,
     );
 
-    expect(screen.getByTestId('relationships').compareDocumentPosition(screen.getByTestId('after'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByTestId('after').compareDocumentPosition(screen.getByTestId('relationships'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('is not drawn in a tab that is not the Overview, nor while the page has no object to show', () => {

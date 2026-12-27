@@ -23,7 +23,7 @@ const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', '
 const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
-const MAX_NOTES = 4;
+const MAX_NOTES = 5;
 const MAX_WARNINGS = 8;
 const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.

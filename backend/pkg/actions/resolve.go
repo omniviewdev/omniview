@@ -216,6 +216,8 @@ type preparedAction struct {
 	consent *pendingConsent
 	// warnings are what the last dry run said, as the plugin said them: all of them, which the shown list may not hold.
 	warnings []string
+	// shortened says that the last dry run's list left changes out for its size.
+	shortened bool
 	// admitted, where set, is told the record of a stream once its run is admitted.
 	admitted func(Recording)
 }

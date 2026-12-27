@@ -20,6 +20,12 @@ type Run struct {
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
 	OfRun string
+	// Started is when the run was asked for, and Ended when it ended, zero while it has not.
+	Started, Ended time.Time
+	// Unanswered says that no answer came to the write of the run, which may still be made.
+	Unanswered bool
+	// Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+	Stayed []string
 	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
 	// does not know whether the finding is still held, and Rollback refuses one that is not.
 	CanRollBack bool
@@ -35,7 +41,15 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	var runs []Run
 	for _, e := range c.ledger {
 		if e.finding == f {
-			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable()})
+			var left []string
+			if !e.state.live() {
+				left = e.stayed
+			}
+			runs = append(runs, Run{
+				Stayed: left,
+				FixID:  e.fixID, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
+				Started: e.started, Ended: e.ended,
+			})
 		}
 	}
 	return runs, nil
@@ -122,9 +136,14 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 			c.wake()
 			return
 		}
+		// A failure or a cancel is the plugin's answer that it did not write, or an end before the write: nothing of the
+		// run is there to undo. What nobody knows of ends as unknown.
+		// Nothing of a rollback that did not write is named as left: all of it is.
+		e.undo, e.stayed = nil, nil
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
+	e.unanswered = snapshot.Event.Type == sdkaction.EventUnknown
 	// A rollback that completed has written, also when its source was lost meanwhile: nothing of it is verified.
 	if e.of != "" {
 		c.rolledBack(e, snapshot.Event.Type)
@@ -151,11 +170,19 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 			fixed.undo = nil
 		}
 	}
+	// A rollback that left some of what the fix wrote has not rolled it back.
+	if len(e.stayed) != 0 || e.partial {
+		c.decideLocked(e, StateUnproven)
+		return
+	}
 	c.decideLocked(e, StateRolledBack)
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
 	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	if e.ended.IsZero() {
+		e.ended = e.finished
+	}
 	c.changed = true
 	c.wake()
 }
@@ -281,7 +308,8 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 		return StateCleared
 	case !atDeadline:
 		return StateVerifying
-	case judged.State == checks.JudgeFires && !old(judged, e):
+	// A write that got no answer may still land: that the check fires does not say the run left it so.
+	case judged.State == checks.JudgeFires && !old(judged, e) && !e.unanswered:
 		return StateNotCleared
 	}
 	return StateUnproven

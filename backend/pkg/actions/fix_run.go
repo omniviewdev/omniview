@@ -2,13 +2,17 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -21,7 +25,7 @@ const (
 	maxVerificationBytes  = 512
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
-	maxRunNotes           = 4
+	maxRunNotes           = 5
 	MaxRunNoteBytes       = 256
 )
 
@@ -38,15 +42,30 @@ type FixRun struct {
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
 	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func(context.Context, []sdkaction.Change) []access.Note
+	Notes func(ctx context.Context, revision string, changes []sdkaction.Change) []access.Note
+	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
+	Shortened func()
 }
 
 type fixHooksKey struct{}
 
+type ofFixKey struct{}
+
+// ForFix marks the dry runs of a context as those of a fix, of which the host judges every value on the object
+// ([Host.PreviewWithholds]). [Hub.RunFix] marks its own.
+func ForFix(ctx context.Context) context.Context { return context.WithValue(ctx, ofFixKey{}, true) }
+
+// OfFix says that a dry run is of a fix.
+func OfFix(ctx context.Context) bool {
+	marked, _ := ctx.Value(ofFixKey{}).(bool)
+	return marked
+}
+
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
-	fence func(context.Context) error
-	notes func(context.Context, []sdkaction.Change) []access.Note
+	fence     func(context.Context) error
+	notes     func(context.Context, string, []sdkaction.Change) []access.Note
+	shortened func()
 }
 
 // RunFix runs a fix or a rollback on the tracked lane and returns its activity record, also of a run that was refused once it had one.
@@ -63,12 +82,38 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes})
+	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
+	// No yes that a call carries is one to this run: it is asked whatever the context says.
+	ctx = context.WithValue(ctx, approvedKey{}, false)
+	ctx, ask, err := h.askingFix(ctx, plugin, request)
+	if err != nil {
+		return "", err
+	}
 	launch, err := h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
+	// The question was held back when its turn came.
+	if err != nil && ask != nil && ask.held.Load() > 0 {
+		err = pagePaused(ask)
+	}
 	if launch.recording == nil {
 		return "", err
 	}
 	return launch.recording.Current().ID, err
+}
+
+// askingFix holds a fix to the pause that a page's question has ([Hub.askingPage]): a page runs in the code of its window
+// and can call what the sheet calls, so without it a refused question could be put again without end.
+func (h *Hub) askingFix(ctx context.Context, plugin string, request resourcev2.ActionRequest) (context.Context, *pageAsk, error) {
+	// The call is not admitted yet: its principal is who calls.
+	window, ok := invocation.PrincipalOf(ctx)
+	if !ok || window.Kind() != invocation.KindWindow {
+		return ctx, nil, nil
+	}
+	// The lane marks what names the question, and nothing else: the run is the window's own.
+	_, ask, err := h.askingPage(withPageLane(ctx, laneRun, window), plugin, request)
+	if err != nil || ask == nil {
+		return ctx, nil, err
+	}
+	return context.WithValue(ctx, pageAskKey{}, ask), ask, nil
 }
 
 // fixable says whether the request is a finite change of one instance whose action has a dry run.
@@ -126,6 +171,15 @@ func explanationText(text *string, limit int) bool {
 	return len(*text) <= limit
 }
 
+// explanationNote is [explanationText] of a note, which may name pointers.
+func explanationNote(text *string, limit int) bool {
+	if len(*text) > limit || !utf8.ValidString(*text) {
+		return false
+	}
+	*text = noteText(agentout.Redact(*text), limit)
+	return len(*text) <= limit
+}
+
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
 func consentText(value string, limit int) string {
@@ -136,6 +190,50 @@ func consentText(value string, limit int) string {
 		return text
 	}
 	return "[REDACTED]"
+}
+
+// consentPath cleans a JSON Pointer name by name: the "/" between two is none of either, and a long pointer is no opaque
+// run of a credential. A name that is shaped as one is not shown.
+func consentPath(path string, limit int) string {
+	names := strings.Split(path, "/")
+	for i, name := range names {
+		names[i] = consentValue(name, limit)
+	}
+	joined := strings.Join(names, "/")
+	if len(joined) > limit {
+		joined = strings.ToValidUTF8(joined[:limit-len("…")], "") + "…"
+	}
+	return joined
+}
+
+// consentValue is [consentText] of a name or a value of a change, [apperror.Spelled], so that the question shows no
+// other name or value than the change has. Nothing of one with no letter or digit, as {} or "", can be a credential.
+func consentValue(value string, limit int) string {
+	if !strings.ContainsFunc(value, isLetterOrDigit) {
+		return apperror.CleanDisplayText(apperror.Spelled(value))
+	}
+	if consentText(value, limit) == "[REDACTED]" {
+		return "[REDACTED]"
+	}
+	return consentText(apperror.Spelled(value), limit)
+}
+
+func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// noteText cleans a note of a question, of which each word that is a JSON Pointer is cleaned as one ([consentPath]). The
+// rules that read a text whole read it with a word in the place of each pointer.
+func noteText(text string, limit int) string {
+	words := strings.Split(text, " ")
+	read := slices.Clone(words)
+	for i, word := range words {
+		if strings.HasPrefix(word, "/") {
+			words[i], read[i] = consentPath(word, limit), "path"
+		}
+	}
+	if _, safe := apperror.PublicText(strings.Join(read, " "), limit); !safe {
+		return "[REDACTED]"
+	}
+	return apperror.CleanDisplayText(strings.Join(words, " "))
 }
 
 // Keep the redacted preview separate from the approver's copy. In particular,
@@ -171,12 +269,20 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	if err := h.showFixPreview(ctx, plugin, action, fix); err != nil {
 		return nil, err
 	}
+	if action.shortened && hooks.shortened != nil {
+		if err := h.runHook(ctx, action.Request.Action, func(context.Context) error {
+			hooks.shortened()
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if hooks.notes == nil {
 		return fix, nil
 	}
 	var notes []access.Note
 	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
-		notes = hooks.notes(ctx, slices.Clone(fix.changes))
+		notes = hooks.notes(ctx, fix.revision, slices.Clone(fix.changes))
 		return nil
 	}); err != nil {
 		return nil, err
@@ -194,7 +300,7 @@ func (f *fixRun) note(notes []access.Note) error {
 	}
 	f.reason.Notes = make([]access.Note, len(notes))
 	for i, note := range notes {
-		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationText(&note.Text, MaxRunNoteBytes) {
+		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationNote(&note.Text, MaxRunNoteBytes) {
 			return resourcev2.NewError("INVALID_REQUEST", invalidRunContext)
 		}
 		f.reason.Notes[i] = note
@@ -234,8 +340,8 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 		fix.reason.Changes = make([]access.Change, n)
 		for i, change := range changes[:n] {
 			fix.reason.Changes[i] = access.Change{
-				Path: consentText(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
-				Before: consentText(change.Before, sdkaction.MaxPreviewValueBytes), After: consentText(change.After, sdkaction.MaxPreviewValueBytes),
+				Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
+				Before: consentValue(change.Before, sdkaction.MaxPreviewValueBytes), After: consentValue(change.After, sdkaction.MaxPreviewValueBytes),
 			}
 		}
 	}
@@ -254,7 +360,7 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	if len(preview.Blockers) != 0 {
 		return none, &resourcev2.ResourceOperationError{
-			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: nil,
+			Code: applyConflictCode, Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: errFixBlocked,
 		}
 	}
 	if err = observed.checkRequest(action.Request); err != nil {
@@ -266,6 +372,38 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 
+// sameButUntold says that two changes are the same as far as both tell: the values of one of them may be left out.
+func sameButUntold(first, second sdkaction.Change) bool {
+	untold := func(c sdkaction.Change) bool { return c.Before == "" && c.After == "" }
+	return first.Path == second.Path && first.Op == second.Op && (first == second || untold(first) || untold(second))
+}
+
+// errFixUncompared is the cause of a fix whose second dry run could not be compared with its first.
+var errFixUncompared = errors.New("the dry runs of the fix cannot be compared")
+
+// FixUncompared says that a fix was not run because the dry run after the person's yes could not be compared with the one
+// that was approved.
+func FixUncompared(err error) bool { return errors.Is(err, errFixUncompared) }
+
+// errFixBlocked is the cause of a fix that a blocker of its dry run stopped.
+var errFixBlocked = errors.New("the dry run of the fix found blockers")
+
+// FixBlocked gives the blockers of the dry run that a fix was not run for, redacted as a preview shows them, and says
+// whether that is what stopped it.
+func FixBlocked(err error) ([]string, bool) {
+	var stopped *resourcev2.ResourceOperationError
+	if !errors.Is(err, errFixBlocked) || !errors.As(err, &stopped) {
+		return nil, false
+	}
+	return stopped.Suggestions, true
+}
+
+// QuestionExpired says that a run was not made because nobody answered its question in time.
+func QuestionExpired(err error) bool {
+	var expired expiredConfirmationError
+	return errors.As(err, &expired)
+}
+
 // The object may move while the person is asked. The second dry run is held to the revision of the first, must answer with it,
 // and may change nothing else and warn of nothing else: all redacted changes are compared, those the view left out included.
 func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAction, first *fixRun, recording Recording) error {
@@ -275,7 +413,17 @@ func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	current := preview.Changes
 	unseen := func(warning string) bool { return !slices.Contains(first.warnings, warning) }
-	if preview.Revision != first.revision || !slices.Equal(first.changes, current) || slices.ContainsFunc(action.warnings, unseen) {
+	if preview.Revision != first.revision || slices.ContainsFunc(action.warnings, unseen) {
+		return errFixChanged
+	}
+	if !slices.Equal(first.changes, current) {
+		// The object is the one that was approved, and one dry run states no values: nothing says it changed.
+		if slices.EqualFunc(first.changes, current, sameButUntold) {
+			return &resourcev2.ResourceOperationError{
+				Code: applyConflictCode, Title: "Fix not compared", Message: "The preview could not be compared with the one that was approved.",
+				Suggestions: nil, Fields: nil, Err: errFixUncompared,
+			}
+		}
 		return errFixChanged
 	}
 	if err = ctx.Err(); err != nil || len(current) == 0 {
