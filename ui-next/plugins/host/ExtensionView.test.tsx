@@ -691,10 +691,51 @@ describe('selected owner sidebar Body', () => {
       expect(native.read).toHaveBeenCalledOnce();
     });
 
+    it('keeps, past the while, a view that only what is around it has scrolled', async () => {
+      const h = await host();
+      render(<div data-testid="around">{h.frame()}</div>);
+      const claims = await screen.findByRole('button', { name: 'Claims' });
+      Object.defineProperty(screen.getByTestId('around'), 'scrollTop', { configurable: true, writable: true, value: 511 });
+      vi.useFakeTimers();
+      see(false);
+      act(() => {
+        vi.advanceTimersByTime(REST_MS * 2);
+      });
+      expect(claims.isConnected).toBe(true);
+    });
+
+    it('is on screen in the turn that shows the window, with no frame of nothing before it', async () => {
+      const h = await host();
+      render(h.frame());
+      const claims = await screen.findByRole('button', { name: 'Claims' });
+      see(false);
+      hidden = false;
+      // Outside `act`: what a frame drawn right after the event would show.
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(claims).toBeVisible();
+    });
+
+    it('draws anew where its connection was lost meanwhile', async () => {
+      const h = await host();
+      let lost = 0;
+      render(<ExtensionAuthorityContext.Provider value={h.authority}>
+        <ExtensionView surface="sidebar" placement={h.placement} binding={h.binding('panel')} lost={() => lost} />
+      </ExtensionAuthorityContext.Provider>);
+      const claims = await screen.findByRole('button', { name: 'Claims' });
+      fireEvent.click(claims);
+      see(false);
+      lost++;
+      see(true);
+      expect(await screen.findByText(/Shown Overview/)).toBeVisible();
+      expect(claims.isConnected).toBe(false);
+    });
+
     it('drops, after a while, a view that nobody touched, and keeps one that was touched', async () => {
       const h = await host();
       render(h.frame());
       const untouched = await screen.findByRole('button', { name: 'Claims' });
+      // A page that scrolls itself is not one that somebody touched.
+      fireEvent.scroll(screen.getByTestId('scroller'));
       vi.useFakeTimers();
       see(false);
       act(() => {

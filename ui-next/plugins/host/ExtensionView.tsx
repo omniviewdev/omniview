@@ -5,6 +5,7 @@ import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensi
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { Activity, Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { PlacementBoundary } from '../../page';
 import { NoticesProvider } from '../../shell/notices/context';
 import { PaletteProvider } from '../../shell/palette/context';
@@ -47,6 +48,8 @@ type Props = {
   readonly onScreen?: (() => boolean) | undefined;
   /** What stands in the view's place while what it is drawn under is on its way, which is no time to judge it: what rested is kept beside it, out of sight. */
   readonly pending?: ReactNode;
+  /** How often the view's connection was lost. A view that rested across a loss starts anew, as one on screen does. */
+  readonly lost?: (() => number) | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
   | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
   /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
@@ -61,15 +64,18 @@ type Mount = { readonly visit: Visit; readonly Body?: ExtensionBody; /** What th
 type Rest = {
   readonly binding: ExtensionBinding;
   readonly page: string | undefined;
+  readonly lost: number | undefined;
   readonly input: string;
   readonly key: number;
+  /** The code it was drawn with, so that the same view is drawn again in the turn that its new demand is begun. */
+  readonly Body: ExtensionBody;
   readonly drawn: ReactNode;
   /** What was scrolled, in the view and around it: an element that is not laid out loses its place. */
   readonly scrolled: ReadonlyArray<readonly [element: Element, left: number, top: number]>;
   readonly focused: HTMLElement | undefined;
 };
 
-/** How long a view that nobody touched is kept while nobody sees it. One that was touched is kept for as long as its place: what was chosen, typed or scrolled in it would be lost. */
+/** How long a view that nobody touched is kept while nobody sees it. One that was touched, or that has what is around it scrolled, is kept for as long as its place: what was chosen, typed or scrolled would be lost. */
 export const REST_MS = 10 * 60_000;
 
 function scrolledIn(region: Element): Rest['scrolled'] {
@@ -291,6 +297,8 @@ export class ExtensionView extends Component<Props, State> {
   /** A person did something in the view since its Body was made. */
   private touched = false;
   private expiry?: ReturnType<typeof setTimeout>;
+  /** Where the keyboard last was in the view. */
+  private lastFocused?: HTMLElement;
   private updatedView?: ExtensionDemand;
   private live?: Visit;
   /** Where each row another plugin lent the view is, by the handle the row was given (`LentReader.rows`). */
@@ -345,8 +353,14 @@ export class ExtensionView extends Component<Props, State> {
 
   componentWillUnmount(): void {
     document.removeEventListener('visibilitychange', this.visibilityChanged);
-    // A tab that goes behind another releases the effects of its page as this does, and the page stays: what was drawn is kept for it.
-    this.rest();
+    // A tab that goes behind another releases the effects of its page as this does, and the page stays: what was drawn is kept for it. A view that is taken away while somebody sees its place keeps nothing.
+    if (this.unseen()) {
+      this.rest();
+    } else {
+      this.retire();
+      this.forget();
+    }
+
     this.attempted = false;
     const region = this.region.current;
     queueMicrotask(() => {
@@ -377,10 +391,11 @@ export class ExtensionView extends Component<Props, State> {
     const waits = kept !== undefined && (this.unseen() || (placement !== undefined && this.context?.placed(placement) === false));
     return (
       <section aria-label={(live?.demand.binding ?? kept?.binding ?? (panel ? binding : undefined))?.declaration.label ?? 'Extension view'} ref={this.region} tabIndex={-1}
-        onPointerDownCapture={this.touch} onKeyDownCapture={this.touch} onClickCapture={this.touch} onInputCapture={this.touch} onScrollCapture={this.touch}>
-        {/* Out of sight its effects are released, so its reads and its timers rest, and its state and its elements stay. */}
+        // Not a scroll: code makes those too, and what makes a person's is heard.
+        onPointerDownCapture={this.touch} onKeyDownCapture={this.touch} onClickCapture={this.touch} onInputCapture={this.touch} onWheelCapture={this.touch} onFocusCapture={this.focused}>
+        {/* Out of sight its effects are released, so its subscriptions and the timers of its effects stop, and its state and its elements stay. */}
         {drawn ? <Activity mode={fresh ? 'visible' : 'hidden'}>{drawn}</Activity> : null}
-        {fresh ? null : pending !== undefined ? pending : waits ? null : live ? (kept ? null : <Loading key={live.demand.generation} visit={live} panel={panel} />) : (
+        {fresh ? null : pending !== undefined ? pending : waits ? null : live ? <Loading key={live.demand.generation} visit={live} panel={panel} /> : (
           <Unavailable authority={this.context} binding={binding} surface={surface} why={why ?? this.props.held} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
             retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
         )}
@@ -451,6 +466,13 @@ export class ExtensionView extends Component<Props, State> {
       }
 
       this.paused = undefined;
+      // Drawn within the event: the first frame of the window that is seen again has what rested, not the space of it.
+      if (this.kept) {
+        flushSync(() => {
+          this.setState({ mount: null });
+        });
+        return;
+      }
     }
 
     this.setState({ mount: null });
@@ -470,7 +492,11 @@ export class ExtensionView extends Component<Props, State> {
     this.touched = true;
   };
 
-  /** Nobody sees the view: its demand ends, so that it can ask nothing, and what it drew is kept. A view that drew nothing yet has nothing to keep. */
+  private readonly focused = (event: { readonly target: EventTarget }) => {
+    this.lastFocused = event.target as HTMLElement;
+  };
+
+  /** Nobody sees the view: its demand ends and what it drew is kept. A view that drew nothing yet has nothing to keep. */
   private rest(): void {
     const live = this.live;
     if (!live) {
@@ -480,16 +506,22 @@ export class ExtensionView extends Component<Props, State> {
     const region = this.region.current;
     const { mount } = this.state;
     if (region && mount?.visit === live && mount.Body) {
+      // A press on another tab takes the focus before the tab changes: a view whose tab goes behind gives back where the keyboard last was in it.
       const active = document.activeElement;
+      const held = active instanceof HTMLElement && region.contains(active) ? active : this.props.onScreen?.() === false ? this.lastFocused : undefined;
+      const scrolled = scrolledIn(region);
+      this.touched ||= scrolled.some(([element]) => element !== region && element.contains(region));
       this.kept = {
-        binding: live.demand.binding, page: this.props.page, input: JSON.stringify(live.demand.input), key: mount.key, drawn: this.drawn,
-        scrolled: scrolledIn(region), focused: active instanceof HTMLElement && region.contains(active) ? active : undefined,
+        binding: live.demand.binding, page: this.props.page, lost: this.props.lost?.(), input: JSON.stringify(live.demand.input), key: mount.key, Body: mount.Body, drawn: this.drawn,
+        scrolled, focused: held !== undefined && region.contains(held) ? held : undefined,
       };
     }
 
     if (this.kept) {
       clearTimeout(this.expiry);
-      this.expiry = setTimeout(this.expireRest, REST_MS);
+      // Held weakly: a tab that is closed while it rests is not told, and nothing else holds its view.
+      const view = new WeakRef(this);
+      this.expiry = setTimeout(() => view.deref()?.expireRest(), REST_MS);
     }
 
     this.attempted = false;
@@ -511,7 +543,10 @@ export class ExtensionView extends Component<Props, State> {
       element.scrollTop = top;
     }
 
-    if (document.activeElement === document.body) {
+    // Nothing has the keyboard, or only what stands around the view, which a page takes as its tab comes (`usePageEntry`). What a person chose elsewhere keeps it.
+    const active = document.activeElement;
+    const region = this.region.current;
+    if (!active || active === document.body || (region && active.contains(region))) {
       kept.focused?.focus({ preventScroll: true });
     }
   }
@@ -521,6 +556,7 @@ export class ExtensionView extends Component<Props, State> {
     this.kept = undefined;
     this.drawn = undefined;
     this.touched = false;
+    this.lastFocused = undefined;
     this.lentRows.clear();
   }
 
@@ -620,7 +656,7 @@ export class ExtensionView extends Component<Props, State> {
     const demand = authority.beginDemand(placement, binding, this.updatedView);
     this.updatedView = undefined;
     // What rested stays only for the view that it was: the same offer, of the same page, told the same.
-    if (this.kept && (!demand || this.kept.binding !== binding || this.kept.page !== this.props.page || this.kept.input !== JSON.stringify(demand.input))) {
+    if (this.kept && (!demand || this.kept.binding !== binding || this.kept.page !== this.props.page || this.kept.lost !== this.props.lost?.() || this.kept.input !== JSON.stringify(demand.input))) {
       this.forget();
       this.setState({ mount: null });
     }
@@ -630,9 +666,15 @@ export class ExtensionView extends Component<Props, State> {
     }
 
     const visit: Visit = { authority, demand, started: performance.now(), committed: false };
-    const key = this.kept?.key ?? demand.generation;
     this.live = visit;
     demand.signal.addEventListener('abort', this.withdraw, { once: true });
+    // What rested is the same view: its code is here, and it is drawn under the new demand at once.
+    if (this.kept) {
+      this.setState({ mount: { visit, Body: this.kept.Body, key: this.kept.key } });
+      return;
+    }
+
+    const key = demand.generation;
     this.setState({ mount: { visit, key } });
     void loadExtensionBody(authority, demand, surface).then(Body => {
       if (this.current(demand)) {

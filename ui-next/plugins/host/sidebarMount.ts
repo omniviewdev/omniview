@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore }
 import type { Description, TabsStore } from '../../shell';
 import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ConnectionsState } from './connections/store';
+import type { ConnectionsState, ConnectionsStore } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
@@ -67,6 +67,28 @@ export function sidebarScope(entry: Ready, route: TabRoute, known: ConnectionsSt
   }
 
   return verified;
+}
+
+/**
+ * How often each connection of a window stopped being one that a view is read in (`sidebarScope`): what a view that rested compares when it is seen, as the view of a tab behind another hears nothing meanwhile. It follows the store from the call on.
+ */
+export function countLosses(store: ConnectionsStore): (plugin: string, key: string) => number {
+  const lost = new Map<string, number>();
+  let verified = new Set<string>();
+  const look = () => {
+    const now = new Set(store.getSnapshot().connections.filter(row => row.state === 'connected' && row.busy === undefined).map(row => JSON.stringify([row.plugin, row.key])));
+    for (const connection of verified) {
+      if (!now.has(connection)) {
+        lost.set(connection, (lost.get(connection) ?? 0) + 1);
+      }
+    }
+
+    verified = now;
+  };
+
+  store.subscribe(look);
+  look();
+  return (plugin, key) => lost.get(JSON.stringify([plugin, key])) ?? 0;
 }
 
 /** Whether the window has yet to hear of the connection a view is in: its list is on its way, or the connection is being started or asked. */

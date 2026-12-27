@@ -732,6 +732,35 @@ describe('what a view of the sidebar reads with `of`', () => {
 });
 
 describe('a view of a tab that another took the place of', () => {
+  it('has the keyboard again where the person left it, also over the focus that the page takes as its tab comes', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(`System.register(['react/jsx-runtime'],function(ex){var jsx;return{
+      setters:[function(m){jsx=m.jsx;}],execute:function(){ex({manager:Search,audit:Search});function Search(){return jsx('input',{'aria-label':'Search'});}}
+    };});`), { cancel: async () => undefined }));
+    const { tabs } = await workspace({ documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
+    const search = await screen.findByRole('textbox', { name: 'Search' });
+    // The person presses the other tab, which takes the focus before the tab is chosen, or a command moves there with the focus still in the view.
+    for (const press of [true, false]) {
+      act(() => {
+        search.focus();
+      });
+      const other = screen.getByRole('tab', { name: /Independent manager|Manager|peer/i, selected: false });
+      act(() => {
+        if (press) {
+          other.focus();
+        }
+
+        tabs.activate('peer');
+      });
+      await act(async () => Promise.resolve());
+      // On screen and typed into in the commit that shows the tab, with no wait: a frame drawn then has it.
+      act(() => {
+        tabs.activate('T');
+      });
+      expect(search).toBeVisible();
+      expect(document.activeElement, press ? 'a press' : 'a command').toBe(search);
+    }
+  });
+
   it('comes back as it was, with its owner’s facts and what its connection serves, each time, and for a plugin that did not go meanwhile', async () => {
     const { tabs, authority } = await workspace({ capable: true, contributor: servingPeer, documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
     const body = await screen.findByText(managerBody);

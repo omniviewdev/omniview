@@ -146,7 +146,7 @@ import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
+import { connectionComing, countLosses, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
 import { Still } from './Still';
@@ -372,6 +372,8 @@ export type PluginHostProps = {
 };
 
 type Host = {
+  /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
+  readonly lost: ((plugin: string, key: string) => number) | undefined;
   readonly frames: PageFrames;
   /** The quick view each tab's custom page shows in the shell's right region (LH4c; `inspectors.ts`): the window draws the one of the tab on screen. */
   readonly inspectors: Inspectors;
@@ -966,6 +968,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     sidebar: subjectOpener(opening(), 'sidebar'),
   };
   return {
+    lost: connections && countLosses(connections.store),
     frames,
     parts,
     pageContext,
@@ -2270,6 +2273,8 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const [renewal, renew] = useState(0);
   const visit = useMemo(() => ({ id: tabId, location, visit: focus, renewal }), [tabId, location, focus, renewal]);
   const known = useSyncExternalStore(host.connections?.store.subscribe ?? ABSENT.subscribe, host.connections?.store.getSnapshot ?? ABSENT.getSnapshot);
+  const { lost } = host;
+  const { connection: readIn } = route;
   const nodes = route.connection === undefined ? host.pluginScopeNodes : host.nodes;
   const published = useSyncExternalStore(nodes.subscribe, () => nodes.get(route.plugin));
   const owner = inventory === 'ready' && entry?.phase === 'ready' && entry.contribution.sidebar.outlet === route.point ? entry : undefined;
@@ -2369,7 +2374,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
               tabs.back(tabId, { origin: visit });
             } : undefined} held={held} onFailed={why => {
               setFailed({ visit: focus, why });
-            }} onDrawn={viewDrawn} onScreen={() => tabs.getSnapshot().active === tabId} />
+            }} onDrawn={viewDrawn} onScreen={() => tabs.getSnapshot().active === tabId} lost={lost && readIn !== undefined ? () => lost(route.plugin, readIn) : undefined} />
           </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
