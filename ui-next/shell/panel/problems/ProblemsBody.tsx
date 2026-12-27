@@ -1,5 +1,5 @@
 import { type IconName, Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -390,7 +390,8 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
   const shown = named ? under : under.map((row) => (row.connection === undefined || row.resolved === undefined ? row : { ...row, more: [row.more, row.connection].filter(Boolean).join(' \u00b7 ') }));
   const listed = under.length === 0 ? rows : [...rows, ...shown];
-  const tree = useMemo(() => treeOf(listed), [listed]);
+  // The compiler keeps `listed` while it says the same, and the tree with it.
+  const tree = treeOf(listed);
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
