@@ -5,7 +5,7 @@ import { guardContributions, logError, type ErrorHook, type Plugins } from './pl
 import { repairHistory, windowHistory } from './resolve';
 import { normaliseTabRoute, sameRoute } from './route';
 import { changeTab, flagsOf, makeTab } from './state';
-import { LIMITS, STATE_VERSION, type Contributions, type KeepAlive, type PersistedTab, type PersistedTabs, type Tab, type TabId, type TabsState, type ViewWords } from './types';
+import { LIMITS, STATE_VERSION, type Contributions, type KeepAlive, type PersistedTab, type PersistedTabs, type Tab, type TabId, type TabRoute, type TabsState, type ViewWords } from './types';
 
 // The saved session (ch16 S32, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than
 // discarded: a damaged tab is dropped alone and the rest of the session is kept. The old app has 36 stores that were never versioned; this is not the 37th.
@@ -70,6 +70,31 @@ export function migrate(raw: unknown, options: MigrateOptions = {}): MigrateResu
   return { ok: true, version, value };
 }
 
+const paramsOf = (route: TabRoute): Readonly<Record<string, string>> | undefined => (route.kind === 'extension-view' ? route.params : undefined);
+
+/** A location as it is saved: a view's without its parameters (`PersistedTab.route`). */
+function bare(route: TabRoute): TabRoute {
+  if (route.kind !== 'extension-view' || route.params === undefined) {
+    return route;
+  }
+
+  const { params: _beside, ...view } = route;
+  return view;
+}
+
+/** A saved location with what was saved beside it, for `normaliseTabRoute` to read: only a view takes any. */
+const beside = (route: unknown, params: unknown): unknown => (params !== undefined && params !== null && isPlainObject(route) && route.kind === 'extension-view' ? { ...route, params } : route);
+
+/** A saved history with the parameters of its entries in them again. */
+function historyBeside(history: unknown): unknown {
+  if (!isPlainObject(history) || !Array.isArray(history.entries) || !Array.isArray(history.params)) {
+    return history;
+  }
+
+  const params: readonly unknown[] = history.params;
+  return { index: history.index, entries: history.entries.map((route: unknown, at) => beside(route, params[at])) };
+}
+
 /** What the session saves: the tabs in strip order and the one on screen, each with its route, flags and a window of its history. No page state, and nothing that means "now". */
 export function serialise(state: TabsState): PersistedTabs {
   const tabs: PersistedTab[] = [];
@@ -78,7 +103,10 @@ export function serialise(state: TabsState): PersistedTabs {
     if (tab) {
       const route = tab.location.route;
       const presentation = route.kind === 'extension-view' ? (tab.said === undefined ? {} : { said: tab.said }) : { key: tab.location.key, face: tab.face };
-      tabs.push({ id, route, ...presentation, pinned: tab.flags.pinned, preview: tab.flags.preview, history: windowHistory(tab.history) });
+      const params = paramsOf(route);
+      const { entries, index } = windowHistory(tab.history);
+      const history = entries.some(paramsOf) ? { entries: entries.map(bare), index, params: entries.map((entry) => paramsOf(entry) ?? null) } : { entries, index };
+      tabs.push({ id, route: bare(route), ...(params === undefined ? {} : { params }), ...presentation, pinned: tab.flags.pinned, preview: tab.flags.preview, history });
     }
   }
 
@@ -201,7 +229,7 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
   }
 
   const id = text(entry.id);
-  const saved = normaliseTabRoute(entry.route);
+  const saved = normaliseTabRoute(beside(entry.route, entry.params));
   if (id === '' || !saved) {
     note('has no id or no valid route');
     return undefined;
@@ -220,7 +248,7 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
   const looked = plugins.look(route, words);
   const face = kept === undefined ? looked.face : looked.described ? keepSaid(looked.face, kept) : kept;
   const key = looked.described || kept === undefined ? looked.key : text(entry.key) || keyOf(route, undefined, face);
-  const history = repairHistory(entry.history, route, (other) => plugins.restore(other), LIMITS.persistedHistory);
+  const history = repairHistory(historyBeside(entry.history), route, (other) => plugins.restore(other), LIMITS.persistedHistory);
   if (isPlainObject(entry.history) && !sameHistory(entry.history, history)) {
     note('had a history that was repaired');
   }

@@ -69,8 +69,8 @@ export type TabsStore = {
   readonly open: (destination: TabDestination, options?: OpenOptions) => OpenResult;
   /** Moves a tab to a destination: pushes history (or replaces the current entry), clears the page. */
   readonly navigate: (id: TabId, destination: TabDestination, options?: NavigateOptions) => TabResult;
-  /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. */
-  readonly replace: (id: TabId, route: RouteInput) => TabResult;
+  /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. A mounted view changes its parameters alone. */
+  readonly replace: (id: TabId, route: RouteInput | ExtensionViewRoute) => TabResult;
 
   readonly activate: (id: TabId) => TabResult;
   readonly next: () => TabResult;

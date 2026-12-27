@@ -14,10 +14,12 @@ import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
-import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation, type OwnPageHow, type OwnViews } from './extensionMenuNavigation';
+import { LentOwnView, type OwnViewCalls } from './ownView';
+import type { ViewParams } from '../../shell/core/tabs';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { LentReaderContext, type LentRow } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
+import { LentReaderContext, type LentPage, type LentRow } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 import styles from './DetailOutlets.module.css';
@@ -53,12 +55,21 @@ type Props = {
   readonly pending?: ReactNode;
   /** How often the view's connection was lost. A view that rested across a loss starts anew, as one on screen does. */
   readonly lost?: (() => number) | undefined;
+  /** What the tab's address holds of a view of a sidebar (`useViewParams`). */
+  readonly params?: ViewParams | undefined;
+  /** The view asks for other parameters; `push` for a step that Back leaves. Only a view of a sidebar is given it: no other has parameters. Asked only of the view that stands. */
+  readonly onParams?: ((next: unknown, push: boolean) => void) | undefined;
+  /** The views of the sidebar that the view stands in, found by its own lease: a view of a sidebar is given it. Absent: they are those of the sidebar of the page the view is on. */
+  readonly ownViews?: OwnViews | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
   | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
   /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
   | { readonly surface: 'resource-panel' | 'connection-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
+  /** What the view is lent of its own plugin's views: its hooks' calls, and what a press of its links does. */
+  readonly calls: OwnViewCalls;
+  readonly links: LinkHandler;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
   bodyAt?: number;
 };
@@ -95,14 +106,16 @@ type State = { readonly mount: Mount | null };
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
+const memberOf = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined);
+
 /**
  * The links of a view that reads what is linked, as its rows stand: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did
  * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
  */
-function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
+function linksOf(own: LinkHandler, authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
   const contributor = pluginOf(demand.binding.offer);
   return {
-    ...isolatedLinks,
+    ...own,
     trusts: resources?.trusts,
     linked: handle => {
       const drawn = linkedTargetOf(answer, offer, handle);
@@ -144,15 +157,15 @@ function LentLinks({ rows, around, children }: { readonly rows: ReadonlyMap<stri
 }
 
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
-function LinkedBody({ authority, demand, offer, reads, lentRows, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (Partial<ViewGraphV2> & { readonly refreshes?: number }) | undefined; readonly lentRows: ReadonlyMap<string, LentRow>; readonly Body: ExtensionBody;
+function LinkedBody({ authority, demand, offer, reads, lentRows, own, Body }: {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (Partial<ViewGraphV2> & { readonly refreshes?: number }) | undefined; readonly lentRows: ReadonlyMap<string, LentRow>; readonly own: LinkHandler; readonly Body: ExtensionBody;
 }) {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
   const resources = useContext(ContributorLinksContext);
   // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
-  const links = linksOf(authority, demand, offer, answer, resources);
+  const links = linksOf(own, authority, demand, offer, answer, resources);
   return <LentLinks rows={lentRows} around={links}><Body input={demand.input} linked={linked} {...reads} /></LentLinks>;
 }
 
@@ -290,7 +303,13 @@ export function Restarting() {
  * Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. It owns the contributor's view and the demand behind it; a view that throws while it renders is contained by the one
  * boundary for what a placement draws (`PlacementBoundary`), which this reports to the extension diagnostics, so that the failure is told under the contributor's name.
  */
-export class ExtensionView extends Component<Props, State> {
+export function ExtensionView(props: Props): ReactElement {
+  // Read here, outside the view: what is under it has none.
+  const navigation = useContext(ExtensionMenuNavigationContext);
+  return <ExtensionViewRegion {...props} navigation={navigation} />;
+}
+
+class ExtensionViewRegion extends Component<Props & { readonly navigation: ExtensionMenuNavigation | null }, State> {
   static contextType = ExtensionAuthorityContext;
 
   declare context: ContextType<typeof ExtensionAuthorityContext>;
@@ -426,9 +445,9 @@ export class ExtensionView extends Component<Props, State> {
             retryReason={this.props.onReread === undefined && (!this.props.binding || !this.props.placement) ? 'This view is not currently available.' : undefined} />;
         }}>
           <Suspense key={key} fallback={<Loading visit={live} panel={panel} onTimeout={this.expire} onShown={this.rendered} />}>
-            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} onEnd={this.ended} body={linked
-              ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} lentRows={this.lentRows} Body={Body} />
-              : <LentLinks rows={this.lentRows} around={isolatedLinks}><Body input={live.demand.input} {...given} /></LentLinks>} />
+            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} onEnd={this.ended} body={<LentOwnView calls={live.calls} params={this.props.params}>{linked
+              ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} lentRows={this.lentRows} own={live.links} Body={Body} />
+              : <LentLinks rows={this.lentRows} around={live.links}><Body input={live.demand.input} {...given} /></LentLinks>}</LentOwnView>} />
           </Suspense>
           {/* After the view: what is drawn before it hides this (`.unsaid`). */}
           {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." />Nothing to show</div>}
@@ -650,6 +669,34 @@ export class ExtensionView extends Component<Props, State> {
     }
   };
 
+  /** What the visit of `demand` is lent of its plugin's own views. A call that comes once the visit no longer stands (the view is behind, withdrawn or gone, or a promise ended late) changes nothing. */
+  private lend(demand: ExtensionDemand): Pick<Visit, 'calls' | 'links'> {
+    const standing = () => this.current(demand);
+    const open = (target: unknown, how: OwnPageHow) => {
+      const { navigation, ownViews, page } = this.props;
+      if (standing() && navigation) {
+        const at = page === undefined ? undefined : JSON.parse(page) as LentPage;
+        navigation.openOwnPage(pluginOf(demand.binding.offer), ownViews ?? (at && navigation.viewsAt(at.plugin, at.connection)), target, how, standing);
+      }
+    };
+
+    return {
+      calls: {
+        setParams: (next, options) => {
+          if (standing()) {
+            this.props.onParams?.(next, memberOf(options, 'history') === 'push');
+          }
+        },
+        openPage: (target, options) => {
+          open(target, { newTab: memberOf(options, 'newTab') === true });
+        },
+      },
+      links: { ...isolatedLinks, onOpen: (target, activation) => {
+        open(target, { event: activation });
+      } },
+    };
+  }
+
   /** A start nobody asked for: of this mount, or of a binding that arrived. */
   private autostart(): void {
     if (this.props.held === undefined) {
@@ -683,7 +730,7 @@ export class ExtensionView extends Component<Props, State> {
       return;
     }
 
-    const visit: Visit = { authority, demand, started: performance.now(), committed: false };
+    const visit: Visit = { authority, demand, started: performance.now(), committed: false, ...this.lend(demand) };
     this.live = visit;
     demand.signal.addEventListener('abort', this.withdraw, { once: true });
     // What rested is the same view: its code is here, and it is drawn under the new demand at once.

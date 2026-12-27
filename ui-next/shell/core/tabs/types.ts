@@ -34,6 +34,8 @@ export type ExtensionViewRoute = {
   readonly point: string;
   readonly offer: string;
   readonly connection?: string | undefined;
+  /** What the view keeps in its tab's address (`useViewParams`): what a plugin wrote, to be trusted by no one. In the order of the names; absent when there are none. Never a part of which place the location is (`sameView`). */
+  readonly params?: Readonly<Record<string, string>> | undefined;
 };
 
 export type TabRoute = Route | ExtensionViewRoute;
@@ -561,7 +563,9 @@ export type Selectors = {
 /** What a saved tab holds: no page state (not the page on screen's, and none of its history's), no flags that mean "now" (unsaved, attention), no reveal request. */
 export type PersistedTab = {
   readonly id: TabId;
+  /** A view's is saved without its parameters, which stand beside it (`params`, `history.params`): an app that knows none of them then keeps the tab and opens the view at its start. */
   readonly route: TabRoute;
+  readonly params?: Readonly<Record<string, string>> | undefined;
   /** Only ordinary pages save a presentation. A mount is always described anew. */
   readonly key?: string;
   readonly face?: Face;
@@ -569,7 +573,8 @@ export type PersistedTab = {
   readonly said?: ViewWords;
   readonly pinned: boolean;
   readonly preview: boolean;
-  readonly history: PersistedHistory;
+  /** `params[i]`: those of the view of `entries[i]`; absent while no entry has any. */
+  readonly history: PersistedHistory & { readonly params?: ReadonlyArray<Readonly<Record<string, string>> | null> | undefined };
 };
 
 /** What the session saves for the strip: the version first, then the tabs in order and the one on screen (ch16 S32). */

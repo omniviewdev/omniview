@@ -1,9 +1,5 @@
-// What the calls that open pages are held to (EX8, LH1). A contributed command's `openPage` (`extensionCommand.ts`) and a custom page's (`CustomPageContextV1.openPage`, `contributions.ts`, `askedPage`) take the same few short texts as parameters, and a page's new tabs come in a bounded burst,
+// What the calls that open pages are held to (EX8, LH1). A contributed command's `openPage` (`extensionCommand.ts`) and a custom page's (`CustomPageContextV1.openPage`, `contributions.ts`, `askedPage`) take the same few short texts as parameters (`MAX_PARAMS`, `MAX_PARAM` of the tab model), and a page's new tabs come in a bounded burst,
 // so that a loop with a bug in a plugin's page opens a handful of tabs and not a window full.
-
-/** What `openPage` takes of the parameters of a page: how many, and how long each name and each value is. */
-export const MAX_PARAMS = 16;
-export const MAX_PARAM = 1024;
 
 /** How many new tabs one page may open in any `NEW_TAB_WINDOW_MS`: a page that loops over `openPage` with `newTab` opens this many and is told once. */
 export const MAX_NEW_TABS = 8;
