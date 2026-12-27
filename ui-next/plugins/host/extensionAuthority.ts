@@ -1072,6 +1072,46 @@ export class ExtensionAuthority {
     return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
   }
 
+  /** Whether a `type`, `label` or `serves` test of an offer already says no at an outlet that says less than a row's does, such as the type a whole list is of. */
+  neverHolds(binding: ExtensionBinding, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    return row?.binding === binding && row.peer.edge.rules?.unshown(row.rule.when, outlet, this.#served) === 'away';
+  }
+
+  /**
+   * What the condition of an offer says of an outlet by what the window holds. Nothing is asked for it, and nothing that held before counts: `undefined` where the window does not know, as of a link, which is read
+   * for one object at a time.
+   */
+  answers(binding: ExtensionBinding, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean | undefined {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    if (row?.binding !== binding) {
+      return undefined;
+    }
+
+    let all: true | undefined = true;
+    for (const test of row.rule.when ?? []) {
+      let answer: boolean | undefined;
+      if (test.field !== undefined) {
+        answer = matchesExtension({ ...row.rule, when: [test] }, outlet.context, () => true);
+      } else if (test.linked === undefined) {
+        answer = row.peer.edge.rules?.answers(test, outlet, this.#served);
+      }
+
+      if (answer === false) {
+        return false;
+      }
+
+      all &&= answer;
+    }
+
+    return all;
+  }
+
+  /** What the host read of a wanted resource, where the window holds it. */
+  heldReading(need: string): ShownReading | null | undefined {
+    return this.#readings.get(need);
+  }
+
   /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
   read(): boolean {
     return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending !== undefined);

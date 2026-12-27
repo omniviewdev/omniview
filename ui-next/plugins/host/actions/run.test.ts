@@ -2175,7 +2175,7 @@ describe('a Cancel of a run on chosen objects', () => {
     });
     native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
     const { runner } = setup(true);
-    const run = runner.runAction(replace, { planned: reference, current: () => true }).catch((error: unknown) => error);
+    const run = runner.runAction(replace, { planned: [reference], current: () => true }).catch((error: unknown) => error);
     await vi.waitFor(() => {
       expect(native.PlanAction).toHaveBeenCalledOnce();
     });

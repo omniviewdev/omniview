@@ -1,6 +1,5 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
-import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -26,6 +25,7 @@ import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { rowCopyItems } from './rowCopy';
+import { identityName, rowName } from './rowName';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
@@ -109,24 +109,6 @@ const unusable = <TRow,>(row: TRow, key: string): ListSelectionBatch<TRow> => ({
 
 /** Whether two identities are of different objects: one that is missing says nothing. */
 const differ = (was: unknown, is: unknown) => was !== undefined && is !== undefined && was !== is;
-
-function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
-  try {
-    const label = rowLabel?.(row);
-    return typeof label === 'string' && label.length <= 256 ? cleanText(label, 80) || undefined : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['text'], row: TRow): string | undefined {
-  try {
-    const label = text?.(row);
-    return cleanText(typeof label === 'string' ? label : label?.[0]?.text, 80) || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const noSubscription = () => () => undefined;
 
@@ -835,9 +817,9 @@ function ListCollection<TRow>({
   const selectionReason = heldReason ?? (!ready ? 'Wait for the list to finish loading.'
     : hiddenReason ?? (selected.unavailable ? 'Some selected rows have changed. Clear selection and select them again.' : undefined));
   // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
-  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
-    action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
-  )?.limit?.reason ?? selected.captureReason;
+  const overLimit = options?.actions.find(action => action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max);
+  // The lane has one sentence, and actions have limits of their own: it names the one it is of.
+  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? (overLimit?.limit ? `${overLimit.label}: ${overLimit.limit.reason}` : selected.captureReason);
   // What the person calls a row: the checkbox of the row, the button of its menu and the names that are copied say it.
   const nameColumn = definition.columns.find(column => column.fit === 'id')?.text;
   // The header's checkbox stays with the column, for rows that are on screen: rows that may not be acted on have no selection to read it from, and it reads as nothing selected.
@@ -880,9 +862,13 @@ function ListCollection<TRow>({
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
     ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
-  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
-    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
-  )).join(''));
+  // Why each action is dimmed, as one text: a `blocked` or `refuses` answer can change without a render of ours.
+  const dimmed = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined || selected.count === 0 ? '[]' : JSON.stringify(options.actions.map(action => (
+    disabledOf(action)
+      ?? (action.blocked !== undefined && selected.hasBlocked(action.id, action.blocked.includes) ? action.blocked.reason : action.refuses?.(selected.checkedRows()))
+      ?? null
+  ))));
+  const reasons = JSON.parse(dimmed) as ReadonlyArray<string | null>;
   const selectionFooter = !drawn ? undefined : {
     count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
@@ -896,7 +882,7 @@ function ListCollection<TRow>({
       icon: action.icon,
       tone: action.tone,
       busy: action.busy,
-      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      disabledReason: reasons[index] ?? undefined,
       onSelect: () => {
         const batch = takeBatch();
         if (batch !== undefined) {

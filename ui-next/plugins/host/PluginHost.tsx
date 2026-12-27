@@ -8,6 +8,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect,
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
 import { PageLiveMetrics } from '../../shell/live-metrics/LiveMetrics';
+import type { SelectedRows } from '../../page/selection';
 import { DetailPage, headingOf, ListPage, PageLayer, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { SignInContext } from '../../page/signIn';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
@@ -119,6 +120,7 @@ import { forgetReadsOfPagesLeft } from './pageLeft';
 import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
+import { MAX_LENT_TARGETS, useLentSelectionActions } from './actions/lentSelection';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
@@ -1335,6 +1337,18 @@ type ListProps = {
   readonly connectionSettings?: ConnectionSettingsV1 | undefined;
 };
 
+/** Two subscriptions as one. */
+function both(first: ((changed: () => void) => () => void) | undefined, second: (changed: () => void) => () => void) {
+  return (changed: () => void) => {
+    const stops = [first?.(changed), second(changed)];
+    return () => {
+      for (const stop of stops) {
+        stop?.();
+      }
+    };
+  };
+}
+
 /**
  * Whether a list draws more than its skeleton, so that the page it replaces can go (`useReportSettled`): rows, a failure, the whole set when it has none, and of a source that gives evidence its reply or its refusal. A source that is read in part and has nothing yet is loading
  * (`deriveListView`, `FilterList`), and a page that waits for it shows the page before, not an empty body.
@@ -1475,7 +1489,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const actionPage = useListActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen, view, getRowKey });
   // What is selected in the list goes to the window's page context, as the rows an action from this page would target (`pageSelection.ts`).
   const readFrom = useMemo(() => readInOf(readIn, chosen), [readIn, chosen]);
-  const onSelected = useSelectionPublisher({ referenceOf: actionPage.referenceOf, records, recordOf, delivery: view, scope: readFrom });
+  const published = useSelectionPublisher({ referenceOf: actionPage.referenceOf, records, recordOf, delivery: view, scope: readFrom });
   const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
       scope,
@@ -1493,19 +1507,31 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const deletion = useMemo(() => deleteEntry === undefined || rowDeleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
     entry: deleteEntry, deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready, running: sending,
   }), [deleteEntry, deletes, entry, readIn, ask, rowDeleteTarget, ready, sending]);
-  const selectable = commands !== undefined || bulk !== undefined || deletion !== undefined;
-  const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
-  const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
-    let actions = commands ?? bulk;
-    if (commands !== undefined && bulk !== undefined) {
-      actions = deletion === undefined ? [...commands, ...bulk] : [...commands, ...bulk, deletion.action];
-    } else if (deletion !== undefined) {
-      actions = actions === undefined ? [deletion.action] : [...actions, deletion.action];
+  const reserved = useMemo(() => new Set([...commands ?? [], ...bulk ?? [], ...deletion ? [deletion.action] : []].map(({ label }) => label)), [commands, bulk, deletion]);
+  // And the actions other plugins offer to these rows that take several of them.
+  const lent = useLentSelectionActions({ host, plugins, definition: page.definition, readIn, typeTarget, recordOf, rows: source.rows, reserved, activity });
+  // The rows of a selection are given once: they are listed here where more than the page context takes them.
+  const lentOffered = lent.actions !== undefined;
+  const { chosen: lentChosen } = lent;
+  const onSelected = useCallback((selected: SelectedRows<TRow>) => {
+    if (!lentOffered || !selected.ready) {
+      published(selected);
+      return;
     }
 
-    if (actions === undefined) {
+    const rows = selected.count <= MAX_LENT_TARGETS ? Array.from(selected.rows) : [];
+    published(selected.count <= MAX_LENT_TARGETS ? { ...selected, rows } : selected);
+    lentChosen(rows);
+  }, [published, lentOffered, lentChosen]);
+  const selectable = commands !== undefined || bulk !== undefined || deletion !== undefined || lentOffered;
+  const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
+  const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
+    if (!selectable) {
       return undefined;
     }
+
+    // In the order a row's menu has them: the page's own, the plugins', and what destroys the rows last.
+    const actions = [...commands ?? [], ...bulk ?? [], ...lent.actions ?? [], ...deletion ? [deletion.action] : []];
 
     const getRowIdentity = (row: TRow) => {
       let reference: ResourceReference | undefined;
@@ -1552,9 +1578,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rowItems: deletion?.rowItems,
       rowItemsRevision: deletion?.rowItemsRevision,
       rowButtons: deletion?.rowButtons,
-      subscribe: deletion?.subscribe,
+      subscribe: lent.actions === undefined ? deletion?.subscribe : both(deletion?.subscribe, lent.subscribe),
     };
-  }, [commands, bulk, deletion, noting, selectionScope, readIn, getRowKey, proven, named]);
+  }, [commands, bulk, deletion, lent, selectable, noting, selectionScope, readIn, getRowKey, proven, named]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   // Only rows that the source vouches for say what the page offers: a page that offers nothing on a first part of its rows, or on a stale reply, has not stopped offering it.
   const vouched = ready && isVouched(source);

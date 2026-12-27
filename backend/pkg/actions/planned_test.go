@@ -234,6 +234,23 @@ func (r *plannedRig) chooseAs(ctx context.Context, t *testing.T, ids ...string) 
 	return done
 }
 
+// Every object a person can choose has its line in the question, its write and its run.
+func TestAsManyObjectsAsMayBeChosenAreAskedAboutAndWritten(t *testing.T) {
+	ids := make([]string, resourcev2.MaxChosen)
+	for i := range ids {
+		ids[i] = "node-" + strconv.Itoa(i)
+	}
+	r := newPlannedRig(t, sdkaction.SelectMany, ids...)
+	done := r.choose(t, ids...)
+	asked := r.asks(t, done)
+	require.Len(t, asked.Planned.Targets, len(ids))
+	r.person.answer <- true
+	end := <-done
+	require.NoError(t, end.err)
+	require.NotNil(t, end.outcome.Record)
+	require.Len(t, r.store.writes(), len(ids))
+}
+
 func (r *plannedRig) asks(t *testing.T, done <-chan pressed) access.Confirmation {
 	t.Helper()
 	select {

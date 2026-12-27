@@ -7,7 +7,7 @@ import { isOfferedToPeople } from '../types';
 export const MAX_BULK_TARGETS = 50;
 const LIMIT = { max: MAX_BULK_TARGETS, reason: `Select at most ${MAX_BULK_TARGETS} resources for this action.` };
 
-type BulkCommand = Omit<ListSelectionAction<never>, 'onSelect'>;
+type BulkCommand = Omit<ListSelectionAction<never>, 'onSelect' | 'refuses'>;
 
 /** Project retained metadata only. Selected records are read when the user presses a command. */
 export function projectBulk(descriptor: ActionDescriptor): BulkCommand | undefined {

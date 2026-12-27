@@ -38,8 +38,10 @@ type RunOptions = BulkOptions & {
   readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
-  /** The object a person chose an action that accepts objects on: the host plans the run on it, asks and writes. */
-  readonly planned?: ResourceReference | undefined;
+  /** The objects a person chose an action that accepts them on, at least one: the host plans the run on them, asks and writes. */
+  readonly planned?: readonly ResourceReference[] | undefined;
+  /** Told the record of a run on chosen objects that ended and was not stopped. */
+  readonly recorded?: ((record: ActivityRecord) => void) | undefined;
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
    * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
@@ -1501,7 +1503,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         const planned = options?.planned;
         if (planned !== undefined) {
           const { action } = shown.ref;
-          const about = { items: [item], subject: options?.subject };
+          // Several are named by how many, and each is on the connection the action runs on.
+          const about: About = planned.length === 1 ? { items: [item], subject: options?.subject }
+            : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
           const token = crypto.randomUUID();
           // The host asks in its own window about what was planned: this window sends no yes, and can only stop. It hears
           // neither of the yes nor of the writes: the call's own answer says what was written.
@@ -1534,13 +1538,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           setPending(new Set([actionPendingKey(item)]));
           // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.
           sent(pluginID, shown.ref.target.route, { asked: true }, readyIn);
-          const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: [planned] }, token);
+          const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: planned }, token);
           const drop = () => {
             stopNative(call);
           };
 
           signal.addEventListener('abort', drop, { once: true });
-          let answer: { readonly message?: string; readonly sent?: readonly string[] };
+          let answer: { readonly record?: ActivityRecord; readonly message?: string; readonly sent?: readonly string[] };
           try {
             answer = await Promise.race([call, unanswered]);
           } catch (error) {
@@ -1568,6 +1572,10 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           // Nothing is checked again here: what was written is written, wherever the person stands now. A person who
           // stopped the run is told what was written, and nothing where nothing was. Else the host says where nothing
           // was written, or there is more to do, and the run's record says the rest.
+          if (!stopping && answer.record !== undefined) {
+            options?.recorded?.(answer.record);
+          }
+
           const said = stopping ? (answer.sent?.length ? planStopped : undefined) : answer.message;
           show(said === undefined || said === '' ? null : { id, about, kind: 'result', message: said, text: stopping ? answer.sent?.join('\n') : undefined, dismiss: () => {
             dismiss(id);

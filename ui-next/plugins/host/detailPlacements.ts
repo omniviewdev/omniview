@@ -17,8 +17,10 @@ type Slot = { readonly holder: Record<string, unknown>; readonly place: string |
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
 const NONE: readonly DetailRequest[] = Object.freeze([]);
 
+export type NamedOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+
 /** The point an owner's outlet names, qualified by the owner, and the facts it gives it: the adapter must be exactly a local point ID and an object, and nothing it holds is called or read through an accessor. */
-export function outletOf(owner: string, adapter: unknown): { readonly point: string; readonly context: Readonly<Record<string, unknown>> } | undefined {
+export function outletOf(owner: string, adapter: unknown): NamedOutlet | undefined {
   try {
     if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter) || Reflect.ownKeys(adapter).length !== 2) {
       return undefined;
