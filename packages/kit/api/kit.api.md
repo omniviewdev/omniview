@@ -956,6 +956,7 @@ export type DataTableColumn<TRow> = {
     readonly lead?: number | undefined;
     readonly trail?: number | undefined;
     readonly cell: (row: TRow) => ReactNode;
+    readonly chosen?: ((row: TRow) => boolean) | undefined;
     readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
     readonly sortKind?: DataTableSortKind | undefined;
     readonly text?: ((row: TRow) => string | readonly TextRun[]) | undefined;
