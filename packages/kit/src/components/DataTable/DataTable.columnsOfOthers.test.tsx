@@ -30,7 +30,7 @@ const mark = { icon: 'circle-dot', image: '/plugins/acme/icon.svg' } as const;
 const widths = (container: HTMLElement) => [...container.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_width'));
 const head = (label: string) => screen.getByRole('columnheader', { name: label });
 
-describe("the header of another's column", () => {
+describe('the header of another\'s column', () => {
   const pool = (width: number, header = 'Pool'): DataTableColumn<Item> => ({ id: 'pool', header, fit: 'fixed', width, mark, note: 'from Acme', cell: () => 'general' });
 
   it('draws the mark before the word in a box of 16 px, and names itself by the word and whose it is, also in its tip', () => {
