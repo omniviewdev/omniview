@@ -113,7 +113,17 @@ function parseView(hash: string): HostRoute {
     return INVALID_VIEW;
   }
 
-  return normaliseExtensionView({ kind: 'extension-view', plugin, point, offer: `${contributor}/${local}`, connection: asked?.connection, params: asked?.params }) ?? INVALID_VIEW;
+  const route = normaliseExtensionView({ kind: 'extension-view', plugin, point, offer: `${contributor}/${local}`, connection: asked?.connection, params: asked?.params });
+  if (route === undefined) {
+    return INVALID_VIEW;
+  }
+
+  // The author of the link is told: the view opens at its start, which says nothing of why.
+  if (asked && route.params === undefined && (asked.params === undefined || Object.values(asked.params).some((value) => value !== ''))) {
+    console.warn(`[plugins] the parameters of a link to the view "${contributor}/${local}" were dropped: at most 16 short texts, each name once.`);
+  }
+
+  return route;
 }
 
 /** Ordinary malformed page components keep their historical fallback. Invalid host view requests never do. */

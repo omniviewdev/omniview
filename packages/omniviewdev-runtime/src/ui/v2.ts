@@ -24,7 +24,8 @@ import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extension
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
+import { OwnViewDoubleContext } from '../viewdata/readsDouble';
 
 /**
  * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
@@ -87,8 +88,12 @@ const nothing = (): void => undefined;
  * ```
  */
 export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void] {
-  // Only a host that draws the view keeps anything of it.
-  void parse;
+  // Only a host that draws the view keeps anything of it, and in a test its double (`createViewDouble`). A double is there for a whole test tree or not at all, so the hooks of one draw keep their order.
+  const useKept = useContext(OwnViewDoubleContext)?.useViewParams ?? useNoParams;
+  return useKept(parse);
+}
+
+function useNoParams<T>(_parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>) => void] {
   return [undefined, nothing];
 }
 
@@ -98,7 +103,7 @@ export function useViewParams<T>(parse: (kept: unknown) => T | undefined): reado
  * without one it does nothing. Where that view is not offered in this connection now, the window says so. A call from a view that is no longer on screen does nothing. A host that predates it has an entry without the name, so a plugin tests for it.
  */
 export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void {
-  return nothing;
+  return useContext(OwnViewDoubleContext)?.openPage ?? nothing;
 }
 
 export type { OpenPageOptionsV1, OpenPageTargetV1, SetParamsOptionsV1 };
@@ -179,8 +184,11 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
+// What a contributed view reads of the plugin whose page it is on: the page's object, the object of a linked or listed row, and the objects of a type that `requires` asks for (`requires.gen.ts`).
+export { useObject, useObjects, usePageObject } from '../viewdata/lentHooks';
+export type { ObjectRow, ObjectsOptions, Requires, TypeValue } from '../viewdata/lentHooks';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export { linkedRead, readField } from '../viewdata/panelReads';
 export type { LinkedRowV2, LinkedV2 } from './extensions/v2';

@@ -2983,6 +2983,8 @@ function useSidebarMenuNavigation(
             ignored('the target names no view: `page` is the id of one of the plugin\'s own view offers');
           } else if (asked && 'problem' in asked) {
             ignored(asked.problem);
+          } else {
+            ignored(`no view "${offer}" is offered in this connection now`);
           }
 
           host.notices.store.forSource(contributor).notify({ severity: 'info', title: 'View not available', detail: 'That view is not available in this connection now.', initiator: 'user' });

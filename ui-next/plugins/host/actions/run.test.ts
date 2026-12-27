@@ -9,7 +9,6 @@ import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 // The question's part loads lazily in the app: loaded here, its load does not count against a test's wait.
 import './asking';
-import { filledFrom } from './filled';
 import { places } from './places';
 import { HOLD_MS, type Runs } from './firstAnswer';
 import type { ActivityRecordLike } from '../../../shell/panel/activity';
@@ -551,38 +550,6 @@ describe('window action runner', () => {
     await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
 
     runner.dispose();
-  });
-
-  it('says why the host refused an object that changed, in the window’s own words', async () => {
-    // What the host answers on the tracked lane, which its Go test holds it to.
-    const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');
-    const answer = (changed: Readonly<Record<string, unknown>>) => JSON.stringify({ ...JSON.parse(refused) as Record<string, unknown>, requestId: 'request-1', ...changed });
-    const { runner } = setup();
-    const action = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } });
-    const object = { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'one' } }) };
-    const filled = filledFrom({ requires: { connections: [{ plugin: 'owner', operations: ['catalog', 'update'], resource_types: ['nodes'] }] } }, action, { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
-    const options = filled?.filling;
-    native.startResourceAction.mockRejectedValueOnce(answer({}));
-    await expect(runner.runAction(action, options)).rejects.toThrow();
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The object you chose is gone, or another one is in its place. Choose it again.' });
-    // A conflict of the plugin's own keeps the fixed words.
-    native.startResourceAction.mockRejectedValueOnce(answer({ detail: 'Changed.' }));
-    await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
-    // Without the host's word that nothing was sent, the answer is not the host's refusal: the write may have been made.
-    native.startResourceAction.mockRejectedValueOnce(answer({ notDispatched: undefined }));
-    await expect(runner.runAction(action, options)).rejects.toThrow('The action outcome is unknown.');
-
-    runner.dispose();
-  });
-
-  it('offers a filled action that changes only on a type that is asked for update, never on one of another grant', () => {
-    const properties = { paramsSchema: { type: 'object' as const, additionalProperties: false, properties: { node: { type: 'string' as const } } } };
-    const requires = { connections: [{ plugin: 'owner', grants: [{ operations: ['catalog', 'update'], resource_types: ['claims'] }, { operations: ['catalog', 'get'], resource_types: ['nodes'] }] }] };
-    const offered = (effect: 'read' | 'write' | 'destructive', type: string) => filledFrom({ requires }, item({ effect, ...properties }), { node: 'id' }, { owner: 'owner', connection: 'west' },
-      { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type, scope: [], id: 'one' } }) }) !== undefined;
-
-    expect([offered('write', 'claims'), offered('destructive', 'claims'), offered('read', 'claims'), offered('read', 'nodes')]).toEqual([true, true, true, true]);
-    expect([offered('write', 'nodes'), offered('destructive', 'nodes'), offered('write', 'pools')]).toEqual([false, false, false]);
   });
 
   it('does not say that a write could not be completed where its answer was lost on the way', async () => {

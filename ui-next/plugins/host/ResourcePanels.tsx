@@ -362,7 +362,7 @@ function PluginBlock({ authority, by, stand, cards, panels: theirs, onHide, butt
   const facts = (first: Card, line: boolean) => {
     const card = cards.find(candidate => candidate.offer === first.offer);
     return <Still key={first.offer} authority={authority} plugin={stand.plugin}>{card === undefined
-      ? <div className={line ? styles.answerLine : styles.facts}>{standing === 'starting' ? <span role="status" aria-busy="true">Loading…</span> : <><MissingValue state="unknown" reason="It is not available." />Not available</>}</div>
+      ? <div className={line ? styles.answerLine : styles.panelLine}>{standing === 'starting' ? <span role="status" aria-busy="true">Loading…</span> : <><MissingValue state="unknown" reason="It is not available." />Not available</>}</div>
       : <ViewStays key={card.key} authority={authority}>{card.draw(line ? 'line' : 'padded')}</ViewStays>}</Still>;
   };
 
@@ -411,8 +411,8 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   // A plugin on its way is loading and no failure; one that is off or did not start says so.
   const away = standing === 'off' ? PLUGIN_OFF : standing === 'failed' ? PLUGIN_FAILED : 'It is not available.';
   const body = !shown ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
-    : standing === 'starting' ? <LoadingRegion label={heading.label} />
-      : <div className={styles.panelLine}><MissingValue state="unknown" reason={away} />{standing === 'off' || standing === 'failed' ? away : null}</div>;
+    : standing === 'starting' ? <div className={styles.panelWaiting}><LoadingRegion label={heading.label} /></div>
+      : <div className={styles.panelLine}><MissingValue state="unknown" reason={away} />{standing === 'off' || standing === 'failed' ? away : 'Not available'}</div>;
   const drawnBody = body && <Still authority={scope.authority} plugin={plugin}>{body}</Still>;
   if (part) {
     return <SectionPart title={heading.label} by={besides(heading.label, by)} rows={framed ? heading.rows : undefined} collapse={collapse} actions={opens}>{drawnBody}</SectionPart>;

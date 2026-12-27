@@ -603,6 +603,40 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner approved on 27 December 2026 that quick filters and the legacy filter map of list pages leave before 0.37, with no new major.',
     revision: 27,
   },
+  {
+    surface: 'host/ui-extensions@2',
+    exports: [
+      'defineViewOffer', 'defineMenuOffer', 'defineItemOffer', 'defineCellOffer', 'ColumnOfferV1', 'CellWhenV1',
+      // Types the removed builders named without exporting them, and members the one builder has no more.
+      'CellOffer', 'CellPoint', 'CellTest', 'CheckHost', 'CheckItem', 'CheckLinked', 'CheckOptions', 'CheckedAction.point', 'CheckedTarget', 'CheckedTargets', 'HostBuilder', 'HostOffer', 'HostOptions', 'ItemOffer', 'ItemOptions', 'KindBuilder', 'Match',
+      'OfferBuilder', 'OneToFour', 'Options', 'PanelOptions', 'PluginOffers.action', 'PluginOffers.fields', 'PluginOffers.id', 'PluginOffers.kind', 'PluginOffers.label', 'PluginOffers.opens', 'PluginOffers.optional', 'PluginOffers.protocol', 'PluginOffers.published', 'PluginOffers.requests',
+      'PluginOffers.schema', 'PluginOffers.targets', 'Target', 'AnyFieldTest', 'CheckFacts', 'FactBuilder', 'FactOptions', 'ResourcePointOf',
+    ],
+    pr: 2397,
+    reason: 'The owner approved on 27 December 2026, for 0.37: defineViewOffer, defineMenuOffer, defineItemOffer and defineCellOffer go ("The new form replaces them"). The other names are types used only by them.',
+    revision: 16,
+  },
+  {
+    surface: 'host/ui-extensions@2',
+    exports: ['FilledFactV1', 'MenuActionItemV1.fill', 'CheckedAction.fill', 'MenuAction.fill'],
+    pr: 2397,
+    reason: 'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). The other names are types used only by it.',
+    revision: 16,
+  },
+  {
+    surface: 'host/extension-manifest@2',
+    exports: ['offers[].action.fill'],
+    pr: 2397,
+    reason: 'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). This is its member of the packed manifest.',
+    revision: 8,
+  },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: ['LentBinding'],
+    pr: 2397,
+    reason: 'The owner approved on 27 December 2026, for 0.37: `of` on a lent binding goes ("The new form replaces them"). LentBinding is the type used only by it.',
+    revision: 66,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

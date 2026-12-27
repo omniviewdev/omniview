@@ -434,7 +434,7 @@ describe('the runtime entry a contributor’s command imports', () => {
 describe('what a contributed view reads of the plugin whose page it is on', () => {
   it('asks for the page’s resource in the page’s connection, as the owner’s data and in the contributor’s name, whoever the copy is bound to', async () => {
     const reference = { address: { provider: 'workspace', authority: 'a', type: 'cogs', scope: [], id: 'one' } };
-    wire.read.mockReturnValue(cancellable(draw('rt.useBinding({ of: "workspace", source: "object" }); return jsx("p", { children: "reads" });')));
+    wire.read.mockReturnValue(cancellable(draw('rt.usePageObject(); return jsx("p", { children: "reads" });')));
     const { frame } = await host(peerSource(), { plugin: OWNER, connection: 'tarn', reference });
     render(<QueryClientProvider client={new QueryClient()}>{frame()}</QueryClientProvider>);
 

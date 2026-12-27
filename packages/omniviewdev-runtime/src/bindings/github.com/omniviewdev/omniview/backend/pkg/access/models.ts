@@ -13,11 +13,6 @@ export class Given {
     "value": string;
 
     /**
-     * Filled says that the host took the value from [Borrowed.Object].
-     */
-    "filled"?: boolean;
-
-    /**
      * Default says that nothing was sent for it and the action uses this value, which its schema states.
      */
     "default"?: boolean;

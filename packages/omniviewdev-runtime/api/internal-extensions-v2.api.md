@@ -237,9 +237,6 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
-
-// @public
 export const HOST_GENERATION = "104eb069f953c74f";
 
 // @public
@@ -489,7 +486,6 @@ type Menu = {
 type MenuActionItemV1 = {
     readonly kind: 'action';
     readonly id: string;
-    readonly fill?: Readonly<Record<string, FilledFactV1>>;
 };
 
 // @public (undocumented)
@@ -1169,7 +1165,6 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:233:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:63:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:94:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:99:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts

@@ -62,7 +62,10 @@ const VALUES = [
   'useConnections',
   'useDraft',
   'useFindings',
+  'useObject',
+  'useObjects',
   'useOpenPage',
+  'usePageObject',
   'useResolvedResourceTarget',
   'useResourceTypes',
   'useSignalCatalog',
@@ -91,7 +94,7 @@ const ONLY_HERE: readonly string[] = [
   'useConnectionFindings', 'useDraft', 'useFindings', 'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'linkedRead', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'openSignalLogs', 'pluginData', 'populationOf', 'readField',
   'resourceVisualKey',
   'runAction',
-  'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useSignalCatalog', 'useSignalEvents', 'useSignalQuery', 'useTableSignalDemand', 'useOpenPage', 'useUnsaved', 'useViewParams', 'useViewTitle', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useObject', 'useObjects', 'usePageObject', 'useSignalCatalog', 'useSignalEvents', 'useSignalQuery', 'useTableSignalDemand', 'useOpenPage', 'useUnsaved', 'useViewParams', 'useViewTitle', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {
