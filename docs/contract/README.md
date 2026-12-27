@@ -113,7 +113,7 @@ Plugin build (`ov plugin pack`), publish, registry listing, install (every path,
 
 ## Supported builds
 
-[`support.yaml`](support.yaml) defines "supported" once: the latest stable and previous stable host, the feature channel head and `main`, and the first-party plugins (Kubernetes, Vault, workspace-probe, testbench) at their latest published version and their branch head. The hand-run matrix script (`scripts/compat-matrix.sh`, K7) checks every plugin row against every host column; a red cell in a release column blocks that release, and a red cell under the previous stable column only reports.
+[`support.yaml`](support.yaml) defines "supported" once: the latest stable and previous stable host, the feature channel head and `main`, and the first-party plugins (Kubernetes, Vault) at their latest published version and their branch head. The hand-run matrix script (`scripts/compat-matrix.sh`, K7) checks every plugin row against every host column; a red cell in a release column blocks that release, and a red cell under the previous stable column only reports.
 
 ## Decisions and proposed answers
 
