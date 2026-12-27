@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 59,
+  "revision": 60,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+  "digest": "sha256:40509d201226e9ca670f65ad08b17342da96fc40f0b22d75342dfa23ff6e370c",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2190,6 +2190,26 @@
       "since": 7
     },
     {
+      "key": "export:PanelBodiesProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBody",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBodyProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelRead",
+      "since": 60
+    },
+    {
+      "key": "export:PanelReadState",
+      "since": 60
+    },
+    {
       "key": "export:PathTree",
       "since": 0
     },
@@ -2692,6 +2712,10 @@
     {
       "key": "export:SelectWidth",
       "since": 0
+    },
+    {
+      "key": "export:Selected",
+      "since": 60
     },
     {
       "key": "export:SensitiveValue",
@@ -3482,6 +3506,10 @@
       "since": 0
     },
     {
+      "key": "export:absent",
+      "since": 60
+    },
+    {
       "key": "export:adjacentChange",
       "since": 0
     },
@@ -3676,6 +3704,10 @@
     {
       "key": "export:menuTrigger",
       "since": 0
+    },
+    {
+      "key": "export:notKnown",
+      "since": 60
     },
     {
       "key": "export:observedBandsOf",
@@ -12530,6 +12562,70 @@
       "since": 7
     },
     {
+      "key": "member:PanelBodiesProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.data",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.refresh",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.state",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.asOf",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.coverage",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.message",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.freshness",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.phase",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.truncated",
+      "since": 60
+    },
+    {
       "key": "member:PathTreeColumn.align",
       "since": 0
     },
@@ -14446,12 +14542,20 @@
       "since": 0
     },
     {
+      "key": "member:SectionCardProps.mark",
+      "since": 60
+    },
+    {
       "key": "member:SectionCardProps.meta",
       "since": 0
     },
     {
       "key": "member:SectionCardProps.pad",
       "since": 0
+    },
+    {
+      "key": "member:SectionCardProps.rows",
+      "since": 60
     },
     {
       "key": "member:SectionCardProps.title",
