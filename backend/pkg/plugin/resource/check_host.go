@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/signalbind"
@@ -103,8 +104,6 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 	// Signals is what the checks that bind a signal read.
 	Signals CheckSignals
-	// Fixes is told what bears on the runs of fixes. It may be nil.
-	Fixes CheckFixes
 }
 
 // CheckFixes hears what bears on the runs of fixes, by the plugin and connection that they are of. Every method only
@@ -146,10 +145,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
 	h.log, h.clock, h.wake, h.covered, h.removed = options.Log, options.Clock, options.Wake, options.Covered, options.Removed
-	h.fixes = options.Fixes
-	if h.fixes == nil {
-		h.fixes = noCheckFixes{}
-	}
+	h.fixes = noCheckFixes{}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
@@ -183,6 +179,13 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 
 // Engine is the engine the plugin loader gives the check packs to.
 func (h *CheckHost) Engine() *checks.Engine { return h.engine }
+
+// SetFixes has fixes told what bears on the runs of fixes. It is called once, before any connection is connected: what
+// runs fixes judges with the host, so the host is made first.
+func (h *CheckHost) SetFixes(fixes CheckFixes) { h.fixes = fixes }
+
+// Actions is the hub that lists, previews and runs the actions of the connections that are checked.
+func (h *CheckHost) Actions() *actions.Hub { return h.ctrl.Hub }
 
 // Connected reports whether a connection is connected, whether or not checks read it. It is false once a stop begins.
 func (h *CheckHost) Connected(pluginID, connection string) bool {

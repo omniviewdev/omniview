@@ -2,8 +2,12 @@ package fix_test
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,6 +75,8 @@ func TestARollbackRunsWhatTheFixBoundToUndoIt(t *testing.T) {
 		v.end(sdkaction.EventComplete)
 		runs := v.history(t)
 		require.Len(t, runs, 2)
+		assert.False(t, runs[1].Started.IsZero() || runs[1].Ended.IsZero(), "a run that ended says when it started and ended")
+		runs[1].Started, runs[1].Ended = time.Time{}, time.Time{}
 		assert.Equal(t, fix.Run{FixID: "resume", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
 		// Neither is undone again.
 		assert.False(t, runs[0].CanRollBack)
@@ -95,7 +101,6 @@ func TestARollbackIsOfferedForAnyEndedFixAndNoOtherRun(t *testing.T) {
 			v.set(clearedOnAChangedObject)
 			v.end(sdkaction.EventComplete)
 		},
-		"failed":   func(v verified) { v.end(sdkaction.EventError) },
 		"unproven": func(v verified) { v.c.Retired(finding.Plugin, finding.Connection); v.end(sdkaction.EventComplete) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -304,7 +309,7 @@ func TestAFixWhoseUndoCannotRunSaysWhy(t *testing.T) {
 			_, err := apply(t, c, offer(t, c).Hash)
 			require.NoError(t, err)
 
-			notes := r.runs[0].Notes(t.Context(), nil)
+			notes := r.runs[0].Notes(t.Context(), "r1", nil)
 
 			require.Len(t, notes, 1)
 			assert.Equal(t, access.NoteFromHost, notes[0].Source)
@@ -351,7 +356,7 @@ func TestOneRunOfAFindingAtATimeAlsoWithARollback(t *testing.T) {
 func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
-		require.Empty(t, v.rig.runs[0].Notes(t.Context(), []sdkaction.Change{
+		require.Empty(t, v.rig.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{
 			{Path: "spec.paused", Before: "true", After: "false"}, {Path: "spec.note", Before: `""`, After: `"` + canary + `"`},
 		}))
 		v.end(sdkaction.EventComplete)
@@ -361,10 +366,8 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 		require.NoError(t, err)
 		notes := v.runs1().Notes
 
-		assert.Empty(t, notes(context.Background(), []sdkaction.Change{
-			{Path: "spec.paused", Before: "false", After: "true"}, {Path: "spec.other", Before: "1", After: "2"},
-		}))
-		got := notes(context.Background(), []sdkaction.Change{
+		assert.Empty(t, compared(notes(context.Background(), "r1", []sdkaction.Change{{Path: "spec.paused", Before: "false", After: "true"}})))
+		got := notes(context.Background(), "r1", []sdkaction.Change{
 			{Path: "spec.paused", Before: "false", After: "true"}, {Path: "spec.note", Before: `"edited"`, After: `""`},
 		})
 
@@ -377,19 +380,26 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 	})
 }
 
+// compared is the notes without the one of what a rollback shows no change back at, which has tests of its own.
+func compared(notes []access.Note) []access.Note {
+	return slices.DeleteFunc(notes, func(note access.Note) bool {
+		return strings.HasPrefix(note.Text, "Not shown as put back by this rollback: ")
+	})
+}
+
 // asked is the notes of the question of a rollback after a fix whose preview said it would write wrote.
 func asked(t *testing.T, wrote, reads []sdkaction.Change) []access.Note {
 	t.Helper()
 	var notes []access.Note
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
-		v.runs[0].Notes(t.Context(), wrote)
+		v.runs[0].Notes(t.Context(), "r1", wrote)
 		v.end(sdkaction.EventComplete)
 		deadline()
 		v.set(func(r *rig) { r.record = "record-2" })
 		_, err := v.rollback(t)
 		require.NoError(t, err)
-		notes = v.runs1().Notes(t.Context(), reads)
+		notes = compared(v.runs1().Notes(t.Context(), "r1", reads))
 	})
 	return notes
 }
@@ -418,7 +428,7 @@ func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
 		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
 		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
-		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), ""},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "Not as it was before the fix"},
 		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
 		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
 		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
@@ -455,22 +465,6 @@ func TestARollbackThatCompletedIsNotOfferedAgain(t *testing.T) {
 	})
 }
 
-func TestTheRollbackOfAFailedFixSaysItMayNotHaveWritten(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		v := running(t)
-		v.end(sdkaction.EventError)
-		v.set(func(r *rig) { r.record = "record-2" })
-		_, err := v.rollback(t)
-		require.NoError(t, err)
-
-		notes := v.runs1().Notes(t.Context(), nil)
-
-		require.Len(t, notes, 1)
-		assert.Equal(t, access.NoteFromHost, notes[0].Source)
-		assert.Contains(t, notes[0].Text, "may not have written")
-	})
-}
-
 func TestAFixThatCannotBeUndoneSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t, func(r *rig) {
@@ -478,7 +472,7 @@ func TestAFixThatCannotBeUndoneSaysSo(t *testing.T) {
 			r.judged.Fixes[0].Rollback = nil
 		})
 
-		notes := v.rig.runs[0].Notes(t.Context(), nil)
+		notes := v.rig.runs[0].Notes(t.Context(), "r1", nil)
 		v.end(sdkaction.EventError)
 
 		require.Len(t, notes, 1)
@@ -514,5 +508,298 @@ func TestOnlyAWindowRollsBack(t *testing.T) {
 		}
 		assert.Equal(t, judges, v.judges)
 		assert.Len(t, v.requests, 1)
+	})
+}
+
+// The params of a rollback are made from the host's watched copy, and the preview of the fix reads the object as it is.
+// A fix whose preview changes nothing there found nothing to mend: undoing it would put there what never was.
+func TestAFixThatChangedNothingOffersNoRollback(t *testing.T) {
+	for name, changes := range map[string][]sdkaction.Change{
+		"no change":      nil,
+		"the same value": {{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "false", After: "false"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), "r1", changes)
+				v.end(sdkaction.EventComplete)
+				deadline()
+				v.set(func(r *rig) { r.record = "record-2" })
+
+				assert.False(t, v.history(t)[0].CanRollBack)
+				_, err := v.rollback(t)
+				require.Error(t, err)
+			})
+		})
+	}
+}
+
+func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
+	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
+	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
+		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
+	}
+	const notAs, unsure = "Not as it was before the fix: ", "It cannot be told whether this changed since the fix: "
+	for name, tc := range map[string]struct {
+		fix, undo []sdkaction.Change
+		says      string
+	}{
+		"what was there":     {change(replace, "1", "2"), change(replace, "2", "1"), ""},
+		"something else":     {change(replace, "1", "2"), change(replace, "2", "3"), notAs + "/spec/a"},
+		"nothing was there":  {change(add, "", "2"), change(replace, "2", "1"), notAs + "/spec/a"},
+		"taken away again":   {change(add, "", "2"), change(remove, "2", ""), ""},
+		"back after removal": {change(remove, "1", ""), change(add, "", "1"), ""},
+		"not known what was": {change(replace, "", "2"), change(replace, "2", "3"), unsure + "/spec/a"},
+		// The fix found it right already, so what the watched copy held is not what was there.
+		"the fix did not write": {change(replace, "1", "2"), []sdkaction.Change{{Path: "/spec/b", Op: replace, Before: "5", After: "4"}}, notAs + "/spec/b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := asked(t, tc.fix, tc.undo)
+
+			if tc.says == "" {
+				require.Empty(t, notes)
+				return
+			}
+			require.Len(t, notes, 1)
+			assert.Equal(t, access.NoteFromHost, notes[0].Source)
+			assert.Equal(t, tc.says, notes[0].Text)
+		})
+	}
+}
+
+// A run that ends before its write was handed to the plugin changed nothing, so there is nothing of it to undo.
+func TestARunThatSentNothingOffersNoRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventError)
+
+		assert.False(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.Error(t, err)
+	})
+}
+
+// A run that the plugin refused, or that was stopped before it wrote, wrote nothing: a rollback of it would put there
+// what never was, or an old value over a later one.
+func TestARunThatFailedOffersNoRollback(t *testing.T) {
+	for name, kind := range map[string]sdkaction.EventType{"refused": sdkaction.EventError, "cancelled": sdkaction.EventCancelled} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.end(kind)
+
+				assert.False(t, v.history(t)[0].CanRollBack)
+				_, err := v.rollback(t)
+				require.Error(t, err)
+			})
+		})
+	}
+}
+
+// Nobody knows whether a write with no answer was made: it may still land, and it can be undone.
+func TestARunWithNoAnswerSaysSoAndOffersItsRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventUnknown)
+		deadline()
+
+		run := v.history(t)[0]
+		assert.True(t, run.Unanswered)
+		assert.True(t, run.CanRollBack)
+	})
+}
+
+// A preview that left changes out for its size shows none of them, and nobody knows that the fix changed nothing.
+func TestAFixWhosePreviewWasShortenedKeepsItsRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.runs[0].Shortened()
+		v.runs[0].Notes(t.Context(), "r1", nil)
+		v.end(sdkaction.EventComplete)
+		deadline()
+		v.set(func(r *rig) { r.record = "record-2" })
+
+		require.True(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+		notes := v.runs1().Notes(t.Context(), "r1", nil)
+
+		require.Len(t, notes, 1)
+		assert.Equal(t, access.NoteFromHost, notes[0].Source)
+		assert.Equal(t, "Preview of the fix: Some changes were omitted.", notes[0].Text)
+	})
+}
+
+// A write with no answer may not have landed yet, or ever: the run is not told as one that left the check firing, the
+// rollback does not say that the fix wrote, and the next apply says that the first write may still arrive.
+func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
+	const arrives = "An earlier write for this finding got no answer and may still arrive."
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "false"}})
+		v.end(sdkaction.EventUnknown)
+		deadline()
+		assert.Equal(t, fix.StateUnproven, v.state(t))
+
+		v.set(func(r *rig) { r.record = "record-2" })
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+		// The object still reads as before the fix.
+		notes := compared(v.runs1().Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "true"}}))
+		require.Len(t, notes, 1)
+		assert.Contains(t, notes[0].Text, "cannot be told", "what differs may be a write that never landed")
+		assert.NotContains(t, notes[0].Text, "Changed since the fix wrote it")
+		v.end(sdkaction.EventError)
+
+		v.set(func(r *rig) { r.record = "record-3" })
+		answer, err := v.c.Offers(window(t), finding)
+		require.NoError(t, err)
+		_, err = v.c.ApplyFix(window(t), finding, "resume", answer.Offers[0].Hash)
+		require.NoError(t, err)
+		said := v.runs[len(v.runs)-1].Notes(t.Context(), "r1", nil)
+
+		require.Len(t, said, 1)
+		assert.Equal(t, access.Note{Text: arrives, Source: access.NoteFromHost}, said[0])
+	})
+}
+
+// What the fix wrote and the preview of its rollback shows no change back at stays as the fix left it: the question names
+// it, and the run does not end as one that rolled the fix back.
+func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
+	change := func(path, before, after string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: before, After: after}
+	}
+	wrote := []sdkaction.Change{change("/spec/a", "1", "2"), change("/spec/b", "3", "4"), change("/spec/same", "5", "5")}
+	for name, tc := range map[string]struct {
+		undo   []sdkaction.Change
+		stayed []string
+	}{
+		"all of it":                {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "3")}, nil},
+		"by the group above":       {[]sdkaction.Change{change("/spec", `{"a":2,"b":4}`, `{"a":1,"b":3}`)}, nil},
+		"a part":                   {[]sdkaction.Change{change("/spec/a", "2", "1")}, []string{"/spec/b"}},
+		"nothing":                  {nil, []string{"/spec/a", "/spec/b"}},
+		"one that changes none":    {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "4")}, []string{"/spec/b"}},
+		"beneath what was wrote":   {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b/of", "4", "3")}, []string{"/spec/b"}},
+		"another value":            {[]sdkaction.Change{change("/spec/a", "2", "9"), change("/spec/b", "4", "3")}, []string{"/spec/a"}},
+		"a group that keeps one":   {[]sdkaction.Change{change("/spec", `{"a":2,"b":4}`, `{"b":4,"a":1}`)}, []string{"/spec/b"}},
+		"a value that is not told": {[]sdkaction.Change{change("/spec/a", "", ""), change("/spec/b", "4", "3")}, []string{"/spec/a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), "r1", wrote)
+				v.end(sdkaction.EventComplete)
+				deadline()
+				v.set(func(r *rig) { r.record = "record-2" })
+				_, err := v.rollback(t)
+				require.NoError(t, err)
+
+				notes := v.runs1().Notes(t.Context(), "r2", tc.undo)
+				require.NoError(t, v.runs1().Fence(t.Context()))
+				v.end(sdkaction.EventComplete)
+
+				rolled := v.history(t)[1]
+				assert.Equal(t, tc.stayed, rolled.Stayed)
+				var said []string
+				for _, note := range notes {
+					if rest, found := strings.CutPrefix(note.Text, "Not shown as put back by this rollback: "); found {
+						said = strings.Split(rest, ", ")
+					}
+				}
+				assert.Equal(t, tc.stayed, said, "%v", notes)
+				if tc.stayed == nil {
+					assert.Equal(t, fix.StateRolledBack, rolled.State)
+				} else {
+					assert.Equal(t, fix.StateUnproven, rolled.State)
+				}
+			})
+		})
+	}
+}
+
+// A check whose rollback gives its action params that do not pass the action's schema offers a fix that cannot be undone,
+// and says so.
+func TestAnOfferPromisesNoRollbackWhoseParamsTheActionDoesNotTake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t, func(r *rig) { r.judged.Fixes[0].Rollback = json.RawMessage(`{"paused":"yes"}`) })
+		notes := v.runs[0].Notes(t.Context(), "r1", nil)
+		v.end(sdkaction.EventComplete)
+		deadline()
+
+		assert.False(t, v.history(t)[0].CanRollBack)
+		require.Empty(t, v.runs[0].Context.Notes)
+		require.Len(t, notes, 1)
+		assert.Equal(t, "This fix cannot be undone here: the action that would undo it does not take what the check gives it.", notes[0].Text)
+	})
+}
+
+// The note of a write with no answer stays while the object has the revision that the write was held to, whatever became
+// of the finding and of newer writes, and ends once the object has another.
+func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ended        sdkaction.EventType
+		revision     string
+		clears, says bool
+	}{
+		"a newer run cleared at the same revision": {sdkaction.EventComplete, "r1", true, true},
+		"the object has another revision":          {sdkaction.EventError, "r2", false, false},
+		"a newer write was refused at it":          {sdkaction.EventError, "r1", false, true},
+		"the newer write was refused":              {sdkaction.EventError, "r1", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), "r1", nil)
+				v.end(sdkaction.EventUnknown)
+				deadline()
+				apply := func(record string) actions.FixRun {
+					v.set(func(r *rig) { r.record = record })
+					answer, err := v.c.Offers(window(t), finding)
+					require.NoError(t, err)
+					_, err = v.c.ApplyFix(window(t), finding, "resume", answer.Offers[0].Hash)
+					require.NoError(t, err)
+					return v.runs[len(v.runs)-1]
+				}
+
+				second := apply("record-2")
+				second.Notes(t.Context(), tc.revision, nil)
+				require.NoError(t, second.Fence(t.Context()))
+				if tc.clears {
+					v.set(clearedOnAChangedObject)
+				}
+				newer := ended(tc.ended)
+				v.observer(newer)
+				deadline()
+				v.set(func(r *rig) { r.judged.State, r.judged.Version = checks.JudgeFires, 5 })
+
+				notes := apply("record-3").Notes(t.Context(), tc.revision, nil)
+
+				assert.Equal(t, tc.says, slices.ContainsFunc(notes, func(n access.Note) bool {
+					return n.Text == "An earlier write for this finding got no answer and may still arrive."
+				}), "%v", notes)
+			})
+		})
+	}
+}
+
+// A preview of the fix that was shortened does not say all that the fix wrote, so no rollback is known to have put all of
+// it back.
+func TestARollbackOfAFixWhosePreviewWasShortenedIsNotProven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.runs[0].Shortened()
+		v.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}})
+		v.end(sdkaction.EventComplete)
+		deadline()
+		v.set(func(r *rig) { r.record = "record-2" })
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		v.runs1().Notes(t.Context(), "r2", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "2", After: "1"}})
+		require.NoError(t, v.runs1().Fence(t.Context()))
+		v.end(sdkaction.EventComplete)
+
+		assert.Equal(t, fix.StateUnproven, v.history(t)[1].State)
+		assert.Empty(t, v.history(t)[1].Stayed)
 	})
 }

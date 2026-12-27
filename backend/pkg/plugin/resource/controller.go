@@ -297,6 +297,9 @@ type controller struct {
 	// heldObserver is told when the types held of a connection may be others, see [PageContext.Observe].
 	heldObserver atomic.Pointer[func()]
 
+	// previewMarks keeps the sensitive places of the types whose dry runs were answered.
+	previewMarks keptPlaces
+
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
 	// hintRoutes holds what the host keeps of each route's hints (see routeHints). presentationMu guards it and is

@@ -653,7 +653,7 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 		out.catalog[state.Type] = true
 	}
 	for _, one := range out.bearing {
-		for _, typ := range one.Types {
+		for _, typ := range slices.Concat(one.Types, one.LeftOut) {
 			out.catalog[typ] = true
 		}
 	}

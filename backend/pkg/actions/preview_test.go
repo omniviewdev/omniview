@@ -448,7 +448,7 @@ func TestPreviewReservesSpaceForSensitiveWarning(t *testing.T) {
 				raw.Changes[0].Path += strings.Repeat("<", room/6) + strings.Repeat("x", room%6)
 			}
 			require.NoError(t, raw.Validate())
-			got, err := redactPreview(raw, true)
+			got, err := redactPreview(raw, true, nil)
 			require.NoError(t, err)
 			require.NoError(t, got.Validate())
 			require.Equal(t, raw.Blockers, got.Blockers)

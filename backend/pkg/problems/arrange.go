@@ -102,6 +102,10 @@ type edge struct {
 	reason        string
 }
 
+// Linked says that a link stands between records of the snapshot, or to a thing: only then can one row stand for
+// several records.
+func (s Snapshot) Linked() bool { return len(s.resolved().edges) != 0 }
+
 // resolved is the graph of a snapshot, built.
 func (s Snapshot) resolved() *graph {
 	g := s.graph
