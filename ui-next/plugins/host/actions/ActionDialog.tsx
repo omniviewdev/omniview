@@ -48,14 +48,16 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
   );
 }
 
-/** The wait for a plugin's plan of a run on chosen objects. The host's question opens in its own window; closing this one withdraws the run. */
+/** The run of an action on chosen objects, from the press to its end. The host's question opens in its own window; closing this one stops the run. */
 function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {
   const messageId = useId();
   const { about } = dialog;
   return (
     <ActionSheet title={actionTitle(about.items[0], about.items.length, about.subject)} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
       footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
-      <div id={messageId}><Text>Working out what would change. Omniview asks in its own window, then writes what you approve. Cancel stops what is not yet written.</Text></div>
+      <div id={messageId}>
+        <Text>{dialog.stopping ? 'Cancelling…' : 'Working out what would change. Omniview asks in its own window, then writes what you approve. Cancel stops what is not yet written.'}</Text>
+      </div>
     </ActionSheet>
   );
 }

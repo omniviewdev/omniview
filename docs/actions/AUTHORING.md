@@ -123,6 +123,7 @@ An action on a borrowed connection that changes objects declares `Accepts` (the 
 | Where it is offered | Only on an object of an accepted type on the lent connection, with an incarnation, where `requires` asks `update` for that type. Today one object per press. |
 | Who does what | The plugin plans: the changes to make, what it skips and why, warnings and blockers. The host reads each object itself, asks the person in its own window and writes. The plugin writes nothing. |
 | A plan that cannot run | A blocker is shown to the person as the plugin's words. If an object or the plan changes while the question is open, nothing is written and the person presses again. |
+| Cancel | Stops the run: nothing more is written. Where nothing was sent, the question just closes. Else the person sees each change that was written, and each object for which that is not known. |
 | Agents | Are not offered these actions. |
 
 ## Run the example

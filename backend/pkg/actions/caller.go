@@ -21,18 +21,31 @@ type followed struct {
 
 // FollowCaller gives a window's call a context that ends with it until KeepRunning.
 func FollowCaller(call context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(call))
-	if deadline, ok := call.Deadline(); ok {
+	root := call
+	if outer, ok := call.Value(callKey{}).(*followed); ok && !outer.isKept() {
+		root = outer.call
+	}
+	return follow(call, root)
+}
+
+// stoppable gives a run of which the call of its window also ends at stop, while that call goes on to be answered:
+// until KeepRunning the run ends with it, and after it nothing more is sent (windowOf).
+func stoppable(ctx context.Context) (context.Context, context.CancelCauseFunc, context.CancelFunc) {
+	call, stop := context.WithCancelCause(windowOf(ctx))
+	run, done := follow(ctx, call)
+	return run, stop, func() { done(); stop(nil) }
+}
+
+// follow is values with its deadline, ending with call until KeepRunning.
+func follow(values, call context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(values))
+	if deadline, ok := values.Deadline(); ok {
 		var stop context.CancelFunc
 		ctx, stop = context.WithDeadline(ctx, deadline)
 		end := cancel
 		cancel = func() { stop(); end() }
 	}
-	root := call
-	if outer, ok := call.Value(callKey{}).(*followed); ok && !outer.isKept() {
-		root = outer.call
-	}
-	caller := &followed{call: root, cancel: cancel, leave: context.AfterFunc(root, cancel), mu: sync.Mutex{}, kept: false}
+	caller := &followed{call: call, cancel: cancel, leave: context.AfterFunc(call, cancel), mu: sync.Mutex{}, kept: false}
 	return context.WithValue(ctx, callKey{}, caller), func() { caller.leave(); cancel() }
 }
 
