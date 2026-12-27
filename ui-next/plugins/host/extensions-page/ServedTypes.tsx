@@ -21,7 +21,7 @@ function Read({ plugin, connection, id, told }: { readonly plugin: string; reado
 }
 
 export default function ServedTypes({ store, connections }: { readonly store: ExtensionsStore; readonly connections: ConnectionsStore }) {
-  const { connections: listed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
+  const { connections: listed, loaded, failed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   const { asks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [catalogs, setCatalogs] = useState<ReadonlyMap<string, Served | undefined>>(new Map());
   const open = useMemo(() => listed.filter(({ state }) => state === 'connected').map(({ plugin, key }) => ({ plugin, connection: key, id: JSON.stringify([plugin, key]) })), [listed]);
@@ -29,7 +29,7 @@ export default function ServedTypes({ store, connections }: { readonly store: Ex
     setCatalogs(held => (held.has(key) && held.get(key) === catalog ? held : new Map(held).set(key, catalog)));
   }, []);
   useEffect(() => {
-    store.setServed(servedWords(asks, open.map(({ id }) => catalogs.get(id))));
-  }, [store, asks, open, catalogs]);
+    store.setServed(servedWords(asks, open.map(({ plugin, id }) => ({ plugin, catalog: catalogs.get(id) })), loaded && !failed));
+  }, [store, asks, open, catalogs, loaded, failed]);
   return open.map(({ plugin, connection, id }) => <Read key={id} plugin={plugin} connection={connection} id={id} told={told} />);
 }

@@ -25,7 +25,7 @@ export function developed(catalogue: ExtensionCatalogue, source: (plugin: string
   const named = new Map<string, Selector>();
   for (const { offer, selectors = [] } of [...catalogue.points.flatMap(point => point.entries), ...catalogue.waiting]) {
     if (source(pluginOf(offer))?.dev === true) {
-      for (const selector of selectors) {
+      for (const selector of selectors.flat()) {
         named.set(selectorKey(selector), selector);
       }
     }
@@ -191,8 +191,10 @@ function whyOf(entry: CatalogueEntry, { record, calls, source, served }: Facts):
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
   const when = entry.when === undefined || entry.state === 'over' ? '' : `Shows when ${entry.when}`;
   // Told of a plugin in development alone: of an installed one, a type that no connection serves is nothing a person can mend.
-  const types = source?.dev === true ? [...new Set((entry.selectors ?? []).map(selectorKey))].flatMap(key => served?.get(key) ?? []) : [];
-  const missing = types.filter(({ none }) => none);
+  const tests = source?.dev === true ? (entry.selectors ?? []).map(test => test.flatMap(selector => served?.get(selectorKey(selector)) ?? [])) : [];
+  const types = [...new Set(tests.flat())];
+  // A test holds for any of its types: one that is served somewhere is no reason why the extension does not show.
+  const missing = [...new Set(tests.filter(test => test.every(({ none }) => none)).flat())];
   const absent = missing.length === 0 ? '' : `${missing[0].words}${missing.length === 1 ? '' : `, and ${String(missing.length - 1)} more`}`;
   const [problem, remedy] = entry.brief === undefined ? [entry.sentence, ''] : [entry.brief.problem, entry.brief.remedy ?? ''];
   const [first, second] = entry.sentence === '' ? absent !== '' ? [absent, when] : (when === '' ? [ran, load] : [when, details]) : [problem, remedy === '' ? details : remedy];

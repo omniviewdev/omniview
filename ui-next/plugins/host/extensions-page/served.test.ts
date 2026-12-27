@@ -5,7 +5,8 @@ import { servedWords } from './served';
 const cog = { provider: 'acme', type: 'acme:cogs/cog' };
 const all = { provider: 'acme', type: 'acme:cogs/*' };
 const acme = (types: readonly string[], unread: readonly string[] = []) => ({ provider: 'acme', types, unread });
-const said = (selector: typeof cog, ...catalogs: Parameters<typeof servedWords>[1]) => servedWords([selector], catalogs).get(selectorKey(selector));
+const from = (plugin: string, catalog?: ReturnType<typeof acme>) => ({ plugin, catalog });
+const said = (selector: typeof cog, ...catalogs: ReadonlyArray<ReturnType<typeof acme> | undefined>) => servedWords([selector], catalogs.map(catalog => from('acme', catalog)), true).get(selectorKey(selector));
 
 describe('what open connections say of a type', () => {
   it('counts the connections of its provider alone', () => {
@@ -26,5 +27,17 @@ describe('what open connections say of a type', () => {
     // The group of the type could not be read.
     expect(said(cog, acme([], ['acme:cogs/*']))).toEqual({ none: false, words: 'Not known: acme:cogs/cog' });
     expect(said(cog, acme([], ['acme:wheels/*']))?.none).toBe(true);
+    // The list of connections was not read: more may be open than it says.
+    expect(servedWords([cog], [from('acme', acme([]))], false).get(selectorKey(cog))).toEqual({ none: false, words: 'Not known: acme:cogs/cog' });
+    expect(servedWords([cog], [], false).get(selectorKey(cog))).toEqual({ none: false, words: 'Not known: acme:cogs/cog' });
+  });
+
+  it('is kept from none by an unread connection only where that one may serve the type', () => {
+    const none = (...connections: Parameters<typeof servedWords>[1]) => servedWords([cog], connections, true).get(selectorKey(cog))?.none;
+    expect(none(from('acme', acme([])), from('other'))).toBe(true);
+    // No catalog of the provider was read: any connection may be of it.
+    expect(none(from('other'))).toBe(false);
+    // A plugin that is not called as its provider is known by the catalogs it gave.
+    expect(none(from('works', acme([])), from('works'))).toBe(false);
   });
 });

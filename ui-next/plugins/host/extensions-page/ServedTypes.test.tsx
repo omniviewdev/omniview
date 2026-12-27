@@ -11,7 +11,7 @@ import './ServedTypes';
 
 // What the page says to the author of a linked plugin of the types that its conditions name, on the real authority and store. Only the read of a catalog is a stand-in.
 
-const host = vi.hoisted((): { reads: string[]; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ reads: [], catalogs: {} }));
+const host = vi.hoisted((): { reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ reads: [], coverage: 'complete', catalogs: {} }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', async () => {
   const { useMemo } = await import('react');
   return {
@@ -19,7 +19,7 @@ vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResource
       const { connection } = route;
       host.reads.push(connection);
       const types = host.catalogs[connection];
-      const data = useMemo(() => (Array.isArray(types) ? select({ provider: 'acme', types: types.map((type: string) => ({ type })) }) : undefined), [types, select]);
+      const data = useMemo(() => (Array.isArray(types) ? select({ provider: 'acme', coverage: { kind: host.coverage }, types: types.map((type: string) => ({ type })) }) : undefined), [types, select]);
       return { data, isError: types === 'failed' };
     },
   };
@@ -34,6 +34,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 beforeEach(() => {
   host.reads.length = 0;
+  host.coverage = 'complete';
   host.catalogs = { a: ['acme:cogs/cogs'], b: [] };
 });
 
@@ -93,6 +94,14 @@ it('reads open connections alone, and follows one that opens', async () => {
   });
   change({ a: 'connected', b: 'disconnected' });
   expect(await screen.findByText('In none of 1 open connection: acme:cogs/cog')).toBeInTheDocument();
+});
+
+it('does not say none of a catalog that is not all there is', async () => {
+  host.coverage = 'partial';
+  await drawn(true);
+  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+  expect(host.reads).toContain('a');
+  expect(screen.queryByText(/^In none of/)).toBeNull();
 });
 
 it('does not say none while a catalog is not there', async () => {

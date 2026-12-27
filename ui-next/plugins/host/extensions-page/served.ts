@@ -4,17 +4,21 @@ import { selectorKey } from './model';
 
 // What the open connections say of the types that a plugin in development names in its conditions. A type that nobody serves is either misspelled or not there yet: only its author can tell, so it is said to them and is no fault.
 
-/** What each selector comes to over the open connections, by `selectorKey`. `undefined` in `catalogs` is a connection whose catalog is on its way or could not be read: it may serve anything, so nothing is `none` while there is one. */
-export function servedWords(selectors: readonly Selector[], catalogs: ReadonlyArray<Served | undefined>): ReadonlyMap<string, { readonly none: boolean; readonly words: string }> {
+/**
+ * What each selector comes to over the open connections, by `selectorKey`. A connection with no `catalog` is one whose catalog is on its way or could not be read. Nothing is
+ * `none` while one may serve the type: one of the provider's own plugin, or any at all where no catalog of the provider was read. `listed` is false while the connections themselves are not known.
+ */
+export function servedWords(selectors: readonly Selector[], connections: ReadonlyArray<{ readonly plugin: string; readonly catalog: Served | undefined }>, listed: boolean): ReadonlyMap<string, { readonly none: boolean; readonly words: string }> {
   const said = new Map<string, { readonly none: boolean; readonly words: string }>();
-  const known = catalogs.filter(catalog => catalog !== undefined);
   for (const selector of selectors) {
-    const of = known.filter(catalog => catalog.provider === selector.provider);
-    const answers = of.map(catalog => answerOf({ serves: [selector] }, undefined, catalog));
-    const certain = known.length > 0 && known.length === catalogs.length && !answers.includes(undefined);
+    const of = connections.filter(({ catalog }) => catalog?.provider === selector.provider);
+    const answers = of.map(({ catalog }) => answerOf({ serves: [selector] }, undefined, catalog));
+    const plugins = new Set([selector.provider, ...of.map(({ plugin }) => plugin)]);
+    const unread = connections.some(({ plugin, catalog }) => catalog === undefined && (of.length === 0 || plugins.has(plugin)));
+    const certain = listed && connections.length > 0 && !unread && !answers.includes(undefined);
     const there = answers.filter(Boolean).length;
     let words = `In ${there === 0 ? 'none' : String(there)} of ${String(of.length)} open connection${of.length === 1 ? '' : 's'}`;
-    if (catalogs.length === 0) {
+    if (listed && connections.length === 0) {
       words = 'No connection is open';
     } else if (!certain) {
       words = 'Not known';
