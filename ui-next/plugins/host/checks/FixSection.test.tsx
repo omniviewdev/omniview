@@ -349,7 +349,7 @@ describe('a run whose write got no answer', () => {
     mount(findings);
     const runs = await screen.findByRole('list', { name: 'Runs' });
 
-    expect(runs).toHaveTextContent('Not rolled back as a whole: no change back at /spec/a, /spec/b, /spec/c and 1 more.');
+    expect(runs).toHaveTextContent('Not rolled back as a whole: not shown as put back: /spec/a, /spec/b, /spec/c and 1 more.');
     expect(runs).not.toHaveTextContent('can\'t be told');
   });
 

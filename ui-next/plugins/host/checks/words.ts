@@ -114,7 +114,7 @@ const UNANSWERED = 'It is not known whether this was done.';
 /** A rollback that left some of what the fix wrote says where, naming the first paths and counting the others. */
 const stayedWords = (paths: readonly string[]): string => {
   const more = paths.length - 3;
-  return `Not rolled back as a whole: no change back at ${paths.slice(0, 3).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+  return `Not rolled back as a whole: not shown as put back: ${paths.slice(0, 3).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
 };
 
 /**

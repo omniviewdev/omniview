@@ -191,9 +191,6 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	var undoParams json.RawMessage
 	undoer, cannot := rollbackAction(f, declared, listed)
-	if cannot != "" {
-		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
-	}
 	if undoer != nil && made.Rollback != nil {
 		var undoValue map[string]any
 		if undoParams, undoValue, reason = readParams(made.Rollback); reason != "" {
@@ -203,6 +200,9 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 		if _, unsent := resourcev2.ValueFromNative(undoValue); unsent != nil || !fits(undoParams, undoer.ParamsSchema) {
 			undoParams, cannot = nil, "does not take what the check gives it"
 		}
+	}
+	if cannot != "" {
+		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
 	}
 	used := []sdkaction.Descriptor{*descriptor}
 	undoes := ""
