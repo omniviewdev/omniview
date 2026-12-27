@@ -228,7 +228,7 @@ type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
 
 // @public
-export const HOST_GENERATION = "f4ddf1faf5b4fa09";
+export const HOST_GENERATION = "104eb069f953c74f";
 
 // @public
 export const HOST_OWNER = "host";
@@ -342,6 +342,46 @@ export const HOST_POINTS: Readonly<{
             readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
         }>;
         readonly placement: "resource-section";
+    }>;
+    readonly resourcePanel: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-panel";
+        readonly label: "Resource panel";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-panel@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-panel";
+    }>;
+    readonly connectionPanel: Readonly<{
+        readonly owner: "host";
+        readonly id: "connection-panel";
+        readonly label: "Connection panel";
+        readonly protocol: Readonly<{
+            readonly id: "host/connection-panel@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+            }>;
+            readonly optional: readonly [];
+        }>;
+        readonly placement: "connection-panel";
     }>;
     readonly listColumn: Readonly<{
         readonly owner: "host";
@@ -473,6 +513,11 @@ export type Outlet = {
 export type OutletTests = {
     readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
     readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+    readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
+    readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined, opened: {
+        readonly kind: string;
+        readonly protocol: string;
+    } | undefined) => readonly [at: string, expected: string] | undefined;
     readonly typeMatches: (selector: string, type: string) => boolean;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
@@ -797,6 +842,66 @@ export const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
+    readonly 'resource-panel': Readonly<{
+        readonly placement: "resource-panel";
+        readonly kind: "view";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-panel";
+            readonly protocol: "host/resource-panel@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 8;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
+    readonly 'connection-panel': Readonly<{
+        readonly placement: "connection-panel";
+        readonly kind: "view";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "connection-panel";
+            readonly protocol: "host/connection-panel@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+        }>;
+        readonly optional: readonly [];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: false;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 8;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
     readonly 'list-column': Readonly<{
         readonly placement: "list-column";
         readonly kind: "cell";
@@ -826,7 +931,7 @@ export const PLACEMENTS: Readonly<{
 export const PLACEMENTS_BY_KIND: Readonly<{
     section: readonly ["overview-section", "resource-section"];
     menu: readonly ["context-menu", "resource-item"];
-    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab"];
+    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab", "resource-panel", "connection-panel"];
     item: readonly ["status-bar", "top-bar"];
     cell: readonly ["list-column"];
 }>;
@@ -920,6 +1025,34 @@ export const PUBLISHED_PROTOCOLS: Readonly<{
             readonly version: "string";
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/resource-panel@1': Readonly<{
+        readonly id: "host/resource-panel@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/connection-panel@1': Readonly<{
+        readonly id: "host/connection-panel@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+        }>;
+        readonly optional: readonly [];
     }>;
     readonly 'host/column@1': Readonly<{
         readonly id: "host/column@1";

@@ -238,7 +238,7 @@ type HostOptions<P extends PublishedProtocol> = {
   & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : P['id'] extends PanelProtocol ? PanelOptions : { readonly linked?: OfferLinkedV2 });
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type Requested<A> = A extends { readonly requests: infer R extends readonly string[] } ? R : readonly [];
-type CheckHost<P extends PublishedProtocol, A> = Distinct<Requested<A>>
+type CheckHost<P extends PublishedProtocol, A extends { readonly requests?: readonly string[] }> = Distinct<Requested<A>>
   & (A extends { readonly when: infer W extends readonly unknown[] }
     ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<Requested<A>[number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
     : unknown)

@@ -42,8 +42,10 @@ describe('the catalogue', () => {
     // The host declares points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
     const own = (a.catalogue().points).filter((candidate) => candidate.owner === 'host');
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
+      ['host/connection-panel', 'Connection panel', 'connection-panel', 'host/connection-panel@1', 0],
       ['host/list-column', 'List column', 'list-column', 'host/column@1', 0],
       ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0],
+      ['host/resource-panel', 'Resource panel', 'resource-panel', 'host/resource-panel@1', 0],
       ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
       ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
