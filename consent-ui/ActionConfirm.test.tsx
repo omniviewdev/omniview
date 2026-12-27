@@ -930,8 +930,8 @@ describe('next consent window', () => {
     // Each part of its scope is a line of its own, so that no value of one passes for another.
     expect(factOf(prompt, 'Zone')).toHaveTextContent(/^west$/);
     expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
-    // Which object it was filled from is not which ones the action changes: that stays unknown beside it.
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    // Which object it was filled from is not which ones the action may change: that stands beside it. Here the host has no types.
+    expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
     const lines = (name: string) => parameterLines(prompt.getByRole('region', { name }));
     expect(lines('Parameters taken from the object')).toEqual([['Node', 'uid-1']]);
     // A value that says the host's words stands under the other heading.
@@ -1017,7 +1017,7 @@ describe('next consent window', () => {
     const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };
     const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     expect(factOf(prompt, 'Object')).toHaveTextContent(id);
-    expect(prompt.getAllByText('Changes', { selector: 'dt' })).toHaveLength(1);
+    expect(prompt.getAllByText('May change', { selector: 'dt' })).toHaveLength(1);
     expect(factOf(prompt, 'Scope: changes')).toHaveTextContent(/^none$/);
     expect(factOf(prompt, 'Path')).toHaveTextContent(/^a=b$/);
     // Nothing was given beside what was taken: no heading says that something was.
@@ -1050,7 +1050,7 @@ describe('next consent window', () => {
     // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
     // which no value can break in two, and a long one is cut.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
     expect(parameterLines(prompt.getByRole('region', { name: 'Parameters given' })))
       .toEqual([['Node', 'ip-10-0-1-7⟦U+000A⟧force: true'], ['Labels', `["${'a'.repeat(298)}…104 more characters`]]);
     // Named as given also where the host filled nothing.
@@ -1063,11 +1063,49 @@ describe('next consent window', () => {
     const read = await findPrompt();
     expect(factOf(within(read), 'Plugin')).toHaveTextContent(`${'a'.repeat(128)} acme`);
     expect(factOf(within(read), 'Owned by')).toHaveTextContent(/^widgets$/);
-    expect(factOf(within(read), 'Reads')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(within(read), 'May read')).toHaveTextContent(/^UnknownOn this connection$/);
     expect(factOf(within(read), 'Parameters')).toHaveTextContent(/^None$/);
     expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
     fireEvent.click(within(read).getByRole('button', { name: 'Details' }));
     expect(factOf(within(read), 'Objects read')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it.each([
+    { effect: 'write', row: 'May change' }, { effect: 'destructive', row: 'May change' }, { effect: 'read', row: 'May read' },
+  ] as const)('names what the grant lets a borrowed $effect action reach, four at most, and all of it in Details', async ({ effect, row }) => {
+    const reach = ['Nodes', 'NodeClaims', 'NodePools', 'Node\u202E, Secrets', 'Releases', 'k8s:flux/*', 'x'.repeat(200)];
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: reach.slice(0, 3), object: { kind: 'Node', id: 'ip-10-0-1-7' }, given: [] };
+    const shown = { effect, borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' };
+    const few = await show(shown);
+    // What the grant bounds is the lent connection, not all that the action may do: that is said under the types.
+    expect(factOf(few.prompt, row)).toHaveTextContent(/^Nodes, NodeClaims, NodePoolsOn this connection$/);
+    expect(factOf(few.prompt, row).closest('header')).not.toBeNull();
+    await leave();
+
+    const { prompt } = await show({ ...shown, borrowed: { ...borrowed, reach } });
+    expect(factOf(prompt, row)).toHaveTextContent(/^Nodes, NodeClaims, NodePools, Node⟦U\+202E⟧, Secrets \+3On this connection$/);
+    // Each name is an element of its own, so that one with a comma is not read as two of the host's.
+    expect([...factOf(prompt, row).querySelectorAll('bdi')].map(name => name.textContent)).toEqual(['Nodes', 'NodeClaims', 'NodePools', 'Node⟦U+202E⟧, Secrets']);
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    const all = prompt.getByRole('list', { name: `${row} on this connection, all` });
+    expect(within(all).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Nodes', 'NodeClaims', 'NodePools', 'Node⟦U+202E⟧, Secrets', 'Releases', 'k8s:flux/*', 'x'.repeat(200)]);
+    // The sentence of what Omniview does not check stands as it did.
+    expect(factOf(prompt, effect === 'read' ? 'Objects read' : 'Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it('lists what a borrowed action may reach in the current window too', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: ['Nodes', 'NodeClaims'] };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    expect(within(dialog.getByRole('list', { name: 'May change on this connection, all' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Nodes', 'NodeClaims']);
+  });
+
+  it.each([{ reach: 'Nodes' }, { reach: [''] }, { reach: [1] }])('draws no question whose types are not names: %o', async wrong => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', ...wrong };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByText('No action request is available. Close this window.')).toBeVisible();
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {

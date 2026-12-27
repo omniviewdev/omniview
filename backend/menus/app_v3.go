@@ -45,6 +45,8 @@ type AppMenuOptions struct {
 	// ReportProblem adds the Help menu, with "Report a Problem…" and "Report Slowness…", when it is set. It
 	// is called with the report category, "bug" or "slow", on a new goroutine.
 	ReportProblem func(category string)
+	// OwnWindowMenus is called on Linux with what makes the menu of a window that does not show the application's, when it is set.
+	OwnWindowMenus func(add func() (*application.Menu, func()))
 }
 
 // The GOOS of the systems whose menus differ from the others'.
@@ -317,6 +319,50 @@ func addSettings(menu *application.Menu, follow *follower, goos string, openSett
 	}), "host.settings.open", goos)
 }
 
+// ownMenus are the menus of the windows that do not show the application's: Wails 3.1.0 on GTK4 empties and fills again the menu each window is shown with,
+// under the bars already there, and the next pointer that leaves one of those reads freed memory. Each has items of its own, as Wails names an item's action
+// by the item: a chord set on one menu would reach its own actions alone. Used on the main thread alone, but for the first add.
+type ownMenus struct {
+	build func(keys keymap.Keymap) (*application.Menu, *follower)
+	keys  keymap.Keymap
+	open  map[*application.Menu]*follower
+}
+
+func newOwnMenus(build func(keys keymap.Keymap) (*application.Menu, *follower), keys keymap.Keymap) *ownMenus {
+	return &ownMenus{build: build, keys: keys, open: map[*application.Menu]*follower{}}
+}
+
+// add makes the menu of a window, and answers what lets it go once the window is closed.
+func (m *ownMenus) add() (*application.Menu, func()) {
+	menu, follow := m.build(m.keys)
+	m.open[menu] = follow
+	return menu, func() {
+		delete(m.open, menu)
+		unbind(menu)
+		menu.Destroy()
+	}
+}
+
+// update shows what keys says on each window's menu.
+func (m *ownMenus) update(keys keymap.Keymap) {
+	m.keys = keys
+	for _, follow := range m.open {
+		follow.update(keys)
+	}
+}
+
+// unbind takes the accelerator off each item: an action stays bound after its window is gone, and would be given the key.
+func unbind(menu *application.Menu) {
+	for i := 0; menu.ItemAt(i) != nil; i++ {
+		item := menu.ItemAt(i)
+		if submenu := item.GetSubmenu(); submenu != nil {
+			unbind(submenu)
+		} else if item.GetAccelerator() != "" {
+			item.RemoveAccelerator()
+		}
+	}
+}
+
 // SetupAppMenu creates and sets the application menu for Wails v3.
 // It mirrors the v2 menu structure from GetMenus/CreateViewMenu but uses
 // the v3 menu builder API. The menu is shared by every window; reload items
@@ -337,9 +383,14 @@ func SetupAppMenu(
 	}
 	menu, follow := build(keymap.NewSelection(selection))
 	app.Menu.Set(menu)
+	own := newOwnMenus(build, keymap.NewSelection(selection))
+	if options.OwnWindowMenus != nil && runtime.GOOS == "linux" {
+		options.OwnWindowMenus(own.add)
+	}
 	return func(next keymap.Selection) {
 		keys := keymap.NewSelection(next)
 		application.InvokeSync(func() {
+			own.update(keys)
 			result := follow.update(keys)
 			switch {
 			case result.rebuild:
