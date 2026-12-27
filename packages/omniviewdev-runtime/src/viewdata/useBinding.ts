@@ -11,27 +11,28 @@ import { useOldAnswer } from '../signals/live';
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemsAnswer, ProblemsBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openAnswerView } from './answerView';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
-import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
+import { bindingOpenOf, dataOf, isComplete, UNREADABLE, type ConnectionBinding } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { handleRefused, useOpenedHandle } from './handleBinding';
 import { LentReaderContext, lentLoaded } from './lentReader';
 import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
-import { useGraphBinding } from './useGraphBinding';
+import { useWindowBinding } from './useGraphBinding';
 
 /**
  * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` or a `counts` binding, the output (or none yet) of the action of a `read`
- * binding, the answer of a plugin page's `graph` binding, or for `history` and `changes` its first page and deltas (none yet until the host answers), and nothing of no binding.
+ * binding, the rows of the list (none yet until the host answers) of a `problems` binding, the answer of a plugin page's `graph` binding, or for `history` and `changes` its first page and deltas (none yet until the host answers), and nothing of no binding.
  */
 export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends { readonly source: 'resources' } ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? { readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read] }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding | HandleBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
     : B extends CountsBinding ? CountsAnswer | undefined
+    : B extends ProblemsBinding ? ProblemsAnswer | undefined
       : B extends ReadBinding ? Value | undefined : undefined;
 
 /** What a panel gets of a binding. `data` and `state` are the same objects for as long as nothing about them changes. */
@@ -67,7 +68,7 @@ type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 const emptyRecords: readonly HostRecord[] = [];
 
 /** What the shared registry holds a binding's view by. The view of a schema or a counts binding holds one answer and no records. */
-const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): ViewSpec => ({
+const specOf = (open: ViewOpen, source: ConnectionBinding['source'], bindingKey: string): ViewSpec => ({
   pluginID: open.pluginID, connectionID: open.connection ?? '', open: (signal) => source === 'schema' || source === 'counts' ? openAnswerView(open, source, signal) : openView(open, signal), bindingKey,
 });
 
@@ -76,10 +77,10 @@ const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): 
  */
 const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
 
-/** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph is read apart (`useGraphBinding`), and only for a plugin's page. A source of a binding that is none of them is refused. */
+/** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph, under a plugin's page only, and the problems are read apart (`useWindowBinding`). A source of a binding that is none of them is refused. */
 const served: readonly string[] = ['resources', 'object', 'schema', 'read', 'counts'];
 
-const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
+const shownOf = (snapshot: SourceViewSnapshot, source: ConnectionBinding['source']): Shown => ({
   data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' || source === 'counts' ? snapshot.answer : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
   answers: snapshot.answers,
@@ -119,14 +120,16 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   const graphBinding = isGraph && owner !== undefined
     ? { source: 'graph' as const, read: (asked as PluginGraphBinding).read, request: (asked as PluginGraphBinding).request, plugin: owner } as PluginGraphBinding & { readonly plugin: string }
     : undefined;
-  const graph = useGraphBinding(graphBinding);
+  // A problems binding is of no connection either. Under a plugin's page the plugin of the page is written into it, whatever it says.
+  const isProblems = asked?.source === 'problems';
+  const apart = useWindowBinding(isProblems ? { ...(asked as ProblemsBinding), plugin: owner ?? (asked as ProblemsBinding).plugin } : graphBinding);
   // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names, and so is one that lacks what its open reads. The hooks below read nothing
   // for it.
   // A binding that names `of` is of another plugin's data: a contributor's reader says what it comes to, and no other reader has one.
   const ofAnother = typeof asked === 'object' && asked !== null && 'of' in asked;
   const lending = ofAnother && lent ? lentLoaded.select?.(asked as object, lent) : undefined;
-  const unserved = unreadable || ofAnother && !lending || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
-  const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
+  const unserved = unreadable || ofAnother && !lending || asked !== undefined && !isGraph && !isProblems && !served.includes(asked?.source as string);
+  const sessionBinding = unserved || isGraph || isProblems ? undefined : (asked as ConnectionBinding | undefined);
   const written = lending ? lending.binding : sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
   const contributor = lending?.contributor;
   // An object binding by handle is that of the subject the host says the handle names, once it has said.
@@ -231,7 +234,7 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   // A list's data is a list whatever is wrong with its binding.
   const stopped = lending?.refused ?? (elsewhere ? ownState('not-found', loadingState) : refused ? unsupported : undefined);
   if (stopped) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: stopped, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
-  if (isGraph) return graph as BindingResult<BindingData<B>>;
+  if (isGraph || isProblems) return apart as BindingResult<BindingData<B>>;
   // A row of another plugin's says where it is, as the view may link to it.
   const data = contributor === undefined ? shown?.data : lentLoaded.targets?.(shown?.data, lending!, lent!, shown !== undefined && shown.state.phase !== 'loading');
   return {

@@ -7,11 +7,14 @@ import (
 	jsonv2 "encoding/json/v2"
 	"slices"
 	"strconv"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+
+	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
 )
 
 // The caps of a binding. A value over one is refused with the field named.
@@ -24,6 +27,9 @@ const (
 	MaxScopeEntries = 64
 	// MaxCountTypes is the most types that a counts binding names.
 	MaxCountTypes = 256
+	// DefaultProblemRows is how many rows a problems binding that names no limit asks for, and MaxProblemRows the most it may ask for.
+	DefaultProblemRows = 50
+	MaxProblemRows     = 500
 
 	maxTokenBytes     = 256
 	maxVerbBytes      = 32
@@ -175,7 +181,9 @@ func (r *reader) arm(source Source) (Binding, error) {
 		b = r.schema()
 	case SourceCounts:
 		b = r.counts()
-	case SourceProblems, SourceTelemetry:
+	case SourceProblems:
+		b = r.problems()
+	case SourceTelemetry:
 		return nil, resourcev2.NewError(codeUnsupported, "Binding field "+strconv.Quote(memberSource)+" names a source that this version reserves and does not read.")
 	default:
 		return nil, refuse(memberSource, "is not a source that this version defines")
@@ -363,6 +371,37 @@ func (b ObjectBinding) validate() error {
 	}
 	if b.Require != "" && b.Require != RequirePointNotSensitive {
 		return refuse("require", requireReason)
+	}
+	return nil
+}
+
+func (r *reader) problems() Binding {
+	var b ProblemsBinding
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "filter", &b.Filter)
+	if _, named := r.members["limit"]; named {
+		r.value("limit", &b.Limit)
+		// Zero stands for the default in a value made in Go; written, it asks for no row.
+		if r.err == nil && b.Limit == 0 {
+			r.fail(refuse("limit", reasonInvalid))
+		}
+	}
+	return b
+}
+
+func (b ProblemsBinding) validate() error {
+	if err := checkText("plugin", b.Plugin, false); err != nil {
+		return err
+	}
+	if b.Limit < 0 {
+		return refuse("limit", reasonInvalid)
+	}
+	if b.Limit > MaxProblemRows {
+		return overCap("limit", MaxProblemRows, "rows")
+	}
+	// The words of a search are read as the Problems tool reads them. What the search says of a bad one names a key of the host's and no value.
+	if _, err := query.Parse(b.Filter, time.Time{}, time.UTC); err != nil {
+		return refuse("filter", reasonInvalid)
 	}
 	return nil
 }
