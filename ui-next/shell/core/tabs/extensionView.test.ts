@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   checkInvariants, createTabsStore, LIMITS, navigationOrigin, normaliseExtensionView, normaliseRoute, normaliseTabRoute,
-  restoreTabs, sameRoute, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type Route, type TabsStore,
+  restoreTabs, sameRoute, serialise, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type PersistedTabs, type Route, type TabsStore,
 } from './index';
+import { reroute } from './reroute';
 import { doneId } from './testing';
 
 const view: ExtensionViewRoute = { kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager', connection: 'west' };
@@ -51,13 +52,97 @@ describe('the host-only mounted location', () => {
     expect(unscoped).toEqual({ kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager' });
     expect(Object.isFrozen(unscoped)).toBe(true);
     for (const bad of [
-      { ...view, kind: 'page', contribution: 'home' }, { ...view, params: {} }, { ...view, sessionOrigin: 'leak' },
+      { ...view, kind: 'page', contribution: 'home' }, { ...view, sessionOrigin: 'leak' },
       { ...view, plugin: 'visuals' }, { ...view, point: 'n'.repeat(129) }, { ...view, offer: 'host/manager' },
       { ...view, offer: 'peer/constructor' }, { ...view, offer: 'peer/a/b' }, { ...view, offer: 'manager' },
       { ...view, connection: null }, { ...view, connection: '' }, { ...view, connection: '\ud800' }, { ...view, connection: 'é'.repeat(1025) },
     ]) {
       expect(normaliseTabRoute(bad)).toBeUndefined();
     }
+  });
+
+  it('keeps the view’s own parameters in the location, in the order of their names, and says nothing with none', () => {
+    const route = normaliseExtensionView({ ...view, params: { b: '2', a: '1', empty: '' } });
+    expect(route).toEqual({ ...view, params: { a: '1', b: '2' } });
+    expect(Object.keys(route?.params ?? {})).toEqual(['a', 'b']);
+    expect(Object.isFrozen(route?.params)).toBe(true);
+    expect(normaliseExtensionView({ ...view, params: {} })).toEqual(view);
+    expect(sameRoute(route!, view)).toBe(false);
+    expect(sameRoute(route!, { ...view, params: { a: '1', b: '2' } })).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['not an object', 'at=web'], ['a list', ['web']], ['a value that is no text', { at: 1 }], ['the connection', { connection: 'east' }],
+    ['a name that reaches a prototype', JSON.parse('{"__proto__":"x"}')], ['a control character', { at: 'a\u0000b' }], ['a line break in a name', { 'a\nb': 'x' }],
+    ['a lone surrogate', { at: '\ud800' }], ['17 parameters', Object.fromEntries(Array.from({ length: 17 }, (_, n) => [`p${String(n)}`, 'x']))],
+    ['a long value', { at: 'x'.repeat(1025) }], ['a long name', { ['x'.repeat(1025)]: 'x' }],
+    ['an address over 8 KiB', Object.fromEntries(Array.from({ length: 3 }, (_, n) => [`p${String(n)}`, 'é'.repeat(1024)]))],
+  ])('reads parameters with %s as none, and keeps the location: nothing of them is cut', (_what, params) => {
+    expect(normaliseExtensionView({ ...view, params })).toEqual(view);
+  });
+
+  it('replaces its parameters in place, and takes no other place so', () => {
+    const { tabs } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const key = tab(tabs, id).location.key;
+    expect(tabs.replace(id, { ...view, params: { at: 'web' } })).toEqual({ status: 'done', id });
+    expect(tab(tabs, id).location).toMatchObject({ key, route: { params: { at: 'web' } } });
+    expect(tab(tabs, id).history.entries).toHaveLength(1);
+    expect(tabs.replace(id, { ...view, offer: 'peer/other' })).toMatchObject({ status: 'refused' });
+    expect(tabs.replace(id, { ...view, connection: 'east' })).toMatchObject({ status: 'refused' });
+    expect(tabs.replace(id, list)).toMatchObject({ status: 'refused' });
+  });
+
+  it('steps back and forward through parameters it pushed, keeps them in a copy of the tab and over a restart', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: { ...view, params: { at: 'one' } } }));
+    const key = tab(tabs, id).location.key;
+    tabs.navigate(id, { route: { ...view, params: { at: 'two' } } }, { history: 'push', byPage: true });
+    expect(tab(tabs, id).location.key).toBe(key);
+    tabs.back(id);
+    expect(tab(tabs, id).location.route).toMatchObject({ params: { at: 'one' } });
+    tabs.forward(id);
+    expect(tab(tabs, id).location.route).toMatchObject({ params: { at: 'two' } });
+    const copy = doneId(tabs.duplicate(id));
+    expect(tab(tabs, copy).location.route).toEqual(tab(tabs, id).location.route);
+    const again = restored(JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))), contributions).state;
+    expect(again.tabs[id]?.location.route).toMatchObject({ params: { at: 'two' } });
+    expect(again.tabs[id]?.history.entries[0]).toMatchObject({ params: { at: 'one' } });
+  });
+
+  it('opens a saved location whose parameters are damaged without them, and keeps the tab', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const saved = JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))) as { tabs: Array<{ route: unknown; history: { entries: unknown[] } }> };
+    const damaged = { ...view, params: { at: 'web', connection: 'east' } };
+    saved.tabs[0].route = damaged;
+    saved.tabs[0].history.entries = [damaged];
+    expect(restored(saved, contributions).state.tabs[id]?.location.route).toEqual(view);
+  });
+
+  it('saves the parameters beside the bare location, so that an app that knows none keeps the tab', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: { ...view, params: { at: 'one' } } }));
+    tabs.navigate(id, { route: { ...view, params: { at: 'two' } } }, { history: 'push' });
+    const written = JSON.parse(JSON.stringify(tabs.serialise())) as PersistedTabs;
+    const saved = written.tabs.find((one) => one.id === id);
+    expect(saved?.route).toEqual(view);
+    expect(saved?.params).toEqual({ at: 'two' });
+    expect(saved?.history.entries).toEqual([view, view]);
+    expect(saved?.history.params).toEqual([{ at: 'one' }, { at: 'two' }]);
+    expect(restored(written, contributions).state.tabs[id]?.history.entries).toEqual([{ ...view, params: { at: 'one' } }, { ...view, params: { at: 'two' } }]);
+  });
+
+  it('keeps what a person started while the view replaces its own parameters, and not over a step of the history', () => {
+    const { tabs } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const origin = navigationOrigin(tabs.getSnapshot());
+    tabs.replace(id, { ...view, params: { at: 'one' } });
+    tabs.replace(id, { ...view, params: { at: 'two' } });
+    expect(tabs.navigate(id, { route: { ...view, connection: 'east' } }, { history: 'replace', origin })).toMatchObject({ status: 'done' });
+    const before = navigationOrigin(tabs.getSnapshot());
+    tabs.navigate(id, { route: { ...view, connection: 'east', params: { at: 'three' } } }, { history: 'push' });
+    expect(tabs.navigate(id, { route: list }, { origin: before })).toMatchObject({ status: 'refused', reason: 'stale' });
   });
 
   it('keys every part of the tagged tuple separately from ordinary pages, regardless of description', () => {
@@ -292,3 +377,84 @@ describe('the host-only mounted location', () => {
     expect(read.state.tabs.a?.history).toEqual({ entries: [list, detail, view], index: 2 });
   });
 });
+
+describe('what a view said its tab shows', () => {
+  const said = () => {
+    const world = fixture();
+    world.describeView.mockImplementation((_route, words) => ({ title: words ? `${words.name}${words.kind ? ` · ${words.kind}` : ''}` : 'Manager' }));
+    const id = doneId(world.tabs.open({ route: view }));
+    return { ...world, id };
+  };
+
+  it('names the tab while that view is on it, and is told of no other', () => {
+    const { tabs, id } = said();
+    expect(tabs.setViewTitle(id, { ...view, connection: 'east' }, { name: 'gateway' })).toBe(false);
+    expect(tabs.setViewTitle(id, view, { name: 'gateway', kind: 'Deployment' })).toBe(true);
+    expect(tab(tabs, id).face.title).toBe('gateway · Deployment');
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('gateway · Deployment');
+    tabs.navigate(id, { route: list });
+    expect(tab(tabs, id).face.title).toBe('items');
+    expect(tabs.setViewTitle(id, view, { name: 'late' })).toBe(false);
+    expect(tabs.serialise().tabs.find((saved) => saved.id === id)?.said).toBeUndefined();
+    expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
+
+  it('stays while the view moves by its own parameters: replaced, described again, pushed, stepped back and restored', () => {
+    const { tabs, id, contributions } = said();
+    const titled = () => tab(tabs, id).face.title;
+    tabs.setViewTitle(id, view, { name: 'gateway' });
+    tabs.replace(id, { ...view, params: { tab: 'logs' } });
+    expect(titled()).toBe('gateway');
+    tabs.refresh();
+    expect(titled()).toBe('gateway');
+    tabs.navigate(id, { route: { ...view, params: { tab: 'events' } } }, { history: 'push', byPage: true });
+    expect(titled()).toBe('gateway');
+    tabs.back(id);
+    expect(titled()).toBe('gateway');
+    tabs.refresh();
+    expect(titled()).toBe('gateway');
+    const again = restored(JSON.parse(JSON.stringify(tabs.serialise())), contributions).state;
+    expect(again.tabs[id]?.face.title).toBe('gateway');
+  });
+
+  it('is gone with what it named once the tab’s route is taken off its connection (`reroute`): no refresh brings it back', () => {
+    const { tabs, id } = said();
+    tabs.setViewTitle(id, view, { name: 'gateway' });
+    tabs.apply((state, context) => reroute(state, context, (route) => (route.kind === 'extension-view' ? view : undefined), true));
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(tabs.serialise().tabs.find((saved) => saved.id === id)?.said).toBeUndefined();
+  });
+
+  it('is saved with its tab and said again when the session is restored, cut to a title’s length, and nothing else of what was saved is', () => {
+    const { tabs, id, contributions } = said();
+    tabs.setViewTitle(id, view, { name: 'gateway', kind: 'Deployment' });
+    const session = tabs.serialise();
+    expect(session.tabs.find((saved) => saved.id === id)?.said).toEqual({ name: 'gateway', kind: 'Deployment' });
+    expect(tab({ getSnapshot: () => restored(session, contributions).state } as TabsStore, id).face.title).toBe('gateway · Deployment');
+    const bent = { ...session, tabs: session.tabs.map((saved) => (saved.id === id ? { ...saved, said: { name: 'n'.repeat(500), kind: 7 } } : saved)) };
+    expect(tab({ getSnapshot: () => restored(bent, contributions).state } as TabsStore, id).face.title).toBe(`${'n'.repeat(LIMITS.viewTitle - 1)}…`);
+  });
+
+  it('is of the place it was said at: Back and Forward bring none of it back, and the view says it again', () => {
+    const { tabs, id } = said();
+    tabs.setViewTitle(id, view, { name: 'Spot' });
+    tabs.navigate(id, { route: list });
+    tabs.back(id);
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(tabs.setViewTitle(id, view, { name: 'Spot' })).toBe(true);
+    expect(tab(tabs, id).face.title).toBe('Spot');
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.refresh();
+    expect(tab(tabs, id).location.route).toEqual(list);
+    tabs.back(id);
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
+});
+

@@ -10,6 +10,7 @@ import type { LinkedAnswer, LinkedWant } from './extensionLinked';
 import { linkedAnswerOf } from './extensionLinkedRows';
 import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/port';
 import type { RelationshipsRequest } from './relationships/read';
+import { useShown } from './useShown';
 
 // Who reads what a page's subject is linked to, for the contributors to the page. It follows the subject as the Relationships section does, by the one watch of its neighbourhood that the host keeps for every reader, and asks the host once for each contributor
 // however many offers it has. It reads again besides when the catalog of the page's connection has another revision, over the query the window shares, and when the host says that the page's connection or one of the contributor's plugin changed, or what a linked read
@@ -176,8 +177,10 @@ export function useLinkedContributions(
     }
   }, [gone, withdraw]);
 
+  // No contributor is asked for a window that is hidden: what was read stays, and what came to be owed is read when it is seen.
+  const shown = useShown();
   useEffect(() => {
-    if (!authority || !visit || !binding || !answered || reading) {
+    if (!authority || !visit || !binding || !answered || reading || !shown) {
       return;
     }
 
@@ -228,5 +231,5 @@ export function useLinkedContributions(
         }
       });
     }
-  }, [authority, visit, binding, answered, data, reading, revision, owed, wanted, weak, withdraw]);
+  }, [authority, visit, binding, answered, data, reading, revision, owed, wanted, weak, withdraw, shown]);
 }

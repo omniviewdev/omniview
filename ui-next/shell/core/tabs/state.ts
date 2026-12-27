@@ -1,6 +1,6 @@
 import { jsonBytes } from './json';
 import { enforce } from './keepAlive';
-import { sameRoute } from './route';
+import { sameMount, sameRoute } from './route';
 import {
   LIMITS,
   STATE_VERSION,
@@ -21,6 +21,7 @@ import {
   type Tab,
   type TabId,
   type TabsState,
+  type ViewWords,
 } from './types';
 
 // The state's shape and the helpers every operation uses. An operation is a function from a state to a new state and a result: it returns the same state object when it
@@ -84,6 +85,7 @@ export type TabInput = {
   readonly route: TabRoute;
   readonly key: string;
   readonly face: Face;
+  readonly said?: ViewWords | undefined;
   readonly generation?: number;
   readonly history?: History;
   readonly flags?: Partial<Flags>;
@@ -97,6 +99,7 @@ export function makeTab(input: TabInput): Tab {
     id: input.id,
     location: place,
     face: input.face,
+    ...(input.said === undefined ? {} : { said: input.said }),
     history: input.history ?? historyOf([input.route], 0),
     flags: flagsOf(input.flags),
     pageState: input.pageState ?? null,
@@ -107,7 +110,9 @@ export function makeTab(input: TabInput): Tab {
 /** The tab with some of its parts replaced; everything it does not name is the same object. */
 export function changeTab(tab: Tab, changes: Partial<Omit<Tab, 'id'>>): Tab {
   const { reveal, ...rest } = { ...tab, ...changes };
-  return Object.freeze(reveal ? { ...rest, reveal } : rest);
+  // What a view said of itself is of the place it was said at: a tab that moves says none of it, whichever way it moved.
+  const next = changes.location === undefined || sameMount(tab.location.route, changes.location.route) ? rest : { ...rest, said: undefined };
+  return Object.freeze(reveal ? { ...next, reveal } : next);
 }
 
 export function withTab(state: TabsState, tab: Tab): TabsState {
@@ -142,7 +147,16 @@ export const navigationOrigin = (state: TabsState): NavigationOrigin => ({ id: s
 
 /** Reference equality also detects a reload or a traversal away and back to an equal route. */
 export function staleOrigin(state: TabsState, origin: NavigationOrigin | undefined, target = state.active): boolean {
-  return origin !== undefined && (state.activeVisit !== origin.visit || state.active !== origin.id || target !== origin.id || activeTab(state)?.location !== origin.location);
+  return origin !== undefined && (state.activeVisit !== origin.visit || state.active !== origin.id || target !== origin.id || firstOf(activeTab(state)?.location) !== firstOf(origin.location));
+}
+
+// The location that a chain of replaced view parameters began at (`stayed`). Every other move is another location, also back to an equal route.
+const firsts = new WeakMap<Location, Location>();
+const firstOf = (at: Location | undefined): Location | undefined => at && (firsts.get(at) ?? at);
+
+/** `next` is `from` with other parameters of its view: nobody moved, and what holds an origin at one holds it at the other. */
+export function stayed(from: Location, next: Location): void {
+  firsts.set(next, firsts.get(from) ?? from);
 }
 
 /** The state with `id` on screen: it leads the mounted pages, attention is read, and the cap evicts from the other end. The same state when it already is. */

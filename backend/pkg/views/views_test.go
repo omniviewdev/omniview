@@ -44,6 +44,32 @@ func TestABadFileCostsOnlyItself(t *testing.T) {
 	require.NotContains(t, set.Refused[1].Message+set.Refused[1].Hint, "three four")
 }
 
+// A file of a later version costs the section with the word that this one does not know, and says so. Where that word
+// could mean more than its section, as in the conditions, the file is not drawn.
+func TestAWordOfALaterVersionCostsItsSectionAndIsSaid(t *testing.T) {
+	later := func(section string) []byte { return append(viewOf("acme:pumps"), section...) }
+	set := views.Admit("acme", []views.File{{Name: "views/pump.yaml", Data: later("  - {id: load, kind: sparkline, title: Load}\n")}})
+	require.Len(t, set.Views, 1)
+	require.Len(t, set.Views[0].Sections, 1)
+	require.Equal(t, "machines", set.Views[0].Sections[0].ID)
+	require.Len(t, set.Refused, 1)
+	require.Equal(t, "views/pump.yaml", set.Refused[0].File)
+	require.Equal(t, "This version does not know this kind of section. The section is left out.", set.Refused[0].Message)
+
+	for name, file := range map[string][]byte{
+		"an unknown word in the conditions": later("  - {id: c, kind: conditions, only: [Ready]}\n"),
+		"a fault beside an unknown word":    later("  - {id: load, kind: sparkline}\n  - {id: t, kind: tags, title: Labels}\n"),
+		"another plugin's type":             append(viewOf("other:things", "provider: other\n"), "  - {id: load, kind: sparkline}\n"...),
+	} {
+		refused := views.Admit("acme", []views.File{{Name: "views/pump.yaml", Data: file}})
+		require.Empty(t, refused.Views, name)
+		require.NotEmpty(t, refused.Refused, name)
+		for _, one := range refused.Refused {
+			require.NotContains(t, one.Message, "left out", name)
+		}
+	}
+}
+
 // No catalog is asked: a type that nothing serves today waits, and is no fault of the file.
 func TestATypeThatNothingServesIsAdmitted(t *testing.T) {
 	set := views.Admit("acme", []views.File{{Name: "views/later.yaml", Data: viewOf("acme:not-yet", "representations: [v9]\n")}})

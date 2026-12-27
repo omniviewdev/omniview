@@ -1033,6 +1033,11 @@ export class ExtensionAuthority {
     return this.#holders.get(holder)?.token === token ? token : undefined;
   }
 
+  /** Whether the lease still stands: a token of one that ended answers nothing. */
+  placed(token: ExtensionPlacement): boolean {
+    return this.#leases.has(token);
+  }
+
   endPlacement(token: ExtensionPlacement): void {
     const lease = this.#leases.get(token);
     if (!lease) {
@@ -2406,9 +2411,17 @@ export class ExtensionAuthority {
         const local = point.slice(ownerId.length + 1);
         const ownerName = owner ? nameOf(owner) : ownerId;
         const lost = owner?.prepared?.newer?.points.has(point);
+        const who = `${nameOf(peer.source)} › ${said(peer.edge.offer.label)}`;
+        // An owner that is here and read, and declares no such point, promises none: a point that was removed does not come back with a wait.
+        if (owner?.prepared !== undefined && !lost) {
+          waiting.push(this.#entry(point, name, peer, 'waiting', `${who} was built for ${local}, which ${ownerName} does not declare.`,
+            { problem: `The owner does not declare ${local}.`, remedy: 'Update the owner or the extension: they were made for different versions.' }));
+          continue;
+        }
+
         const what = lost ? `a newer Omniview to read ${local} of ${ownerName}` : `${ownerName} to declare ${local}`;
         const problem = `It is waiting for ${lost ? what : `the owner to declare ${local}`}.`;
-        waiting.push(this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${what}.`, { problem }));
+        waiting.push(this.#entry(point, name, peer, 'waiting', `${who} is waiting for ${what}.`, { problem }));
       }
     }
 

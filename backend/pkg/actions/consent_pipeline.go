@@ -737,6 +737,13 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 			return recording, err
 		}
 	}
+	if err == nil && fix != nil && fix.final != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.final); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
 	if err != nil {
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()

@@ -69,6 +69,8 @@ export type SchemaFormLive = {
   readonly outside?: string | undefined;
   /** What keeps the bounds, said behind the field's info mark where `status` is not. */
   readonly note?: string | undefined;
+  /** What this field is called while it has no value, in place of the form's word (`unsetLabel`): where leaving it empty does something else than in the other fields. */
+  readonly unset?: string | undefined;
 };
 
 /** The status of a field with the value it has: its own line for a number outside the bounds that hold now. */
@@ -469,8 +471,10 @@ function Described({ by, children }: { readonly by: string | undefined; readonly
 
 /** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
 function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
-  const unsetLabel = useContext(UnsetLabel);
-  const status = useContext(Live)?.[pointerOf(path)]?.status;
+  const formWord = useContext(UnsetLabel);
+  const live = useContext(Live)?.[pointerOf(path)];
+  const unsetLabel = live?.unset ?? formWord;
+  const status = live?.status;
   const fallback = node.placeholder === 'true' ? true : node.placeholder === 'false' ? false : undefined;
   const optional = !node.required && !element;
   // With a default the switch shows it until it is pressed. In a form whose unset value has a word (`unsetLabel`), nothing is sent for it then, and pressing back to the default takes it out of the draft again.
@@ -565,8 +569,9 @@ function Numeral({ node, label, path, value, element, message, actions, placehol
 }
 
 function Leaf({ node, label, path, value, original, element, sentence, held, state, actions }: LeafProps) {
-  const unsetLabel = useContext(UnsetLabel);
+  const formWord = useContext(UnsetLabel);
   const live = useContext(Live)?.[pointerOf(path)];
+  const unsetLabel = live?.unset ?? formWord;
   const status = live?.status;
   const message = messageOf(sentence);
   // An optional field that has a value can be taken away: an empty text is a value, so emptying a field does not.
@@ -585,7 +590,8 @@ function Leaf({ node, label, path, value, original, element, sentence, held, sta
   // An element of a list that is empty is not left out, and is asked for: only a default it states is said of it.
   const stated = node.placeholder === undefined || unsetLabel === undefined ? node.placeholder : `${unsetLabel} (${node.placeholder})`;
   const blank = stated ?? (element || (node.required && unsetLabel !== undefined) ? undefined : (unsetLabel ?? 'Not set'));
-  const placeholder = value === undefined ? blank : undefined;
+  // A field whose empty state has its own word says it also once its text is taken out.
+  const placeholder = value === undefined || (value === '' && live?.unset !== undefined) ? blank : undefined;
 
   switch (node.control) {
     case 'secret': {

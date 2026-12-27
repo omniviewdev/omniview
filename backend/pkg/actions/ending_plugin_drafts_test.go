@@ -164,3 +164,18 @@ func TestKeptTextIsAskedAboutOnlyWhenItsPluginDoesNotRunAgain(t *testing.T) {
 		})
 	}
 }
+
+// Another plugin's page that loads again leaves what a plugin's load holds for it: only an end that takes the page's plugin away drops it.
+func TestAPageThatLoadsAgainAsksNothingAboutWhatAnotherPluginHoldsOnIt(t *testing.T) {
+	for do, asks := range map[string]bool{"reload": false, "update": false, "disable": true, "uninstall": true} {
+		t.Run(do, func(t *testing.T) {
+			e := NewEndings(newTrackedStopFixture(t, sdkaction.CancellationStop, true).hub, newEndWindow())
+			e.Unsaved = func() []Draft {
+				return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "peer", Owner: "kube", Stays: true}}
+			}
+			removes := do == "disable" || do == "uninstall"
+			require.Equal(t, asks, len(e.drafts(EndScope{PluginID: "kube", Removes: removes})) == 1)
+			require.Len(t, e.drafts(EndScope{PluginID: "peer", Removes: removes}), 1, "its own load takes it")
+		})
+	}
+}

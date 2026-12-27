@@ -32,7 +32,8 @@ type View struct {
 	Sections        []view.Section `json:"sections"`
 }
 
-// Refusal is one problem of a view file that is not drawn.
+// Refusal is one problem of a view file: the file is not drawn, or, where a later version's word is all that is wrong
+// with a section, it is drawn without that section (docs/contract/views.md).
 type Refusal struct {
 	Plugin string `json:"plugin"`
 	// File is the path of the file in the plugin, as its manifest names it. It is empty for the line that counts the
@@ -45,7 +46,7 @@ type Refusal struct {
 	Hint    string `json:"hint,omitempty"`
 }
 
-// Listing is every admitted view of the plugins that run, and every problem of their files that are not drawn.
+// Listing is every admitted view of the plugins that run, and every problem of their files.
 type Listing struct {
 	// Revision rises with each change, so that a late answer is not taken for a newer one.
 	Revision uint64    `json:"revision"`
@@ -86,20 +87,32 @@ func Admit(plugin string, files []File) Set {
 		read = append(read, view.File{Name: file.Name, Data: file.Data})
 	}
 	results, issues := view.Check(plugin, read)
+	// The files that are drawn without a section. An issue is LeftOut by its section alone, also in a file that another
+	// fault refuses.
+	partly := map[string]bool{}
+	for i, result := range results {
+		if result.Drawn && !result.OK && !foreign(plugin, result.View) {
+			partly[read[i].Name] = true
+		}
+	}
 	for _, issue := range issues {
+		message := shown(issue.Message)
+		if partly[issue.File] {
+			message += " The section is left out."
+		}
 		set.Refused = append(set.Refused, Refusal{
 			// Some sentences name a file.
 			Plugin: plugin, File: named(issue.File), Line: issue.Line, Path: issue.Path,
-			Message: shown(issue.Message), Hint: shown(issue.Hint),
+			Message: message, Hint: shown(issue.Hint),
 		})
 	}
 	for i, result := range results {
-		if !result.OK {
+		if !result.Drawn {
 			continue
 		}
 		admitted := result.View
 		// A view of another plugin's type is a later step: it needs the rules of what may be lent.
-		if admitted.Provider != "" && admitted.Provider != plugin {
+		if foreign(plugin, admitted) {
 			set.Refused = append(set.Refused, Refusal{
 				Plugin: plugin, File: named(read[i].Name), Line: 0, Path: "/provider",
 				Message: "This Omniview draws a view only for a type of the plugin's own.",
@@ -113,6 +126,11 @@ func Admit(plugin string, files []File) Set {
 		})
 	}
 	return set
+}
+
+// foreign says whether a view is of a type that another plugin provides.
+func foreign(plugin string, of view.View) bool {
+	return of.Provider != "" && of.Provider != plugin
 }
 
 // named is the name of a file as it may be shown, cut where it is very long.

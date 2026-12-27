@@ -44,7 +44,7 @@ const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' 
 /** The separator before what is still to come when a menu opens (`upwardOf`). */
 const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
-const READING_LIMIT_MS = 10_000;
+const READING_LIMIT_MS = 1_000;
 /** The most rows of one list that are asked about: the host keeps 256 asks of a window, for every list on screen. */
 const READ_ROWS = 100;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
@@ -63,6 +63,18 @@ function upwardOf(items: readonly MenuItem[]): readonly MenuItem[] {
 const isDestructive = (item: MenuItem): boolean => 'destructive' in item && item.destructive === true;
 /** The second's items after the first's, `between` them where both have some. */
 const appended = (between: readonly MenuItem[]) => (a: readonly MenuItem[], b: readonly MenuItem[]) => (a.length && b.length ? [...a, ...between, ...b] : a.length ? a : b);
+
+/**
+ * While the host is asked (`READING`), what destroys is held back and comes with what the answer adds, which stands before it: so a destructive item is never pressable at a place it then leaves, and it stands where it stood at every other opening.
+ */
+function whileRead(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
+  if (!b.includes(READING[0])) {
+    return beforeDestructive(a, b);
+  }
+
+  const kept = a.filter((item) => !isDestructive(item));
+  return appended([BEFORE_LATER])(kept.slice(0, kept.findLastIndex((item) => item.kind !== 'separator') + 1), b);
+}
 
 /** The second's items among the first's, before its destructive group, which stays last. No separator where the first's other items end with a contributor's. */
 function beforeDestructive(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
@@ -197,7 +209,7 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
   const named = useNamed(at, recorded, route, answers);
   const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined, true);
-  // Asked while the page is on screen and the record is of the connection it is read in.
+  // Asked while the page stands, in a window that is hidden too, and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);
@@ -549,6 +561,10 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
         ? { place, connection: place.connection, named, resourceType, need: needOf(entry.id, place.connection, named.key) } : undefined;
     };
 
+    /** Whether anything offered could hold for a row of this type: where nothing could, its menu is the page's own at once and nothing is asked. */
+    const mayOffer = ({ connection, resourceType }: { readonly connection: string; readonly resourceType: string | undefined }) =>
+      authority.mayHold('host/resource-item', { owner: HOST_OWNER, connection, context: { plugin: entry.id, connection, resourceType } });
+
     /** What is asked about for the drawn rows: nothing for a row that nothing offered could hold for. */
     const needsOf = (rows: readonly TRow[]): Set<string> => {
       const needs = new Set<string>();
@@ -565,7 +581,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
 
         let may = offered.get(at.resourceType);
         if (may === undefined) {
-          may = authority.mayHold('host/resource-item', { owner: HOST_OWNER, connection: at.connection, context: { plugin: entry.id, connection: at.connection, resourceType: at.resourceType } });
+          may = mayOffer(at);
           offered.set(at.resourceType, may);
         }
 
@@ -590,7 +606,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
     const extend = (row: TRow, menu: Menu): Menu => {
       sweep(false);
       const at = rowNeed(row);
-      if (!at || !notices || entry.generation === undefined) {
+      if (!at || !notices || entry.generation === undefined || !mayOffer(at)) {
         return menu;
       }
 
@@ -639,8 +655,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
-      // Items known at the opening stand before the destructive group. Items that arrive in an open menu go after what is there, so that nothing a person is about to press moves.
-      const all = joined(menu, contributed, late ? appended([BEFORE_LATER]) : beforeDestructive);
+      // Items of the contributors stand before the destructive group. In a menu that opened upward, those that arrive go above all that is there, so that nothing a person is about to press moves.
+      const all = joined(menu, contributed, late ? whileRead : beforeDestructive);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update, upward) => {
@@ -650,12 +666,13 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
             return all.subscribe(update);
           }
 
+          const above = joined(menu, contributed, appended([BEFORE_LATER]));
           const draw = (items: readonly MenuItem[] | null) => {
             update(items && upwardOf(items));
           };
 
-          draw(all.items);
-          return all.subscribe(draw);
+          draw(itemsOf(above));
+          return 'subscribe' in above ? above.subscribe(draw) : () => undefined;
         },
       };
     };

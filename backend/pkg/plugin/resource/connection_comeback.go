@@ -128,7 +128,9 @@ func (c *controller) onlyByPerson(pluginID, connectionID string) error {
 // mayStartByItself is the one question of whether a start may be made now that nobody pressed. It answers the failure that stands, where
 // that is why not.
 func (c *controller) mayStartByItself(pluginID, connectionID string) error {
-	if err := c.onlyByPerson(pluginID, connectionID); err != nil {
+	// A sign-in that was proven good since is the one reason to start what was refused.
+	proven := c.signInProven(pluginID, connectionID)
+	if err := c.onlyByPerson(pluginID, connectionID); err != nil && (!proven || c.mayStart(pluginID, connectionID) != nil) {
 		return err
 	}
 	if !slices.ContainsFunc(c.getConnections(pluginID), hasID(connectionID)) {
@@ -142,7 +144,7 @@ func (c *controller) mayStartByItself(pluginID, connectionID string) error {
 	defer c.connsMu.RUnlock()
 	failure := c.startFailures[pluginID][connectionID]
 	switch {
-	case failure != nil && (loggingIn || now.Before(c.startPauses[healthKey{pluginID, connectionID}].until)):
+	case failure != nil && (loggingIn || !proven && now.Before(c.startPauses[healthKey{pluginID, connectionID}].until)):
 		return failure
 	case loggingIn: // Another login would open beside the one that is not done.
 		return resource.NewError(applyConflictCode, "")

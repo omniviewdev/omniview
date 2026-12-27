@@ -1,4 +1,5 @@
 import { createContext } from 'react';
+import type * as Entry from '../ui/v2';
 import type { BindingProjection, LentBinding, HandleBinding } from './binding';
 import type { BindingResult } from './useBinding';
 
@@ -9,3 +10,12 @@ export type DoubledRead = LentBinding | HandleBinding | undefined;
 export type ReadsDouble = (read: DoubledRead, projection: BindingProjection | undefined) => BindingResult<unknown>;
 
 export const ReadsDoubleContext = createContext<ReadsDouble | undefined>(undefined);
+
+/** What a test double lends the view it draws of its own plugin's views (`createViewDouble`): the stand-ins of `useViewParams` and `useOpenPage`. No host provides one: a host replaces the two names. */
+export type OwnViewDouble = {
+  /** A hook, as `ReadsDouble` is. */
+  readonly useViewParams: typeof Entry.useViewParams;
+  readonly openPage: ReturnType<typeof Entry.useOpenPage>;
+};
+
+export const OwnViewDoubleContext = createContext<OwnViewDouble | undefined>(undefined);

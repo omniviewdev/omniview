@@ -501,7 +501,9 @@ export function asksUpdate(requires: ExtensionSource['requires'], owner: string 
 }
 
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
-export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
+export function backendActionActs(
+  authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, { current, watch }: Pick<MenuActs, 'current' | 'watch'>, origin?: ActionOrigin,
+): BackendActions {
   return {
     resolve(binding, lent, object) {
       const action = authority.backendActionOf(binding);
@@ -545,8 +547,21 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         }
 
         handedOff = true;
+        // A run on a chosen object holds to the page and the offer, not to the row it was chosen on, as from the selection bar: its row can leave the list while the host has it, and the host reads the object itself and says where it is gone.
+        const stands = () => current() && authority.point(binding.point).includes(binding);
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, planned: planned && [planned], onPage: planned && current,
+          ...(planned === undefined ? { current: allowed, signal: demand.signal } : {
+            current: stands, signal: authority.contributorOf(binding)?.signal, planned: [planned],
+            watch: (changed: () => void) => {
+              const stops = [watch(changed), authority.subscribePoint(binding.point, changed)];
+              return () => {
+                for (const stop of stops) {
+                  stop();
+                }
+              };
+            },
+          }),
+          release,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
@@ -590,7 +605,7 @@ export function sidebarActs(
       }
     },
     command: commandActs(authority, notices, current, name, () => navigation),
-    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current) }),
+    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, scope) }),
     name,
   };
 }

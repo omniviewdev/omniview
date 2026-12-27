@@ -96,6 +96,13 @@ export class ConnectionExport {
     "resource_types"?: string[];
     "grants"?: RequirementGrant[];
 
+    /**
+     * Actions are the ids of this plugin's actions that a fix of a borrower's check may suggest, on an object of a
+     * type that is lent to it for update. The host runs one as this plugin's own action, on the person's yes. An
+     * export that names none opens none. Omniview 0.36.0 ignores the key.
+     */
+    "actions"?: string[];
+
     /** Creates a new ConnectionExport instance. */
     constructor($$source: Partial<ConnectionExport> = {}) {
 
@@ -109,6 +116,7 @@ export class ConnectionExport {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("operations" in $$parsedSource) {
             $$parsedSource["operations"] = $$createField0_0($$parsedSource["operations"]);
@@ -118,6 +126,9 @@ export class ConnectionExport {
         }
         if ("grants" in $$parsedSource) {
             $$parsedSource["grants"] = $$createField2_0($$parsedSource["grants"]);
+        }
+        if ("actions" in $$parsedSource) {
+            $$parsedSource["actions"] = $$createField3_0($$parsedSource["actions"]);
         }
         return new ConnectionExport($$parsedSource as Partial<ConnectionExport>);
     }

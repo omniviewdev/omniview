@@ -671,10 +671,10 @@ func TestWithNothingKnownFromBeforeALaterReadStillCloses(t *testing.T) {
 		h := newHost(t)
 		h.run(action, "nightly", sdkaction.OutcomeSucceeded)
 		read := h.flagged(off(), true, "new", "")
-		read.Began = h.time.Add(9 * time.Minute)
+		read.AsOf = h.time.Add(9 * time.Minute)
 		h.sightings = []leftopen.Sighting{read}
 		assert.Len(t, h.states(), 1, "%s: a read soon after the run", action)
-		read.Began = h.time.Add(11 * time.Minute)
+		read.AsOf = h.time.Add(11 * time.Minute)
 		h.sightings = []leftopen.Sighting{read}
 		assert.Empty(t, h.states(), "%s: a read long after it", action)
 
@@ -692,7 +692,7 @@ func TestAStateStillOnItsWayLongAfterTheRunStays(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	read := h.flagged(between(), true, "new", "")
-	read.Began = h.time.Add(11 * time.Minute)
+	read.AsOf = h.time.Add(11 * time.Minute)
 	h.sightings = []leftopen.Sighting{read}
 	assert.Len(t, h.states(), 1)
 }
@@ -726,3 +726,66 @@ func TestEveryCordonOfAnAgentAppears(t *testing.T) {
 type nothing struct{}
 
 func (nothing) BindActionRun(context.Context, actions.RunStart) actions.RunObserver { return nil }
+
+// Nothing was known from before the run, and a record showed the state after it. A cache from around that record can
+// still answer a new read with what was there before the run.
+func TestALateCachedReadSoonAfterTheStateWasShownClosesNothing(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	// Long after the run, the state is confirmed.
+	h.time = h.time.Add(time.Hour)
+	shown := h.flagged(on(), true, "first", "")
+	shown.AsOf = h.time
+	h.shows(shown)
+	cached := h.flagged(off(), true, "second", "")
+	cached.AsOf = h.time.Add(2 * time.Minute)
+	h.sightings = []leftopen.Sighting{cached}
+	assert.Len(t, h.states(), 1, "a read soon after the state was shown")
+	cached.AsOf = h.time.Add(11 * time.Minute)
+	h.sightings = []leftopen.Sighting{cached}
+	assert.Empty(t, h.states(), "a read long after it")
+}
+
+// An old list that is held goes on showing the state each time it is looked at. It confirms nothing by that: the state was
+// last shown when the list was read.
+func TestAnOldListJudgedAgainKeepsNoRowThatAFreshReadProvesOver(t *testing.T) {
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		h := newHost(t)
+		h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+		list := h.flagged(on(), false, "list", "")
+		list.AsOf = h.time.Add(time.Minute)
+		h.sightings = []leftopen.Sighting{list}
+		require.Equal(t, []string{"suspend open"}, h.states())
+
+		detail := h.flagged(off(), true, "detail", "")
+		detail.AsOf = list.AsOf.Add(5 * time.Minute)
+		both := []leftopen.Sighting{list, detail}
+		h.sightings = []leftopen.Sighting{both[order[0]], both[order[1]]}
+		require.Len(t, h.states(), 1, "%v: a read soon after the state was shown", order)
+
+		h.time = h.time.Add(72 * time.Hour)
+		detail.AsOf = h.time
+		both = []leftopen.Sighting{list, detail}
+		h.sightings = []leftopen.Sighting{both[order[0]], both[order[1]]}
+		h.states()
+		assert.Empty(t, h.states(), "%v: a read long after it", order)
+	}
+}
+
+// Since, by which the sessions tell what is newer than the run, is not moved: the row stays until the clock is past the run
+// and the doubt, or the host starts again.
+func TestAfterAClockSetBackTheRowStaysUntilTheClockIsPastTheRun(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	ran := h.time
+	read := h.flagged(off(), true, "new", "")
+	for _, at := range []time.Time{ran.Add(-3 * time.Hour), ran.Add(-3*time.Hour + 11*time.Minute), ran.Add(9 * time.Minute)} {
+		h.time, read.AsOf = at, at
+		h.sightings = []leftopen.Sighting{read}
+		assert.Len(t, h.states(), 1, at)
+	}
+	h.time, read.AsOf = ran.Add(11*time.Minute), ran.Add(11*time.Minute)
+	h.sightings = []leftopen.Sighting{read}
+	h.states()
+	assert.Empty(t, h.states())
+}

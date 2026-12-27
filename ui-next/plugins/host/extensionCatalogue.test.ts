@@ -120,6 +120,11 @@ describe('the catalogue', () => {
     await c.replaceSources([peer]);
     expect(c.catalogue().waiting[0]?.brief).toEqual({ problem: 'It is waiting for the owner to declare tabs.' });
     c.dispose();
+    // The owner is here and has no such point: nothing says that one is coming.
+    const d = new ExtensionAuthority();
+    await d.replaceSources([source('owner', [], [], [], { name: 'owner' }), peer]);
+    expect(d.catalogue().waiting[0]).toMatchObject({ sentence: 'Peer › Detail was built for tabs, which owner does not declare.', brief: { problem: 'The owner does not declare tabs.', remedy: 'Update the owner or the extension: they were made for different versions.' } });
+    d.dispose();
   });
 
   it('refuses an offer built for another definition than its owner declares, with a sentence that names both sides', async () => {

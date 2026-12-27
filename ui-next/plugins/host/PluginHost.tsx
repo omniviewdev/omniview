@@ -76,7 +76,10 @@ import {
   type TabsStore,
   PANE_WEIGHT,
 } from '../../shell';
-import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
+import { navigationOrigin, sameRoute, sameView, type ExtensionViewRoute, type Face, type History, type Location, type NavigationOrigin, type TabRoute } from '../../shell/core/tabs';
+import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v2';
+import { askedViewParams } from './ownView';
+import { TabAddressContext } from '../../shell/tabs/context';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import { dropConnectionDrafts, forgetTabs, samePlace } from '../../shell/core/keptDrafts';
@@ -147,14 +150,16 @@ import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { connectionComing, isPluginTree, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type PluginTree, type SidebarGroup, type SidebarMount } from './sidebarMount';
+import { connectionComing, countLosses, isPluginTree, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type PluginTree, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
 import { Still } from './Still';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
-import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import { ViewTitles } from './ViewTitles';
+import { spaced, viewWords } from './viewTitle';
+import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation, type OwnViews } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage, type HomeProblems } from './homePage';
 import { sourceGapOf } from './sourceGap';
@@ -228,7 +233,7 @@ import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
-import { NO_PARAMS, type HostRoute } from './route';
+import { addressOf, NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './windows';
 import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
@@ -373,6 +378,8 @@ export type PluginHostProps = {
 };
 
 type Host = {
+  /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
+  readonly lost: ((plugin: string, key: string) => number) | undefined;
   readonly frames: PageFrames;
   /** The quick view each tab's custom page shows in the shell's right region (LH4c; `inspectors.ts`): the window draws the one of the tab on screen. */
   readonly inspectors: Inspectors;
@@ -389,6 +396,12 @@ type Host = {
   readonly reportSidebarOpen: (owner: string | undefined, open: readonly string[], pane?: string) => void;
   /** The route each plugin was last shown at, by plugin: where its sidebar picks up when the rail shows it while another plugin's tab is on screen. */
   readonly routes: Published<TabRoute>;
+  /** What the view of a sidebar on a tab said its title shows (`useViewTitle`), as the tab is to say it. */
+  readonly sayViewTitle: (tabId: TabId, view: ExtensionViewRoute, title: unknown) => void;
+  /** The view of a sidebar on a tab asks for other parameters (`useViewParams`): taken where that view is the one on screen. `push` adds a history entry for a person's press, and replaces without one. */
+  readonly moveView: (tabId: TabId, view: ExtensionViewRoute, params: unknown, push: boolean) => void;
+  /** Whether a person's press stands that nothing has taken: each press opens one view of a contributor, or pushes one entry. */
+  readonly takePress: () => boolean;
   readonly tabs: TabsStore;
   /** What a page says it is focused on and what is selected in it, for each open tab: never saved, and dropped with the tab (`shell/core/context`). Attached to the tabs while the window is on screen. */
   readonly parts: TabContextStore;
@@ -780,9 +793,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const known: { current: HostConnections | undefined } = { current: undefined };
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
   const mountNodes = (route: ExtensionViewRoute) => (route.connection === undefined ? pluginScopeNodes : nodes).get(route.plugin);
-  const contributions = createContributions({ plugins, frames, names, choice: (plugin) => choiceOf(known.current, plugin), describeView: route => {
+  const contributions = createContributions({ plugins, frames, names, choice: (plugin) => choiceOf(known.current, plugin), describeView: (route, said) => {
     const owner = ownerOf(route.plugin);
-    return viewFace(authority, owner, route, known.current?.store.getSnapshot(), mountNodes(route));
+    return viewFace(authority, owner, route, known.current?.store.getSnapshot(), mountNodes(route), said);
   } });
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
@@ -810,6 +823,17 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
         ends: { ...networker.ends, connected: (plugin, connection) => connectedOf(known.current?.store, plugin, connection) },
       };
   countPresses();
+  let spent: number | undefined;
+  const takePress = (): boolean => {
+    const press = lastPress();
+    if ((userActivation ?? windowActivation)() !== true || press === spent) {
+      return false;
+    }
+
+    spent = press;
+    return true;
+  };
+
   const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
   const folders = createFolderPicker({ pick: pickFolder, userActivation: userActivation ?? windowActivation, lastPress, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
@@ -967,6 +991,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     sidebar: subjectOpener(opening(), 'sidebar'),
   };
   return {
+    lost: connections && countLosses(connections.store),
     frames,
     parts,
     pageContext,
@@ -975,6 +1000,38 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     nodes,
     pluginScopeNodes,
     sidebarOpen,
+    sayViewTitle: (tabId, view, title) => {
+      const words = viewWords(title, view, plugins, contributions.describe);
+      if (words !== undefined) {
+        tabs.setViewTitle(tabId, view, words ?? undefined);
+      }
+    },
+    takePress,
+    moveView: (tabId, view, params, push) => {
+      const state = tabs.getSnapshot();
+      const at = state.tabs[tabId]?.location;
+      if (state.active !== tabId || at?.route.kind !== 'extension-view' || !sameView(at.route, view)) {
+        return;
+      }
+
+      const asked = askedViewParams(at.route, params);
+      if ('problem' in asked) {
+        console.warn(`[plugins] ${pluginOf(view.offer)} view ${view.offer}: setParams was ignored: ${asked.problem}`);
+        return;
+      }
+
+      // Nothing to change takes nothing of the person's press.
+      if (sameRoute(at.route, asked.route)) {
+        return;
+      }
+
+      // What is typed in a form of the view is kept by the location's key (`draftPageOf`), which parameters are no part of.
+      if (push && takePress()) {
+        navigation.tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
+      } else {
+        tabs.replace(tabId, asked.route);
+      }
+    },
     panes: createPaneStores(),
     reportSidebarOpen: (owner, open, pane) => {
       if (owner !== undefined) {
@@ -1039,6 +1096,14 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     } } },
   };
 }
+
+/** What Copy link of the tab menu copies: the address of a view of a sidebar, which the view's own links do not say. A page's links say theirs. */
+const tabAddressOf = (route: TabRoute): string | undefined => (route.kind === 'extension-view' ? addressOf(route) : undefined);
+
+/** Which place of a view a tab is at: its view and connection (the location's key), and the tab's generation, which a reload raises. Its parameters are none of it. */
+const viewPlaceOf = (location: Location | undefined): string | undefined => (location === undefined ? undefined : `${String(location.generation)} ${location.key}`);
+
+const memberOf = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined);
 
 /** What the rail follows: the tab on screen and its plugin, so the user's choice stands until either changes. Nothing while there is no tab. */
 const followOf = (active: string | null, route: TabRoute | undefined, selection: number): string | undefined =>
@@ -2276,8 +2341,12 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const location = state.tabs[tabId]?.location;
   const focus = state.activeVisit;
   const [renewal, renew] = useState(0);
-  const visit = useMemo(() => ({ id: tabId, location, visit: focus, renewal }), [tabId, location, focus, renewal]);
+  // The visit is of the view's place and not of the location: other parameters are another location of the same visit, and the view and its demand stay.
+  const place = viewPlaceOf(location);
+  const visit = useMemo(() => ({ id: tabId, place, visit: focus, renewal }), [tabId, place, focus, renewal]);
   const known = useSyncExternalStore(host.connections?.store.subscribe ?? ABSENT.subscribe, host.connections?.store.getSnapshot ?? ABSENT.getSnapshot);
+  const { lost } = host;
+  const { connection: readIn } = route;
   const nodes = route.connection === undefined ? host.pluginScopeNodes : host.nodes;
   const published = useSyncExternalStore(nodes.subscribe, () => nodes.get(route.plugin));
   const owner = inventory === 'ready' && entry?.phase === 'ready' && entry.contribution.sidebar.outlet === route.point ? entry : undefined;
@@ -2287,17 +2356,44 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const { placement, group, scope, pending, provide, clear } = useSidebarMount(authority, owner, route, known, published, visit);
   const useFacts = owner?.contribution.sidebar.useOutletContext;
   const binding = group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.binding;
-  // The view's own code failed in this place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
-  const [failed, setFailed] = useState<string>();
+  // The view's own code failed in this showing of the place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
+  const [failed, setFailed] = useState<{ readonly visit: number; readonly why: string }>();
   // Of a plugin in development a new build is a person's save: it runs.
-  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
+  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true || failed?.visit !== focus ? undefined : failed.why;
+
+  // The view in its place, whatever parameters it has: what is held for it stays while they change.
+  const { plugin, point, offer, connection } = route;
+  const view = useMemo((): ExtensionViewRoute => ({ kind: 'extension-view', plugin, point, offer, ...(connection === undefined ? {} : { connection }) }), [plugin, point, offer, connection]);
+  const speaker = useMemo(() => spaced((title) => {
+    host.sayViewTitle(tabId, view, title);
+  }), [host, tabId, view]);
+  useEffect(() => speaker.stop, [speaker]);
+  const move = useCallback((params: unknown, push: boolean) => {
+    host.moveView(tabId, view, params, push);
+  }, [host, tabId, view]);
+  // Another view of this sidebar is found by this view's own lease, whichever plugin's sidebar the rail shows meanwhile.
+  const ownViews: OwnViews = (other) => {
+    if (!authority || !placement || !owner || scope === undefined) {
+      return undefined;
+    }
+
+    const listed = () => {
+      const leaf = group?.leaves.find(each => each.binding.offer === other);
+      const route = leaf && leafRoute(owner, leaf, scope);
+      return leaf && route && viewLeaf(authority, owner, route, nodes.get(owner.id), authority.eligible(placement))?.binding === leaf.binding ? { binding: leaf.binding, route } : undefined;
+    };
+
+    const found = listed();
+    return found && { route: found.route, stands: () => listed()?.binding === found.binding };
+  };
 
   const viewDrawn = (): void => {
     setFailed(undefined);
   };
 
   useLayoutEffect(() => {
-    if (!authority || !placement || !owner || !binding) {
+    // A tab that comes back runs this beside the effect that takes its next lease: the one drawn before it went is over, and nothing of it is to be judged.
+    if (!authority || !placement || !owner || !binding || !authority.placed(placement)) {
       return;
     }
 
@@ -2315,7 +2411,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 
     const checkTab = () => {
       const now = tabs.getSnapshot();
-      if (now.active !== tabId || now.activeVisit !== focus || now.tabs[tabId]?.location !== location) {
+      if (now.active !== tabId || now.activeVisit !== focus || viewPlaceOf(now.tabs[tabId]?.location) !== place) {
         withdraw();
       }
     };
@@ -2340,7 +2436,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     return () => {
       live = false; stopTab(); stopScope?.(); stopNodes();
     };
-  }, [authority, placement, owner, binding, tabs, tabId, focus, location, host, route, nodes]);
+  }, [authority, placement, owner, binding, tabs, tabId, focus, place, host, route, nodes]);
   const subscribeSlots = useCallback((notify: () => void) => authority?.subscribeSlots(notify) ?? (() => undefined), [authority]);
   const unshown = useSyncExternalStore(subscribeSlots, () => (authority && placement ? authority.unshown(placement, route.offer) : undefined));
   // With no scope the view's connection may be the reason: the list of connections is on its way, or says the connection is not open. Nothing here opens it.
@@ -2370,13 +2466,18 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
         <div hidden={entry?.phase !== 'ready'}>
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
           <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
-            {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
-              <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-                authority?.retryServed();
-              } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-                tabs.back(tabId, { origin: visit });
-              } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
-            )}
+            {/* One view for as long as the place is: on its way, out of sight and drawn (`ExtensionView`). While it is on its way its tab keeps the title it had. */}
+            <ViewTitles say={speaker.say} away={loading}>{(titles) => <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" params={route.params} onParams={move} ownViews={ownViews} placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+              authority?.retryServed();
+            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+              tabs.back(tabId, { origin: { id: tabId, location, visit: focus } });
+            } : undefined} held={held} onFailed={why => {
+              setFailed({ visit: focus, why });
+              titles.failed();
+            }} onDrawn={() => {
+              viewDrawn();
+              titles.drawn();
+            }} onEnded={titles.ended} onScreen={() => tabs.getSnapshot().active === tabId} lost={lost && readIn !== undefined ? () => lost(route.plugin, readIn) : undefined} />}</ViewTitles>
           </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
@@ -2844,6 +2945,66 @@ function useSidebarMenuNavigation(
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
         return true;
       },
+      viewsAt: (owner, connection) => offer => {
+        if (mounted(connection)?.shown.id === owner) {
+          const listed = ownView(offer, connection);
+          return listed && { route: listed.target, stands: () => ownView(offer, connection)?.binding === listed.binding };
+        }
+
+        // The rail shows another plugin's sidebar: the owner's is not mounted, and its conditions are not judged here.
+        const entry = plugins.getSnapshot().find(candidate => candidate.id === owner);
+        if (!authority || entry?.phase !== 'ready' || entry.contribution.sidebar.outlet === undefined) {
+          return undefined;
+        }
+
+        const route: ExtensionViewRoute = { kind: 'extension-view', plugin: owner, point: entry.contribution.sidebar.outlet, offer, ...(connection === undefined ? {} : { connection }) };
+        const stands = () => sidebarScope(entry, route, hostConnections?.store.getSnapshot()) !== undefined &&
+          viewLeaf(authority, entry, route, (connection === undefined ? host.pluginScopeNodes : host.nodes).get(owner)) !== undefined;
+        return stands() ? { route, stands } : undefined;
+      },
+      openOwnPage(contributor, views, target, how, current) {
+        const ignored = (why: string) => {
+          console.warn(`[plugins] ${contributor}: openPage was ignored: ${why}`);
+        };
+
+        if (!current()) {
+          return;
+        }
+
+        if (!host.takePress()) {
+          ignored('it takes a person\'s press, and one press opens one view');
+          return;
+        }
+
+        const page = memberOf(target, 'page');
+        // The id of the offer alone, and the plugin is the calling view's: no view of another plugin can be named.
+        const offer = typeof page === 'string' && isExtensionIdSegment(page) ? `${contributor}/${page}` : undefined;
+        const found = offer === undefined ? undefined : views?.(offer);
+        const asked = found && askedViewParams(found.route, memberOf(target, 'params'));
+        if (offer === undefined || !found || !asked || 'problem' in asked) {
+          if (offer === undefined) {
+            ignored('the target names no view: `page` is the id of one of the plugin\'s own view offers');
+          } else if (asked && 'problem' in asked) {
+            ignored(asked.problem);
+          } else {
+            ignored(`no view "${offer}" is offered in this connection now`);
+          }
+
+          host.notices.store.forSource(contributor).notify({ severity: 'info', title: 'View not available', detail: 'That view is not available in this connection now.', initiator: 'user' });
+          return;
+        }
+
+        const asKeys = how.newTab === true ? 'new' : dispositionOf(how.event, { platform: platformOf(navigator), plain: 'here' });
+        // A window that the app cannot open would be a press that does nothing: a new tab then.
+        const disposition = asKeys === 'window' && tabs.windows === undefined ? 'new' : asKeys;
+        const from = navigationOrigin(tabs.getSnapshot());
+        // A link to the place the tab is at changes nothing, as a link of a page does: `openView` would take it for a person asking for the view anew.
+        if (disposition === 'here' && from.location && sameRoute(from.location.route, asked.route)) {
+          return;
+        }
+
+        openView(asked.route, disposition, 'link', () => current() && found.stands(), from);
+      },
       canOpenOwnView: (offer, connection) => ownView(offer, connection) !== undefined,
       openOwnView(offer, connection, current) {
         const found = current() ? ownView(offer, connection) : undefined;
@@ -2866,7 +3027,7 @@ function useSidebarMenuNavigation(
         return true;
       },
     };
-  }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation, host.runs]);
+  }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation, host, tabs]);
 }
 
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
@@ -2887,7 +3048,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
       <PageContextSourceContext value={pageContext}>
         <HostCommandsContext value={commands}>
           <ExtensionMenuNavigationContext.Provider value={navigation}>
-            {children}
+            <TabAddressContext value={tabAddressOf}>{children}</TabAddressContext>
           </ExtensionMenuNavigationContext.Provider>
         </HostCommandsContext>
       </PageContextSourceContext>
@@ -2984,7 +3145,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const railBadges = useSyncExternalStore(host.railBadges.subscribe, host.railBadges.getSnapshot);
   const knownConnections = useSyncExternalStore(hostConnections?.store.subscribe ?? ABSENT.subscribe, hostConnections?.store.getSnapshot ?? ABSENT.getSnapshot);
   const ordinaryLink = link.kind === undefined ? link : undefined;
-  const linkKey = link.kind === 'extension-view' ? routeKey(link) : ordinaryLink?.plugin === undefined ? undefined : JSON.stringify([ordinaryLink.plugin, ordinaryLink.page, ordinaryLink.connection, ordinaryLink.params]);
+  const linkKey = link.kind === 'extension-view' ? addressOf(link) : ordinaryLink?.plugin === undefined ? undefined : JSON.stringify([ordinaryLink.plugin, ordinaryLink.page, ordinaryLink.connection, ordinaryLink.params]);
   const linkWaiting = useSyncExternalStore(opened.subscribe, () => linkKey !== undefined && opened.get('link') !== linkKey);
   // A link that names no connection is read in one the window chooses (rule R4), so it waits for the list of connections: the plugin is never opened on a connection that nobody chose. A first read that failed leaves nothing to choose
   // from: the window shows what it shows with no tab (Home, with its Retry) and the link keeps waiting for a read that works, which completes it. A plugin that declares a landing (KL2) opens it for such a link, which needs no list.
@@ -3038,6 +3199,20 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     // A link to a plugin the host does not have is refused by the model, and the window stays as it is: it opens no page of its own.
     userTabs.open({ route: { plugin: link.plugin, contribution: link.page ?? HOME_PAGE, params: { ...link.params, connection: link.connection } } }, { how: 'smart', source: 'link' });
   }, [userTabs, opened, link, openView, linkKey, known, inventory, settled, unread, unreadable]);
+
+  // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start.
+  useEffect(() => plugins.onUninstalled?.((gone) => {
+    void import('../../shell/core/tabs/reroute').then(({ reroute }) => {
+      tabs.apply((state, context) => reroute(state, context, (route) => {
+        if (route.kind !== 'extension-view' || route.params === undefined || pluginOf(route.offer) !== gone) {
+          return undefined;
+        }
+
+        const { params: _gone, ...view } = route;
+        return view;
+      }));
+    });
+  }), [plugins, tabs]);
 
   // The session is saved from the first commit to the last: the tabs, the panel, the rail's choice and the Terminal's screen reader choice, one burst after each change and when the window is hidden. What the session restored
   // is what the models were made with; this only starts the saving.
@@ -3683,8 +3858,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             <DraftPlace value={draftPlaceOf(tab)}>
               <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
                 {tab.location.route.kind === 'extension-view'
-                  ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                  // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
+                  ? <MountedLocation key={selection} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} />
                   : (
                     // An edit of the page's object is held above every state of the page.
                     <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>

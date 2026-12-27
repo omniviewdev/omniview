@@ -348,7 +348,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
 
   if (waitingRows.length > 0) {
     shown += waitingShown;
-    rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here yet. They appear when it is.', count: waitingShown }, ...waitingRows);
+    rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here.', count: waitingShown }, ...waitingRows);
   }
 
   // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is. One that is made in part for a later Omniview is not: its other parts are above, so it is no extension and

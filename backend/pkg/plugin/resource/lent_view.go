@@ -40,6 +40,7 @@ const (
 
 	lentOperationGet       = "get"
 	lentOperationEnumerate = "enumerate"
+	lentOperationUpdate    = "update"
 
 	// lentResetRevoked is the reason of the reset that says that a lent view tells nothing more, and that what it told is to be forgotten.
 	lentResetRevoked = "revoked"

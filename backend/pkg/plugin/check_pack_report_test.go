@@ -128,6 +128,11 @@ func TestCheckPackDocsOfAPluginAreBoundedTogether(t *testing.T) {
 		name := fmt.Sprintf("check-%d", i)
 		writeBundleFile(t, dir, "docs/"+name+".md", strings.Repeat("a", maxCheckDocBytes))
 		pack.WriteString(checkDocumented(name, "docs/"+name+".md"))
+		if i == 0 {
+			// Steps take only what the documents of the checks leave.
+			writeBundleFile(t, dir, "docs/steps.md", strings.Repeat("b", maxCheckDocBytes))
+			pack.WriteString("    fixes:\n      - id: hand\n        title: Add one\n        steps: docs/steps.md\n")
+		}
 		expected = append(expected, "rules/"+name+"|first")
 	}
 	writeBundleFile(t, dir, "checks/rules.yaml", pack.String())
@@ -138,4 +143,22 @@ func TestCheckPackDocsOfAPluginAreBoundedTogether(t *testing.T) {
 	requirePackFindings(t, pm, engine, expected...)
 	require.Len(t, pm.CheckPackReport("rules").Docs, whole)
 	require.NoError(t, pm.UnloadPlugin("rules"))
+}
+
+// The steps of a fix that a person carries out are read as the documents of the checks are.
+func TestTheStepsOfAManualFixAreReadFromTheBundle(t *testing.T) {
+	pm := newTestManager(t)
+	engine := newPackEngine(t, pm)
+	dir := pm.pluginsRoot.ResolvePath("rules")
+	writeBundleFile(t, dir, pluginMetaFile, checksOnlyMeta)
+	writeBundleFile(t, dir, "docs/add.md", "1. Add a replica.\n")
+	_, item, _ := strings.Cut(widgetCheckPack, "checks:\n")
+	writeBundleFile(t, dir, "checks/rules.yaml", checkPackHeader+item+
+		"    fixes:\n      - id: hand\n        title: Add one\n        steps: docs/add.md\n      - id: lost\n        steps: docs/missing.md\n")
+
+	_, err := pm.LoadPlugin("rules", nil)
+	require.NoError(t, err)
+
+	requirePackFindings(t, pm, engine, "rules/failed|first")
+	require.Equal(t, map[string]map[string]string{"rules/failed": {"hand": "1. Add a replica.\n"}}, pm.CheckPackReport("rules").Steps)
 }

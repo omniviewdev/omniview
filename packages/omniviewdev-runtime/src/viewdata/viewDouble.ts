@@ -1,5 +1,6 @@
 import React from 'react';
 import { LinkProvider } from '@omniviewdev/kit';
+import type { OpenPageTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { classOf } from '../errors/failureClass';
 import type { HostRecord } from '../resource/v2/host';
 import { createGraphDouble, type GraphDouble } from '../ui/graphDouble';
@@ -7,7 +8,7 @@ import type { LinkedRowV2, LinkedV2 } from '../ui/extensions/v2';
 import type { BindingProjection } from './binding';
 import { LentReaderContext } from './lentReader';
 import type { ObjectRow, TypeValue } from './lentHooks';
-import { ReadsDoubleContext, type DoubledRead } from './readsDouble';
+import { OwnViewDoubleContext, ReadsDoubleContext, type DoubledRead, type OwnViewDouble } from './readsDouble';
 import { idleState, type DataCoverage, type DataPhase, type DataState, type DataTruncation } from './state';
 import type { BindingResult } from './useBinding';
 
@@ -51,6 +52,8 @@ export type ViewAnswers = {
   readonly linked?: readonly LinkedRowV2[] | Exclude<LinkedV2['state'], 'ready'> | LinkedV2;
   /** A panel's: how often the person pressed the page's Refresh. */
   readonly refreshes?: number;
+  /** What the address of a sidebar view holds, which `useViewParams` hands to the view's `parse`. */
+  readonly params?: Readonly<Record<string, string>>;
 };
 
 /** What the double gives a view itself, so that a test does not. */
@@ -59,6 +62,10 @@ type Given = 'graph' | 'linked' | 'refreshes';
 export type ViewDouble = {
   /** What was read, each once: `object`, `row <name> (<type>)`, `objects <type>`, with the scope of a narrowed list. */
   readonly reads: readonly string[];
+  /** What the view's address holds now: of `params`, or of the view's `setParams`. */
+  readonly params: Readonly<Record<string, string>> | undefined;
+  /** The views of its own plugin that the view asked to open, by a `Link` or by `useOpenPage`, in order. Nothing is opened, no person's press is asked for, and a view the plugin does not have is listed as well. */
+  readonly opened: ReadonlyArray<OpenPageTargetV1 & { readonly newTab?: true }>;
   /** The view's `graph`, to answer what it reads of its own plugin's. */
   readonly graph: GraphDouble;
   /** The view inside the double: its hooks read the answers, a link to a row has `#<handle>` as its address, and its `graph`, `linked` and `refreshes` are the double's, where the test gives none. */
@@ -245,8 +252,16 @@ function linkedOf(written: ViewAnswers['linked']): LinkedV2 {
     : written as LinkedV2;
 }
 
+/** Parameters as the address holds them: an empty value names nothing, and with none there are none. The host's limits are not checked. */
+function keptOf(params: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
+  const named = Object.entries(params ?? {}).filter(([, value]) => value !== '');
+  return named.length === 0 ? undefined : Object.fromEntries(named);
+}
+
 export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
-  let answers = initial, linked = linkedOf(initial.linked), version = 1;
+  let answers = initial, linked = linkedOf(initial.linked), version = 1, revision = 1;
+  let params = keptOf(initial.params);
+  const askedFor: Array<ViewDouble['opened'][number]> = [];
   const listeners = new Set<() => void>();
   const reads: string[] = [];
   const graph = createGraphDouble();
@@ -312,7 +327,46 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   };
-  const current = () => version;
+  const current = () => revision;
+  const redraw = () => {
+    revision += 1;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const setParams = (next: Readonly<Record<string, string>>) => {
+    params = keptOf(next);
+    redraw();
+  };
+
+  // A hook, which answers as the host's does: `parse` answers once for what the address holds, and one that throws reads nothing.
+  function useViewParams<T>(parse: (kept: unknown) => T | undefined) {
+    // The parameters are changed from outside a draw, which a compiler's cache does not see.
+    'use no memo';
+    React.useSyncExternalStore(subscribe, current, current);
+    const read = () => {
+      try {
+        return params && parse(params);
+      } catch {
+        return undefined;
+      }
+    };
+    const [held, setHeld] = React.useState(() => ({ params, value: read() }));
+    const now = held.params === params ? held : { params, value: read() };
+    if (now !== held) {
+      setHeld(now);
+    }
+
+    return [now.value, setParams] as const;
+  }
+
+  const own: OwnViewDouble = {
+    useViewParams,
+    openPage: (target, options) => {
+      askedFor.push(options?.newTab ? { ...target, newTab: true } : target);
+    },
+  };
 
   // A hook: the hooks of the view call it at each of their draws.
   function useAnswer(read: DoubledRead, projection: BindingProjection | undefined): BindingResult<unknown> {
@@ -335,28 +389,35 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
     return React.createElement(view, { graph: graph.host, linked, refreshes: answers.refreshes ?? 0, ...props });
   }
 
-  const links = { hrefOf: () => '', onOpen: () => {}, linked: (handle: string) => ({ href: `#${handle}`, open: () => {} }) };
+  const links = { hrefOf: () => '', onOpen: (target: ViewDouble['opened'][number]) => { askedFor.push(target); }, linked: (handle: string) => ({ href: `#${handle}`, open: () => {} }) };
   const reader = { contributor: 'view-double', page: JSON.stringify({ plugin: 'page-double', connection: 'double' }) };
 
   return {
     get reads() {
       return reads;
     },
+    get params() {
+      return params;
+    },
+    opened: askedFor,
     graph,
     draw: (view, props) => React.createElement(ReadsDoubleContext.Provider, { value: useAnswer },
       React.createElement(LentReaderContext.Provider, { value: reader },
-        React.createElement(LinkProvider, { handler: links as unknown as React.ComponentProps<typeof LinkProvider>['handler'], children: React.createElement(Drawn, { view: view as React.ComponentType<Record<string, unknown>>, props }) }))),
+        React.createElement(OwnViewDoubleContext.Provider, { value: own },
+          React.createElement(LinkProvider, { handler: links as unknown as React.ComponentProps<typeof LinkProvider>['handler'], children: React.createElement(Drawn, { view: view as React.ComponentType<Record<string, unknown>>, props }) })))),
     answer(more) {
       answers = { ...answers, ...more };
       if (more.linked !== undefined) {
         linked = linkedOf(more.linked);
       }
 
+      if (more.params !== undefined) {
+        params = keptOf(more.params);
+      }
+
       version += 1;
       results = new Map();
-      for (const listener of listeners) {
-        listener();
-      }
+      redraw();
     },
   };
 }

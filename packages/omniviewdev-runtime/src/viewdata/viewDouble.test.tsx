@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { HostRecord } from '../resource/v2/host';
 import type { GraphHostV1 } from '../ui/graphHost';
 import type { LinkedRowV2, LinkedV2 } from '../ui/extensions/v2';
+import { useOpenPage, useViewParams } from '../ui/v2';
 import { useObject, useObjects, usePageObject } from './lentHooks';
 import type { BindingResult } from './useBinding';
 import { createViewDouble, type ViewAnswers } from './viewDouble';
@@ -124,5 +125,41 @@ describe('a view in the double', () => {
     expect(draw({ object: node, objects: [[claims, []]], rows: [[claimRow]], linked: [claimRow] })).toThrow(`no object was described for the row "general-ready" (${claims.type})`);
     expect(draw({ object: { state: 'denied', because: 'x' } as never })).toThrow(`{ state: 'denied' } has no member "because"`);
     expect(() => read({ object: node }, () => usePageObject({ fields: ['metadata.name'] }))).toThrow('"metadata.name" is no JSON pointer');
+  });
+});
+
+describe('a view with parameters in the double', () => {
+  const readItem = (kept: unknown) => (typeof kept === 'object' && kept !== null && 'item' in kept && typeof kept.item === 'string' ? kept.item : undefined);
+
+  function Chart() {
+    const [item, setParams] = useViewParams(readItem);
+    const open = useOpenPage();
+    return (
+      <>
+        <output>{item ?? 'none'}</output>
+        <button type="button" onClick={() => { setParams({ item: 'south' }); }}>Choose</button>
+        <button type="button" onClick={() => { open({ page: 'map', params: { item: 'east' } }, { newTab: true }); }}>Open apart</button>
+        <Link to={{ page: 'map', params: { item: 'west' } }}>Show on the map</Link>
+      </>
+    );
+  }
+
+  it('reads what its address holds, writes it, and lists what it asks to open', () => {
+    const view = createViewDouble({ params: { item: 'north' } });
+    const drawn = render(view.draw(Chart, {}));
+    const shown = () => drawn.container.querySelector('output')!.textContent;
+    expect(shown()).toBe('north');
+
+    act(() => { drawn.getByText('Choose').click(); });
+    expect(shown()).toBe('south');
+    expect(view.params).toEqual({ item: 'south' });
+
+    act(() => { drawn.getByText('Show on the map').click(); });
+    act(() => { drawn.getByText('Open apart').click(); });
+    expect(view.opened).toEqual([{ page: 'map', params: { item: 'west' } }, { page: 'map', params: { item: 'east' }, newTab: true }]);
+
+    act(() => { view.answer({ params: { item: '' } }); });
+    expect(shown()).toBe('none');
+    expect(view.params).toBeUndefined();
   });
 });

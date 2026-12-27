@@ -896,7 +896,8 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
 	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
 	// sent, counted or dismissed.
-	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir)
+	crashReportGateway := crashGateway(levelInputs.Policy, policyErr)
+	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
@@ -1207,7 +1208,13 @@ func main() {
 	}
 	// Fixes judge with the checks and run through the hub, which asks a person before each. Only the window service asks
 	// for one.
-	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
+	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{
+		Clock: checks.SystemClock(), Published: checkEvents.Changed,
+		PluginName: func(id string) string {
+			name, _ := pluginName(id)
+			return name
+		},
+	})
 	checkHost.SetFixes(checkFixes)
 	app.OnShutdown(checkFixes.Close)
 	// Links findings to their causes, which the source of the checks waits for a moment.
@@ -1580,7 +1587,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashReportGateway)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
@@ -2223,7 +2230,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
 		}
 		return drafts
 	}

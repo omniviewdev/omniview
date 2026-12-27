@@ -9,6 +9,7 @@ import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphBoundaryKind } from '@omniviewdev/kit';
 import type { GraphEdgeRole } from '@omniviewdev/kit';
 import type { GraphFlowDirection } from '@omniviewdev/kit';
+import type { OpenPageTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { default as React_2 } from 'react';
 import type { SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
@@ -1427,11 +1428,16 @@ export type ViewAnswers = {
     readonly rows?: ReadonlyArray<readonly [ObjectRow, DoubledAnswer<DoubledObject>?]>;
     readonly linked?: readonly LinkedRowV2[] | Exclude<LinkedV2['state'], 'ready'> | LinkedV2;
     readonly refreshes?: number;
+    readonly params?: Readonly<Record<string, string>>;
 };
 
 // @public (undocumented)
 export type ViewDouble = {
     readonly reads: readonly string[];
+    readonly params: Readonly<Record<string, string>> | undefined;
+    readonly opened: ReadonlyArray<OpenPageTargetV1 & {
+        readonly newTab?: true;
+    }>;
     readonly graph: GraphDouble;
     draw<Props extends object>(view: React_2.ComponentType<Props>, props: Omit<Props, Given> & Partial<Pick<Props, Extract<keyof Props, Given>>>): React_2.ReactElement;
     answer(more: ViewAnswers): void;
@@ -1584,13 +1590,13 @@ export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 
 // dist/ui-v2/ui/graphHost.d.ts:104:5 - (ae-forgotten-export) The symbol "GraphCatalogResult" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsRequest" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsResult" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:22:5 - (ae-forgotten-export) The symbol "DoubledReason" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:26:5 - (ae-forgotten-export) The symbol "DataCoverage" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:27:5 - (ae-forgotten-export) The symbol "DataTruncation" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:35:5 - (ae-forgotten-export) The symbol "TypeValue" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:37:5 - (ae-forgotten-export) The symbol "ObjectRow" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:39:5 - (ae-forgotten-export) The symbol "LinkedV2" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:51:5 - (ae-forgotten-export) The symbol "Given" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:23:5 - (ae-forgotten-export) The symbol "DoubledReason" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:27:5 - (ae-forgotten-export) The symbol "DataCoverage" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:28:5 - (ae-forgotten-export) The symbol "DataTruncation" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:36:5 - (ae-forgotten-export) The symbol "TypeValue" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:38:5 - (ae-forgotten-export) The symbol "ObjectRow" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:40:5 - (ae-forgotten-export) The symbol "LinkedV2" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:60:5 - (ae-forgotten-export) The symbol "Given" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:26:5 - (ae-forgotten-export) The symbol "GraphChipFormat" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphSelector" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphChipHint" needs to be exported by the entry point testing.d.ts

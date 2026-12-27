@@ -10,7 +10,7 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as view$0 from "../../../../plugin-sdk/pkg/view/models.js";
 
 /**
- * Listing is every admitted view of the plugins that run, and every problem of their files that are not drawn.
+ * Listing is every admitted view of the plugins that run, and every problem of their files.
  */
 export class Listing {
     /**
@@ -66,7 +66,8 @@ export class Listing {
 }
 
 /**
- * Refusal is one problem of a view file that is not drawn.
+ * Refusal is one problem of a view file: the file is not drawn, or, where a later version's word is all that is wrong
+ * with a section, it is drawn without that section (docs/contract/views.md).
  */
 export class Refusal {
     "plugin": string;

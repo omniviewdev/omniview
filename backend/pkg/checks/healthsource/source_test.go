@@ -84,6 +84,8 @@ func (h *host) Undecided(string, string, string, string) int {
 
 func (h *host) TypeNamed(string, string, string) string { return "" }
 
+func (h *host) Suggestible(string, string, string, string) []string { return nil }
+
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
 // Subject is the object of the address as the checks have seen it: held, unless a test says otherwise.

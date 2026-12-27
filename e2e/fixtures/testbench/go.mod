@@ -2,7 +2,7 @@ module github.com/omniviewdev/testbench
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.84.0
+require github.com/omniviewdev/plugin-sdk v0.85.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
