@@ -18,6 +18,8 @@ type Held struct {
 	Scope     []resourcev2.ScopeEntry
 	Labels    map[string]string
 	HasLabels bool
+	// Facts are the derived facts of the object, nil where it has none.
+	Facts *FactSet
 }
 
 // Held is what a session holds of the resource at key now; false while none does, also where the last values are kept
@@ -32,12 +34,12 @@ func (e *Engine) Held(key string) (Held, bool) {
 	}
 	return Held{
 		Provider: n.provider, Authority: n.authority, Type: n.typ, Incarnation: n.uid, Name: n.name, Version: n.version,
-		Scope: n.scope, Labels: n.labels, HasLabels: n.hasLabels,
+		Scope: n.scope, Labels: n.labels, HasLabels: n.hasLabels, Facts: n.facts,
 	}, true
 }
 
 // Watch tells changed, on a goroutine of its own, each time what Held says of the resource at key may have changed: it
-// appeared, went, stopped or started being held, was relabelled, renamed or replaced by another object. The release it returns ends the watch.
+// appeared, went, stopped or started being held, was relabelled, renamed or replaced by another object, or its facts changed. The release it returns ends the watch.
 func (e *Engine) Watch(key string, changed func()) func() {
 	watch := &watcher{changed: changed}
 	e.mu.Lock()

@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from '../../plugins/host/extensionAuthority';
 import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
+import { inventoryEntry } from './core/testing';
+import { installedOf } from './core/inventory';
+import { DetailsCard } from './DetailsCard';
 import { ExtensionsCard } from './ExtensionsCard';
 
 // What a plugin's page on the Plugins page says of its extension points (EX5b, A28): the places it lets others add to, what it adds, the facts and the read each uses and the condition that decides where it shows, and why it cannot say it when it cannot.
@@ -133,6 +136,28 @@ describe('the card', () => {
     drawn(authority, 'peer');
     expand();
     expect(screen.getByText('Started with every extension off for this run, so nothing of its extensions is read.')).toBeInTheDocument();
+    authority.dispose();
+  });
+});
+
+describe('the rows of a plugin that shares or reads facts of types', () => {
+  const set = { protocol: 'owner/row-facts@1', types: [{ provider: 'owner', type: 'rows' }], fields: { phase: 'string', turns: 'number' } } as const;
+  const publisher = { id: 'owner', generation: 'one', ordinaryReady: false, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [], facts: [set] }) };
+  const tab: ExtensionOffer = { id: 'tab', label: 'Tab', kind: 'view', protocol: 'host/resource-tab@1', facts: set, requests: ['name', 'phase'] };
+  const reader = source('peer', [], [tab], [{ offer: 'tab', target: 'host/resource-tab' }]);
+
+  it.each([
+    ['owner', 'Shares', 'With all plugins, facts: row-facts@1 (phase, turns).'],
+    ['peer', 'Reads', 'Facts: row-facts@1 of Owner (phase).'],
+  ])('says of %s what it %s', async (id, label, words) => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([publisher, reader]);
+    render(
+      <ExtensionAuthorityContext.Provider value={authority}>
+        <DetailsCard plugin={installedOf(inventoryEntry(id))} />
+      </ExtensionAuthorityContext.Provider>,
+    );
+    expect(screen.getByText(label, { selector: 'dt' }).nextElementSibling).toHaveTextContent(words);
     authority.dispose();
   });
 });

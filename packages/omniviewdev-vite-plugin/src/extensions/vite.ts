@@ -168,7 +168,9 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       const { prepareExtensions } = await import('./build');
       assets = await prepareExtensions(root, descriptor, !config.isProduction, file => {
         this.addWatchFile(file);
-      }, read);
+      }, read, message => {
+        this.warn(message);
+      });
     },
     generateBundle: { order: 'post', handler(_options, bundle, isWrite) {
       if (pageBuild) {

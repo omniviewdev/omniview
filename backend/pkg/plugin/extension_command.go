@@ -32,7 +32,7 @@ const (
 // resourceReading is the host's own reading of a resource a window shows, each label test of it, and the declaration of
 // its type in the catalog held.
 type resourceReading interface {
-	ReadShown(ctx context.Context, pluginID, connectionID, key string, tests []resource.LabelTest) (resource.ShownAnswers, error)
+	ReadShown(ctx context.Context, pluginID, connectionID, key string, tests []resource.LabelTest, facts []string) (resource.ShownAnswers, error)
 	HeldType(pluginID, connection, typ string) (resourcev2.ResourceType, bool)
 }
 
@@ -163,6 +163,13 @@ func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions
 	for _, fact := range entry.Optional {
 		optional[fact] = true
 	}
+	// The fields of the set of facts that the offer names come with the point's, and an object may have none of one.
+	if set := offer.Facts; set != nil {
+		offer.Fields = maps.Clone(entry.Facts)
+		for field, kind := range set.Fields {
+			offer.Fields[field], optional[field] = kind, true
+		}
+	}
 	question := commandQuestion(offer.Action)
 	if question == nil || !extensionCommandInput(offer, optional, binding, request.Input) {
 		return denied, false
@@ -171,7 +178,7 @@ func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions
 	// the resource's plugin for its catalog.
 	var on commandSubject
 	if entry.Kind == extplace.KindMenu && entry.Names != "" {
-		if on, ok = pm.commandResource(ctx, binding, request); !ok {
+		if on, ok = pm.commandResource(ctx, offer, binding, request); !ok {
 			return denied, false
 		}
 	}
@@ -444,10 +451,10 @@ type commandSubject struct {
 
 // commandResource holds a command of a resource's menu to what the host itself reads of the resource: the window names
 // the resource by its address key and every fact it sends has to be the host's, the `type` and `label` tests of the
-// binding are tested again, and what comes back is what the question says of the resource: the host's name for it, or its
+// binding are tested again, as is that the resource is of the set of facts that the offer names, and what comes back is what the question says of the resource: the host's name for it, or its
 // id where it has none that can be shown. A `serves` or `linked` test stays the window's: it decides what a menu offers and
 // grants nothing.
-func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanifest.Binding, request actions.CommandRequest) (commandSubject, bool) {
+func (pm *pluginManager) commandResource(ctx context.Context, offer *extmanifest.Offer, binding *extmanifest.Binding, request actions.CommandRequest) (commandSubject, bool) {
 	var none commandSubject
 	at := request.Target.Resource
 	if pm.resources == nil || at == nil || request.Target.Connection == "" {
@@ -457,14 +464,23 @@ func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanife
 	if !ok {
 		return none, false
 	}
-	answers, err := pm.resources.ReadShown(ctx, at.Plugin, request.Target.Connection, at.Key, tests)
+	var named []string
+	if set := offer.Facts; set != nil {
+		for _, field := range offer.Requests {
+			if _, of := set.Fields[field]; of {
+				named = append(named, field)
+			}
+		}
+	}
+	answers, err := pm.resources.ReadShown(ctx, at.Plugin, request.Target.Connection, at.Key, tests, named)
 	if err != nil || answers.Resource == nil || len(answers.Labels) != len(tests) ||
 		slices.ContainsFunc(answers.Labels, func(answer resource.LabelAnswer) bool { return answer != resource.LabelYes }) {
 		return none, false
 	}
 	held := answers.Resource
 	incarnation := held.Reference.Incarnation
-	if incarnation == nil || request.Target.ScopeKey != *incarnation || !commandTypeHolds(binding, held.Reference.Address) {
+	if incarnation == nil || request.Target.ScopeKey != *incarnation || !commandTypeHolds(binding, held.Reference.Address) ||
+		offer.Facts != nil && !commandSetHolds(offer.Facts, at.Plugin, held.Reference.Address) {
 		return none, false
 	}
 	facts := resourceCommandFacts(at, request.Target.Connection, held)
@@ -514,6 +530,15 @@ func commandTypeHolds(binding *extmanifest.Binding, address resourcev2.ResourceA
 	return true
 }
 
+// commandSetHolds reports whether the resource is one that a set of facts is of: the set is of the plugin whose resource
+// it is, and names its type.
+func commandSetHolds(set *extmanifest.FactSet, plugin string, address resourcev2.ResourceAddress) bool {
+	owner, _, _ := strings.Cut(set.Protocol, "/")
+	return owner == plugin && slices.ContainsFunc(set.Types, func(s extmanifest.Selector) bool {
+		return s.Provider == address.Provider && typeselect.Matches(s.Type, address.Type)
+	})
+}
+
 // resourceCommandFacts are the facts of a point of a resource from the host's own reading, as a command's input decodes:
 // what the host has none of is absent.
 func resourceCommandFacts(at *actions.CommandResource, connection string, held *resource.ShownResource) map[string]any {
@@ -534,6 +559,12 @@ func resourceCommandFacts(at *actions.CommandResource, connection string, held *
 			scope[i] = item
 		}
 		facts["scope"] = scope
+	}
+	// A fact of a set never has the name of one of the point.
+	for name, value := range held.Facts {
+		if _, of := facts[name]; !of {
+			facts[name] = value
+		}
 	}
 	return facts
 }

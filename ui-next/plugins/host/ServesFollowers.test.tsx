@@ -120,7 +120,7 @@ describe('the labels that conditions ask about', () => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], false);
     });
     const number = asked.calls.at(-1)![3];
-    expect(asked.calls.at(-1)).toEqual(['owner', 'c1', 'one', number, [{ label: 'app' }, { label: 'tier', equals: 'web' }]]);
+    expect(asked.calls.at(-1)).toEqual(['owner', 'c1', 'one', number, [{ label: 'app' }, { label: 'tier', equals: 'web' }], []]);
     const before = asked.calls.length;
 
     const tell = (key: string) => {

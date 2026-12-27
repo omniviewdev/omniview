@@ -31,6 +31,7 @@ const (
 	memberPoints   = "points"
 	memberOffers   = "offers"
 	memberBindings = "bindings"
+	memberFacts    = "facts"
 )
 
 // member is one member of the manifest as it is written, in the order it is written.
@@ -75,10 +76,10 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 			err = json.Unmarshal(held.value, &manifest.SchemaVersion)
 		case "id":
 			err = json.Unmarshal(held.value, &manifest.ID)
-		case memberPoints, memberOffers, memberBindings:
+		case memberPoints, memberOffers, memberBindings, memberFacts:
 			var items []jsontext.Value
 			err = json.Unmarshal(held.value, &items)
-			if items == nil || len(items) > extmanifest.MaxItems {
+			if items == nil || len(items) > extmanifest.MaxItems || held.name == memberFacts && len(items) > maxFactSets {
 				err = errors.New("not a list")
 			}
 			read.written[held.name] = itemsOf(items, held.name)
@@ -93,7 +94,12 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 			return nil, nil, &extmanifest.Error{Path: held.name, Expected: "a member of the schema"}
 		}
 	}
-	if manifest.SchemaVersion != 2 || !segment(manifest.ID) || ReservedOwner(manifest.ID) || len(read.written) != 3 {
+	// Sets of facts are the one list that need not be there.
+	lists := 3
+	if _, published := read.written[memberFacts]; published {
+		lists++
+	}
+	if manifest.SchemaVersion != 2 || !segment(manifest.ID) || ReservedOwner(manifest.ID) || len(read.written) != lists {
 		return nil, nil, &extmanifest.Error{Path: rootPath, Expected: "a manifest of the schema"}
 	}
 	if cut := read.cut(manifest); cut != nil {
@@ -215,6 +221,9 @@ func (r *reading) cut(manifest *extmanifest.Manifest) error {
 		return err
 	}
 	if err := r.unique(memberOffers, "offer"); err != nil {
+		return err
+	}
+	if err := r.facts(manifest); err != nil {
 		return err
 	}
 	points, err := r.points(manifest)
@@ -510,7 +519,7 @@ func (r *reading) add(list string, index int, path string, err error) {
 // The forms of the place a refusal names (HostBindingError.Where), as newer.ts reads them of the window's.
 var (
 	ofCondition = regexp.MustCompile(`^condition (\d+) of `)
-	ofIndexed   = regexp.MustCompile(`^(?:points|offers|bindings)\[\d+\]\.?(.*)$`)
+	ofIndexed   = regexp.MustCompile(`^(?:points|offers|bindings|facts)\[\d+\]\.?(.*)$`)
 	ofMember    = regexp.MustCompile(`^([\w.]+) of `)
 )
 

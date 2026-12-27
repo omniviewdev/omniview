@@ -404,7 +404,7 @@ func (t Tx) Upsert(o Observed) {
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
 	}
-	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) || n.name != o.Name || n.version != o.Version || incarnation(o.Reference) != n.uid {
+	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) || n.name != o.Name || n.version != o.Version || incarnation(o.Reference) != n.uid || n.facts != o.Facts {
 		e.changedAt(o.Key)
 	}
 	n.version = o.Version
