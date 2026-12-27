@@ -125,7 +125,7 @@ export const productionApi: ConnectionsApi = {
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
   // The host takes a start that no check allowed for a Retry.
   startUnasked: async (plugin, key) => {
-    const found = await ResourceClient.CheckConnection(plugin, key);
+    const found: StartStatus = await ResourceClient.CheckConnection(plugin, key);
     return found.status === 'DISCONNECTED' ? ResourceClient.StartConnection(plugin, key) : found;
   },
   startOver: async (plugin, key) => ResourceClient.StartOverConnection(plugin, key),

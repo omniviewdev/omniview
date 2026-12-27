@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const wire = vi.hoisted(() => ({ check: vi.fn(), start: vi.fn() }));
 
 vi.mock('@omniviewdev/runtime/api', async original => {
-  const actual = await original<{ ResourceClient: object }>();
+  const actual = await original<{ ResourceClient: Record<string, unknown> }>();
   return { ...actual, ResourceClient: { ...actual.ResourceClient, CheckConnection: wire.check, StartConnection: wire.start } };
 });
 
