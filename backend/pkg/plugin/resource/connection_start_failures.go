@@ -21,7 +21,8 @@ import (
 //
 // A reason is kept only for a connection that is in its plugin's list, and goes when a later start
 // answers without failing, the connection is stopped, it leaves the list (a sync, a removal, a change
-// of what it connects with) or its plugin is unloaded. A later start that fails replaces it. So the
+// of what it connects with) or its plugin is unloaded, which only a refused login outlasts
+// (keepRefusedLogins). A later start that fails replaces it. So the
 // reasons kept never outnumber the connections listed, and none is kept for a connection that is
 // gone. Every write of a plugin's list is followed by pruneStartFailuresLocked, which keeps that true.
 
@@ -213,6 +214,9 @@ func (c *controller) withStartFailure(pluginID string, state *ConnectionState) {
 func (c *controller) LoginRefused(pluginID, connectionID string) *apperror.AppError {
 	c.connsMu.RLock()
 	refusal := c.startFailures[pluginID][connectionID]
+	if refusal == nil {
+		refusal = c.refusedLogins[pluginID][connectionID]
+	}
 	c.connsMu.RUnlock()
 	if refusal == nil {
 		c.health.mu.Lock()

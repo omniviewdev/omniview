@@ -711,36 +711,38 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 		act  func(t *testing.T, h *failureHarness)
 		// listed is whether the connection is in the plugin's list when act is done.
 		listed bool
+		// outlasted says that a refused login stays: only a person ends that one.
+		outlasted bool
 	}
 	endings := []ending{
 		{"a later start that succeeds", func(t *testing.T, h *failureHarness) {
 			h.setStart(nil)
 			require.NoError(t, h.startErr("c1"))
-		}, true},
+		}, true, false},
 		{"a stop", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.stopErr("c1"))
-		}, true},
+		}, true, false},
 		{"a discovery that no longer lists the connection", func(t *testing.T, h *failureHarness) {
 			h.setList(c2)
 			h.load()
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.load()
-		}, true},
+		}, true, false},
 		{"a watch refresh that no longer lists the connection", func(t *testing.T, h *failureHarness) {
 			h.setList(c2)
 			h.watchRefresh()
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.watchRefresh()
-		}, true},
+		}, true, false},
 		{"the removal of the connection", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, "c1"))
-		}, false},
+		}, false, false},
 		{"a discovery that changes what the connection connects with", func(_ *testing.T, h *failureHarness) {
 			h.setList(listedConnection("c1", "Prod cluster", "https://moved"), c2)
 			h.load()
-		}, true},
+		}, true, false},
 		{"a discovery that fails and empties the list", func(t *testing.T, h *failureHarness) {
 			h.setListErr(errors.New("discovery failed"))
 			_, err := h.ctrl.LoadConnections(testInvocationContext(), failurePlugin)
@@ -748,18 +750,18 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")
 			h.setListErr(nil)
 			h.load()
-		}, true},
+		}, true, false},
 		{"the plugin initialising again", func(t *testing.T, h *failureHarness) {
 			h.ctrl.OnPluginInit(failurePlugin, defaultMeta())
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")
 			h.load()
-		}, true},
+		}, true, true},
 		{"the unload of the plugin", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.ctrl.OnPluginStop(failurePlugin, defaultMeta()))
 			requireNoStartFailures(t, h.ctrl, "while the plugin is unloaded")
 			h.register()
 			h.load()
-		}, true},
+		}, true, true},
 	}
 	// A start that answers PENDING, DISCONNECTED, UNKNOWN, no status or a word this host does not know did not fail,
 	// and it answered: it ends the failure of an earlier start, as every start that answers does, and the connection
@@ -768,7 +770,7 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 		endings = append(endings, ending{"a later start that answers " + answer.name, func(t *testing.T, h *failureHarness) {
 			h.answers(answer.status)
 			require.NoError(t, h.startErr("c1"))
-		}, true})
+		}, true, false})
 	}
 	for _, kind := range failureKinds() {
 		t.Run(kind.name, func(t *testing.T) {
@@ -779,8 +781,15 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 					kind.start(t, h, "c1")
 					require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness, "the premise: the failure is shown before")
 
+					refused := h.ctrl.LoginRefused(failurePlugin, "c1") != nil
+
 					tc.act(t, h)
 
+					if refused && tc.outlasted {
+						require.Equal(t, unauthorizedCode, h.state("c1").ReadinessError.Code)
+						h.requireReads("c2", types.ConnectionStatusDisconnected)
+						return
+					}
 					requireNoStartFailures(t, h.ctrl, "after it")
 					if tc.listed {
 						h.requireReads("c1", types.ConnectionStatusDisconnected)

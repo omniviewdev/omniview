@@ -9,6 +9,7 @@ import (
 
 // A person's Disconnect holds a connection, in every window: until a window asks for it with ConnectConnection, the host starts it for no one,
 // not for a page that finds it stopped, an auto-connect or an agent. The hold is kept in memory: a new run of the app starts as it did.
+// The host holds a connection so itself where its plugin keeps stopping (connection_comeback.go).
 
 type heldConnection struct{ plugin, connection string }
 
@@ -60,12 +61,31 @@ func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
 // ExpectStart says that a start of the connection follows, from now until it begins: no reader hears between the two that it is disconnected.
 // The function that it answers ends what is left where no start followed.
 func (c *controller) ExpectStart(pluginID, connectionID string) func() {
-	key, mine := connectionCallKey{plugin: pluginID, connection: connectionID}, new(int)
-	c.expected.Store(key, mine)
-	return func() {
-		if c.expected.CompareAndDelete(key, mine) {
-			c.emitConnectionSync(pluginID)
-		}
+	return c.expectStart(pluginID, connectionID).end
+}
+
+// expectedStart is a start that follows, as ExpectStart says it.
+type expectedStart struct {
+	c    *controller
+	key  connectionCallKey
+	mine *int
+}
+
+func (c *controller) expectStart(pluginID, connectionID string) *expectedStart {
+	expected := &expectedStart{c: c, key: connectionCallKey{plugin: pluginID, connection: connectionID}, mine: new(int)}
+	c.expected.Store(expected.key, expected.mine)
+	return expected
+}
+
+// stands says that no start has begun since, and nobody else is about to make one.
+func (e *expectedStart) stands() bool {
+	now, _ := e.c.expected.Load(e.key)
+	return now == any(e.mine)
+}
+
+func (e *expectedStart) end() {
+	if e.c.expected.CompareAndDelete(e.key, e.mine) {
+		e.c.emitConnectionSync(e.key.plugin)
 	}
 }
 
@@ -122,6 +142,9 @@ func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, 
 		took, agreed := s.signIns.takeBack(connectionKey{pluginID, connectionID})
 		if agreed {
 			return s.holdAndStop(ctx, pluginID, connectionID) // Between its stop and its start: nothing is up, and the start is refused then.
+		}
+		if !took && s.Ctrl.FirstStartRuns(pluginID, connectionID) {
+			return s.holdAndStop(ctx, pluginID, connectionID) // The host is about to start it, once its plugin is back.
 		}
 		if !took {
 			return resource.NewError(applyConflictCode, "The start has already ended.")

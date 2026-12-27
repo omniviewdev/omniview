@@ -347,6 +347,11 @@ type controller struct {
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
 	// connection_start_failures.go.
 	startFailures map[string]map[string]*apperror.AppError
+	// refusedLogins holds, from a stop of a plugin until it lists its connections again, those that only a person starts, and why
+	// (keepRefusedLogins). Guarded by connsMu.
+	refusedLogins map[string]map[string]*apperror.AppError
+	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
+	comebacks comebacks
 
 	// health watches the connections that are started (connection_health.go).
 	health healthMonitor
@@ -573,6 +578,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	c.graphIngest.Load().pluginInstalled(pluginID)
+	c.keepRefusedLogins(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
@@ -697,6 +703,14 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 	}
 
+	// Before anybody can ask the plugin.
+	back, stopped, pause := c.comingBack(pluginID)
+	defer func() {
+		for _, one := range back {
+			one.expected.end()
+		}
+	}()
+
 	c.pluginsMu.Lock()
 	if c.plugins[pluginID] != state || watchCtx.Err() != nil {
 		c.pluginsMu.Unlock()
@@ -729,6 +743,9 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 					c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
 				}
 			}
+			c.holdStopped(pluginID, stopped)
+			c.bringBack(pluginID, state, back, pause)
+			back = nil
 		}
 	}
 	if features.Has(resource.FeatureConnectionBrowser) {
@@ -797,6 +814,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
+	c.keepRefusedLogins(pluginID)
 	c.connsMu.Lock()
 	c.rememberOwnedLocked(pluginID)
 	delete(c.connections, pluginID)
@@ -819,6 +837,7 @@ func (c *controller) OnPluginShutdown(pluginID string, meta config.PluginMeta) e
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginDestroy")
+	c.forgetPlugin(pluginID)
 	if storeRoot, err := c.pluginStoreFn(pluginID); err != nil {
 		logger.Errorw(
 			context.Background(),
@@ -1917,6 +1936,11 @@ func (c *controller) scheduleAutoConnect(
 			continue
 		}
 
+		if trigger == types.ConnectionAutoConnectTriggerPluginStart &&
+			(c.LoginRefused(pluginID, conn.ID) != nil || c.FirstStartRuns(pluginID, conn.ID)) {
+			continue // A person starts it, or the host brings it back already.
+		}
+
 		signature := autoConnectConnectionSignature(conn)
 		if !c.shouldAttemptAutoConnect(pluginID, conn.ID, signature, auto.Retry) {
 			continue
@@ -2078,6 +2102,14 @@ func (c *controller) triggerCrashRecovery(pluginID string, generation *pluginSta
 		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err), "listener", listener)
 
 	if generation != nil && c.onCrashCallback != nil {
-		generation.crashOnce.Do(func() { go c.onCrashCallback(pluginID, generation.backend) })
+		generation.crashOnce.Do(func() {
+			c.pluginsMu.RLock()
+			current := c.plugins[pluginID] == generation
+			c.pluginsMu.RUnlock()
+			if current {
+				c.PluginGone(pluginID, false) // Now, before a start that joins finds the client gone. The death itself is the manager's to tell.
+			}
+			go c.onCrashCallback(pluginID, generation.backend)
+		})
 	}
 }

@@ -46,13 +46,15 @@ export default function Held({ entry, store, header, signIn }: {
   readonly signIn: PageSignIn | undefined;
 }) {
   useReportSettled(true);
+  // The host holds it itself, and no person disconnected it: its plugin keeps stopping.
+  const stopped = entry.held && entry.state === 'failed' ? entry.reason : undefined;
   return (
     <>
       <SelectionCleared />
       {header === undefined ? null : <Header name={entry.name} header={header} />}
       {entry.state === 'connecting' ? <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} /> : (
         <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
-          <EmptyState icon="unplug" title={signIn?.title ?? 'Disconnected'} hint={entry.reason === '' ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
+          <EmptyState icon="unplug" title={signIn?.title ?? stopped ?? 'Disconnected'} hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
             // A start never rejects: why it failed is what the connection then says, on the page.
             store?.connect(entry.plugin, entry.key).catch(() => undefined);
           } } : { label: signIn.label, onSelect: signIn.onSelect }} />

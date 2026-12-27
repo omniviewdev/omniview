@@ -444,6 +444,7 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 	}
 	c.profileNative[pluginID] = native
 	c.connections[pluginID] = effective
+	c.giveRefusedLoginsLocked(pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.connectionListChanged(pluginID)

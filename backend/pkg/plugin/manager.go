@@ -538,6 +538,16 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.
 	pm.handlePluginCrash(pluginID, &probedCrash{record: record, backend: held, reported: true}, lock.Unlock)
 }
 
+// noteConnections has the resource controller note the connections of a plugin that are on, before they end with it. They are started
+// again when it is up. died says that its process died, else a load follows.
+func (pm *pluginManager) noteConnections(pluginID string, died bool) {
+	if ctrl, ok := pm.controllerFor(capability.Resource).(interface {
+		PluginGone(pluginID string, died bool)
+	}); ok {
+		ctrl.PluginGone(pluginID, died)
+	}
+}
+
 // handlePluginCrash retires what the crashed process owned and hands the plugin to recovery. The caller holds the
 // plugin's lifecycle lock, which unlock releases, and expected is the generation that crashed.
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {
@@ -545,6 +555,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 		unlock()
 		return
 	}
+	pm.noteConnections(pluginID, true)
 	// The bind, if the plugin still has one, is retired before the stops of the binds below, any of which may wait for a
 	// process that does not answer.
 	pm.retireCredential(pluginID)
