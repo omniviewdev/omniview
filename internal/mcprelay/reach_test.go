@@ -11,6 +11,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 func reachAlpha() Scope { return Scope{PluginID: "widgets", ConnectionID: "alpha"} }
@@ -519,4 +521,26 @@ func TestNoConnectionSaysNeverWhereAgentsGetNothing(t *testing.T) {
 	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{}, actions.PresetNone))
 
 	require.Equal(t, ReachNever, row())
+}
+
+// Before the plugins' tools are listed, every saved choice names a tool that no plugin lists: no number is told of them.
+func TestNoCountIsToldBeforeTheToolsAreListed(t *testing.T) {
+	store := &memoryStore{}
+	saved := DefaultConfig("token")
+	saved.Global.ToolOverrides = map[string]ToolOverride{"widgets_remove": {Enabled: new(true), Owner: "widgets"}}
+	require.NoError(t, store.SaveMCPRelayConfig(saved, saved))
+	relay := New(Options{Log: logging.NewNop(), Store: store, Connections: &fakeConnections{
+		connections: map[string][]sdktypes.Connection{"widgets": {{ID: "alpha", Name: "Widgets alpha"}}},
+	}})
+	require.NoError(t, relay.loadConfig())
+	service, settingsCtx := testSettingsService(t, relay)
+
+	config, err := service.GetConfig(settingsCtx)
+	require.NoError(t, err)
+	require.Zero(t, config.DefaultChangingTools)
+	views, err := service.ListConnectionPolicies(settingsCtx)
+	require.NoError(t, err)
+	for _, view := range views {
+		require.Zero(t, view.ChangingTools, "%+v", view)
+	}
 }
