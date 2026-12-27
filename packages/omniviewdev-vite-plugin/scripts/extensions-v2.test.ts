@@ -82,6 +82,37 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
 
+// An archive is public to anyone who can install the plugin, and the publishing workflow refuses a script with line comments.
+test('the role modules carry none of the author\'s comments, keep what a licence asks for, and change nothing that only looks like a comment', async () => {
+  const root = peerProject(base);
+  const added = [
+    '/*! Peer, under the MIT licence */',
+    "Reflect.set(globalThis, '__one', 'https://example.com/*kept*/'); // SECRET-NOTE after a statement",
+    '/** @license Peer too */',
+    "Reflect.set(globalThis, '__two', /* SECRET-NOTE inside */ `// kept ${1 /* SECRET-NOTE in a template */}`);",
+    '/** SECRET-NOTE as documentation */',
+    "Reflect.set(globalThis, '__three', /\\/\\*kept\\*\\//);",
+    'export function hidden() {',
+    '  // SECRET-NOTE alone in a block',
+    '}',
+    "Reflect.set(globalThis, '__four', hidden);",
+    '// SECRET-NOTE at the end',
+  ].join('\n');
+  for (const name of ['features.ts', 'views.tsx']) {
+    const file = path.join(root, 'src', name);
+    write(file, `${read(file)}\n${added.replace('export function', 'function')}\n`);
+  }
+  await compile(root);
+  for (const asset of ['extensions.js', 'views.js']) {
+    const code = read(path.join(assets(root), asset));
+    assert.doesNotMatch(code, /SECRET-NOTE/, asset);
+    assert.doesNotMatch(code, /^\s*\/\/(?! kept)/m, asset);
+    for (const kept of ['/*! Peer, under the MIT licence */', '/** @license Peer too */', 'https://example.com/*kept*/', '`// kept ${1', '/\\/\\*kept\\*\\//']) {
+      assert.ok(code.includes(kept), `${asset}: ${kept}\n${code}`);
+    }
+  }
+});
+
 test('a contributor project with no package.json that pins its contract says which file to write and what it must hold, and is not a bare ENOENT', async () => {
   const root = peerProject(base);
   rmSync(path.join(root, 'package.json'));
