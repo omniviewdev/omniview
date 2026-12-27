@@ -79,3 +79,23 @@ What the engine admits and finds changed in these ways.
 - A body over the protocol's value limits is unknown (`over-budget`), and a malformed one is unknown (`invalid`).
 - When the last element of an `each` list passes the cost limit, the whole list is unknown.
 - An evaluation whose context has ended gives an error and no result.
+
+## Problems and fixes (C4, C5)
+
+| Before | Now |
+| --- | --- |
+| The window held the list of problems | The host holds it (`backend/pkg/problems`). The producers that are left in the window publish to it |
+| Check settings had no way to be changed from a window | Every change is a host action `omniview/checks.<verb>.v1`, which a person is asked about |
+| A run of an action had no origin | A fix and a rollback carry the finding they are of. Neither is retried: it is run again from the finding |
+| `actions.FixRun.Notes(ctx, revision, changes)` | `Notes(ctx, preview)`: the revision, the changes and the warnings of the first dry run |
+
+## Writing a fix (pack authors)
+
+A fix that runs an action is offered only where all of this holds. Fixtures test the check; a host test tests the params.
+
+- The action is one of the check's own plugin, on `self`, changes one object (a write or a destructive action, not a stream), declares a dry run and returns a revision that it enforces.
+- The object has an incarnation, and its type is not sensitive.
+- The params are made of evidence, check params and `self`, fit the action's schema and hold nothing that is withheld or looks like a secret. Keep the values they are made of stable: an offer whose params changed is stale.
+- A rollback is declared with its own action and params, or the check says that the fix cannot be undone and why.
+- The dry run lists what the write changes. Its values are what a rollback is compared with, and what the projected re-check is made of: a change without its values, or a warning, leaves nothing projected.
+- A check that reads the body and nothing else (no fact, no clock, no binding) can be projected.

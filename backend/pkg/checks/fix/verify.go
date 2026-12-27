@@ -1,10 +1,7 @@
 package fix
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"maps"
 	"slices"
 	"time"
 
@@ -215,7 +212,7 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
-	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	e.state, e.finished, e.dirty = state, c.clock.Now(), false
 	if e.ended.IsZero() {
 		e.ended = e.finished
 	}
@@ -357,8 +354,7 @@ func gone(judged checks.Judgement, incarnation string) bool {
 }
 
 func proves(judged checks.Judgement, now bound, e *entry) bool {
-	sameCheck := now.checkVersion == e.bound.checkVersion && maps.EqualFunc(now.params, e.bound.params,
-		func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	sameCheck := now.checkVersion == e.bound.checkVersion && now.params == e.bound.params
 	changedSince := now.version != e.bound.version || now.bodyRevision != e.bound.bodyRevision
 	return sameCheck && !old(judged, e) && (changedSince || judged.Clocked)
 }

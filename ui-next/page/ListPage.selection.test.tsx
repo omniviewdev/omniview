@@ -217,6 +217,50 @@ describe('ListPage: selected rows', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('lets go of a row that the whole reading lacks, also while a search hides others, and keeps it while the reading is partial', () => {
+    vi.useFakeTimers();
+    const selection = { actions: [inspectAction(vi.fn())], getRowIdentity };
+    const { rerender } = render(page(selection));
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('beta'));
+    fireEvent.click(checkbox('gamma'));
+    fireEvent.change(search(), { target: { value: 'alpha' } });
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DELAY_MS);
+    });
+    // A part of a reading says nothing of what it lacks.
+    rerender(page(selection, { rows: [ALPHA, GAMMA], complete: false }));
+    expect(inspect()).toHaveAccessibleDescription('2 of 3 not shown');
+    rerender(page(selection, { rows: [ALPHA, GAMMA] }));
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect(inspect()).toHaveAccessibleDescription('1 of 2 not shown');
+    // The one the search hid went from the rows, and the one it still hides did not.
+    rerender(page(selection, { rows: [ALPHA] }));
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(inspect()).not.toHaveAccessibleDescription(/not shown/);
+  });
+
+  it('keeps the right one of two rows of one object where the other goes while a search hides both', () => {
+    vi.useFakeTimers();
+    const twin: Item = { key: 'd', incarnation: '1d', name: 'alpha twin', open: true };
+    const selection = { actions: [inspectAction(vi.fn())], getRowIdentity, getSelectionKey: (row: Item) => row.name.startsWith('alpha') ? 'one' : row.key };
+    const { rerender } = render(page(selection, { rows: [ALPHA, twin, GAMMA] }));
+    const find = (text: string) => {
+      fireEvent.change(search(), { target: { value: text } });
+      act(() => {
+        vi.advanceTimersByTime(SEARCH_DELAY_MS);
+      });
+    };
+
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('alpha twin'));
+    find('gamma');
+    rerender(page(selection, { rows: [twin, GAMMA] }));
+    find('');
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(checkbox('alpha twin')).toBeChecked();
+  });
+
   it('retires selection and retries on a host scope change even when all row identities are reused', () => {
     const onSelect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const selection = { actions: [inspectAction(onSelect)], getRowIdentity };

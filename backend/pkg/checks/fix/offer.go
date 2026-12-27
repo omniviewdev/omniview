@@ -394,7 +394,8 @@ func readParams(raw json.RawMessage) (json.RawMessage, map[string]any, Reason) {
 		return nil, nil, reason
 	}
 	encoded, err := json.Marshal(value)
-	if err != nil {
+	// This text is what is kept and sent, and it can be longer than the one that was bound.
+	if err != nil || len(encoded) > maxParamsBytes {
 		return nil, nil, ReasonParams
 	}
 	if agentout.Redact(string(encoded)) != string(encoded) {

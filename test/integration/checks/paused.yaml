@@ -1,0 +1,20 @@
+# A Deployment for the check kubernetes/deployment.paused: applied, then paused by the script.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: held
+  labels:
+    app: held
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: held
+  template:
+    metadata:
+      labels:
+        app: held
+    spec:
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10

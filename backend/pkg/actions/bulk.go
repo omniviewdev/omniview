@@ -769,6 +769,8 @@ type batchTally struct {
 	skipped   int
 	goesOn    int // Without the batch.
 	stopped   bool
+	// own says that the person stopped the run by the run's own Cancel, which the record does not say (`stoppedByPerson`).
+	own bool
 	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
@@ -821,7 +823,7 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 
 func (t batchTally) finish(parent Recording, title string) {
 	var event sdkaction.EventType
-	byPerson := stoppedByPerson(parent)
+	byPerson := t.own || stoppedByPerson(parent)
 	switch {
 	case t.unknown > 0 && t.failed+t.denied == 0 && (byPerson || t.succeeded+t.goesOn == 0):
 		event = sdkaction.EventUnknown
@@ -857,7 +859,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, own: false, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

@@ -70,6 +70,10 @@ type LiveRows<TRow> = {
   /** What chose the rows: the search, the filter and the host's choice of what is read, as one comparable text. */
   readonly view: string;
   readonly rows: readonly TRow[];
+  /** Every row that was read, of which `rows` are those a search and a filter leave. */
+  readonly all: readonly TRow[];
+  /** Which reading `all` is of, as one comparable text: the host's choice of what is read. */
+  readonly read: string;
   readonly rowsKey: symbol;
   readonly ready: boolean;
   readonly settled: boolean;
@@ -94,6 +98,8 @@ type Pin<TRow> = {
   readonly state: PinState;
   /** The view the row was last found in: rows that the same view lacks, with nothing hiding any, are gone. */
   readonly seen: string;
+  /** The reading it was last found in (`LiveRows.read`): a row that a whole one lacks is gone also where a search hides rows. */
+  readonly read: string;
 };
 
 type Snapshot<TRow> = {
@@ -164,16 +170,31 @@ function pinKey<TRow>(row: TRow, live: LiveRows<TRow>, pins: ReadonlyMap<string,
 function pinRow<TRow>(row: TRow, live: LiveRows<TRow>, index = -1, capture?: SelectionCapture<TRow>): Pin<TRow> {
   const identity = live.getRowIdentity?.(row);
   const captured = capture?.required(identity) === true ? capture.witness(row) : undefined;
-  return { rowKey: live.getRowKey(row), row: index === -1 ? row : undefined, identity, captured, index, state: 'matched', seen: live.view };
+  return { rowKey: live.getRowKey(row), row: index === -1 ? row : undefined, identity, captured, index, state: 'matched', seen: live.view, read: live.read };
 }
 
 function matchesWitness<TRow>(pin: Pin<TRow>, row: TRow, getRowIdentity: LiveRows<TRow>['getRowIdentity']) {
   return Object.is(pin.identity, getRowIdentity?.(row));
 }
 
+/** The pins among `pins` that no row of the whole reading is. */
+function lackedBy<TRow>(live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow>>): ReadonlySet<string> {
+  const left = new Set(pins.keys());
+  const nameOf = keyOf(live);
+  for (let at = 0; left.size !== 0 && at < live.all.length; at++) {
+    // The row's own pin first: of two rows that name one object, the one that is there keeps its own.
+    const name = nameOf(live.all[at]);
+    if (!left.delete(twin(name, live.getRowKey(live.all[at])))) {
+      left.delete(name);
+    }
+  }
+
+  return left;
+}
+
 /**
- * Check known positions first. An action also checks live witnesses, even for an unchanged presentation row. A row leaves the selection where it is known to be gone: another object is at its key, or a whole,
- * unfiltered reading of the view it was last seen in lacks it.
+ * Check known positions first. An action also checks live witnesses, even for an unchanged presentation row. A row leaves the selection where it is known to be gone: another object is at its key, or the whole
+ * of the reading it was last seen in lacks it, whatever a search or a filter shows of that reading.
  */
 function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false): Snapshot<TRow> {
   const { rows, rowsKey, settled, view, getRowIdentity, getRowKey } = live;
@@ -196,9 +217,10 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
   let matched = saved.matched;
   function put(key: string, pin: Pin<TRow>, state: PinState, index: number, identity = pin.identity) {
     const seen = state === 'matched' ? view : pin.seen;
+    const read = state === 'matched' ? live.read : pin.read;
     const rowKey = index === -1 ? pin.rowKey : getRowKey(rows[index]);
     if (state !== pin.state || index !== pin.index || seen !== pin.seen || rowKey !== pin.rowKey || !Object.is(identity, pin.identity)) {
-      (next ??= new Map(saved.pins)).set(key, { ...pin, rowKey, identity, row: state === 'missing' ? pin.row : undefined, state, index, seen });
+      (next ??= new Map(saved.pins)).set(key, { ...pin, rowKey, identity, row: state === 'missing' ? pin.row : undefined, state, index, seen, read });
       matched += Number(state === 'matched') - Number(pin.state === 'matched');
     }
   }
@@ -269,8 +291,10 @@ function align<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, verify = false
       }
 
       const whole = settled && live.text === '' && live.filter === null;
+      // Under a search or a filter a row that is not shown may be hidden. One that no row of the whole reading is, is not.
+      const lacked = settled && !whole ? lackedBy(live, unlocated) : undefined;
       for (const [key, pin] of unlocated) {
-        if (whole && pin.seen === view) {
+        if (whole ? pin.seen === view : pin.read === live.read && lacked?.has(key) === true) {
           drop(key, pin);
         } else {
           put(key, pin, 'missing', -1);

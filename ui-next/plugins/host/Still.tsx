@@ -72,6 +72,13 @@ function shown(place: Element, { nodes, scrolled }: Picture): void {
     element.scrollLeft = left;
     element.scrollTop = top;
   }
+
+  // What the copy holds has come in already: it does not come in again. At its end, and not taken away, which would undo what an animation left. One without an end goes on.
+  for (const animation of nodes.flatMap((node) => node.getAnimations({ subtree: true }))) {
+    if (animation.effect?.getComputedTiming().endTime !== Infinity) {
+      animation.finish();
+    }
+  }
 }
 
 /** The place of a plugin's content on a page: `plugin` is whose it is now, nothing where it is nobody's. `shows` names what is in a place that one thing after another passes through: the picture of one is not shown for the next. */

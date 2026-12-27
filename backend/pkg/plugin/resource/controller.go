@@ -1007,11 +1007,13 @@ func (c *controller) startConnection(
 	ctx, cancel := context.WithCancel(ctx)
 	var standing *apperror.AppError
 	pressed := c.pressExpected(call.key)
-	if _, isUnderWay = c.expected.LoadAndDelete(call.key); !pressed {
+	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}
+	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
 	c.starting.Store(call.key, runningStart{cancel: cancel, failed: standing})
 	defer c.starting.Delete(call.key)
+	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
 		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
 		// again, and the caller is told so.

@@ -32,3 +32,8 @@ if (typeof HTMLElement.prototype.showPopover !== 'function') {
     this.removeAttribute('data-test-popover-open');
   };
 }
+
+// jsdom runs no animations: an element has none.
+if (typeof Element.prototype.getAnimations !== 'function') {
+  Element.prototype.getAnimations = () => [];
+}

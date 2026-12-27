@@ -10,11 +10,11 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -126,6 +126,8 @@ type pluginDoc struct {
 	DevMode    *bool  `json:"dev_mode,omitempty"`
 	ErrorCount *int   `json:"error_count,omitempty"`
 	Installed  bool   `json:"installed"`
+	// Manifest is "refused" for a plugin.yaml that the host does not load, of which nothing is read into the report.
+	Manifest string `json:"manifest,omitempty"`
 }
 
 // pluginStateRecord is the part of an entry of plugin_state.json this item reads.
@@ -139,13 +141,6 @@ type pluginStateRecord struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 	} `json:"metadata"`
-}
-
-// pluginManifest is the part of an installed plugin's plugin.yaml this item reads.
-type pluginManifest struct {
-	ID      string `yaml:"id"`
-	Name    string `yaml:"name"`
-	Version string `yaml:"version"`
 }
 
 // readPluginState reads the plugin manager's state file. A missing file is no records and no error.
@@ -182,19 +177,22 @@ func (c *collector) plugins() (*Item, error) {
 		errs = append(errs, err)
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		// A name that starts with a dot is the host's own, of an install under way or set aside: it is no plugin.
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		raw, readErr := os.ReadFile(filepath.Join(c.root, "plugins", e.Name(), "plugin.yaml"))
-		if readErr != nil {
-			continue
+		// As the host reads it. A folder whose manifest the host refuses is still said to be there.
+		dir := filepath.Join(c.root, "plugins", e.Name())
+		m, loadErr := themepack.LoadInstalledMetadata(dir)
+		switch {
+		case errors.Is(loadErr, fs.ErrNotExist):
+		case loadErr != nil:
+			p := get(e.Name())
+			p.Manifest, p.Installed = "refused", true
+		default:
+			p := get(e.Name())
+			p.Name, p.Version, p.Installed = m.Name, m.Version, true
 		}
-		var m pluginManifest
-		if yaml.Unmarshal(raw, &m) != nil {
-			continue
-		}
-		p := get(e.Name())
-		p.Name, p.Version, p.Installed = m.Name, m.Version, true
 	}
 	recs, stateErr := readPluginState(filepath.Join(c.root, "plugin_state.json"))
 	if stateErr != nil {
