@@ -1,7 +1,11 @@
 package resource_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -199,5 +203,42 @@ func TestAFixSaidNoToIsNotAskedForAWhile(t *testing.T) {
 		require.Error(t, err)
 		assert.Len(t, r.Asked, 2)
 		assert.Zero(t, r.Writes())
+	})
+}
+
+// What a fix changes under root data is neither answered, nor asked, nor written to the activity file.
+func TestAFixOfARootPayloadWritesNoValueToTheActivityFile(t *testing.T) {
+	const before, after = "listen-before-7", "listen-after-9"
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, sdkaction.Change{
+			Path: "/data/app.conf", Op: sdkaction.ChangeReplace, Before: `"` + before + `"`, After: `"` + after + `"`,
+		})
+		offer := r.offer(t)
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+		require.NoError(t, err)
+
+		_, err = r.apply(offer)
+
+		require.NoError(t, err)
+		require.Len(t, r.Asked, 1)
+		encoded, err := json.Marshal([]any{previewed, r.Asked})
+		require.NoError(t, err)
+		assert.NotContains(t, string(encoded), before)
+		assert.NotContains(t, string(encoded), after)
+		written := false
+		require.NoError(t, filepath.WalkDir(r.StateDir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			held, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			written = written || bytes.Contains(held, []byte("/data/app.conf"))
+			assert.NotContains(t, string(held), before, path)
+			assert.NotContains(t, string(held), after, path)
+			return nil
+		}))
+		assert.True(t, written, "the file holds the path that was changed")
 	})
 }

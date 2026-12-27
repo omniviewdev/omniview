@@ -65,10 +65,18 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: explain(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
+		Dispatched: func() {
+			c.mu.Lock()
+			run.sent = true
+			c.mu.Unlock()
+		},
 		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
 			c.mu.Lock()
-			if run.undo != nil {
-				run.undo.wrote = written(changes)
+			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
+			if changesNothing(changes) {
+				run.undo = nil
+			} else if run.undo != nil {
+				run.undo.was, run.undo.wrote = found(changes), written(changes)
 			}
 			c.mu.Unlock()
 			return made.notes

@@ -98,7 +98,7 @@ func TestARollbackIsOfferedForAnyEndedFixAndNoOtherRun(t *testing.T) {
 			v.set(clearedOnAChangedObject)
 			v.end(sdkaction.EventComplete)
 		},
-		"failed":   func(v verified) { v.end(sdkaction.EventError) },
+		"failed":   func(v verified) { v.runs[0].Dispatched(); v.end(sdkaction.EventError) },
 		"unproven": func(v verified) { v.c.Retired(finding.Plugin, finding.Connection); v.end(sdkaction.EventComplete) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -512,6 +512,7 @@ func TestARollbackThatCompletedIsNotOfferedAgain(t *testing.T) {
 func TestTheRollbackOfAFailedFixSaysItMayNotHaveWritten(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
+		v.runs[0].Dispatched()
 		v.end(sdkaction.EventError)
 		v.set(func(r *rig) { r.record = "record-2" })
 		_, err := v.rollback(t)
@@ -568,5 +569,71 @@ func TestOnlyAWindowRollsBack(t *testing.T) {
 		}
 		assert.Equal(t, judges, v.judges)
 		assert.Len(t, v.requests, 1)
+	})
+}
+
+// The params of a rollback are made from the host's watched copy, and the preview of the fix reads the object as it is.
+// A fix whose preview changes nothing there found nothing to mend: undoing it would put there what never was.
+func TestAFixThatChangedNothingOffersNoRollback(t *testing.T) {
+	for name, changes := range map[string][]sdkaction.Change{
+		"no change":      nil,
+		"the same value": {{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "false", After: "false"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), changes)
+				v.runs[0].Dispatched()
+				v.end(sdkaction.EventComplete)
+				deadline()
+				v.set(func(r *rig) { r.record = "record-2" })
+
+				assert.False(t, v.history(t)[0].CanRollBack)
+				_, err := v.rollback(t)
+				require.Error(t, err)
+			})
+		})
+	}
+}
+
+func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
+	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
+	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
+		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
+	}
+	for name, tc := range map[string]struct {
+		fix, undo []sdkaction.Change
+		says      bool
+	}{
+		"what was there":     {change(replace, "1", "2"), change(replace, "2", "1"), false},
+		"something else":     {change(replace, "1", "2"), change(replace, "2", "3"), true},
+		"nothing was there":  {change(add, "", "2"), change(replace, "2", "1"), true},
+		"taken away again":   {change(add, "", "2"), change(remove, "2", ""), false},
+		"back after removal": {change(remove, "1", ""), change(add, "", "1"), false},
+		"not known what was": {change(replace, "", "2"), change(replace, "2", "3"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := asked(t, tc.fix, tc.undo)
+
+			if !tc.says {
+				require.Empty(t, notes)
+				return
+			}
+			require.Len(t, notes, 1)
+			assert.Equal(t, access.NoteFromHost, notes[0].Source)
+			assert.Equal(t, "Not as it was before the fix: /spec/a", notes[0].Text)
+		})
+	}
+}
+
+// A run that ends before its write was handed to the plugin changed nothing, so there is nothing of it to undo.
+func TestARunThatSentNothingOffersNoRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.end(sdkaction.EventError)
+
+		assert.False(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.Error(t, err)
 	})
 }

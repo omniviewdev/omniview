@@ -78,6 +78,8 @@ type entry struct {
 	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
 	// became of it is not proven.
 	lost bool
+	// sent says that the write of the run was handed to the plugin.
+	sent bool
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
 	// undoes, empty for a fix.
 	undo *undo

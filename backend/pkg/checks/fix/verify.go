@@ -149,6 +149,10 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 			c.wake()
 			return
 		}
+		// Nothing was handed to the plugin, so nothing of it is there to undo.
+		if !e.sent {
+			e.undo = nil
+		}
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
