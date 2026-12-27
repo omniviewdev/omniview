@@ -83,20 +83,21 @@ export class ChecksSpec {
 /**
  * ConnectionExport limits exported operations to resource patterns. A pattern is a selector of package typeselect.
  * "*" lends every type for catalog, get and enumerate, and never for update: an update needs a named type or group
- * beside it.
+ * beside it in the same grant.
+ * 
+ * Operations and ResourceTypes are the first grant: each of its operations on each of its types. Grants adds further
+ * ones, and an operation of one grant never reaches a type of another. What grants hold of one type adds up.
+ * [ConnectionExport.AsGrants] and [ConnectionExport.Pairs] read both: a reader of what is lent uses them and not the
+ * fields. A host that does not know grants either refuses the manifest or reads the first grant alone, so it never
+ * lends more than the newer one means: keep in the first what an older host is to lend.
  */
 export class ConnectionExport {
-    "operations": string[];
-    "resource_types": string[];
+    "operations"?: string[];
+    "resource_types"?: string[];
+    "grants"?: RequirementGrant[];
 
     /** Creates a new ConnectionExport instance. */
     constructor($$source: Partial<ConnectionExport> = {}) {
-        if (!("operations" in $$source)) {
-            this["operations"] = [];
-        }
-        if (!("resource_types" in $$source)) {
-            this["resource_types"] = [];
-        }
 
         Object.assign(this, $$source);
     }
@@ -107,12 +108,16 @@ export class ConnectionExport {
     static createFrom($$source: any = {}): ConnectionExport {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("operations" in $$parsedSource) {
             $$parsedSource["operations"] = $$createField0_0($$parsedSource["operations"]);
         }
         if ("resource_types" in $$parsedSource) {
             $$parsedSource["resource_types"] = $$createField1_0($$parsedSource["resource_types"]);
+        }
+        if ("grants" in $$parsedSource) {
+            $$parsedSource["grants"] = $$createField2_0($$parsedSource["grants"]);
         }
         return new ConnectionExport($$parsedSource as Partial<ConnectionExport>);
     }
