@@ -944,3 +944,37 @@ describe('ColumnChooser examples', () => {
     });
   }
 });
+
+describe("the heading of another owner's columns", () => {
+  const mark = { icon: 'circle-dot', image: '/plugins/acme/icon.svg' } as const;
+  const listed: readonly ColumnChooserColumn[] = [
+    { id: 'name', header: 'Name', fit: 'id' },
+    { id: 'age', header: 'Age', group: 'Fields' },
+    { id: 'offer:acme/pool', header: 'Pool', group: 'Acme', mark, defaultHidden: true },
+    { id: 'offer:acme/claim', header: 'Claim', group: 'Acme', mark, defaultHidden: true },
+  ];
+  const open = () => {
+    render(<ColumnChooser label="Columns" columns={listed} onLayoutChange={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+  };
+
+  it("draws the owner's mark once before the heading of its group, and none before another", () => {
+    open();
+    const group = screen.getByRole('group', { name: 'Acme' });
+    const legend = group.querySelector('legend')!;
+    expect(legend.textContent).toBe('Acme');
+    expect(legend.querySelectorAll('[data-ov-size="16"]')).toHaveLength(1);
+    expect(legend.querySelector('img')?.getAttribute('src')).toBe(mark.image);
+    expect(screen.getByRole('group', { name: 'Fields' }).querySelector('legend [data-ov-size]')).toBeNull();
+    // A column another adds is off until the person ticks it.
+    expect(within(group).getByRole<HTMLInputElement>('checkbox', { name: 'Pool' }).checked).toBe(false);
+  });
+
+  it('keeps the box of the mark when its image cannot be loaded', () => {
+    open();
+    const legend = screen.getByRole('group', { name: 'Acme' }).querySelector('legend')!;
+    fireEvent.error(legend.querySelector('img')!);
+    expect(legend.querySelector('[data-ov-size="16"] svg')).not.toBeNull();
+    expect(legend.textContent).toBe('Acme');
+  });
+});

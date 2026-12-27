@@ -1,4 +1,4 @@
-import type { DataTableFit, DataTableLayout } from '../DataTable';
+import type { DataTableColumn, DataTableFit, DataTableLayout } from '../DataTable';
 import type { IconName } from '../Icon';
 
 /**
@@ -23,6 +23,8 @@ export type ColumnChooserColumn = {
    * and a column moves among those of its group. The kit names no group. Absent for all: one list, no heading.
    */
   readonly group?: string | undefined;
+  /** Whose the columns of its group are (`DataTableColumn.mark`): drawn once, before the group's heading. */
+  readonly mark?: DataTableColumn<never>['mark'];
 };
 
 /**
@@ -36,6 +38,7 @@ export type Choice = {
   /** The column's header; the id for a column that is missing. */
   readonly name: string;
   readonly icon?: IconName | undefined;
+  readonly mark?: ColumnChooserColumn['mark'];
   readonly group: string | undefined;
   readonly kind: ChoiceKind;
   /** No switch: the person cannot hide it. */
@@ -162,7 +165,7 @@ export function readChoices(columns: readonly ColumnChooserColumn[], layout: Dat
   for (const column of [...lead, ...(identity === undefined ? [] : [identity]), ...movable.map((id) => byId.get(id))]) {
     if (column !== undefined) {
       const kind = column === identity ? 'identity' : lead.includes(column) ? 'lead' : 'movable';
-      rows.push({ id: column.id, name: column.header, ...(column.icon === undefined ? {} : { icon: column.icon }), group: column.group, kind, required: column.required === true || column === identity, shown: shown(column) });
+      rows.push({ id: column.id, name: column.header, ...(column.icon === undefined ? {} : { icon: column.icon }), ...(column.mark === undefined ? {} : { mark: column.mark }), group: column.group, kind, required: column.required === true || column === identity, shown: shown(column) });
     }
   }
 

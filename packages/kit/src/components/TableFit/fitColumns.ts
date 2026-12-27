@@ -11,6 +11,8 @@ export const CELL_INSET = 10;
 export const EDGE_INSET = 12;
 /** What the sort button adds to a header: the gap and the 12 px arrow. */
 export const SORT_AFFORDANCE = 4 + 12;
+/** What an owner's mark adds to a header: the 16 px box and the gap. */
+export const MARK_ROOM = 16 + 4;
 /** Text floors, in px of text: the identity column clips last, down to 160; the other text columns down to 72. */
 export const FIT_FLOOR = { flex: 72, id: 160 } as const;
 /** No column wants more than this, whatever its longest name (the mock's cap). */
@@ -43,6 +45,8 @@ export type FitColumnDeclaration = {
   readonly user?: number | undefined;
   /** The column draws its own header (a time axis) and has no text to measure: a flexible one takes its declared width when nothing presses it. */
   readonly draws?: boolean | undefined;
+  /** The header draws its owner's mark before the word. A `fixed` column with one is at least as wide as its header. */
+  readonly mark?: boolean | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
   readonly lead?: number | undefined;
   /** A flexible column: what sits after the text beyond the cell inset (a copy button, a trailing chip), in px. */
@@ -51,7 +55,7 @@ export type FitColumnDeclaration = {
 
 /** What a column's header needs: its word, the sort affordance and the two insets. A header clips for no column, so no width is under it. */
 function headerWidth(column: FitColumnDeclaration, measure: TextMeasurer, insetStart: number, insetEnd: number): number {
-  return Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + insetStart + insetEnd;
+  return Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + (column.mark === true ? MARK_ROOM : 0) + insetStart + insetEnd;
 }
 
 /** The planner's input for every column, in order. `samples` holds the measured text of the flexible columns, by column id. */
@@ -71,7 +75,8 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     }
 
     if (column.kind === 'fixed') {
-      const width = column.width ?? 0;
+      // Another's column is given a width before its header is known to fit it: the word can widen it, and nothing else does.
+      const width = column.mark === true ? Math.max(column.width ?? 0, header) : column.width ?? 0;
       return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, locked: column.locked };
     }
 
