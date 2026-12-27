@@ -610,7 +610,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   });
   const originalEditor = widget.getOriginalEditor();
   const modifiedEditor = widget.getModifiedEditor();
-  // Only the hover can stand over a comparison, in either side.
+  // A hover or a "read-only" message can stand over a comparison, in either side.
   const stopFollowing = followOuterScroll(container, { render: (forceRedraw) => {
     originalEditor.render(forceRedraw);
     modifiedEditor.render(forceRedraw);

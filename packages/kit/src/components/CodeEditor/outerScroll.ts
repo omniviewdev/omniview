@@ -1,5 +1,5 @@
-/** The editor's widgets that stand fixed over the page: the suggestions, the hover, the parameter hints and the rename field. */
-const SHOWN = '.suggest-widget.visible, .monaco-hover:not(.hidden), .parameter-hints-widget.visible, .rename-box';
+/** A widget of the editor that stands fixed over the page and is shown (the suggestions, the hover, the parameter hints, the rename field, a "read-only" message), by the mark Monaco itself puts on it. */
+const SHOWN = '.overflowingContentWidgets > [monaco-visible-content-widget]';
 
 /**
  * Keeps those widgets with their line while what holds the editor scrolls. Monaco places them as it renders, and a scroll of the page around it is no reason for it to render: they stayed

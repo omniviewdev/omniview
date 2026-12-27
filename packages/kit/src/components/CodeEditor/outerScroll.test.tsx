@@ -7,8 +7,10 @@ describe('the editor\'s fixed widgets while the page scrolls', () => {
     const container = page.appendChild(document.createElement('div'));
     const render = vi.fn<(forceRedraw: boolean) => void>();
     const stop = followOuterScroll(container, { render });
-    const widget = container.appendChild(document.createElement('div'));
-    widget.className = 'suggest-widget visible';
+    const widgets = container.appendChild(document.createElement('div'));
+    widgets.className = 'overflowingContentWidgets';
+    const widget = widgets.appendChild(document.createElement('div'));
+    widget.setAttribute('monaco-visible-content-widget', 'true');
 
     return { page, container, widget, render, stop };
   };
@@ -28,9 +30,9 @@ describe('the editor\'s fixed widgets while the page scrolls', () => {
     const { page, container, widget, render, stop } = world();
     scroll(container.appendChild(document.createElement('div')));
     scroll(document.body.appendChild(document.createElement('aside')));
-    widget.className = 'suggest-widget';
+    widget.removeAttribute('monaco-visible-content-widget');
     scroll(page);
-    widget.className = 'suggest-widget visible';
+    widget.setAttribute('monaco-visible-content-widget', 'true');
     stop();
     scroll(page);
     expect(render).not.toHaveBeenCalled();
