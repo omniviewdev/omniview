@@ -498,6 +498,38 @@ describe('the order of what is in memory, and what is asked', () => {
     }
   });
 
+  it('takes every keystroke while a provider has not answered: what is in memory is drawn for what is typed, and the answer comes after', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    const order: string[] = [];
+    let release: (rows: readonly Candidate[]) => void = () => undefined;
+    f.palette.registerProvider({
+      id: 'stack:silent',
+      plugin: 'stack',
+      section: { id: 'silent', title: 'Silent' },
+      search: async (query) => new Promise<readonly Candidate[]>((resolve) => {
+        order.push(`asked ${query}`);
+        release = resolve;
+      }),
+    });
+    f.palette.open();
+    const silent = (): readonly string[] => f.palette.getSnapshot().rows.filter((row) => row.section === 'stack:silent').map((row) => row.title.text);
+    for (const typed of ['c', 'ca', 'car', 'cart']) {
+      f.palette.setQuery(typed);
+      const drawn = f.palette.getSnapshot();
+      order.push(`drawn ${drawn.query}`);
+      expect(drawn.rows.length).toBeGreaterThan(0);
+      expect(silent()).toEqual([]);
+      await f.clock.advance(TIMING.debounce);
+    }
+
+    release([resource('x', 'cart-late')]);
+    await f.clock.advance(0);
+    order.push('answered');
+    expect(order).toEqual(['drawn c', 'asked c', 'drawn ca', 'asked ca', 'drawn car', 'asked car', 'drawn cart', 'asked cart', 'answered']);
+    expect(silent()).toEqual(['cart-late']);
+  });
+
   it('is asked once for fifty keystrokes 20 ms apart, and shows no row of any other query (no stale result is ever delivered)', async () => {
     const f = makePalette();
     staticWorld(f);
