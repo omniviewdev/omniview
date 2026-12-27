@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 57,
+      "revision": 58,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:335f8e3285b2838ce56815407c8f00af39c4ceaae7474bd70c40877c228e7a76",
+      "digest": "sha256:6152f6a52f5096f800f885da8fd5fcef28e9ba307d14e4204651a740d07d17ce",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1701,12 +1701,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 21,
+      "revision": 22,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
+      "digest": "sha256:eb14d1cec1c8a2b04e69103b3373c35a1e0129daf91181c3681606c4e00f9441",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",

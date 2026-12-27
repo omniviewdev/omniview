@@ -81,7 +81,8 @@ export type DetailState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
   | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  /** `retry` and `reread` are as those of a list (`ListSourceState`). */
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 /** Where a section sits: the object's own content in the main column, usage and metadata in the aside (design 13 OVW1). The aside stacks under the main column in a narrow page. */
 export type DetailPlacement = 'main' | 'aside';
