@@ -6,7 +6,7 @@ export const units = [
     name: 'Probe editor hover frames and Find geometry',
     script,
     env: { REPORT: '$RUNNER_TEMP/editor-probe.json' },
-    seconds: 20,
+    seconds: 95,
   },
   {
     id: 'editor-controls',

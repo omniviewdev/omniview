@@ -161,7 +161,7 @@ describe('delegated MenuHost', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('wraps, skips disabled entries, and supports multi-character search and repeated-letter cycling', () => {
+  it('wraps, stops at disabled entries, and supports multi-character search and repeated-letter cycling', () => {
     vi.useFakeTimers();
     const run = vi.fn();
     const entries: readonly MenuItem[] = [
@@ -176,11 +176,15 @@ describe('delegated MenuHost', () => {
     fireEvent.keyDown(trigger, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(item('Delete'));
     key('ArrowDown');
+    expect(document.activeElement).toBe(item('Unavailable'));
+    key('ArrowDown');
     expect(document.activeElement).toBe(item('Inspect'));
+    key('ArrowUp');
+    expect(document.activeElement).toBe(item('Unavailable'));
     key('ArrowUp');
     expect(document.activeElement).toBe(item('Delete'));
     key('Home');
-    expect(document.activeElement).toBe(item('Inspect'));
+    expect(document.activeElement).toBe(item('Unavailable'));
     key('End');
     expect(document.activeElement).toBe(item('Delete'));
     key('a');

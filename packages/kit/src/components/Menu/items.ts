@@ -32,7 +32,7 @@ export type MenuEntry = {
   readonly metadata?: string | MenuMetadata | undefined;
   /** How many the entry stands for (the choices of a filter, with how many things each holds): the kit's count box, after the metadata in the same place, and said in the entry's description. Zero is a count. */
   readonly count?: number | undefined;
-  /** Unavailable items never activate. Arrow and page keys skip them; typeahead can focus them. A reason is also shown as a tip. */
+  /** Unavailable items never activate. The keyboard can reach them as any other. A reason is also shown as a tip. */
   readonly disabled?: boolean | string | undefined;
   /** A tip for an item whose label cannot say all of it; a disabled item's reason takes its place. */
   readonly tip?: string | undefined;

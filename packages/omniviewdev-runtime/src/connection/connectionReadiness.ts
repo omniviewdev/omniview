@@ -550,6 +550,17 @@ export function connectionReadinessStore(pluginID: string, connectionID: string)
   };
 }
 
+/** Tells `changed` what becomes of what is already known of a connection, and asks nothing: no check is made for it. */
+export function followConnectionSnapshot(pluginID: string, connectionID: string, changed: () => void): () => void {
+  const entry = getEntry(pluginID, connectionID);
+  const release = retain(entry);
+  entry.listeners.add(changed);
+  return () => {
+    entry.listeners.delete(changed);
+    release();
+  };
+}
+
 /** Check connection readiness before non-React I/O. This never starts a connection. */
 export async function requireConnectionReady(pluginID: string, connectionID: string): Promise<void> {
   const entry = getEntry(pluginID, connectionID);

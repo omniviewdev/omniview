@@ -1054,8 +1054,8 @@ async function runAll() {
         const context = await browser.newContext({ viewport: VIEWPORTS[viewportName], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
         const errors = [];
         try {
-          // Only the accessibility pass needs the other LogView stories.
-          const page = await load(context, wanted('axe') ? partsUrl : `${partsUrl}&part=LogViewParity`, errors);
+          // Only the accessibility pass needs the other LogView stories. Never every part: axe reads the whole page at each pass.
+          const page = await load(context, `${partsUrl}&part=${wanted('axe') ? 'LogViewParity,LogView' : 'LogViewParity'}`, errors);
           for (const [name, run] of [
             ['find', () => sectionFind(page, where, m, size)],
             ['keys', () => sectionKeys(page, where, m, size)],

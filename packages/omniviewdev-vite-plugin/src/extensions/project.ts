@@ -145,7 +145,9 @@ function signatureChecks(roles: readonly Role[]): string {
         ...(view ? [] : [command
           ? `type ${handler} = ItemCommandV1<${offer}>;`
           : `type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, ...second: ${offer} extends { readonly linked: object } ? [linked: LinkedV2] : [signal: AbortSignal]) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
-        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view ? `(props: ViewProps<${offer}>) => ReactElement | null` : handler} ? true : false>;`,
+        // A panel is also given the count of the person's Refresh. Spelled out, not the runtime's `PanelProps`: this check compiles against the plugin's own runtime, which may be older than that name.
+        ...(view ? [`type ${handler} = (props: ${offer} extends { readonly protocol: { readonly id: 'host/resource-panel@1' | 'host/connection-panel@1' } } ? ViewProps<${offer}> & { readonly refreshes: number } : ViewProps<${offer}>) => ReactElement | null;`] : []),
+        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${handler} ? true : false>;`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
         `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>;`);
       i++;

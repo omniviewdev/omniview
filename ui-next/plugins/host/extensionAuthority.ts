@@ -151,6 +151,8 @@ export type CatalogueEntry = {
   readonly selectors?: ReadonlyArray<readonly Selector[]>;
   /** The types that the `type` tests of its condition name, of which the object in view is. Absent where there is no such test. */
   readonly objectTypes?: readonly Selector[];
+  /** The plugins whose connections its condition keeps it to, by the field `plugin` or a served provider: any of them. Absent where it names none. */
+  readonly ofPlugins?: readonly string[];
   /** The label keys that its condition asks of the object in view. Absent where it asks none. */
   readonly labels?: readonly string[];
 };
@@ -1953,7 +1955,9 @@ export class ExtensionAuthority {
     const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
     const objectTypes = (peer.edge.edge.when ?? []).flatMap(test => test.type ?? []);
     const labels = (peer.edge.edge.when ?? []).flatMap(test => test.label ?? []);
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }), ...(objectTypes.length === 0 ? {} : { objectTypes }) };
+    const byName = (peer.edge.edge.when ?? []).flatMap(test => (test.field === 'plugin' && 'equals' in test && typeof test.equals === 'string' ? [test.equals] : []));
+    const ofPlugins = byName.length > 0 ? byName : [...new Set((peer.edge.edge.when ?? []).flatMap(test => test.serves?.map(selector => selector.provider) ?? []))];
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }), ...(ofPlugins.length === 0 ? {} : { ofPlugins }), ...(objectTypes.length === 0 ? {} : { objectTypes }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
@@ -2035,7 +2039,7 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
       // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'resource-panel' || declaration.placement === 'list-column' ? [] : undefined;
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || panelPlaced(declaration.placement) || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -2059,10 +2063,6 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
-        } else if (declaration.placement === 'connection-panel') {
-          state = 'waiting';
-          sentence = `${who} is waiting: Omniview does not draw panels yet.`;
-          brief = { problem: 'Omniview does not draw panels yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -2105,7 +2105,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if ((declaration.placement === 'resource-section' || declaration.placement === 'resource-panel') && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if ((declaration.placement === 'resource-section' || panelPlaced(declaration.placement)) && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
