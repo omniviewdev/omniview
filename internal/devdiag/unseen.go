@@ -12,9 +12,9 @@ import (
 
 // A control character, a character of no width or a mark of direction is not seen where a text is shown, and a space of
 // Unicode reads as a space. The patterns read bytes: one such character inside the word "Bearer", inside a token or in the
-// place of the space between them hides a credential from them, and so does the escape that JSON writes for it, as in the
-// lines of a plugin's log. A text that holds one is therefore read twice, as it is written and as it is shown, with each
-// escape as the character it stands for, and what either reading finds is replaced.
+// place of the space between them hides a credential from them, and so does the escape that JSON or Go's %q writes for it,
+// as in the lines of a plugin's log. A text that holds one is therefore read twice, as it is written and as it is shown,
+// with each written escape as the character it stands for, and what either reading finds is replaced.
 //
 // Not found: a credential written with letters that only look alike, with combining marks or with bytes that are not UTF-8,
 // escaped as a URL or as HTML, in base64, or broken by a line break.
@@ -201,10 +201,11 @@ func shownText(text string, offsets bool) *view {
 				if escaped, n := writtenEscape(text[i:]); n > 0 {
 					r, size = escaped, n
 				}
-				if r == esc {
-					// The sequence of a terminal that the escape begins goes with it. EscapeEnd reads only what is behind
-					// the place of the ESC it is given.
-					size = EscapeEnd(text, i+size-1) - i
+				// The sequence of a terminal that an escaped ESC begins goes with it, unless another escape follows: its
+				// backslash would be read as the end of the sequence. EscapeEnd reads only what is behind the place of the
+				// ESC that it is given.
+				if after := i + size; r == esc && (after == len(text) || text[after] != '\\') {
+					size = EscapeEnd(text, after-1) - i
 				}
 			}
 			v.write(r, i, i+size, text[i:])

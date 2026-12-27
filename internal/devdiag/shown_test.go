@@ -134,7 +134,7 @@ func TestAnEscapeOfJSONIsReadAsTheCharacterItStandsFor(t *testing.T) {
 	for _, line := range []string{`{"error":"Bea\u200brer ` + token + `"}`, `{"error":"Bearer\u00a0` + token + `"}`, `{"error":"Bea\udb40\udc41rer ` + token + `"}`} {
 		require.NotContains(t, RedactLines(line), token, "%s", line)
 	}
-	for _, value := range []string{"\x1b[32mghp_" + token + "\x1b[0m"} {
+	for _, value := range []string{"\x1b[32mghp_" + token + "\x1b[0m", "\x1b\x1b[32mghp_" + token} {
 		data, err := json.Marshal(map[string]string{"@message": value})
 		require.NoError(t, err)
 		require.NotContains(t, RedactLines(string(data)), token, "%s", data)
