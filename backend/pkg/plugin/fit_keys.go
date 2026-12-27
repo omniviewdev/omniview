@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -26,6 +27,9 @@ var plainKey = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]{1,64}$`)
 
 // minimumForm is a min_ide_version that neededHost reads.
 var minimumForm = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
+
+// refusedLine finds the line in the manifest loader's refusal.
+var refusedLine = regexp.MustCompile(`line \d+`)
 
 // unknownKeys is what an otherwise readable plugin.yaml holds that this host does not know: nothing for any other
 // fault, a key of an earlier format included.
@@ -123,3 +127,12 @@ type unknownKeyError struct {
 func (e *unknownKeyError) Error() string { return e.cause.Error() }
 
 func (e *unknownKeyError) Unwrap() error { return e.cause }
+
+// sentence is what a person is told, with the line where the refusal names one.
+func (e *unknownKeyError) sentence() string {
+	at := ""
+	if line := refusedLine.FindString(e.cause.Error()); line != "" {
+		at = " " + line
+	}
+	return fmt.Sprintf("plugin.yaml%s has %q, which this Omniview does not know.", at, e.key)
+}

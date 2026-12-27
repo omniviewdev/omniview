@@ -234,3 +234,19 @@ func TestAnUnknownKeyOfAPackagerWithANewerSDKIsNewer(t *testing.T) {
 	require.NotNil(t, info.Unfit)
 	assert.Equal(t, string(contract.FitTooNew), info.Unfit.Fit)
 }
+
+// At install the key is said once, with its line.
+func TestAnInstallNamesAnUnknownKeyOnce(t *testing.T) {
+	_, err := newTestManager(t).InstallPluginFromPath(fitUIArchive(t))
+	require.NoError(t, err)
+
+	_, err = newTestManager(t).InstallPluginFromPath(writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: fitUIManifest + "sparkles: true\n"},
+		{name: "assets/", mode: 0o755, dir: true},
+		{name: "assets/entry.js", mode: 0o644, body: "export default {}"},
+	}))
+
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	assert.Equal(t, `plugin.yaml line 5 has "sparkles", which this Omniview does not know.`, problem.Detail)
+}

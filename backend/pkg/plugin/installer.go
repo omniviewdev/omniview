@@ -785,7 +785,7 @@ func incompatibleManifestError(err error) error {
 	var problem *apperror.AppError
 	var unknown *unknownKeyError
 	if errors.As(err, &unknown) && errors.As(refusal, &problem) {
-		problem.Detail = strings.TrimSpace(fmt.Sprintf("%s plugin.yaml has %q, which this Omniview does not know.", problem.Detail, unknown.key))
+		problem.Detail = unknown.sentence()
 	}
 	if errors.Is(err, errBuiltForOlderOmniview) && errors.As(refusal, &problem) {
 		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
