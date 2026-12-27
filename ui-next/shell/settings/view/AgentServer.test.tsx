@@ -78,6 +78,31 @@ const press = async (name: string, role = 'button') => {
 };
 
 describe('the agent server on the Agent access page', () => {
+  it('lets a read end before it reads again, once, whatever changed in between', async () => {
+    const made = await page();
+    const answers: Array<(state: AgentServerState) => void> = [];
+    made.client.read.mockClear();
+    made.client.read.mockImplementation(async () => new Promise<AgentServerState>((resolve) => {
+      answers.push(resolve);
+    }));
+
+    for (let change = 0; change < 3; change += 1) {
+      await made.change(OFF);
+    }
+
+    expect(made.client.read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answers[0]?.({ ...OFF, enabled: true, running: true });
+    });
+    expect(screen.getByRole('switch', { name: 'Agent server' })).toBeChecked();
+    expect(made.client.read).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      answers[1]?.(OFF);
+    });
+    expect(screen.getByRole('switch', { name: 'Agent server' })).not.toBeChecked();
+    expect(made.client.read).toHaveBeenCalledTimes(2);
+  });
+
   it('is turned on and off by a switch that asks the host', async () => {
     const made = await page();
     expect(screen.getByRole('switch', { name: 'Agent server' })).not.toBeChecked();
