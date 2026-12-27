@@ -228,7 +228,7 @@ const agents: AgentAccessClient = {
   list: async () => held,
   setPluginEnabled: async (pluginID, enabled) => {
     const reach: AgentReach = enabled ? 'read' : 'never';
-    held = held.map((other) => ({ ...other, ...(other.pluginID === pluginID ? { pluginOff: !enabled } : {}), ...(other.ownerID === pluginID ? { ownerOff: !enabled, reach, effectiveAccess: enabled, tools: toolsAt(reach) } : {}) }));
+    held = held.map((other) => ({ ...other, ...(other.pluginID === pluginID ? { pluginOff: !enabled, reach, changingTools: 0, effectiveAccess: enabled, tools: toolsAt(reach) } : {}), ...(other.ownerID === pluginID ? { ownerOff: !enabled, reach, effectiveAccess: enabled, tools: toolsAt(reach) } : {}) }));
   },
   remove: async (row) => {
     held = held.filter((other) => other.connectionID !== row.connectionID);

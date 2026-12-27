@@ -79,7 +79,7 @@ export function ReachControl({ label, value, only, busy, closed, onChange }: {
       pressed.current = false;
       moveOnly(event);
     }}>
-      <SegmentedControl<AgentReach> label={label} value={value} options={REACHES.filter((option) => only === undefined || only.includes(option.value)).map((option) => ({ ...option, disabledReason: closed }))} onValueChange={(reach) => {
+      <SegmentedControl<AgentReach> label={label} value={value} options={REACHES.filter((option) => only === undefined || only.includes(option.value)).map((option) => ({ ...option, disabledReason: option.value === value ? undefined : closed }))} onValueChange={(reach) => {
         pressed.current = true;
         onChange(reach);
       }} />

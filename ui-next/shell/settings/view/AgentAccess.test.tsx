@@ -50,7 +50,9 @@ async function page(rows: readonly AgentAccessRow[]) {
 
 const rowOf = (name: string) => screen.getByRole('listitem', { name });
 const rulesOn = (name: string) => [...rowOf(name).querySelectorAll('[data-rule]')].map((rule) => rule.textContent);
-const chosen = (name: string) => within(rowOf(name)).getByRole('radio', { checked: true }).textContent;
+const chosen = (name: string) => within(rowOf(name)).getByRole('radio', { checked: true }).getAttribute('aria-label');
+// The words that are on the page, not the reason a control holds for its pointer's tip.
+const SHOWN = { ignore: '[hidden], script, style' };
 const press = async (name: string, choice: string) => {
   await act(async () => {
     fireEvent.click(within(rowOf(name)).getByRole('radio', { name: choice }));
@@ -76,7 +78,7 @@ describe('Agent access', () => {
 
     expect(['East', 'West', 'North', 'East (lent by Acme)'].map(chosen)).toEqual(['Read', 'Never', 'Change', 'Never']);
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Acme', 'Gadgets']);
-    expect(screen.getAllByText('Off for agents')).toHaveLength(1);
+    expect(screen.getAllByText('Off for agents', SHOWN)).toHaveLength(1);
   });
 
   it('shows that a tool may change something where the connection reads, and what may be done with each', async () => {
@@ -259,9 +261,12 @@ describe('Agent access', () => {
     for (const choice of screen.getAllByRole('radio', { name: 'Change' })) {
       expect(choice).toHaveAttribute('aria-disabled', 'true');
     }
+
     expect(screen.queryByRole('button', { name: /^Keep/u })).toBeNull();
+
     // On the group's own line, so that no row moves.
-    expect(screen.getByText('Off for agents').closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
+    expect(screen.getByText('Off for agents', SHOWN).closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
+
     await act(async () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
     });
