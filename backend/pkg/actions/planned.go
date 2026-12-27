@@ -214,7 +214,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		if !pass.writes() {
 			pass.release()
 			if round == 0 {
-				outcome.Message = nothingToWrite(run.lent.plugins.Asks, pass.left)
+				outcome.Message = nothingToWrite(run.lent.plugins.Asks, pass.plan, pass.left)
 			}
 			return outcome, sent, nil
 		}
@@ -700,10 +700,18 @@ func (h *Hub) writePlanned(
 }
 
 // nothingToWrite is what the window is told of a plan that writes nothing: that all is already so, only where the plan
-// left no chosen object out, and else why each was left, a reason as the plugin's own words.
-func nothingToWrite(plugin string, left []access.PlannedLeft) string {
+// left no chosen object out, and else why each was left, a reason as the plugin's own words. A plan that says nothing of
+// any object is said as that.
+func nothingToWrite(plugin string, plan resourcev2.ActionPlan, left []access.PlannedLeft) string {
 	if len(left) == 0 {
 		return planAlreadySo
+	}
+	if len(plan.Targets) == 0 && len(plan.Skipped) == 0 {
+		object := left[0].Kind + " " + visibleText(left[0].ID)
+		if len(left) > 1 {
+			object = strconv.Itoa(len(left)) + " objects"
+		}
+		return plugin + " plans no change of " + object + ". Nothing was changed."
 	}
 	said := []string{"Nothing was changed."}
 	for i := range left {

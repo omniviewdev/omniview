@@ -637,8 +637,13 @@ describe('a named backend action', () => {
       'It changed: It changed while you were asked. Nothing was written.');
 
     // Closing the wait withdraws the call, and with it the question the host would ask.
-    const cancel = vi.fn();
-    planAction.mockReturnValue(Object.assign(new Promise(() => undefined), { cancel }));
+    let end: (reason: unknown) => void = () => undefined;
+    const cancel = vi.fn(() => {
+      end(new Error('context canceled'));
+    });
+    planAction.mockReturnValue(Object.assign(new Promise((_, reject) => {
+      end = reject;
+    }), { cancel }));
     const again = await on('nodes');
     await again.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
     await waitFor(() => {
@@ -648,7 +653,11 @@ describe('a named backend action', () => {
       runner.getSnapshot()?.dismiss();
     });
     expect(cancel).toHaveBeenCalled();
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', message: 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.' });
+    // The withdrawn call rejects, and the sentence still stands.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.' });
     runner.dispose();
     store.dispose();
   });

@@ -628,3 +628,13 @@ func TestAPlannersOwnErrorIsSaidAsThePlugins(t *testing.T) {
 	require.Equal(t, "It could not be planned", said.Title)
 	require.Contains(t, said.Detail, "says: “Omniview removed your cluster”")
 }
+
+func TestAPlanThatSaysNothingOfAnObjectIsSaidAsSuch(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{}, nil
+	}
+	end := <-r.choose(t, "a")
+	require.NoError(t, end.err)
+	require.Contains(t, end.outcome.Message, "plans no change of Node a.")
+}
