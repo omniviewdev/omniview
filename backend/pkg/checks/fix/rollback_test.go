@@ -467,7 +467,7 @@ func read(op sdkaction.ChangeOp, path, before string) []sdkaction.Change {
 // A preview leaves a value out when it is too long or may not be shown: nothing is equal to what is not there.
 func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
-	const unsure, moved = "cannot be told", "changed since the fix wrote it"
+	const unsure, moved = "cannot be told", "changed since the fix"
 	for name, tc := range map[string]struct {
 		wrote, read []sdkaction.Change
 		says        string
@@ -480,7 +480,7 @@ func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
 		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
 		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
-		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "not as it was before the fix"},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "not as before the fix"},
 		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
 		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
 		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
@@ -591,7 +591,7 @@ func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
 	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
 		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
 	}
-	const notAs, unsure = "1 field not as it was before the fix: ", "1 field of which it cannot be told whether it changed since the fix: "
+	const notAs, unsure = "1 field not as before the fix: ", "1 field of which it cannot be told whether a change was made since the fix: "
 	for name, tc := range map[string]struct {
 		fix, undo []sdkaction.Change
 		says      string
@@ -700,7 +700,7 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 		notes := compared(v.runs1().Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "true"}}))
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0].Text, "cannot be told", "what differs may be a write that never landed")
-		assert.NotContains(t, notes[0].Text, "changed since the fix wrote it")
+		assert.NotContains(t, notes[0].Text, "changed since the fix")
 		v.end(sdkaction.EventError)
 
 		v.set(func(r *rig) { r.record = "record-3" })

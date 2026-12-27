@@ -34,9 +34,9 @@ type undo struct {
 
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
-	movedNote     = "changed since the fix wrote it"
-	notAsNote     = "not as it was before the fix"
-	unsureNote    = "of which it cannot be told whether it changed since the fix"
+	movedNote     = "changed since the fix"
+	notAsNote     = "not as before the fix"
+	unsureNote    = "of which it cannot be told whether a change was made since the fix"
 	shortNote     = "Preview of the fix: Some changes were omitted."
 	stayedNote    = "not shown as put back by this rollback"
 	noSuchRun     = "No rollback is offered for this run."
