@@ -1242,6 +1242,10 @@ func main() {
 	var alertProblems atomic.Pointer[problemsources.Alerts]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
+		TurnedOff: func(id string) (bool, bool) {
+			enabled, installed := pluginManager.PluginEnabled(id)
+			return installed && !enabled, !installed
+		},
 		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 		States: func(ctx context.Context, plugin string) ([]resource.ConnectionState, error) {
 			return resource.PluginConnectionStates(invocation.HostContext(ctx), resourceController, plugin)
@@ -1253,6 +1257,8 @@ func main() {
 		},
 	})
 	defer connectionProblems.Close()
+	// A plugin that had stopped by itself changes no connection when it is turned off.
+	app.Event.On("plugin/enablement_changed", func(*application.CustomEvent) { connectionProblems.Changed() })
 	if observeErr := resource.OnConnectionsChange(resourceController, func() {
 		connectionProblems.Changed()
 		pageView.Changed()
@@ -1281,7 +1287,7 @@ func main() {
 			reads := checkHost.Reads()
 			read := make([]problemsdesktop.Read, len(reads))
 			for i, one := range reads {
-				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered}
+				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
 				checking = checking || !one.Answered
 			}
 			return read, checking
@@ -2027,13 +2033,31 @@ func main() {
 	if !serverMode {
 		visibility.watch(mainWindow)
 		app.Window.OnCreate(visibility.watch)
-		// WKWebView and WebView2 report the end of their webview process (window event, Wails log); WebKitGTK does not in Wails 3.1,
-		// so on Linux a page that misses three heartbeats in a row is the signal (plans/05 section 2.4).
+		// WKWebView and WebView2 report the end of their webview process (window event, Wails log), and WebKitGTK's own signal does
+		// (WatchWindow). On Linux a page that misses three heartbeats in a row is told besides, for one that hangs (plans/05 section 2.4).
 		crashFlow.SetNotifier(func(n crashsend.Notice) {
 			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
 		})
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
-		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, resourceUIRealm.EndPage) }
+		// What a page held is gone with it, and what was typed there unsaved is named in Activity.
+		endPage := func(w application.Window) {
+			if lost := window.DropUnsaved(windowService, w.Name()); len(lost) != 0 {
+				if told := activityService.Tell(resourcev2.ActivityPresentation{
+					Title: window.Called(windowService, w.Name()) + " stopped", Message: window.UnsavedNames(lost),
+					Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil,
+				}); told != nil {
+					log.Warnw(context.Background(), "cannot tell what a page lost", "error.type", telemetryutil.ErrorClass(told))
+				}
+			}
+			// The heartbeat is the main window's: a page that is gone does not hang.
+			if w.Name() == window.MainWindowName {
+				ipcHeartbeat.PageGone()
+			}
+			resourceUIRealm.EndPage(w)
+		}
+		watchPage := func(w application.Window) {
+			webviewHealth.WatchWindow(w, func() string { return window.Called(windowService, w.Name()) }, endPage)
+		}
 		watchPage(mainWindow)
 		app.Window.OnCreate(watchPage)
 		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)

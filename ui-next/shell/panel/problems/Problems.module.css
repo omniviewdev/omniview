@@ -49,6 +49,9 @@
 
   /* No open problem, said over what resolved: one line with no space of its own, its words where those of the rows begin. */
   .noneOpen {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
     margin: 0;
     padding-block: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-12);

@@ -27,7 +27,8 @@ function draft(over: Partial<Draft> = {}): Draft {
 const logsPreview: Preview = {
   item: 'logs',
   note: '',
-  files: [{ name: 'logs/host.jsonl', kind: 'table', columns: ['Time', 'Level', 'Message', 'Fields'], rows: [['10:00:00.000', 'error', 'failed in <home>/x for <user>', '']], tree: [], text: '', total: 40, truncated: true }],
+  namesMayBeLeft: false,
+  files: [{ name: 'logs/host.jsonl', kind: 'table', columns: ['Time', 'Level', 'Message', 'Fields'], rows: [['10:00:00.000', 'error', 'failed in <home>/x for <user>', '']], tree: [], text: '' }],
 };
 
 const captureStatus = (over: Partial<CaptureStatus> = {}): CaptureStatus => ({ state: 'done', mode: 'retro', pluginId: '', windowSeconds: 0, endsAt: '', notes: [], ...over });
@@ -120,13 +121,63 @@ describe('Report a problem window', () => {
     expect(screen.getByRole('switch', { name: 'Include Recent crash reports' })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('previews a table with the replacement markers highlighted and says how much is shown', async () => {
+  it('previews a table with the replacement markers highlighted', async () => {
     await mount();
     await userEvent.click(within(document.querySelector<HTMLElement>('[data-item="logs"]')!).getByRole('button', { name: 'Preview' }));
     const dialog = await screen.findByRole('dialog');
     const marks = [...dialog.querySelectorAll('mark')].map((mark) => mark.textContent);
     expect(marks).toEqual(['<home>', '<user>']);
-    expect(within(dialog).getByText(/Showing the first 1 of 40 records/)).toBeInTheDocument();
+  });
+
+  it('marks a preview where names may be left, and only there', async () => {
+    const { client } = await mount();
+    const row = () => within(document.querySelector<HTMLElement>('[data-item="logs"]')!);
+    client.preview.mockResolvedValueOnce({ ...logsPreview, namesMayBeLeft: true });
+    await userEvent.click(row().getByRole('button', { name: 'Preview' }));
+    const marked = await screen.findByRole('dialog', { name: 'Logs' });
+    expect(await within(marked).findByRole('img', { name: 'Connection names may be left' })).toBeInTheDocument();
+    await userEvent.click(within(marked).getByRole('button', { name: 'Close' }));
+    await userEvent.click(row().getByRole('button', { name: 'Preview' }));
+    const whole = await screen.findByRole('dialog', { name: 'Logs' });
+    await within(whole).findByRole('table');
+    expect(within(whole).queryByRole('img', { name: 'Connection names may be left' })).not.toBeInTheDocument();
+  });
+
+  it('opens a record of a preview whole, however long, and closes it again', async () => {
+    const message = `failed for <user> ${'m'.repeat(3000)} end-of-message`;
+    const { client } = await mount();
+    client.preview.mockResolvedValueOnce({ item: 'logs', note: '', namesMayBeLeft: false, files: [{ name: 'logs/host.jsonl', kind: 'table', columns: ['Time', 'Level', 'Message', 'Fields'], rows: [['10:00:00.000', 'error', message, 'step=2']], tree: [], text: '' }] });
+    await userEvent.click(within(document.querySelector<HTMLElement>('[data-item="logs"]')!).getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('dialog', { name: 'Logs' });
+    expect(preview.textContent).not.toContain('end-of-message');
+    await userEvent.click(within(preview).getByRole('button', { name: /^failed for/ }));
+    const whole = await screen.findByRole('dialog', { name: 'logs/host.jsonl' });
+    expect(whole.textContent).toContain(message);
+    expect(whole.textContent).toContain('step=2');
+    expect([...whole.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['<user>']);
+    await userEvent.click(within(whole).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'logs/host.jsonl' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Logs' })).toBeInTheDocument();
+  });
+
+  it('previews a text line by line and a tree span by span, each line whole when opened', async () => {
+    const line = `  "path": "<home>/${'p'.repeat(900)}/end-of-line"`;
+    const { client } = await mount();
+    client.preview.mockResolvedValueOnce({
+      item: 'logs',
+      note: '',
+      namesMayBeLeft: false,
+      files: [
+        { name: 'system.json', kind: 'text', columns: [], rows: [], tree: [], text: `{\n${line}\n}\n` },
+        { name: 'traces.jsonl', kind: 'tree', columns: [], rows: [], tree: [{ depth: 0, label: 'trace abc', detail: '2 spans' }, { depth: 1, label: 'resource.get', detail: '3ms' }], text: '' },
+      ],
+    });
+    await userEvent.click(within(document.querySelector<HTMLElement>('[data-item="logs"]')!).getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('dialog', { name: 'Logs' });
+    expect(within(preview).getByRole('button', { name: 'resource.get' })).toBeInTheDocument();
+    expect(within(preview).getByText('3ms')).toBeInTheDocument();
+    await userEvent.click(within(preview).getByRole('button', { name: /"path"/ }));
+    expect((await screen.findByRole('dialog', { name: 'system.json' })).textContent).toContain(line);
   });
 
   it('hides more text by collecting again with the text, and lets it be shown again', async () => {

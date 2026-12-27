@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryOf, formatBytes, missing, nest, pieces, withLiteral } from './model';
+import { categoryOf, formatBytes, missing, pieces, withLiteral } from './model';
 
 describe('model', () => {
   it('writes sizes in the units a person reads', () => {
@@ -17,18 +17,6 @@ describe('model', () => {
       { text: ' with <Foo> and a < b', marker: false },
     ]);
     expect(pieces('')).toEqual([]);
-  });
-
-  it('nests a flat tree by depth, and hangs a row that skips a level from the row before it', () => {
-    const rows = [
-      { depth: 0, label: 'a', detail: '' },
-      { depth: 1, label: 'b', detail: '' },
-      { depth: 3, label: 'c', detail: '' },
-      { depth: 1, label: 'd', detail: '' },
-      { depth: 0, label: 'e', detail: '' },
-    ];
-    const shape = (nodes: ReturnType<typeof nest>): unknown => nodes.map((node) => [node.row.label, shape(node.children)]);
-    expect(shape(nest(rows))).toEqual([['a', [['b', [['c', []]]], ['d', []]]], ['e', []]]);
   });
 
   it('needs a description, hides a text once whatever its case, and knows the four categories', () => {

@@ -44,6 +44,31 @@ func redactDocument(text string) string {
 	return redactedValue
 }
 
+// closing is where the list or the object of the document that opens at i ends.
+func closing(text string, i int) int {
+	depth := 0
+	for i < len(text) {
+		switch text[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+		i = partAt(text, i).end
+	}
+	return len(text)
+}
+
+// skipSpace is the first byte of text at or after i that is not white space of JSON.
+func skipSpace(text string, i int) int {
+	for i < len(text) && strings.IndexByte(" \t\r\n", text[i]) >= 0 {
+		i++
+	}
+	return i
+}
+
 // hideInDocument is the document text with what the spans cover replaced, as far as it is within a string or a value.
 func hideInDocument(text string, spans []Span) string {
 	if len(spans) == 0 {

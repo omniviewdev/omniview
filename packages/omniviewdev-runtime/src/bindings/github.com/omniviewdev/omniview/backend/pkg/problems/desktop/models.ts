@@ -98,6 +98,34 @@ export class Facets {
 }
 
 /**
+ * NotRead counts the problems whose causes could not be read, for one reason.
+ */
+export class NotRead {
+    "reason": string;
+    "problems": number;
+
+    /** Creates a new NotRead instance. */
+    constructor($$source: Partial<NotRead> = {}) {
+        if (!("reason" in $$source)) {
+            this["reason"] = "";
+        }
+        if (!("problems" in $$source)) {
+            this["problems"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new NotRead instance from a string or object.
+     */
+    static createFrom($$source: any = {}): NotRead {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new NotRead($$parsedSource as Partial<NotRead>);
+    }
+}
+
+/**
  * PublishAnswer says a publication was taken.
  */
 export class PublishAnswer {
@@ -128,6 +156,11 @@ export class Read {
     "plugin": string;
     "connection": string;
     "answered": boolean;
+
+    /**
+     * Off says that the checks of the connection are turned off.
+     */
+    "off"?: boolean;
 
     /** Creates a new Read instance. */
     constructor($$source: Partial<Read> = {}) {
@@ -187,6 +220,19 @@ export class Row {
     "group"?: string;
     "typeName"?: string;
 
+    /**
+     * Cause is what the row's problems have for a cause. Under is how many problems are under a row that is a cause,
+     * which Group asks for, and Thing is set for a cause that is no problem of its own: there is nothing to get of it.
+     */
+    "cause"?: RowCause | null;
+    "under"?: number;
+    "thing"?: RowThing | null;
+
+    /**
+     * UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
+     */
+    "underWorst"?: string;
+
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
         if (!("id" in $$source)) {
@@ -229,6 +275,8 @@ export class Row {
     static createFrom($$source: any = {}): Row {
         const $$createField3_0 = $$createType2;
         const $$createField12_0 = $$createType3;
+        const $$createField24_0 = $$createType5;
+        const $$createField26_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
@@ -236,7 +284,74 @@ export class Row {
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField12_0($$parsedSource["labels"]);
         }
+        if ("cause" in $$parsedSource) {
+            $$parsedSource["cause"] = $$createField24_0($$parsedSource["cause"]);
+        }
+        if ("thing" in $$parsedSource) {
+            $$parsedSource["thing"] = $$createField26_0($$parsedSource["thing"]);
+        }
         return new Row($$parsedSource as Partial<Row>);
+    }
+}
+
+/**
+ * RowCause is the cause that a row names. Every text of it is drawn as text.
+ */
+export class RowCause {
+    /**
+     * ID is that of the cause's problem, and is empty for a cause that is none.
+     */
+    "id"?: string;
+    "name": string;
+    "label"?: string;
+
+    /**
+     * Probable is of a cause that is not sure, under which nothing is counted.
+     */
+    "probable"?: boolean;
+
+    /**
+     * Reason says why the link holds, as whoever declared it worded it.
+     */
+    "reason"?: string;
+
+    /** Creates a new RowCause instance. */
+    constructor($$source: Partial<RowCause> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RowCause instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RowCause {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RowCause($$parsedSource as Partial<RowCause>);
+    }
+}
+
+/**
+ * RowThing is what a cause that is no problem is: its type, and a word of the host for what it is in.
+ */
+export class RowThing {
+    "typeName"?: string;
+    "state"?: string;
+
+    /** Creates a new RowThing instance. */
+    constructor($$source: Partial<RowThing> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RowThing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RowThing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RowThing($$parsedSource as Partial<RowThing>);
     }
 }
 
@@ -291,6 +406,16 @@ export class SearchAnswer {
      */
     "unread"?: boolean;
 
+    /**
+     * UnderTotal counts the matching problems that are under a cause, which Total does not.
+     */
+    "underTotal"?: number;
+
+    /**
+     * CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
+     */
+    "causesNotRead"?: NotRead[];
+
     /** Creates a new SearchAnswer instance. */
     constructor($$source: Partial<SearchAnswer> = {}) {
         if (!("rows" in $$source)) {
@@ -337,9 +462,10 @@ export class SearchAnswer {
      * Creates a new SearchAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SearchAnswer {
-        const $$createField0_0 = $$createType5;
-        const $$createField2_0 = $$createType6;
-        const $$createField10_0 = $$createType8;
+        const $$createField0_0 = $$createType9;
+        const $$createField2_0 = $$createType10;
+        const $$createField10_0 = $$createType12;
+        const $$createField15_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -349,6 +475,9 @@ export class SearchAnswer {
         }
         if ("reads" in $$parsedSource) {
             $$parsedSource["reads"] = $$createField10_0($$parsedSource["reads"]);
+        }
+        if ("causesNotRead" in $$parsedSource) {
+            $$parsedSource["causesNotRead"] = $$createField15_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }
@@ -376,8 +505,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField4_0 = $$createType10;
-        const $$createField6_0 = $$createType12;
+        const $$createField4_0 = $$createType16;
+        const $$createField6_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -408,7 +537,7 @@ export class SubjectAnswer {
      * Creates a new SubjectAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SubjectAnswer {
-        const $$createField0_0 = $$createType5;
+        const $$createField0_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -422,12 +551,18 @@ const $$createType0 = Count.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = Subject.createFrom;
 const $$createType3 = $Create.Map($Create.Any, $Create.Any);
-const $$createType4 = Row.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = Facets.createFrom;
-const $$createType7 = Read.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = resourcev2$0.ResourceReference.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = resourcev2$0.Part.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
+const $$createType4 = RowCause.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = RowThing.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = Row.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = Facets.createFrom;
+const $$createType11 = Read.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = NotRead.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = resourcev2$0.ResourceReference.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = resourcev2$0.Part.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);

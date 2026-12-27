@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -216,10 +215,9 @@ func (g *GraphIngest) askRefused(pluginID, connection string) bool {
 	g.mu.Lock()
 	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
 	g.mu.Unlock()
-	if held == nil || !slices.ContainsFunc(held.running(), func(source *ingestSource) bool { return !source.alive() && source.refused.Load() }) {
+	if held == nil || !held.askRefused() {
 		return false
 	}
-	// The next sync begins another source for each that has ended.
 	held.wake()
 	return true
 }
@@ -236,13 +234,19 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 		return
 	}
 	held := g.connections[key]
-	if held == nil {
+	known := held != nil
+	if !known {
 		held = g.newConnection(key)
 		g.connections[key] = held
 		g.work.Add(1)
 		go held.run()
 	}
 	g.mu.Unlock()
+	// A new client is asked for everything, also for what the one before it refused. A connection that is new to the ingest has refused nothing, and its sources
+	// are asking already.
+	if known {
+		held.askRefused()
+	}
 	held.wake()
 	g.stateChangedOf(key)
 }

@@ -13,7 +13,7 @@ const PAGE = 500;
 /** The most lines of connections that were not read before one line that opens the rest. */
 const GAPS = 5;
 
-const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false };
+const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false, failed: false };
 /** The key of the head of the group. */
 const HEAD = 'resolved';
 
@@ -91,13 +91,13 @@ function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswe
   let summary = `Not seen ${spans[spans.length - 1] ?? ''}`;
   // One that lasts is what a person needs: since when nothing was read. Of several that are over, how often and how long.
   if (last !== undefined && (last.to === undefined || last.to === '')) {
-    summary = `Not read since ${clock(new Date(last.from), now)}`;
+    summary = `Not seen since ${clock(new Date(last.from), now)}`;
   } else if (all.length > 1) {
     const total = all.reduce((sum, gap) => sum + (Date.parse(gap.to ?? '') - Date.parse(gap.from)), 0);
     summary = `Not seen ${String(all.length)} times \u00b7 ${length(total)}`;
   }
 
-  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, unseen: unseenOf(all, now), spans };
+  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, unseen: unseenOf(all, now), spans, lasts: last !== undefined && lasts(last) };
 }
 
 export function createResolved(host: HostProblems): Resolved {
@@ -124,12 +124,9 @@ export function createResolved(host: HostProblems): Resolved {
 
   /** The rows of the table: the head, and where it is open the resolved ones and one line for each connection that was not read, with its times under it. */
   function listedOf({ rows, total, gaps, since }: Omit<ResolvedSnapshot, 'listed'>): readonly Condition[] {
-    if (total === 0 && gaps.length === 0) {
-      return NOTHING.listed;
-    }
-
-    const head = lineRow(HEAD, RESOLVED_LABEL, `${total === 0 ? '' : `${COUNT.format(total)} \u00b7 `}since ${since}`, open.has(HEAD));
-    if (!open.has(HEAD)) {
+    // With nothing resolved the gaps are said alone, under no heading.
+    const head = total === 0 ? undefined : lineRow(HEAD, RESOLVED_LABEL, `${COUNT.format(total)} \u00b7 since ${since}`, open.has(HEAD));
+    if (head !== undefined && !open.has(HEAD)) {
       return [head];
     }
 
@@ -142,7 +139,12 @@ export function createResolved(host: HostProblems): Resolved {
     const last = total > rows.length ? [lineRow(`${HEAD}:newest`, `Newest ${COUNT.format(rows.length)} of ${COUNT.format(total)}`, '')] : [];
     const rest = `${HEAD}:more`;
     const more = gaps.length > GAPS ? [lineRow(rest, `and ${COUNT.format(gaps.length - GAPS)} more`, '', open.has(rest)), ...(open.has(rest) ? said(gaps.slice(GAPS)) : [])] : [];
-    return [head, ...rows, ...last, ...said(gaps.slice(0, GAPS)), ...more];
+    const lines = [...said(gaps.slice(0, GAPS)), ...more];
+    if (head === undefined) {
+      return lines.length === 0 ? NOTHING.listed : lines;
+    }
+
+    return [head, ...rows, ...last, ...lines];
   }
 
   function relist(after: Omit<ResolvedSnapshot, 'listed'>): void {
@@ -183,7 +185,7 @@ export function createResolved(host: HostProblems): Resolved {
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;
     const same = rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index]);
-    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal });
+    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal, failed: snapshot.failed });
   }
 
   const read = reading(
@@ -199,10 +201,13 @@ export function createResolved(host: HostProblems): Resolved {
       }
 
       answer = found;
+      // Only a read that succeeds says that nothing failed: a new wording of the old answer does not.
+      tell({ ...snapshot, failed: false });
       show();
     },
     (error) => {
       console.error('[problems] could not read what resolved', error);
+      tell({ ...snapshot, failed: true });
     },
   );
 
@@ -257,6 +262,9 @@ export function createResolved(host: HostProblems): Resolved {
     showAll: () => {
       open.add(HEAD);
       relist({ ...snapshot, reveal: true });
+    },
+    retry: () => {
+      changed();
     },
     revealed: () => {
       tell({ ...snapshot, reveal: false });
