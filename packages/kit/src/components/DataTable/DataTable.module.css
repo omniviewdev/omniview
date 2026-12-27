@@ -653,7 +653,7 @@
     cursor: default;
   }
 
-  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {
+  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
@@ -719,6 +719,30 @@
   .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-active);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. */
+  .row > .cell[aria-current] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .region:focus-within .row > .cell[aria-current] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The fill alone is faint where the focus is elsewhere (in the panel, as a rule), and in a selected row it is the row's: a line with 3:1 on the ground bounds the cell in every theme, and is all that forced colours
+     draw. A nested row that has the focus has its ring alone: in forced colours the ring's outline is the more exact rule, and elsewhere the ring is a shadow, so the line is taken away. */
+  .row > .cell[aria-current] {
+    outline: 1px solid var(--ov-border-control);
+    outline-offset: -1px;
+  }
+
+  @media not (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell[aria-current] {
+      outline: none;
+    }
   }
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's

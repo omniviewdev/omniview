@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f9adb0345612a12a7dc5bfed9d53322d86749830542baeb6a38b244b8e4e71d3",
+  "digest": "sha256:f3509355cdd1b155e8f7911a5cd0663157711ee124b6b36f798368e42153849a",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5788,6 +5788,10 @@
     {
       "key": "member:DataTableColumn.cell",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.chosen",
+      "since": 68
     },
     {
       "key": "member:DataTableColumn.defaultHidden",
@@ -12718,16 +12722,8 @@
       "since": 7
     },
     {
-      "key": "member:PaneStackPane.mark",
-      "since": 68
-    },
-    {
       "key": "member:PaneStackPane.note",
       "since": 7
-    },
-    {
-      "key": "member:PaneStackPane.onPress",
-      "since": 68
     },
     {
       "key": "member:PaneStackPane.status",
@@ -15486,14 +15482,6 @@
       "since": 0
     },
     {
-      "key": "member:StatItem.reason",
-      "since": 68
-    },
-    {
-      "key": "member:StatItem.state",
-      "since": 68
-    },
-    {
       "key": "member:StatItem.tone",
       "since": 0
     },
@@ -15516,14 +15504,6 @@
     {
       "key": "member:StatProps.note",
       "since": 0
-    },
-    {
-      "key": "member:StatProps.reason",
-      "since": 68
-    },
-    {
-      "key": "member:StatProps.state",
-      "since": 68
     },
     {
       "key": "member:StatProps.tone",
@@ -17300,10 +17280,6 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
-    },
-    {
-      "key": "member:TreeProps.inset",
-      "since": 68
     },
     {
       "key": "member:TreeProps.label",
