@@ -29,12 +29,18 @@ type Fold struct {
 	State problems.State
 	// Cause is what the problems of the row have for a cause, where all of them have the same one.
 	Cause *problems.Cause
-	// Under is how many problems are counted under a row that is a cause, and Group is what they are asked for by. Thing
+	// Under is how many problems are counted under a row that is a cause, and Group is what they are asked for by, or
+	// the members of a folded row that is under one. Thing
 	// is set for a row that is a cause and no record.
 	Under int
 	Group string
 	Thing *problems.Thing
+	// Worst is the worst severity under a cause, where that is worse than the cause's own.
+	Worst severity.Severity
 }
+
+// ownerWithin parts the id of a cause from the group of a folded row under it: no id holds it.
+const ownerWithin = "/"
 
 // Answer is one page of a search.
 
@@ -94,8 +100,14 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	if limit <= 0 {
 		limit = defaultLimit
 	}
+	// The members of one owner under a cause are asked for by both.
+	group, owner, _ := strings.Cut(q.Group, ownerWithin)
+	q.Group = group
+	if owner != "" {
+		q.Fold = false
+	}
 	s := search{ //nolint:exhaustruct // Filled as the list is read.
-		snapshot: snapshot, access: access, q: q, from: from, limit: min(limit, maxLimit),
+		snapshot: snapshot, access: access, q: q, owner: owner, from: from, limit: min(limit, maxLimit),
 		out: Answer{Revision: snapshot.Revision, Rows: []*problems.Record{}}, //nolint:exhaustruct // Filled below.
 	}
 	// A page is as of the revision of the one before it, so that no link made between them moves a row.
@@ -108,6 +120,8 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 			s.out.LeftOut += lost
 		}
 	}
+	s.evaluated.open(placeEvaluated, from)
+	s.unsure.open(placeUnsure, from)
 	s.arrange()
 	for _, record := range snapshot.Records {
 		s.read(record)
@@ -122,10 +136,12 @@ type search struct {
 	snapshot problems.Snapshot
 	access   Access
 	q        Query
-	from     place
-	asOf     uint64
-	limit    int
-	out      Answer
+	// owner is the folded row under the cause of q.Group that is asked for, or empty.
+	owner string
+	from  place
+	asOf  uint64
+	limit int
+	out   Answer
 
 	causes *problems.Causes
 	// matches says what the query asks for.
@@ -137,8 +153,8 @@ type search struct {
 	// one that comes next.
 	heads []*problems.Group
 	next  int
-	// held is the groups of now by id.
-	held map[string]*problems.Group
+	// opened are the problems under the cause that is asked for.
+	opened map[*problems.Record]bool
 
 	seen facets
 	// The list has what was evaluated first and then what was not, each in the order of the records: a place in it is the
@@ -154,26 +170,30 @@ func (s *search) arrange() {
 	if s.q.causal() {
 		s.matches = func(r *problems.Record) bool { return s.q.Match(r) && s.q.matchCauses(r, s.causes) }
 	}
+	// Who does not ask for causes has every problem as a row: an empty arrangement.
+	if !s.q.Causes {
+		return
+	}
 	s.whole = problems.Arrange(s.snapshot, s.access.Record, 0)
 	s.now = s.whole
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && s.matches(r) }
 	if !s.q.everything() {
-		s.now = problems.Arrange(s.snapshot, asked, 0)
-	}
-	// The members of one owner are listed as they are, whatever causes them.
-	if s.q.Group != "" && !problems.IsGroup(s.q.Group) {
-		return
+		s.now = s.whole.Search(s.snapshot, asked, 0)
 	}
 	s.view = s.now
 	if s.asOf < s.snapshot.Revision {
-		s.view = problems.Arrange(s.snapshot, asked, s.asOf)
+		s.view = s.whole.Search(s.snapshot, asked, s.asOf)
+	}
+	if problems.IsGroup(s.q.Group) {
+		// A cause is opened for what its row counts.
+		under := s.counted(s.q.Group, s.view.Group(s.q.Group))
+		s.opened = make(map[*problems.Record]bool, len(under))
+		for _, record := range under {
+			s.opened[record] = true
+		}
 	}
 	if s.q.Group != "" {
 		return
-	}
-	s.held = make(map[string]*problems.Group, len(s.now.Groups))
-	for _, group := range s.now.Groups {
-		s.held[group.ID] = group
 	}
 	s.heads = s.view.Groups
 	if s.asOf == s.snapshot.Revision {
@@ -208,16 +228,7 @@ func (s *search) read(record *problems.Record) {
 		}
 	}
 	listed := s.q.Group != ""
-	switch {
-	case !listed:
-	case problems.IsGroup(s.q.Group):
-		if group := s.view.Under(record); group == nil || group.ID != s.q.Group {
-			return
-		}
-	case record.Group != s.q.Group || s.now.Heading(record) != nil:
-		return
-	}
-	if !s.matches(record) {
+	if listed && !s.opens(record) || !s.matches(record) {
 		return
 	}
 	evaluated := !isUnsure(record)
@@ -225,11 +236,11 @@ func (s *search) read(record *problems.Record) {
 		s.seen.add(record)
 	}
 	heading := s.now.Heading(record)
-	switch {
-	case listed:
-		s.count(!evaluated, record)
-		s.add(record, false, Fold{Count: 1, State: record.State}) //nolint:exhaustruct // A member heads nothing.
+	if listed {
+		s.member(record, !evaluated)
 		return
+	}
+	switch {
 	case s.now.Under(record) != nil:
 		s.out.UnderTotal++
 	case heading != nil:
@@ -246,9 +257,27 @@ func (s *search) read(record *problems.Record) {
 	alone := heading != nil
 	if alone {
 		// One that became a cause since: a row of its own, where it stood.
-		row.Group, row.Under = heading.ID, len(heading.Members)
+		row.Group, row.Under, row.Worst = heading.ID, len(heading.Members), worstOf(heading)
 	}
 	s.add(record, alone, row)
+}
+
+// opens says that a record is one of the members that are asked for.
+func (s *search) opens(record *problems.Record) bool {
+	if problems.IsGroup(s.q.Group) {
+		return s.opened[record] && (s.owner == "" || record.Group == s.owner)
+	}
+	return record.Group == s.q.Group && s.now.Heading(record) == nil && s.view.Heading(record) == nil && s.view.Under(record) == nil
+}
+
+// member lists one of the members that are asked for. A folded row of them that is under a cause opens there only.
+func (s *search) member(record *problems.Record, unsure bool) {
+	s.count(unsure, record)
+	row := Fold{Count: 1, State: record.State} //nolint:exhaustruct // A member heads nothing.
+	if s.q.Fold && record.Group != "" && problems.IsGroup(s.q.Group) {
+		row.Group = s.q.Group + ownerWithin + record.Group
+	}
+	s.add(record, false, row)
 }
 
 // count takes one problem into the counts.
@@ -269,13 +298,38 @@ func (s *search) flush(order string) {
 		if order != "" && group.Place >= order {
 			return
 		}
-		under := len(group.Members)
-		if now := s.held[group.ID]; now != nil {
-			under = len(now.Members)
+		// Its place moves down when the worst under it leaves: it was listed all the same.
+		if slices.Contains(s.from.given, group.ID) {
+			continue
 		}
-		row := Fold{Count: 1, State: group.Head.State, Cause: nil, Under: under, Group: group.ID, Thing: group.Thing}
+		counted := *group
+		counted.Members = s.counted(group.ID, group)
+		row := Fold{
+			Count: 1, State: group.Head.State, Cause: nil, Under: len(counted.Members), Group: group.ID, Thing: group.Thing,
+			Worst: worstOf(&counted),
+		}
 		s.place(group.Unsure, group.Place, group.Head, true, row)
 	}
+}
+
+// counted are the problems that the row of a cause counts and is opened for: what the list on screen has under it, and
+// for one that is new to that list what is under it now too. view is its group in that list, or nil.
+func (s *search) counted(id string, view *problems.Group) []*problems.Record {
+	var out []*problems.Record
+	if view != nil {
+		if !view.Late {
+			return view.Members
+		}
+		out = slices.Clip(view.Members)
+	}
+	if now := s.now.Group(id); now != nil {
+		for _, record := range now.Members {
+			if view == nil || s.view.Under(record) != view {
+				out = append(out, record)
+			}
+		}
+	}
+	return out
 }
 
 // add lists a record in its own place.
@@ -294,13 +348,18 @@ func (s *search) place(unsure bool, order string, record *problems.Record, alone
 	if !s.from.isBefore(part, order) || folded && part == s.from.part && record.Group == s.from.group {
 		return
 	}
+	// Nor is one that was listed as a cause on a page before listed again where it is none any more.
+	if !folded && row.Under == 0 && len(s.from.given) > 0 && len(page.rows) < s.limit &&
+		slices.Contains(s.from.given, problems.CauseID(record)) {
+		return
+	}
 	group := ""
 	if folded {
 		group = record.Group
 	}
 	// The cause of a record is looked up for one that is on the page. A cause can name one of its own, where the
 	// search left that one out.
-	if row.Thing == nil && (len(page.rows) < s.limit || group != "" && group == page.last) {
+	if s.q.Causes && row.Thing == nil && (len(page.rows) < s.limit || group != "" && group == page.last) {
 		if cause, ok := s.causes.Of(record); ok {
 			row.Cause = &cause
 		}
@@ -338,7 +397,13 @@ func (s *search) answer() Answer {
 	out.Rows = append(append(out.Rows, evaluated.rows...), unsure.rows[:rest]...)
 	out.Folds = append(append(make([]Fold, 0, len(out.Rows)), evaluated.folds...), unsure.folds[:rest]...)
 	if s.following > len(out.Rows) {
-		last := place{part: placeEvaluated, asOf: s.asOf, group: "", order: ""}
+		last := place{part: placeEvaluated, asOf: s.asOf, group: "", order: "", given: s.from.given}
+		for _, fold := range out.Folds {
+			if fold.Under > 0 || fold.Thing != nil {
+				last.given = append(last.given, fold.Group)
+			}
+		}
+		last.given = last.given[max(len(last.given)-maxGiven, 0):]
 		if rest > 0 {
 			last.part, last.order, last.group = placeUnsure, unsure.orders[rest-1], unsure.groups[rest-1]
 		} else {
@@ -361,6 +426,15 @@ type section struct {
 	at   int
 }
 
+// open starts a section: the folded row that the page before ended in is still the one under way, so that a row that
+// is alone inside it says so to the next page.
+func (s *section) open(part byte, from place) {
+	s.at = -1
+	if from.part == part {
+		s.last = from.group
+	}
+}
+
 // add takes one record, which follows in the order every one taken before, and says whether it begins a row. A record
 // of the group of the folded row before it is of that row: the order has the members of a group together. One that is
 // alone is a row whose members are not beside it, and ends no folded row.
@@ -378,7 +452,7 @@ func (s *section) add(record *problems.Record, order, group string, alone bool, 
 	}
 	if shown {
 		s.rows, s.folds = append(s.rows, record), append(s.folds, row)
-		s.orders, s.groups = append(s.orders, order), append(s.groups, group)
+		s.orders, s.groups = append(s.orders, order), append(s.groups, s.last)
 	}
 	return true
 }
@@ -406,29 +480,40 @@ func sameCause(a, b *problems.Cause) bool {
 	return a.Head == b.Head && a.Weak == b.Weak
 }
 
-// place is what a cursor holds: the section and the order of the last row of a page, the folded row that it was, and
-// the revision that the list was asked for.
+// place is what a cursor holds: the section and the order of the last row of a page, the folded row that it was, the
+// revision that the list was asked for, and the causes that were listed, the latest maxGiven of them.
 type place struct {
 	part  byte
 	asOf  uint64
 	group string
 	order string
+	given []string
 }
 
-// The bytes of a cursor before the group: the section, the revision and the length of the group.
-const cursorHead = 1 + 8 + 1
+const (
+	// The bytes of a cursor before the group: the section, the revision and the length of the group.
+	cursorHead = 1 + 8 + 1
+	// The id of a cause is a hash after a word of 2 bytes.
+	causeIDBytes = 2 + 24
+	// maxGiven keeps a cursor well inside maxCursorBytes.
+	maxGiven = 256
+)
 
 func (p place) cursor() string {
-	out := make([]byte, 0, cursorHead+len(p.group)+len(p.order))
+	out := make([]byte, 0, cursorHead+len(p.group)+2+len(p.given)*causeIDBytes+len(p.order))
 	out = binary.BigEndian.AppendUint64(append(out, p.part), p.asOf)
 	// The group of a folded row is a hash of 24 bytes.
-	out = append(append(append(out, byte(len(p.group))), p.group...), p.order...) //nolint:gosec // See above.
-	return base64.RawURLEncoding.EncodeToString(out)
+	out = append(append(out, byte(len(p.group))), p.group...)      //nolint:gosec // See above.
+	out = binary.BigEndian.AppendUint16(out, uint16(len(p.given))) //nolint:gosec // maxGiven at most.
+	for _, id := range p.given {
+		out = append(out, id...)
+	}
+	return base64.RawURLEncoding.EncodeToString(append(out, p.order...))
 }
 
 // readCursor reads a cursor, which is empty before the first row.
 func readCursor(cursor string) (place, error) {
-	none := place{part: 0, asOf: 0, group: "", order: ""}
+	none := place{part: 0, asOf: 0, group: "", order: "", given: nil}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
 	if err != nil {
 		return none, ErrCursor
@@ -436,13 +521,23 @@ func readCursor(cursor string) (place, error) {
 	if len(raw) == 0 {
 		return none, nil
 	}
-	if len(raw) < cursorHead || len(raw) < cursorHead+int(raw[cursorHead-1]) {
+	if len(raw) < cursorHead || len(raw) < cursorHead+int(raw[cursorHead-1])+2 {
 		return none, ErrCursor
 	}
 	end := cursorHead + int(raw[cursorHead-1])
-	return place{
-		part: raw[0], asOf: binary.BigEndian.Uint64(raw[1:]), group: string(raw[cursorHead:end]), order: string(raw[end:]),
-	}, nil
+	out := place{
+		part: raw[0], asOf: binary.BigEndian.Uint64(raw[1:]), group: string(raw[cursorHead:end]), order: "", given: nil,
+	}
+	causes := int(binary.BigEndian.Uint16(raw[end:]))
+	rest := raw[end+2:]
+	if causes > maxGiven || len(rest) < causes*causeIDBytes {
+		return none, ErrCursor
+	}
+	for range causes {
+		out.given, rest = append(out.given, string(rest[:causeIDBytes])), rest[causeIDBytes:]
+	}
+	out.order = string(rest)
+	return out, nil
 }
 
 // isBefore says that the row of a section and an order is listed after the place.
@@ -486,6 +581,21 @@ func (f *facets) facets() Facets {
 		Category: f.categories.counts(mostFirst), Connection: f.connections.counts(mostFirst), Class: f.classes.counts(mostFirst),
 		Scope: f.scopes.counts(mostFirst),
 	}
+}
+
+// worstOf is the worst severity under a cause, or "" where nothing under it is worse than the cause. A thing is as
+// bad as the worst under it.
+func worstOf(group *problems.Group) severity.Severity {
+	worst := group.Head.Severity
+	for _, member := range group.Members {
+		if member.Severity.Rank() > worst.Rank() {
+			worst = member.Severity
+		}
+	}
+	if worst == group.Head.Severity {
+		return ""
+	}
+	return worst
 }
 
 // isUnsure says that a record was not evaluated, which is listed after all that were.

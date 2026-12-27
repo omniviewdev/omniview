@@ -10,6 +10,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -381,6 +382,8 @@ type Row struct {
 	Cause *RowCause `json:"cause,omitempty"`
 	Under int       `json:"under,omitempty"`
 	Thing *RowThing `json:"thing,omitempty"`
+	// UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
+	UnderWorst string `json:"underWorst,omitempty"`
 }
 
 // RowCause is the cause that a row names. Every text of it is drawn as text.
@@ -429,6 +432,11 @@ func linkedRows(snapshot problems.Snapshot, access query.Access, records []*prob
 		}
 		if group := arranged.Heading(record); group != nil {
 			rows[i].Under, rows[i].Group = len(group.Members), group.ID
+			for _, member := range group.Members {
+				if member.Severity.Rank() > max(record.Severity.Rank(), severity.Severity(rows[i].UnderWorst).Rank()) {
+					rows[i].UnderWorst = string(member.Severity)
+				}
+			}
 		}
 	}
 	return rows
@@ -475,9 +483,11 @@ type searchRequest struct {
 	// the problems under a cause.
 	Fold  bool   `json:"fold"`
 	Group string `json:"group"`
-	// AsOf is the revision of the answer that the list on screen is of: a link made after it moves no row of it. Zero is
-	// the list now.
+	// AsOf is the revision of the answer that the list on screen is of: what was a row of it stays one. Zero is the list
+	// now.
 	AsOf uint64 `json:"asOf"`
+	// Causes counts the problems under a cause with it: a window that draws what is under one asks for this.
+	Causes bool `json:"causes"`
 }
 
 func (r *searchRequest) check() error {
@@ -561,6 +571,8 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	}
 	// The problems under a cause are folded by owner as the list is; the members of one owner are listed one by one.
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
+	// What is under a cause is asked for only by who draws causes.
+	asked.Causes = in.Causes || problems.IsGroup(in.Group)
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
 	reads, checking := s.checks()
 	snapshot, access := s.config.Registry.Snapshot(), AccessOf(s.config.Host)
@@ -572,13 +584,13 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	for i, fold := range found.Folds {
 		if fold.Count > 1 {
 			first := found.Rows[i]
-			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, first.Group, first.TypeNames[0], string(fold.State)
+			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, cmp.Or(fold.Group, first.Group), first.TypeNames[0], string(fold.State)
 		}
 		if fold.Cause != nil {
 			rows[i].Cause = causeOf(fold.Cause)
 		}
 		if fold.Under > 0 {
-			rows[i].Under, rows[i].Group = fold.Under, fold.Group
+			rows[i].Under, rows[i].Group, rows[i].UnderWorst = fold.Under, fold.Group, string(fold.Worst)
 		}
 		if thing := fold.Thing; thing != nil {
 			// No id of a problem holds a colon.

@@ -86,11 +86,13 @@ type Registry struct {
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
-	// record that others are under, those. graph is the latest snapshot's.
-	links   map[Source]*linkSet
-	linked  []*linkSet
-	heading map[identity][]identity
-	graph   *graph
+	// record that others are under, the links to those. orphaned are the ends of the links that no source says any more.
+	// graph is the latest snapshot's.
+	links    map[Source]*linkSet
+	linked   []*linkSet
+	heading  map[identity][]*heldLink
+	orphaned map[identity]bool
+	graph    *graph
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
 	cooling map[identity]time.Time
 	flaps   map[identity]time.Time
@@ -125,7 +127,7 @@ func New(db Database) *Registry {
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
-		links: map[Source]*linkSet{}, heading: map[identity][]identity{},
+		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -264,6 +266,12 @@ func (r *Registry) show(now time.Time, changed bool) {
 		}
 		clears := r.history[id]
 		next := present(it, clears, held, now)
+		if was := it.shown; was != nil {
+			next.freed = was.freed
+			if putAway(was) && !putAway(&next) {
+				next.freed = r.revision + 1
+			}
+		}
 		if next.Flapping {
 			r.flaps[id] = clears[len(clears)-flapCycles].Add(flapWindow)
 		} else {
@@ -423,14 +431,7 @@ func (r *Registry) publish(source Source, records []Record, gone []string, now t
 			delete(r.history, id)
 		}
 	}
-	for _, id := range heads {
-		if r.followed(id) {
-			r.depart(id, held[id.key], now)
-			continue
-		}
-		r.remove(id)
-		delete(r.history, id)
-	}
+	r.leave(heads, held, now)
 	for key, it := range held {
 		if it.published != r.published && it.coolUntil.IsZero() {
 			r.clear(identity{source, key}, it, now)
@@ -482,6 +483,8 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
 		it.coolUntil, it.proof, it.blind, it.deleted = time.Time{}, presumed, false, false
+		// What was held only while it cooled down is for its source to say again.
+		r.unkeep(id)
 		it.stood, it.stoodFor, it.titledAt = nil, 0, now
 		delete(r.cooling, id)
 		opens = 1
@@ -573,6 +576,7 @@ func (r *Registry) remove(id identity) {
 	if len(held) == 0 {
 		delete(r.sources, id.source)
 	}
+	r.unkeep(id)
 }
 
 // owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer of the host. A

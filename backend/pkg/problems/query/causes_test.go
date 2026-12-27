@@ -58,7 +58,7 @@ func asked(t testing.TB, r *problems.Registry, access Access, text string, chang
 	t.Helper()
 	q, err := Parse(text, time.Now(), time.UTC)
 	require.NoError(t, err)
-	q.Fold = true
+	q.Fold, q.Causes = true, true
 	if change != nil {
 		change(&q)
 	}
@@ -114,7 +114,7 @@ func TestALostMachineAndItsHundredProblemsAreOneRow(t *testing.T) {
 		require.NotNil(t, fold.Cause)
 	}
 	assert.Equal(t, 100, sum)
-	owner := asked(t, r, all(), "", func(q *Query) { q.Group, q.Fold = inside.Rows[0].Group, false })
+	owner := asked(t, r, all(), "", within(inside.Folds[0].Group))
 	assert.Len(t, owner.Rows, inside.Folds[0].Count)
 	// Each is found by search: the cause does not match, so it stands alone.
 	assert.Equal(t, []string{"w17 ^node-7"}, drawn(asked(t, r, all(), "w17", nil)))
@@ -273,6 +273,136 @@ func TestACauseThatComesLateMovesNoRow(t *testing.T) {
 	assert.Equal(t, []string{"node-9 +3", "z-last"}, drawn(asked(t, r, all(), "", nil)))
 }
 
+// A window that does not ask for causes draws none, so nothing is counted under one for it.
+func TestAWindowThatDoesNotAskForCausesHasEveryRow(t *testing.T) {
+	head, a, b := machine("node-7"), worker("w-a", ""), worker("w-b", "")
+	r := listed(t, head, a, b)
+	r.Link(connection(), under(head, a, b), nil)
+	answer := asked(t, r, all(), "", func(q *Query) { q.Causes = false })
+	assert.Equal(t, []string{"node-7", "w-a", "w-b"}, drawn(answer))
+	assert.Equal(t, 3, answer.Open)
+	assert.Equal(t, 3, answer.Total)
+	assert.Zero(t, answer.UnderTotal)
+}
+
+// A thing that one row named is on screen as that row. Another that names it later makes the thing a cause, and the
+// row stays where it was.
+func TestAThingThatBecomesACauseLaterMovesNoRow(t *testing.T) {
+	a, b := worker("w-a", ""), worker("w-b", "")
+	r := listed(t, a)
+	r.Link(connection(), thing(under(a, a)), nil)
+	before := asked(t, r, all(), "", nil)
+	require.Equal(t, []string{"w-a"}, drawn(before))
+	r.Publish(connection(), []problems.Record{a, b}, nil)
+	r.Link(connection(), thing(under(a, a, b)), nil)
+	late := asked(t, r, all(), "", func(q *Query) { q.AsOf = before.Revision })
+	assert.Equal(t, []string{"w-a ^db-password", "db-password +2"}, drawn(late))
+	assert.Equal(t, []string{"db-password +2"}, drawn(asked(t, r, all(), "", nil)))
+}
+
+// A link that was held before its cause was listed does not take a row under the cause when it appears.
+func TestACauseThatAppearsLaterMovesNoRow(t *testing.T) {
+	head, a := machine("node-7"), worker("w-a", "")
+	r := listed(t, a)
+	r.Link(connection(), under(head, a), nil)
+	before := asked(t, r, all(), "", nil)
+	r.Publish(connection(), []problems.Record{head, a}, nil)
+	late := asked(t, r, all(), "", func(q *Query) { q.AsOf = before.Revision })
+	assert.Equal(t, []string{"node-7 +1", "w-a ^node-7"}, drawn(late))
+}
+
+// page is one page of a list asked for row by row.
+func page(t *testing.T, r *problems.Registry, cursor string, limit int) Answer {
+	t.Helper()
+	q, err := Parse("", time.Now(), time.UTC)
+	require.NoError(t, err)
+	q.Fold, q.Causes = true, true
+	answer, err := Search(r.Snapshot(), all(), q, cursor, limit)
+	require.NoError(t, err)
+	return answer
+}
+
+// A problem that came since the first page and sorts before it pulls no cause from the pages still to come.
+func TestAGroupStandsWhereItStoodBetweenTwoPages(t *testing.T) {
+	head, first, symptom := machine("z-head"), worker("a-first", ""), worker("m-sym", "")
+	head.Severity = severity.Info
+	r := listed(t, head, first, symptom)
+	r.Link(connection(), under(head, symptom), nil)
+	one := page(t, r, "", 1)
+	require.Equal(t, []string{"a-first"}, drawn(one))
+	born := worker("0-born", "")
+	r.Publish(connection(), []problems.Record{head, first, symptom, born}, nil)
+	r.Link(connection(), under(head, symptom, born), nil)
+	assert.Equal(t, []string{"z-head +2"}, drawn(page(t, r, one.Cursor, 5)))
+}
+
+// A page that ends on a cause standing inside its owner's folded row does not list that owner again.
+func TestAPageThatEndsOnACauseInsideAnOwnerRepeatsNothing(t *testing.T) {
+	a, head, c := worker("w-a", "web"), worker("w-b", "web"), worker("w-c", "web")
+	symptom, last := worker("x-sym", ""), worker("z-last", "")
+	r := listed(t, a, head, c, symptom, last)
+	r.Link(connection(), under(head, symptom), nil)
+	seen := []string{}
+	cursor := ""
+	for {
+		answer := page(t, r, cursor, 1)
+		seen = append(seen, drawn(answer)...)
+		if cursor = answer.Cursor; cursor == "" {
+			break
+		}
+		require.Less(t, len(seen), 6, "%v", seen)
+	}
+	assert.Equal(t, []string{"w-a x2", "w-b +1", "z-last"}, seen)
+}
+
+// What a source no longer says is held while an end cools down, and not after.
+func TestALinkThatWasWithdrawnDoesNotComeBack(t *testing.T) {
+	head, symptom := machine("node-7"), worker("w1", "")
+	r := listed(t, head, symptom)
+	r.Link(connection(), under(head, symptom), nil)
+	r.Publish(connection(), []problems.Record{head}, nil)
+	r.Link(connection(), nil, nil)
+	require.Equal(t, []string{"node-7 +1"}, drawn(asked(t, r, all(), "", nil)))
+	r.Publish(connection(), []problems.Record{head, symptom}, nil)
+	assert.Equal(t, []string{"node-7", "w1"}, drawn(asked(t, r, all(), "", nil)))
+}
+
+func TestWhatIsPastTheBoundsOfLinksIsCountedInProblemsAndTheSurestAreKept(t *testing.T) {
+	symptom, head := worker("w1", ""), machine("zz-sure")
+	records := []problems.Record{symptom, head}
+	var links []problems.Link
+	for i := range 20 {
+		weak := machine("m" + strconv.Itoa(10+i))
+		records = append(records, weak)
+		one := under(weak, symptom)[0]
+		one.Weak = true
+		links = append(links, one)
+	}
+	r := listed(t, records...)
+	sure := under(head, symptom)[0]
+	sure.Reason = "it\u202e runs\non it"
+	r.Link(connection(), append(links, sure), nil)
+	answer := asked(t, r, all(), "w1", nil)
+	require.Equal(t, []string{"w1 ^zz-sure"}, drawn(answer))
+	assert.False(t, answer.Folds[0].Cause.Weak)
+	assert.Equal(t, "it runson it", answer.Folds[0].Cause.Reason)
+
+	over := make([]problems.Link, 0, 10_001)
+	for range 5_000 {
+		over = append(over, under(head, symptom, head)...)
+	}
+	r.Link(connection(), append(over, sure), nil)
+	assert.Equal(t, map[string]int{problems.UnreadOverLimit: 2}, r.Snapshot().Unread(func(problems.Source) bool { return true }))
+}
+
+func TestACauseSaysWhenSomethingUnderItIsWorse(t *testing.T) {
+	head, symptom := machine("node-7"), worker("w1", "")
+	head.Severity = severity.Warning
+	r := listed(t, head, symptom)
+	r.Link(connection(), under(head, symptom), nil)
+	assert.Equal(t, severity.Error, asked(t, r, all(), "", nil).Folds[0].Worst)
+}
+
 func TestPagesGiveEachRowOnceWhileAGroupForms(t *testing.T) {
 	var records []problems.Record
 	for i := range 1200 {
@@ -284,7 +414,7 @@ func TestPagesGiveEachRowOnceWhileAGroupForms(t *testing.T) {
 	r := listed(t, records...)
 	q, err := Parse("", time.Now(), time.UTC)
 	require.NoError(t, err)
-	q.Fold = true
+	q.Fold, q.Causes = true, true
 	seen := map[string]int{}
 	cursor := ""
 	for page := 0; ; page++ {
@@ -534,6 +664,116 @@ func TestEveryProblemIsListedOnce(t *testing.T) {
 	}
 }
 
+// everyRow is every row of a list, page after page, by what each stands for.
+func everyRow(t *testing.T, r *problems.Registry, access Access, limit int, asOf uint64, between func()) ([]string, uint64) {
+	t.Helper()
+	q, parsed := Parse("", time.Now(), time.UTC)
+	require.NoError(t, parsed)
+	q.Fold, q.Causes, q.AsOf = true, true, asOf
+	var out []string
+	cursor, revision := "", uint64(0)
+	for pages := 0; ; pages++ {
+		answer, err := Search(r.Snapshot(), access, q, cursor, limit)
+		require.NoError(t, err)
+		if pages == 0 {
+			revision = answer.Revision
+		}
+		for i, row := range answer.Rows {
+			switch fold := answer.Folds[i]; {
+			case fold.Under > 0 && fold.Thing != nil:
+				out = append(out, "thing "+fold.Group)
+			case fold.Under > 0:
+				out = append(out, "head "+row.Key)
+			case row.Group != "":
+				// What was not evaluated of an owner is a row of its own, after all the others.
+				out = append(out, "owner "+row.Group+" "+strconv.FormatBool(isUnsure(row)))
+			default:
+				out = append(out, "row "+row.Key)
+			}
+		}
+		if cursor = answer.Cursor; cursor == "" {
+			return out, revision
+		}
+		require.Less(t, pages, 100)
+		if pages == 0 && between != nil {
+			between()
+		}
+	}
+}
+
+// Pages hold each row once, also while problems and links arrive between them; and nothing that was a row of a list
+// is taken under a cause in that list by what arrives after it.
+func TestRowsHoldStillWhileProblemsAndLinksArrive(t *testing.T) {
+	const runs = 3_000
+	for seed := range uint64(runs) {
+		random := rand.New(rand.NewPCG(seed, 11))
+		h := happen(random)
+		access := h.access()
+		r := listedInOrder(t, h.records, h.links, random)
+		whole, _ := everyRow(t, r, access, 500, 0, nil)
+		paged, _ := everyRow(t, r, access, 1+random.IntN(3), 0, nil)
+		require.Equal(t, whole, paged, "seed %d", seed)
+
+		start := r.Snapshot()
+		before := problems.Arrange(start, access.Record, 0)
+		var rows []string
+		for _, record := range start.Records {
+			if access.Record(record) && before.Under(record) == nil {
+				rows = append(rows, record.Key)
+			}
+		}
+		arrive, arrived := arriving(r, h, random)
+		given, revision := everyRow(t, r, access, 1+random.IntN(3), 0, arrive)
+		if !arrived() {
+			arrive()
+		}
+		twice := map[string]bool{}
+		for _, row := range given {
+			require.False(t, twice[row], "seed %d: %s twice in %v", seed, row, given)
+			twice[row] = true
+		}
+		late := r.Snapshot()
+		held := problems.Arrange(late, access.Record, revision)
+		byKey := map[string]*problems.Record{}
+		for _, record := range late.Records {
+			byKey[record.Key] = record
+		}
+		for _, key := range rows {
+			require.Nil(t, held.Under(byKey[key]), "seed %d: %s went under a cause", seed, key)
+		}
+		r.Close()
+	}
+}
+
+// arriving has problems and links arrive in a list, and says whether any have.
+func arriving(r *problems.Registry, h happening, random *rand.Rand) (func(), func() bool) {
+	// What arrives has no owner and is no worse than anything, so that it changes no choice between two causes.
+	records := slices.Clone(h.records)
+	links := slices.Clone(h.links)
+	arrive := func() {
+		for i := range 1 + random.IntN(4) {
+			born := worker("born"+strconv.Itoa(i), "")
+			born.Severity = severity.Info
+			records = append(records, born)
+		}
+		for range random.IntN(6) {
+			link := under(records[random.IntN(len(records))], records[random.IntN(len(records))])
+			if random.IntN(3) == 0 {
+				link = thing(link)
+			}
+			// Links are added here, none is said otherwise than it was: that is one taken back.
+			if !slices.ContainsFunc(links, func(held problems.Link) bool {
+				return held.To == link[0].To && (held.Thing != nil) == (link[0].Thing != nil) && held.From == link[0].From
+			}) {
+				links = append(links, link...)
+			}
+		}
+		r.Publish(connection(), records, nil)
+		r.Link(connection(), links, nil)
+	}
+	return arrive, func() bool { return len(records) > len(h.records) }
+}
+
 // listedInOrder publishes records and links, the links shuffled.
 func listedInOrder(t testing.TB, records []problems.Record, links []problems.Link, random *rand.Rand) *problems.Registry {
 	t.Helper()
@@ -592,7 +832,7 @@ func BenchmarkSearchGrouped(b *testing.B) {
 			snapshot := large(b, 20_000, true).Snapshot()
 			q, err := Parse(text, now, time.UTC)
 			require.NoError(b, err)
-			q.Fold = true
+			q.Fold, q.Causes = true, true
 			b.ReportAllocs()
 			for b.Loop() {
 				_, _ = Search(snapshot, all(), q, "", 0)

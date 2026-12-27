@@ -27,7 +27,7 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		r := newRig(t)
 		records := []problems.Record{failed("head", "node-7"), failed("a", "web-a"), failed("b", "web-b")}
 		r.registry.Publish(demo(), records, nil)
-		first, err := r.service.Search(t.Context(), `{"fold":true}`)
+		first, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
 		require.NoError(t, err)
 		require.Len(t, first.Rows, 3)
 
@@ -38,15 +38,22 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 			{To: to("f:b"), From: to("f:head"), Kind: problems.LinkCauses, Reason: "it runs on it"},
 		}, map[string]int{"the type is denied": 40})
 
+		// A window that does not ask for causes has every problem as a row, as it did.
+		plain, err := r.service.Search(t.Context(), `{"fold":true}`)
+		require.NoError(t, err)
+		require.Len(t, plain.Rows, 3)
+		assert.Equal(t, 3, plain.Open)
+		assert.Zero(t, plain.UnderTotal)
+
 		// The list on screen is as of its first answer: nothing moves.
 		asOf := `,"asOf":` + strconv.FormatUint(first.Revision, 10) + `}`
-		late, err := r.service.Search(t.Context(), `{"fold":true`+asOf)
+		late, err := r.service.Search(t.Context(), `{"fold":true,"causes":true`+asOf)
 		require.NoError(t, err)
 		require.Len(t, late.Rows, 3)
 		assert.Equal(t, 1, late.Open)
 		assert.Equal(t, []desktop.NotRead{{Reason: "the type is denied", Problems: 40}}, late.CausesNotRead)
 
-		now, err := r.service.Search(t.Context(), `{"fold":true}`)
+		now, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
 		require.NoError(t, err)
 		require.Len(t, now.Rows, 1)
 		head := now.Rows[0]
@@ -73,7 +80,7 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		r.registry.Link(demo(), []problems.Link{
 			{To: to("f:a"), Thing: missing, Kind: problems.LinkCauses}, {To: to("f:b"), Thing: missing, Kind: problems.LinkCauses},
 		}, nil)
-		things, err := r.service.Search(t.Context(), `{"fold":true}`)
+		things, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
 		require.NoError(t, err)
 		require.Len(t, things.Rows, 2)
 		var thing desktop.Row
@@ -94,7 +101,7 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		r.host.connected = false
 		r.host.mu.Unlock()
 		r.registry.Link(demo(), nil, map[string]int{"secret reason": 1})
-		gone, err := r.service.Search(t.Context(), `{"fold":true}`)
+		gone, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
 		require.NoError(t, err)
 		assert.Empty(t, gone.Rows)
 		assert.Empty(t, gone.CausesNotRead)

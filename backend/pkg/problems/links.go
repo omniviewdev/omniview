@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // LinkKind is what a link says of two problems.
@@ -57,10 +59,11 @@ const (
 // cause is one end that problems are under: a record, or a thing.
 type cause struct {
 	record identity
-	thing  Thing
+	// thing is nil for a record.
+	thing *Thing
 }
 
-func (c *cause) isThing() bool { return c.thing.Key != "" }
+func (c *cause) isThing() bool { return c.thing != nil }
 
 // compareCauses orders records before things, each by what tells them apart.
 func compareCauses(a, b *cause) int {
@@ -91,6 +94,8 @@ type heldLink struct {
 	// what it showed by then.
 	since      uint64
 	part, weak bool
+	// kept is of a link that its source says no longer and that is held while one of its ends cools down.
+	kept bool
 }
 
 func compareLinks(a, b heldLink) int {
@@ -98,7 +103,13 @@ func compareLinks(a, b heldLink) int {
 }
 
 func sameLinks(a, b heldLink) bool {
-	return a.to == b.to && *a.from == *b.from && a.reason == b.reason && a.since == b.since && a.part == b.part && a.weak == b.weak
+	return a.to == b.to && sameCauses(a.from, b.from) && a.reason == b.reason && a.since == b.since && a.part == b.part &&
+		a.weak == b.weak && a.kept == b.kept
+}
+
+// sameCauses says that two ends are one, worded alike.
+func sameCauses(a, b *cause) bool {
+	return a.record == b.record && a.isThing() == b.isThing() && (!a.isThing() || *a.thing == *b.thing)
 }
 
 // linkSet is what one source linked. Nothing of it is changed once it is held: a snapshot shares it.
@@ -111,7 +122,9 @@ type linkSet struct {
 
 // Link replaces what source linked. unread counts, by the reason, the problems whose causes source could not read:
 // nothing is said of those, which is not that they have none. A link whose ends are not in the list is held and shows
-// nothing until they are. One past what can be told apart is left out.
+// nothing until they are. One past what can be told apart is left out. Of the causes of one problem the surest are
+// held, sixteen at most, and a source that links more than the list holds of one has none of them held: its problems
+// are counted as unread.
 func (r *Registry) Link(source Source, links []Link, unread map[string]int) {
 	if !source.fits() {
 		return
@@ -128,9 +141,11 @@ func (r *Registry) Link(source Source, links []Link, unread map[string]int) {
 // twice. More than the list holds are none of them: what is shown never depends on where they were cut.
 func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]int) {
 	if len(links) > maxLinks {
-		return nil, boundedUnread(unread, len(links))
+		return nil, boundedUnread(unread, problemsOf(links))
 	}
-	causes := map[cause]*cause{}
+	causes := map[causeKey]*cause{}
+	// The links of one publication hold each id and each sentence once: what says them holds one of each for every link.
+	words := interned{}
 	out := make([]heldLink, 0, len(links))
 	for i := range links {
 		link := &links[i]
@@ -140,13 +155,15 @@ func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]i
 		}
 		shared := causes[from]
 		if shared == nil {
-			copied := from
-			shared = &copied
+			shared = &cause{record: words.identity(from.record.source, from.record.key), thing: nil}
+			if thing := from.thing; thing.Key != "" {
+				shared.thing = &thing
+			}
 			causes[from] = shared
 		}
 		out = append(out, heldLink{
-			to: identity{link.To.Source, link.To.Key}, from: shared, reason: clip(link.Reason, maxTitleBytes), since: 0,
-			part: link.Kind == LinkPartOf, weak: link.Weak,
+			to: words.identity(link.To.Source, link.To.Key), from: shared, reason: words.of(clip(oneLine(link.Reason), maxTitleBytes)),
+			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false,
 		})
 	}
 	// Of the links of one pair the surest stands: strong before weak, a cause before an owner, then the first given.
@@ -156,9 +173,32 @@ func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]i
 	return fewCauses(slices.CompactFunc(out, func(a, b heldLink) bool { return compareLinks(a, b) == 0 })), boundedUnread(unread, 0)
 }
 
+// interned are the strings that are held, each once.
+type interned map[string]string
+
+func (words interned) of(text string) string {
+	if held, ok := words[text]; ok {
+		return held
+	}
+	words[text] = text
+	return text
+}
+
+func (words interned) identity(source Source, key string) identity {
+	source.Name, source.Plugin = words.of(source.Name), words.of(source.Plugin)
+	source.Connection, source.Window = words.of(source.Connection), words.of(source.Window)
+	return identity{source, words.of(key)}
+}
+
+// causeKey tells one cause from another: the record, or the thing.
+type causeKey struct {
+	record identity
+	thing  Thing
+}
+
 // causeEnd is the end of a link that the other is under, within its bounds, or false for one that cannot be told apart.
-func causeEnd(link *Link) (cause, bool) {
-	var out cause
+func causeEnd(link *Link) (causeKey, bool) {
+	var out causeKey
 	if link.Thing == nil {
 		out.record = identity{link.From.Source, link.From.Key}
 		return out, named(link.From) && link.From != link.To
@@ -168,30 +208,61 @@ func causeEnd(link *Link) (cause, bool) {
 	if thing.Key == "" || len(thing.Key) > maxKeyBytes || !of.fits() {
 		return out, false
 	}
-	thing.TypeName, thing.Name = clip(thing.TypeName, maxNameBytes), clip(thing.Name, maxNameBytes)
-	thing.State = clip(thing.State, maxWordBytes)
+	thing.TypeName, thing.Name = clip(oneLine(thing.TypeName), maxNameBytes), clip(oneLine(thing.Name), maxNameBytes)
+	thing.State = clip(oneLine(thing.State), maxWordBytes)
 	out.thing = thing
 	return out, true
 }
 
-// fewCauses keeps the first causes of each problem, of links that are in the order of their problems.
-func fewCauses(links []heldLink) []heldLink {
-	var to identity
-	of := 0
-	return slices.DeleteFunc(links, func(link heldLink) bool {
-		if link.to != to {
-			to, of = link.to, 0
+// oneLine is a text of a plugin or a pack as a row draws it: without what breaks a line, reorders it or hides.
+func oneLine(text string) string {
+	hidden := func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }
+	if !strings.ContainsFunc(text, hidden) {
+		return text
+	}
+	return strings.Map(func(r rune) rune {
+		if hidden(r) {
+			return -1
 		}
-		of++
-		return of > maxCausesOfOne
-	})
+		return r
+	}, text)
+}
+
+// problemsOf counts the problems that links are of.
+func problemsOf(links []Link) int {
+	of := make(map[Ref]struct{}, len(links))
+	for i := range links {
+		of[links[i].To] = struct{}{}
+	}
+	return len(of)
+}
+
+// fewCauses keeps the surest causes of each problem, of links that are in the order of their problems and causes: a
+// sure one before a probable one, and a cause before an owner.
+func fewCauses(links []heldLink) []heldLink {
+	out := links[:0]
+	for start := 0; start < len(links); {
+		end := start + 1
+		for end < len(links) && links[end].to == links[start].to {
+			end++
+		}
+		of := links[start:end]
+		if len(of) > maxCausesOfOne {
+			slices.SortStableFunc(of, func(a, b heldLink) int { return cmp.Or(compareBool(a.weak, b.weak), compareBool(a.part, b.part)) })
+			of = of[:maxCausesOfOne]
+			slices.SortFunc(of, compareLinks)
+		}
+		out = append(out, of...)
+		start = end
+	}
+	return out
 }
 
 // boundedUnread are the counts of what was not read within their bounds, with those of links that were too many.
 func boundedUnread(unread map[string]int, over int) map[string]int {
 	var out map[string]int
 	count := func(reason string, problems int) {
-		reason = clip(reason, maxNameBytes)
+		reason = clip(oneLine(reason), maxNameBytes)
 		if problems <= 0 || out[reason] == 0 && len(out) == maxUnread {
 			return
 		}
@@ -245,6 +316,7 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 		switch {
 		case order < 0:
 			if old := was[i]; r.cools(old.to) || !old.from.isThing() && r.cools(old.from.record) {
+				old.kept = true
 				merged = append(merged, old)
 			}
 			i++
@@ -256,7 +328,7 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 		default:
 			link := given[j]
 			link.since = at
-			if was[i].weak == link.weak {
+			if was[i].weak == link.weak && was[i].part == link.part {
 				link.since = was[i].since
 			}
 			merged = append(merged, link)
@@ -266,10 +338,32 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 	if slices.EqualFunc(was, merged, sameLinks) && maps.Equal(counted, unread) {
 		return
 	}
-	if len(merged) == 0 && len(unread) == 0 {
+	r.hold(source, merged, unread)
+	r.relinked()
+}
+
+// hold takes the links of a source for what it linked. mu is held.
+func (r *Registry) hold(source Source, links []heldLink, unread map[string]int) {
+	if len(links) == 0 && len(unread) == 0 {
 		delete(r.links, source)
-	} else {
-		r.links[source] = &linkSet{source: source, links: merged, unread: unread}
+		return
+	}
+	r.links[source] = &linkSet{source: source, links: links, unread: unread}
+}
+
+// unkeep drops the links that were held for a record that cooled down and that their sources no longer say: the
+// record has left the list, or is said again. mu is held.
+func (r *Registry) unkeep(id identity) {
+	if !r.orphaned[id] {
+		return
+	}
+	for source, set := range r.links {
+		left := slices.DeleteFunc(slices.Clone(set.links), func(link heldLink) bool {
+			return link.kept && (link.to == id || !link.from.isThing() && link.from.record == id)
+		})
+		if len(left) != len(set.links) {
+			r.hold(source, left, set.unread)
+		}
 	}
 	r.relinked()
 }
@@ -284,19 +378,54 @@ func (r *Registry) cools(id identity) bool {
 func (r *Registry) relinked() {
 	r.linked = slices.SortedFunc(maps.Values(r.links), func(a, b *linkSet) int { return compareSources(a.source, b.source) })
 	clear(r.heading)
+	clear(r.orphaned)
 	for _, set := range r.linked {
 		for i := range set.links {
-			if from := set.links[i].from; !from.isThing() && !set.links[i].weak {
-				r.heading[from.record] = append(r.heading[from.record], set.links[i].to)
+			link := &set.links[i]
+			if from := link.from; !from.isThing() && !link.weak {
+				r.heading[from.record] = append(r.heading[from.record], link)
+			}
+			if link.kept {
+				r.orphaned[link.to] = true
+				if !link.from.isThing() {
+					r.orphaned[link.from.record] = true
+				}
 			}
 		}
 	}
 	r.changed = true
 }
 
-// followed says that a problem that is under the one of id is in the list. mu is held.
-func (r *Registry) followed(id identity) bool {
-	return slices.ContainsFunc(r.heading[id], func(to identity) bool { return r.sources[to.source][to.key] != nil })
+// leave takes out the records that were said to be gone and that problems were under. One stays while a problem that is
+// not gone with it is under it, or under others that stay for one: a circle of causes that are all gone holds nothing.
+// held are the records of their source. mu is held.
+func (r *Registry) leave(heads []identity, held map[string]*item, now time.Time) {
+	undecided := make(map[identity]bool, len(heads))
+	for _, id := range heads {
+		undecided[id] = true
+	}
+	stays := func(link *heldLink) bool { return !undecided[link.to] && r.sources[link.to.source][link.to.key] != nil }
+	for found := true; found; {
+		found = false
+		for _, id := range heads {
+			if undecided[id] && slices.ContainsFunc(r.heading[id], stays) {
+				delete(undecided, id)
+				found = true
+			}
+		}
+	}
+	// All are decided before any is removed, which drops links.
+	for _, id := range heads {
+		if !undecided[id] {
+			r.depart(id, held[id.key], now)
+		}
+	}
+	for _, id := range heads {
+		if undecided[id] {
+			r.remove(id)
+			delete(r.history, id)
+		}
+	}
 }
 
 // depart keeps a record that was said to be gone, and that problems are under, for as long as one that is no longer
@@ -309,12 +438,14 @@ func (r *Registry) depart(id identity, it *item, now time.Time) {
 	delete(r.history, id)
 }
 
-// hurry has the problems under a cause that leaves now, and that are cooling down too, leave with it. mu is held.
+// hurry has the problems under a cause that leaves now, and that are cooling down too, leave with it, and those under
+// them with them. mu is held.
 func (r *Registry) hurry(id identity, now time.Time) {
-	for _, to := range r.heading[id] {
-		if it := r.sources[to.source][to.key]; it != nil && it.coolUntil.After(now) {
+	for _, link := range r.heading[id] {
+		if it := r.sources[link.to.source][link.to.key]; it != nil && it.coolUntil.After(now) {
 			it.coolUntil = now
-			r.cooling[to] = now
+			r.cooling[link.to] = now
+			r.hurry(link.to, now)
 		}
 	}
 }

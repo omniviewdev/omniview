@@ -223,6 +223,11 @@ export class Row {
     "under"?: number;
     "thing"?: RowThing | null;
 
+    /**
+     * UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
+     */
+    "underWorst"?: string;
+
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
         if (!("id" in $$source)) {

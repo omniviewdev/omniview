@@ -65,12 +65,16 @@ type causal func(*problems.Record, *problems.Causes) bool
 // Query is a search as read: every one of all holds, one of each group, and none of the excluded.
 type Query struct {
 	// Fold makes one row of the problems of one check that are about things of one owner. Group asks for the members of
-	// one such row, by the [problems.Record.Group] of its members, or for the problems under a cause, by the
-	// [problems.Group.ID]. AsOf is the revision that the list was first asked for: a link that was made after it moves
+	// one such row, by the [problems.Record.Group] of its members, for the problems under a cause, by the
+	// [problems.Group.ID], or for one such row under a cause, by the [Fold.Group] of that row, which also holds only the
+	// members that are there. AsOf is the revision that the list was first asked for: a link that was made after it moves
 	// no problem that was listed by then, and zero is the list now. No text of a query says any of them.
 	Fold  bool
 	Group string
 	AsOf  uint64
+	// Causes counts the problems under a cause with it. A window that does not ask for this has every problem as a
+	// row of its own.
+	Causes bool
 
 	all, none []pred
 	groups    map[string][]pred
@@ -117,7 +121,7 @@ func causalTerm(key, value string) (causal, bool, error) {
 			return nil, true, &ValueError{Key: keyCausedBy}
 		}
 		of := func(cause *problems.Record) bool { return strings.Contains(cause.Target, word) }
-		return func(r *problems.Record, c *problems.Causes) bool { return c.By(r, of) }, true, nil
+		return func(r *problems.Record, c *problems.Causes) bool { return c.By(word, r, of) }, true, nil
 	}
 	return nil, false, nil
 }

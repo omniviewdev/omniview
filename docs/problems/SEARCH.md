@@ -30,8 +30,14 @@ One key given twice holds either value (`severity:error severity:fatal`). Differ
 
 ## Causes
 
-A problem that has a cause is counted under it: the list shows the cause, with the number of problems under it, and
-asks for those when it is opened. A search narrows what is under a cause as it narrows the list. Where the cause does
+For a window that asks for causes, a problem that has one is counted under it: the list shows the cause, with the
+number of problems under it, and asks for those when it is opened. A search narrows what is under a cause as it narrows the list. Where the cause does
 not match, is snoozed, suppressed or not yours to see, the problems under it are rows of their own.
+
+A cause that is no problem of its own, such as a thing that several problems name as missing, is found by its own words:
+its name and its kind. It is a row then also where none of the problems under it matches, and it is a `root`.
+
+While a list is on screen, nothing in it moves: a problem that was a row stays one, also where a cause for it has
+appeared since. The new cause is a row of its own, which counts and opens what is under it now.
 
 A key that is not in the table is refused. To search for text with a colon in it, quote it: `"main.go:12"`.
