@@ -5,6 +5,16 @@ import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resour
 /** The plugin id the host's own entries are listed under, and the prefix of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
 export const HOST_PLUGIN = 'omniview';
 
+/** Whether a person is offered an action, in every menu, button, palette, batch and shortcut: not a hidden one, nor one for agents alone, nor a read that asks first. The one place that says so. */
+export function isOfferedToPeople({ hidden, presentation, effect, confirmation }: ActionDescriptor): boolean {
+  return !(hidden === true || presentation?.agentOnly === true || (effect === 'read' && confirmation !== undefined));
+}
+
+/** Whether menus and commands list a catalog's action: one that a person is offered, and neither one the host runs under its own name nor one a plugin's own view presents. */
+export function isListedAction(descriptor: ActionDescriptor): boolean {
+  return !isHostActionID(descriptor.id) && descriptor.effect !== 'open-ui' && isOfferedToPeople(descriptor);
+}
+
 /** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
 export function isHostActionID(id: string): boolean {
   return id.startsWith(`${HOST_PLUGIN}/`);
@@ -23,6 +33,8 @@ export const HOST_DELETE_ENTRY = 'omniview/resource.delete.v1';
 export type ActionTargetV1 = {
   readonly pluginID: string;
   readonly route: AccessRoute;
+  /** The plugin whose connection `route` names, where it is not `pluginID`: the catalog is then of the actions that run on it by a grant. No item carries it. */
+  readonly owner?: string;
   readonly reference?: ResourceReference;
   /** Narrows what is meant for the person who reads it: one part of a resource that has no address of its own (the Go `resourcev2.Part`). The plugin is not sent it and no run records it. */
   readonly part?: PartV1;
@@ -44,6 +56,8 @@ export type ActionItemV1 = {
   readonly disabledReason?: string;
   /** Scalar input from this item's matching displayed record, never from the draft. */
   readonly expectedSourceRevision?: string;
+  /** Only for a reference without an incarnation: what differs between two readings of the object, so that a new one is seen. */
+  readonly unpinnedVersion?: string | symbol;
 };
 
 export function canPreview(item: ActionItemV1): boolean {

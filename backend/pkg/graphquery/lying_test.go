@@ -162,7 +162,7 @@ const (
 // lyingRun is a run of an action that is valid for the incarnation of the first pod of the fixture, as a history would answer it.
 func lyingRun(f *fixture, uid string) graphhistory.ActionRun {
 	return graphhistory.ActionRun{
-		Environment: f.env, RunID: lyingRunID, PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64),
+		Environment: f.env, RunID: lyingRunID, PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: strings.Repeat("a", 64),
 		ActorKind: "person", Started: "1700000000000001", Finished: "1700000000000003", Outcome: "succeeded",
 		Links: []graphhistory.ActionLink{{Node: podRef(f.env, "web-0"), Incarnation: uid, Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}

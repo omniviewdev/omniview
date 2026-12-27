@@ -48,6 +48,10 @@ describe('classify', () => {
     expect([status.kind, script.kind, network.kind]).toEqual(['missing', 'missing', 'missing']);
   });
 
+  it('a chunk of the app that WebKit could not import is not the plugin failing', () => {
+    expect(classify(new TypeError('Importing a module script failed.')).kind).toBe('missing');
+  });
+
   it('a bundle that threw when it ran is broken, and only the first line of its text reaches the log', () => {
     const failure = classify(new Error('boom\n    at entry.js:1:1\n    at somewhere'));
 
@@ -139,6 +143,19 @@ describe('incompatibleFailure', () => {
   it('says a range when the host accepts more than one protocol, and says the same in both directions: the sentence names no direction', () => {
     expect(incompatibleFailure({ pluginProtocol: 4, accepted: { oldest: 2, newest: 3 } }).message).toBe(`${SENTENCE} It uses plugin protocol 4; this Omniview accepts protocols 2 to 3.`);
     expect(incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 3 } }).message).toBe(`${SENTENCE} It uses plugin protocol 1; this Omniview accepts protocols 2 to 3.`);
+  });
+
+  it('says the Omniview that a plugin needs and what to do, where the host refused it for that, and no protocol', () => {
+    const facts = readIncompatibility({ ...PROTOCOL_TWO, minOmniview: { major: 0, minor: 37, patch: 0 } });
+    expect(facts).toBeDefined();
+    expect(incompatibleFailure(facts ?? PROTOCOL_TWO).message).toBe('Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.');
+    expect(incompatibleFailure({ ...PROTOCOL_TWO, minOmniview: { major: 1, minor: 2, patch: 3 } }).message).toContain('Omniview 1.2.3 ');
+    expect(readIncompatibility({ ...PROTOCOL_TWO, minOmniview: { major: 0, minor: 'a newer one', patch: 0 } })).toEqual(PROTOCOL_TWO);
+  });
+
+  it('says that the plugin it waits for needs a newer Omniview, not an update', () => {
+    const facts = readIncompatibility({ ...PROTOCOL_TWO, waitsFor: 'alpha', minOmniview: { major: 0, minor: 37, patch: 0 } });
+    expect(incompatibleFailure(facts ?? PROTOCOL_TWO).message).toBe('Waits for alpha, which needs a newer Omniview.');
   });
 
   it('offers no action and no word the window cannot stand behind: no update is promised, no retry is named', () => {

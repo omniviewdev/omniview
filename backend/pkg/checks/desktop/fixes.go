@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
@@ -293,10 +294,8 @@ func applyAnswer(applied fix.Applied, err error) (*ApplyAnswer, error) {
 // plugin said is in the activity record.
 func fixError(err error) *apperror.AppError {
 	switch {
-	case actions.QuestionsSilenced(err):
-		return refusal("DECLINED", "You did not approve this twice. Try again in 30 seconds.")
 	case actions.QuestionExpired(err):
-		return refusal("DECLINED", "Nobody answered the question in time, so nothing was run.")
+		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
 	case actions.FixBlocked(err):
 		return refusal("CONFLICT", "The preview found blockers, so nothing was asked. Preview the fix to read them.")
 	}
@@ -304,15 +303,21 @@ func fixError(err error) *apperror.AppError {
 	var app *apperror.AppError
 	if errors.As(err, &app) {
 		code = app.Code
+		// A refusal of a moment ago holds the question back, and says for how long.
+		if code == apperror.CodeDeclined && app.RetryAfterSeconds > 0 {
+			held := refusal(code, "Not asked: refused a moment ago.")
+			held.RetryAfterSeconds = app.RetryAfterSeconds
+			return held
+		}
 	}
 	sentence := "The fix could not be done."
 	switch code {
 	case codeForbidden, "PERMISSION_DENIED":
 		sentence = "The fix was not allowed."
-	case "DECLINED":
-		sentence = "You did not approve the fix."
+	case apperror.CodeDeclined:
+		sentence = activity.QuestionDeclined
 	case "TIMEOUT":
-		sentence = "The cluster did not answer in time."
+		sentence = "The provider did not answer in time."
 	case codeNotFound:
 		sentence = "The finding or the fix was not found."
 	case codeInvalid:

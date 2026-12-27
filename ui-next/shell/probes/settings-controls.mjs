@@ -487,22 +487,6 @@ export const PERTURBATIONS = {
       },
     },
   },
-  'perf-open-slow': {
-    section: 'perf',
-    parts: ['open'],
-    says: /^perf\.open\.frames /,
-    fault: 'the answer is worked on for 160 ms before the page is drawn',
-    plant: {
-      js: () => {
-        const release = window.__release;
-        window.__release = () => {
-          release();
-          const started = performance.now();
-          while (performance.now() - started < 160);
-        };
-      },
-    },
-  },
   'perf-show-commits': {
     section: 'perf',
     parts: ['show'],

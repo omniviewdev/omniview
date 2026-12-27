@@ -7,7 +7,8 @@ import type { PreviewStep } from '../actions/ActionPreview';
 import { reading } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
-import { FINDING_KEY, FIXES_FORBIDDEN, OFFER_CHANGED } from './words';
+import { uncovered } from './coverage';
+import { FINDING_KEY, FIXES_FORBIDDEN, OFFER_CHANGED, pausedWords } from './words';
 
 // What a sheet knows of one finding. It holds the finding's id and asks the host again at each change, so a finding that clears, or whose connection drops, is followed while its row has left the list. It changes
 // nothing here: an action is run, and what holds then is read.
@@ -199,7 +200,8 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       }
 
       const relisted = explanation?.detail.finding.staleCause === 'relist' ? explanation.detail.finding.type : undefined;
-      const typeUnread = relisted === undefined ? undefined : (await coverageOf(from))?.types.find((one) => one.type === relisted)?.reason;
+      const coverage = relisted === undefined ? undefined : await coverageOf(from);
+      const typeUnread = relisted === undefined || !coverage ? undefined : uncovered(coverage, relisted)?.reason;
       // A finding that cannot be read may have been run for: its runs are asked of all the same.
       const declares = (explanation?.detail.finding.fixes?.length ?? 0) > 0;
       const fixes = explanation !== undefined && !declares ? undefined : await fixesOf(from, finding, declares);
@@ -237,9 +239,10 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
     try {
       await call(api);
     } catch (error) {
-      const { code, detail } = parseAppError(error);
-      // The host refuses with a conflict only before it writes; any other failure of an apply may have written.
-      publish({ running: undefined, said: code === silent ? undefined : { at: key, tone: 'error', words: detail, notRun: code === 'CONFLICT' && key.startsWith('apply:') } });
+      const { code, detail, retryAfterSeconds } = parseAppError(error);
+      // A press that asked nothing looks dead, so the pause is said. The host refuses with a conflict only before it writes; any other failure of an apply may have written.
+      const paused = code === 'DECLINED' && retryAfterSeconds !== undefined ? pausedWords(retryAfterSeconds) : undefined;
+      publish({ running: undefined, said: code === silent && paused === undefined ? undefined : { at: key, tone: 'error', words: paused ?? detail, notRun: (code === 'CONFLICT' || paused !== undefined) && key.startsWith('apply:') } });
       return false;
     }
 

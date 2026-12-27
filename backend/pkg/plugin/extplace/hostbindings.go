@@ -37,6 +37,8 @@ type declared struct {
 	id    string
 	kind  string
 	point *Entry
+	// lender is the plugin whose types a column of what is linked reads, when they are another's.
+	lender string
 }
 
 // segment reports whether an id is one that the decoder takes as a segment, and so one that a sentence may print as it was written.
@@ -124,16 +126,23 @@ func checkFacts(name, kind string, fields map[string]string, schema *extmanifest
 }
 
 // checkLinked applies the rules of what an offer of a plugin's own reads through links.
-func checkLinked(name, kind string, linked *extmanifest.Linked) error {
+func checkLinked(source, name, kind string, linked *extmanifest.Linked) error {
 	switch {
 	case linked == nil:
 		return nil
 	case kind != KindView && kind != KindSection:
 		return refuse("linked of "+name, "this member to be omitted: only a view or a section offer reads links")
+	case linked.Of != nil && !anotherPlugin(source, *linked.Of):
+		return refuse("linked.of of "+name, "the ID of another plugin, or to be omitted")
 	case slices.ContainsFunc(linked.Kinds, isHostType):
 		return refuse("linked.kinds of "+name, "a type of the plugin")
 	}
 	return nil
+}
+
+// anotherPlugin reports whether of may name the plugin whose types are lent: another than source, since a plugin's own types are named with no `of`, and never the host.
+func anotherPlugin(source, of string) bool {
+	return of != source && segment(of) && !ReservedOwner(of)
 }
 
 // hostTypes is what the name of each type of the host's own begins with.
@@ -153,14 +162,17 @@ func knownAction(name string, action *extmanifest.Action) error {
 	return nil
 }
 
-// checkOffer applies the rules of one offer, and answers the host point it is published for when its protocol is one of the catalogue's.
-func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
-	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
+// checkOffer applies the rules of one offer of the plugin source, and answers the host point it is published for when its protocol is one of the catalogue's.
+func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error) {
+	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil, lender: ""}
+	if value := offer.Value; value != nil && value.Linked != nil && value.Linked.Of != nil {
+		found.lender = *value.Linked.Of
+	}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
 		found.point = &entry
-		return found, checkPublished(name, offer, &entry)
+		return found, checkPublished(source, name, offer, &entry)
 	case ReservedOwner(ownerOf(offer.Protocol)):
 		return found, refuse("protocol of "+name, "a protocol the host publishes, or a private protocol of a plugin")
 	case offer.Order != nil:
@@ -171,13 +183,16 @@ func checkOffer(name string, offer *extmanifest.Offer) (declared, error) {
 	if err := checkFacts(name, offer.Kind, offer.Fields, offer.Schema); err != nil {
 		return found, err
 	}
-	if err := checkLinked(name, offer.Kind, offer.Linked); err != nil {
+	if err := checkLinked(source, name, offer.Kind, offer.Linked); err != nil {
 		return found, err
 	}
-	return found, knownAction(name, offer.Action)
+	if err := knownAction(name, offer.Action); err != nil {
+		return found, err
+	}
+	return found, checkCellMembers(name, offer)
 }
 
-func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
+func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry) error {
 	if offer.Kind != entry.Kind {
 		return refuse("kind of "+name, entry.Kind+", the kind of "+entry.HostPoint.Protocol)
 	}
@@ -194,7 +209,7 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 			return refuse("requests of "+name, "distinct keys declared in fields")
 		}
 	}
-	if err := checkLinked(name, offer.Kind, offer.Linked); err != nil {
+	if err := checkLinked(source, name, offer.Kind, offer.Linked); err != nil {
 		return err
 	}
 	if offer.Order != nil && !inOrderRange(offer.Order) {
@@ -212,7 +227,10 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
-	return nil
+	if entry.Cell != nil {
+		return checkCell(source, name, offer, entry.Cell)
+	}
+	return checkCellMembers(name, offer)
 }
 
 // inOrderRange reports whether a member is a whole number of the range the catalogue gives an order hint.
@@ -241,5 +259,11 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
 	}
-	return checkConditions(offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When)
+	if err := checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
+		return err
+	}
+	if offer.point != nil && offer.point.Cell != nil {
+		return checkCellBinding(offer.name, offer.lender, binding.When)
+	}
+	return nil
 }

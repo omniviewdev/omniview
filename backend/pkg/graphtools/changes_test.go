@@ -286,7 +286,7 @@ func (w *world) hiddenChange(input string) {
 	case "hidden run":
 		digest := strings.Repeat("c", 64)
 		require.NoError(w.t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-			Environment: w.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest,
+			Environment: w.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest,
 			ActorKind: "agent", SessionLabel: "a1b2c3d4", Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(),
 			Links: []graphhistory.ActionLink{
 				{Node: graphhistory.Ref{Environment: w.env, Type: "secrets", Scope: defaultScope(), Name: "token"}, Incarnation: "secret", Role: graphhistory.ActionRoleTarget},
@@ -596,7 +596,7 @@ func TestARunInADeltaIsTrimmed(t *testing.T) {
 	w.ref.Advance(time.Second)
 	digest := strings.Repeat("b", 64)
 	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "e5f6a7b8",
+		Environment: w.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "e5f6a7b8",
 		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(),
 		Links: []graphhistory.ActionLink{{Node: podRef(w.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
@@ -809,7 +809,7 @@ func TestAFollowTellsARunThatIsLargerThanAReplyWithTheLinksThatFit(t *testing.T)
 	w.ref.Advance(time.Second)
 	digest := strings.Repeat("d", 64)
 	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
 		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
 	}))
 	w.commit("web-1", "2")
@@ -864,7 +864,7 @@ func TestAFollowThatTrimsTheOnlyRunHasNothingMore(t *testing.T) {
 	w.ref.Advance(time.Second)
 	digest := strings.Repeat("d", 64)
 	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
 		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
 	}))
 

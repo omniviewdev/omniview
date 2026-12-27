@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 
 	"github.com/google/uuid"
@@ -107,7 +108,7 @@ func (p *builtinCredentialPort) runs() bool {
 // Lease reads the secret of the credential that is bound to the datasource's slot. The binding and the activation are
 // looked at again once the credential is read, which may take a while, so that nothing is served past an unbinding or a
 // stop that came meanwhile. It never lets the keychain prompt: a request of a datasource is no act of a person.
-func (p *builtinCredentialPort) Lease(ctx context.Context, datasource, slot string) (credential.Lease, func(), error) {
+func (p *builtinCredentialPort) Lease(ctx context.Context, datasource, slot string, to *url.URL) (credential.Lease, func(), error) {
 	none := func(err error) (credential.Lease, func(), error) { return credential.Lease{}, nil, err }
 	if !p.runs() {
 		return none(ErrCredentialPluginNotBound)
@@ -116,6 +117,13 @@ func (p *builtinCredentialPort) Lease(ctx context.Context, datasource, slot stri
 		return none(credentialhost.ErrNotConfigured)
 	}
 	ctx = keycustody.WithoutPrompts(ctx)
+	loans := &p.pm.credentialBinds.loans
+	if loan := loans.of(p.pluginID, datasource); loan != nil {
+		return p.lentLease(ctx, loan, datasource, slot, to)
+	}
+	if loans.isWithheld(p.pluginID, datasource) {
+		return none(credentialhost.ErrNotConfigured)
+	}
 	if err := p.pm.LoadCredentialBindings(ctx, p.pluginID, datasource); err != nil {
 		return none(err)
 	}

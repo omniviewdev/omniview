@@ -118,6 +118,17 @@ describe('PathTree columns', () => {
     expect(within(root()).getByRole('group', { name: 'Access' })).toBe(cells[1]);
   });
 
+  it('names the columns once, over their cells, for the eye only: no text of the tree, and none for a tree with no columns', () => {
+    render(tree([{ path: '/a', cells: { source: 'disk' } }], [{ id: 'source', label: 'Source' }, { id: 'access', label: 'Access', align: 'end' }]));
+    const [head] = root().children;
+    expect(head?.getAttribute('aria-hidden')).toBe('true');
+    const cells = [...(head?.children ?? [])] as HTMLElement[];
+    expect(cells.map((cell) => [cell.getAttribute('data-ov-label'), cell.style.getPropertyValue('--_at'), cell.getAttribute('data-ov-align')])).toEqual([['Source', '2', null], ['Access', '3', 'end']]);
+    expect(root().textContent).toBe('adisk');
+    render(tree([{ path: '/a' }], undefined, 'Plain'));
+    expect(screen.getByRole('list', { name: 'Plain' }).querySelector('[data-ov-part="head"]')).toBeNull();
+  });
+
   it('leaves the place of a column a row has nothing for, and keeps the others where their columns are', () => {
     render(tree([{ path: '/a', cells: { access: 'rw' } }], COLUMNS));
     const cells = [...root().querySelectorAll<HTMLElement>('[data-ov-part="cell"]')];

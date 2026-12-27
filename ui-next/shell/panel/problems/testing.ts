@@ -1,5 +1,7 @@
+import type { ToolBadge } from '../badge';
 import { badgeOf, NOTHING, sameFixes } from './model';
 import type { Condition, Problems, ProblemsSnapshot, Severity } from './types';
+import { problemCount } from './words';
 
 // A list of problems for the tests and probes of the tool's body, where the host's registry stands: what is said under a name replaces what was said under it, in the order a list of the host has, and a row that says
 // what it said is the object it was.
@@ -23,6 +25,8 @@ export type FakeProblems = Problems & {
   readonly answer: (patch: Partial<ProblemsSnapshot>) => void;
   /** The searches asked for, the latest last. */
   readonly searched: string[];
+  /** The folded rows asked to open or close, the latest last. */
+  readonly toggled: string[];
   /** How often it was asked to read again. */
   readonly retried: () => number;
 };
@@ -31,6 +35,7 @@ export function createProblems(): FakeProblems {
   const listeners = new Set<() => void>();
   const said = new Map<string, readonly Condition[]>();
   const searched: string[] = [];
+  const toggled: string[] = [];
   let retries = 0;
   // A list that was read and holds nothing.
   let snapshot: ProblemsSnapshot = { ...NOTHING, loaded: true };
@@ -46,6 +51,10 @@ export function createProblems(): FakeProblems {
 
   return {
     searched,
+    toggled,
+    toggle: (group) => {
+      toggled.push(group);
+    },
     retried: () => retries,
     retry: () => {
       retries += 1;
@@ -63,7 +72,8 @@ export function createProblems(): FakeProblems {
       publish({ ...snapshot, query, answered: query });
     },
     answer: (patch) => {
-      publish({ ...snapshot, loaded: true, ...patch, unsureTotal: patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal });
+      const unsureTotal = patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal;
+      publish({ ...snapshot, loaded: true, open: patch.total === undefined ? snapshot.open : patch.total - unsureTotal, ...patch, unsureTotal });
     },
     say: (name, conditions) => {
       said.set(name, conditions);
@@ -76,8 +86,25 @@ export function createProblems(): FakeProblems {
         return;
       }
 
-      const errors = rows.filter((row) => row.severity === 'error' || row.severity === 'fatal').length;
-      publish({ ...snapshot, loaded: true, rows, total: rows.length, badge: badgeOf(errors, rows.filter((row) => row.severity === 'warning').length) });
+      const open = problemCount(rows);
+      publish({ ...snapshot, loaded: true, rows, total: open, open });
+    },
+  };
+}
+
+/** What the window's own store says of the list for its tab, from the same rows: the worst of them is first. */
+export function tabOf(problems: Problems): { readonly subscribe: Problems['subscribe']; readonly getSnapshot: () => { readonly badge: ToolBadge | undefined } } {
+  let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
+  return {
+    subscribe: problems.subscribe,
+    getSnapshot: () => {
+      const { open, rows } = problems.getSnapshot();
+      const badge = badgeOf(open, rows[0]?.severity ?? '');
+      if (badge?.label !== snapshot.badge?.label) {
+        snapshot = { badge };
+      }
+
+      return snapshot;
     },
   };
 }

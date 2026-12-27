@@ -17,7 +17,7 @@ import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, ty
  * back the resource's own key that the recent saved, which is what draws the picture a rule or a pack gave that resource.
  */
 function aboutNow(said: VisualSubject | undefined, saved: VisualSubject | undefined): VisualSubject | undefined {
-  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback });
+  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback, marked: said.marked ?? saved.marked });
 }
 
 /** A provider as the palette registered it. */

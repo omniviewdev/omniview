@@ -8,6 +8,9 @@ const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
 
 const alternatives = (values) => values.join('|');
 
+// A `:not(:focus-within)` that a rule reaches a child or a descendant through: WebKit restyles the whole page at every move of the focus for one. A sibling, and the element the rule is for, cost nothing.
+const NEGATED_FOCUS_ABOVE = String.raw`/:not\([^()]*:focus-within[^()]*\)(?:\[[^\]]*\]|:[a-z-]+\([^()]*\)|[.#:][\w-]+)*\s*(?:>|\s(?![\s+~,{]))/`;
+
 // A plane that has a material surface (`SURFACE_FILLS`) is opaque as a `--ov-bg-*` colour, so a background painted with it stays solid when the
 // window is translucent while everything around it fades. A surface paints its
 // `--ov-surface-<role>`; a part that content scrolls under (a sticky header or column) paints `--ov-surface-<role>-cover`. A root surface that
@@ -70,7 +73,11 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': colourFunctions,
     // The kit writes no rule for html, body or *; the host's reset is the one exception (see overrides).
-    'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/'], { message: 'Style your own element. Document-level rules belong to the host entry.' }],
+    'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/', NEGATED_FOCUS_ABOVE], {
+      message: (selector) => selector.includes(':focus-within')
+        ? `${selector}: ask the focus of the element the rule is for and hand the answer down in a custom property. Through :not(:focus-within) to a child, WebKit restyles the whole page at every move of the focus.`
+        : 'Style your own element. Document-level rules belong to the host entry.',
+    }],
     'declaration-property-value-allowed-list': {
       // The font shorthand would set size, weight and line height outside the lists below, and reset font-feature-settings.
       font: ['inherit'],

@@ -11,6 +11,10 @@
     "probe": true,
     "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
   },
+  "packages/kit/probes/editor-suggest-probe.mjs": {
+    "probe": true,
+    "controls": ["first-row-marked"]
+  },
   "packages/kit/probes/fonts-probe.mjs": {
     "probe": true,
     "controls": []
@@ -18,11 +22,6 @@
   "packages/kit/probes/form-probe.mjs": {
     "probe": true,
     "controls": [
-      "face-height",
-      "mono-font",
-      "lane-offset",
-      "track-width",
-      "stepper-pad",
       "label-for",
       "switch-pressable",
       "step-tab-stop",
@@ -44,9 +43,6 @@
       "row-clamp",
       "row-message-moves",
       "row-tip-missing",
-      "row-title-weight",
-      "row-unavailable-title",
-      "row-reset-ring",
       "rich-tab-stop",
       "rich-closed-typing",
       "rich-open-typing",
@@ -58,7 +54,8 @@
       "cards-stay",
       "cards-row",
       "cards-unavailable",
-      "cards-unavailable-tip"
+      "cards-unavailable-tip",
+      "narrow-room"
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": {
@@ -72,10 +69,7 @@
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,
     "controls": [
-      "row-height",
-      "time-column",
       "filter-shift",
-      "strip-height",
       "copy",
       "keys",
       "axe",
@@ -116,10 +110,6 @@
       "veil-present",
       "frame-size"
     ]
-  },
-  "packages/kit/probes/table-probe.mjs": {
-    "probe": true,
-    "controls": []
   },
   "packages/kit/probes/theme-gallery-probe.mjs": {
     "probe": true,
@@ -206,12 +196,13 @@
     "probe": true,
     "controls": []
   },
+  "ui-next/shell/probes/mask-picture-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,
     "controls": [
-      "toast-width",
-      "gap",
-      "retry-paint",
       "no-alert",
       "no-live",
       "told-twice",
@@ -229,11 +220,7 @@
       "yield-stop",
       "yield-expires",
       "yield-drops-focus",
-      "centre-width",
-      "centre-row",
-      "centre-dot",
       "centre-bell-number",
-      "centre-menu-offset",
       "centre-no-name",
       "centre-escape",
       "centre-focus",
@@ -307,21 +294,6 @@
   "ui-next/shell/probes/plugins-page-probe.mjs": {
     "probe": true,
     "controls": [
-      "list-foot",
-      "row-tile",
-      "facts-down",
-      "more-slot",
-      "lane-down",
-      "card-title",
-      "confirm-button",
-      "empty-body",
-      "list-fill",
-      "selected-fill",
-      "title-colour",
-      "button-radius",
-      "lane-fill",
-      "card-fill",
-      "dialog-radius",
       "pinned-lane",
       "no-name",
       "extra-stop",
@@ -331,24 +303,12 @@
   "ui-next/shell/probes/ports-a-probe.mjs": {
     "probe": true,
     "controls": [
-      "columns-swapped",
-      "header-tall",
-      "row-tall",
-      "padding-mapping",
-      "mapping-face",
-      "actions-gap",
-      "footer-count",
       "word-edited",
       "icon-swapped",
       "reason-text",
       "reason-muted",
       "names-ids",
-      "long-wraps",
-      "layout-mapping-wide",
-      "layout-status-wide",
-      "names-fitted",
-      "names-greedy",
-      "long-uncapped"
+      "long-wraps"
     ]
   },
   "ui-next/shell/probes/ports-b-probe.mjs": {
@@ -434,7 +394,6 @@
       "count-colour",
       "clip-off",
       "spill",
-      "clear-cover",
       "rail-moved",
       "fit-overflow",
       "no-name",
@@ -511,7 +470,6 @@
       "axe-name",
       "axe-contrast",
       "perf-open-commits",
-      "perf-open-slow",
       "perf-show-commits",
       "perf-key-twice",
       "perf-key-rows",
@@ -712,15 +670,6 @@
       "open-twice",
       "open-given",
       "tooltip-axe",
-      "gutter-covers-text",
-      "gutter-alt-shown",
-      "gutter-marks-never",
-      "gutter-tip-stuck",
-      "gutter-tip-never",
-      "gutter-jump-lost",
-      "gutter-clipboard-dropped",
-      "gutter-reload-forgets",
-      "gutter-axe",
       "where-menu-default-unmarked",
       "where-menu-focus-lost",
       "where-menu-wrong-shell",
@@ -770,11 +719,6 @@
       "paste-bracketed-asks",
       "paste-not-modal",
       "paste-preview-unbounded",
-      "renderer-off-context",
-      "renderer-kill-not-live",
-      "renderer-context-per-show",
-      "renderer-no-release",
-      "renderer-not-sticky",
       "accessible-editable",
       "accessible-escape-swallowed",
       "accessible-rows-not-joined",

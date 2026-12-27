@@ -223,8 +223,25 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 }
 
 // Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
-func (s *Service) Refresh(ctx context.Context, id string) error {
-	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
+//
+// It answers when the host has taken the request. The read goes on, and what the view told of the read before may still reach the window: where the answer is above zero, the verdict
+// that answers this request is the first status of the view that carries it, or a later mark (HostSourceStatus.Answers). Zero is an arm that marks no answer.
+func (s *Service) Refresh(ctx context.Context, id string) (uint64, error) {
+	var mark uint64
+	err := s.ownerOf(ctx, func(ctx context.Context, arm Arm) error {
+		if marking, ok := arm.(markingArm); ok {
+			var failed error
+			mark, failed = marking.RefreshMarked(ctx, id)
+			return failed
+		}
+		return arm.Refresh(ctx, id)
+	})
+	return mark, err
+}
+
+// markingArm is an arm whose views say which refresh a verdict answers.
+type markingArm interface {
+	RefreshMarked(ctx context.Context, id string) (uint64, error)
 }
 
 // Visible tells the host that the panel of one of the window's views is shown or hidden. The host closes the view of a panel that stays hidden for [HiddenPause], in every arm, and tells nobody:

@@ -1,4 +1,6 @@
-import type { ApplyAnswer, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
+import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { ApplyAnswer, Check, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
@@ -20,7 +22,7 @@ export const explanationOf = (over: { finding?: Partial<Explanation['detail']['f
     ...over.detail,
   },
   ...(over.check === null ? {} : {
-    check: { id: 'fixture/check', version: '1', title: 'Widget without replicas', description: 'A widget with no replica serves nothing.', category: 'reliability', maturity: 'stable', enabled: true, severity: 'error', declaredSeverity: 'error', docs: 'Read the [guide](https://example.test/guide).', ...over.check },
+    check: { id: 'fixture/check', version: '1', title: 'Widget without replicas', description: 'A widget with no replica serves nothing.', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', docs: 'Read the [guide](https://example.test/guide).', ...over.check },
   }),
 });
 
@@ -32,6 +34,8 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const listeners = new Set<() => void>();
   let explanation = initial;
   let coverage: Partial<CoverageAnswer> = {};
+  /** The checks of the connection's plugin, as far as a test says them. */
+  let loaded: ReadonlyArray<Partial<Check>> = [];
   let suppressions: readonly Suppression[] = [];
   let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open', subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1' } };
   /** Pages of other rows that a search answers before the finding's own. */
@@ -41,6 +45,17 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const waiting: Array<() => void> = [];
   let waits = 0;
   const runs: Run[] = [];
+  /** The rows the host holds of resources, of which it answers those of the one that is asked for. */
+  let ofResources: readonly Row[] = [];
+  /** Reads of a resource's problems that fail, and how many were asked. */
+  let subjectFails = 0;
+  let subjectAnswersNothing = false;
+  const subjects: Array<{ plugin: string; connection: string; addressKey: string }> = [];
+  /** The reads of a connection's coverage and of its checks, each as it was asked. */
+  const coverageReads: string[] = [];
+  const checkReads: string[] = [];
+  /** A read of the coverage that is out until a test ends it, answered with what was held when it was asked. */
+  let holdCoverage: PromiseWithResolvers<void> | undefined;
   const refusals: Error[] = [];
   const opened: string[] = [];
   const asked: string[] = [];
@@ -74,7 +89,38 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
 
       return explanation;
     },
-    coverage: async () => ({ off: false, types: [], skipped: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
+    subject: async (encoded) => {
+      const wanted = JSON.parse(encoded) as (typeof subjects)[number];
+      subjects.push(wanted);
+      if (subjectFails > 0) {
+        subjectFails -= 1;
+        throw hostError('UNAVAILABLE', 'The window is not ready.');
+      }
+
+      if (subjectAnswersNothing) {
+        return null;
+      }
+
+      const rows = ofResources.filter(({ subject }) => subject.plugin === wanted.plugin && subject.connection === wanted.connection
+        && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
+      return { rows };
+    },
+    coverage: async (encoded) => {
+      coverageReads.push(encoded);
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const held = holdCoverage;
+      holdCoverage = undefined;
+      await held?.promise;
+      return answer;
+    },
+    checks: async (encoded) => {
+      checkReads.push(encoded);
+      return {
+        checks: loaded.map((check) => ({
+          id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
+        })), notLoaded: [], unreadable: false,
+      };
+    },
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
     problem: async () => {
       if (problem === undefined) {
@@ -89,8 +135,8 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       const page = Number(cursor === '' ? '0' : cursor);
       const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
       const answer: SearchAnswer = {
-        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0,
-        revision: 1,
+        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, worst: '', leftOut: 0,
+        revision: 1, reads: [], checking: false,
       };
       return answer;
     },
@@ -179,6 +225,9 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     covers: (next: Partial<CoverageAnswer>): void => {
       coverage = next;
     },
+    runsChecks: (next: ReadonlyArray<Partial<Check>>): void => {
+      loaded = next;
+    },
     suppressed: (next: readonly Suppression[]): void => {
       suppressions = next;
     },
@@ -190,6 +239,33 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       before = pages;
     },
     searched,
+    subjects,
+    coverageReads,
+    checkReads,
+    /** The next read of the coverage is out until the function this answers is called. */
+    waitsCoverage: (): (() => void) => {
+      const held = Promise.withResolvers<void>();
+      holdCoverage = held;
+      return held.resolve;
+    },
+    changed,
+    /** The host now holds these rows of resources, and says that findings changed. */
+    ofResources: (next: readonly Row[]): void => {
+      ofResources = next;
+      changed();
+    },
+    /** The host holds these rows of resources from now, and says nothing. */
+    ofResourcesQuietly: (next: readonly Row[]): void => {
+      ofResources = next;
+    },
+    /** A read of a resource's problems is answered with nothing from now. */
+    answersNothing: (): void => {
+      subjectAnswersNothing = true;
+    },
+    /** The next read of a resource's problems fails. */
+    failsSubject: (): void => {
+      subjectFails += 1;
+    },
     /** The host answers this from now, and says nothing. */
     holdsQuietly: (next: Explanation): void => {
       explanation = next;

@@ -93,23 +93,32 @@ func (p Plan) vendoredBy(dir, name string) *VendoredTarball {
 	return nil
 }
 
-// vendorsHost reports whether the importer at dir (relative to the feature root) vendors a package that the workspace builds from source.
-func vendorsHost(vendored []VendoredTarball, dir string) bool {
-	for _, v := range vendored {
-		if v.Importer == dir && v.Host {
-			return true
+// publishedHostRoots returns the importers (relative to the feature root) that take a package the workspace builds from source as a published version.
+func publishedHostRoots(plan Plan, manifests map[string]map[string]any) map[string]bool {
+	roots := map[string]bool{}
+	for dir, manifest := range manifests {
+		for name := range plan.Targets {
+			if spec := declaredSpecifier(manifest, name); spec != "" && registrySpec.MatchString(spec) {
+				roots[relative(plan.Root, dir)] = true
+			}
 		}
 	}
-	return false
+	return roots
 }
 
-// A root that vendors host packages sets autoInstallPeers: false and lists the runtime's unused peers (the old UI library, the router) as missing
-// on purpose, so that its own standalone install stays quiet about the vendored runtime. The feature installs those packages from the workspace
+// replacesHost reports whether the importer at dir (relative to the feature root) has its own copy, vendored or published, of a package that the
+// workspace builds from source and puts in its place.
+func (s sourceSet) replacesHost(dir string) bool {
+	return s.publishedHost[dir] || slices.ContainsFunc(s.vendored, func(v VendoredTarball) bool { return v.Importer == dir && v.Host })
+}
+
+// A root with its own copy of host packages sets autoInstallPeers: false and lists the runtime's unused peers (the old UI library, the router) as missing
+// on purpose, so that its own standalone install stays quiet about that runtime. The feature installs those packages from the workspace
 // instead, so for that root the two settings have nothing left to do, and they are not carried into the feature: pnpm applies them to every
 // importer, and autoInstallPeers: false changes the host's own tree (monaco-editor-nginx loses the peers that are installed for it).
 // Any other shape (allowAny, allowedVersions, a pattern, another value) goes to the policy checks, which refuse it as before.
-func settledByVendoring(vendored []VendoredTarball, dir, key string, value any) bool {
-	if !vendorsHost(vendored, dir) {
+func (s sourceSet) settledByWorkspace(dir, key string, value any) bool {
+	if !s.replacesHost(dir) {
 		return false
 	}
 	switch key {
@@ -522,8 +531,8 @@ func isRecordOf(key, base string) bool {
 }
 
 // seedDocument is a source lock as the seed takes it over: without the records of the tarballs that its importers vendor (the aggregate installs
-// them from their own files), and, for a root that vendors a host package where the feature does not set autoInstallPeers false itself, with the
-// default for it (settledByVendoring).
+// them from their own files), and, for a root whose copy of a host package is replaced where the feature does not set autoInstallPeers false itself,
+// with the default for it (settledByWorkspace).
 func seedDocument(doc map[string]any, dropped map[string]bool, settled bool) map[string]any {
 	settings := mapping(doc[lockSettings])
 	reopened := settled && settings[autoInstallPeers] == false

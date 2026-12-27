@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellInspector, ShellRegistration } from './registration';
 import { Shell } from './Shell';
 import { useActiveId, useTabIds } from './tabs/hooks';
@@ -60,13 +60,18 @@ function renderShell(first: Scene = {}, options: { readonly strict?: boolean } =
 const region = () => screen.getByRole('complementary', { name: 'Acme details' });
 const inspect = () => screen.getByRole('button', { name: 'Inspect' });
 
-const NATIVE_WIDTH = window.innerWidth;
+/** The native window's least width: jsdom's own 1,024 draws no region. */
+const NATIVE_WIDTH = 1280;
 function resizeTo(width: number) {
   act(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
     window.dispatchEvent(new Event('resize'));
   });
 }
+
+beforeEach(() => {
+  resizeTo(NATIVE_WIDTH);
+});
 
 afterEach(() => {
   cleanup();
@@ -320,10 +325,10 @@ describe('the right region', () => {
 });
 
 describe('the right region in a narrow window', () => {
-  it('is not drawn in a window narrower than 1,024 px, and the owner is asked to close it once, when it is registered and when the window narrows', async () => {
+  it('is not drawn in a window narrower than 1,029 px, and the owner is asked to close it once, when it is registered and when the window narrows', async () => {
     const onClose = vi.fn();
     const inspector = detailsOf(undefined, onClose);
-    resizeTo(1023);
+    resizeTo(1028);
     const view = renderShell({ inspector });
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -344,9 +349,9 @@ describe('the right region in a narrow window', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('is drawn in a window of exactly 1,024 px, where the page keeps 360 px beside the rail, the sidebar and the region', () => {
+  it('is drawn in a window of exactly 1,029 px, where the page keeps 360 px beside the rail, the sidebar and the region', () => {
     const onClose = vi.fn();
-    resizeTo(1024);
+    resizeTo(1029);
     renderShell({ inspector: detailsOf(undefined, onClose) });
 
     expect(region()).toBeInTheDocument();

@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -186,35 +187,49 @@ func (w *World) Runner() devsdk.Runner {
 }
 
 type fixtureCache struct {
-	modules string
-	build   string
+	goTool  string
+	ambient []string
+	paths   func() goPaths
 	mu      sync.Mutex
 	pins    map[string]pin
 	zips    map[module.Version]proxyRelease
 }
 
-// Capture Go paths before tests replace HOME and GOMODCACHE. Never cache a
-// world's files, mutated SDKs or the outcome of verification.
+type goPaths struct {
+	Modules string `json:"GOMODCACHE"`
+	Build   string `json:"GOCACHE"`
+}
+
+// The go command and the environment as they were before any test replaced HOME, PATH or GOMODCACHE. Loading the package runs
+// nothing: a test starts its own binary again as a helper process with a scratch HOME, and a Go command there writes its
+// telemetry below that HOME, also after the helper and the test are over. Never cache a world's files, mutated SDKs or the
+// outcome of verification.
 var fixtures = newFixtureCache() //nolint:gochecknoglobals // Immutable release inputs shared across worlds in one test binary.
 
 func newFixtureCache() *fixtureCache {
-	var paths struct {
-		Modules string `json:"GOMODCACHE"`
-		Build   string `json:"GOCACHE"`
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		goTool = "go"
 	}
-	output, err := exec.CommandContext(context.Background(), "go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
-	if err == nil {
-		_ = json.Unmarshal(output, &paths)
-	}
+	ambient := os.Environ()
 	return &fixtureCache{
-		modules: paths.Modules, build: paths.Build, mu: sync.Mutex{},
+		goTool: goTool, ambient: ambient, mu: sync.Mutex{},
+		paths: sync.OnceValue(func() goPaths {
+			var paths goPaths
+			cmd := exec.CommandContext(context.Background(), goTool, "env", "-json", "GOMODCACHE", "GOCACHE")
+			cmd.Env = ambient
+			if output, runErr := cmd.Output(); runErr == nil {
+				_ = json.Unmarshal(output, &paths)
+			}
+			return paths
+		}),
 		pins: make(map[string]pin), zips: make(map[module.Version]proxyRelease),
 	}
 }
 
 // BuildCache returns the content-addressed Go build cache shared by child
 // compilers. Module downloads and extracted sources stay private to each world.
-func BuildCache() string { return fixtures.build }
+func BuildCache() string { return fixtures.paths().Build }
 
 type pin struct {
 	Dir     string `json:"Dir"`
@@ -235,9 +250,9 @@ func pinnedModule(t testing.TB, path string) pin {
 	}
 	_, source, _, _ := runtime.Caller(0)
 	repository := filepath.Join(filepath.Dir(source), "..", "..", "..")
-	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", path)
+	cmd := exec.CommandContext(t.Context(), fixtures.goTool, "list", "-mod=readonly", "-m", "-json", path) //nolint:gosec // The go command found when the package loaded, and a module path that a test names.
 	cmd.Dir = repository
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+fixtures.modules)
+	cmd.Env = append(slices.Clone(fixtures.ambient), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+fixtures.paths().Modules)
 	output, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("cannot resolve %s in the controller's module graph: %v", path, err)

@@ -541,7 +541,8 @@ export class VisualsEvent {
  * WatchAnswer is Watch's answer: the current binding of each key it follows
  * (null: the default; a resource key also answers each part its entity has),
  * and the keys it did not follow: empty, longer than 4096 bytes, past the
- * first 1024 of the call or past the window's 8192 watched keys. A skipped
+ * first 1024 of the call, or past the window's 8192 watched keys or its 1024
+ * described ones (DescribedKeyPrefix). A skipped
  * key is not watched; the window sends it again later.
  */
 export class WatchAnswer {

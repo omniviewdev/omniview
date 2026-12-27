@@ -16,7 +16,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -84,7 +87,7 @@ const (
 	askFewerLines     = "Ask again with fewer lines (a smaller tailLines)."
 	askFewerPoints    = "Ask again for a shorter window or a larger stepSeconds."
 	askResourceType   = "Pass resource_type to get the tools of one type; every resource type is in types."
-	askOneAction      = `The tools are listed without their input schemas. Pass arguments {"action":"<action id>"} to get one action in full, and {"after":"<next>"} to go on after the last tool shown.`
+	askOneTool        = `The tools are listed without their input schemas. Pass arguments {"operation":"<operation>"} (with "language" for one query language) or {"action":"<action id>"} to get one in full, and {"after":"<next>"} to go on after the last tool shown.`
 	askRaiseSize      = "This cannot be narrowed. Ask the person to raise the reply size in Omniview."
 	askConnectionSize = "Labels, descriptions and enabled tools were left out of some connections to fit the size; every connection is listed by id and name. Ask the person to raise the reply size in Omniview to see them."
 )
@@ -128,12 +131,14 @@ type replyFrame struct {
 	identifies func(member, value string) bool
 	// ruled says which bodies of records the rule for members that name a credential has been applied to (see [keptNames]).
 	ruled func(body []byte) bool
+	// textOnly says that the reply holds no structured content: its text is the whole value, which then costs its size once.
+	textOnly bool
 }
 
 // newReplyFrame makes the frame of a reply of plugin's, of this kind, from this connection. The size is the person's, which
 // dispatch put in ctx; a context that holds none is the least size (see [agentout.ResponseBytesFrom]).
 func newReplyFrame(ctx context.Context, plugin, kind, connection string) replyFrame {
-	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil, ruled: nil}
+	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil, ruled: nil, textOnly: false}
 }
 
 // result is the reply of text, which is quoted already, with structured as its structured content when there is some.
@@ -167,7 +172,11 @@ func (f replyFrame) assemble(v any) (*mcp.CallToolResult, int, error) {
 		return nil, 0, err
 	}
 	body := agentout.RedactListing(buf.Bytes(), f.declarations, f.identifies, f.ruled)
-	result := f.result(agentout.Quote(f.source, string(body)), body)
+	text := agentout.Quote(f.source, string(body))
+	if f.textOnly {
+		body = nil
+	}
+	result := f.result(text, body)
 	size, err := encodedSize(result)
 	return result, size, err
 }
@@ -428,13 +437,16 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 	var plan cutPlan[json.RawMessage]
 	switch v := value.(type) {
 	case ResourceCollection:
-		plan = collectionPlan(v, kept.has)
+		plan = collectionPlan(frame, v, kept.has)
 	case ResourceLogsResult:
 		plan = logsPlan(v)
 	case ResourceEventsResult:
 		plan = listPlan(v.Events, false, askSmallerLimit, nil, func(kept []json.RawMessage, cut *cutNotice) any {
 			out := eventsDoc{ResourceEventsResult: v, Events: kept}
 			out.Cut = cut
+			if cut != nil {
+				out.More = "" // A reply that was cut asks for a smaller limit, and for nothing else.
+			}
 			return out
 		})
 	case ResourceMetricsResult:
@@ -452,16 +464,55 @@ func resourceReply(ctx context.Context, tool ToolInfo, value any) (*mcp.CallTool
 	if err != nil {
 		return nil, err
 	}
-	if collection, ok := value.(ResourceCollection); ok && !answer.whole && collection.Continuation != nil {
-		// The page was not shown whole, so its continuation would skip records. Nothing can use it now.
-		forgetResourceCursor(*collection.Continuation)
+	if collection, ok := value.(ResourceCollection); ok && !answer.whole {
+		// The page was not shown whole, so its continuation would skip records. Nothing can use it now; the one that the
+		// page was read by is good again, for a smaller limit.
+		if collection.Continuation != nil {
+			forgetResourceCursor(*collection.Continuation)
+		}
+		if collection.giveBack != nil {
+			collection.giveBack()
+		}
 	}
 	return answer.result, nil
 }
 
+// What a list says of a record that it names and does not give.
+const (
+	leftOutForNow = "Left out: too large for a reply of this size. Get it by this reference once the person has raised the reply size in Omniview."
+	leftOutAlways = "Left out: larger than any reply may be, so it cannot be read here."
+)
+
 // collectionPlan keeps whole records from the start. A collection that was cut has no continuation, and says how many records it shows.
-func collectionPlan(v ResourceCollection, ruled func(body []byte) bool) cutPlan[json.RawMessage] {
-	entry := func(record *ResourceRecord) any { return ruledRecord{value: record, ruled: ruled} }
+// A record that no reply of this size holds, even alone, would end the list where it stands: it is named and left out, so
+// that the list goes on.
+func collectionPlan(f replyFrame, v ResourceCollection, ruled func(body []byte) bool) cutPlan[json.RawMessage] {
+	alone := func(entry json.RawMessage, size int) bool {
+		out := collectionDoc{ResourceCollection: v, Records: []json.RawMessage{entry}}
+		out.ResourceCollection.Records = nil
+		_, encoded, err := f.assemble(out)
+		return err != nil || encoded <= size
+	}
+	entry := func(record *ResourceRecord) any {
+		full := ruledRecord{value: record, ruled: ruled}
+		encoded, err := encodeEntry(full)
+		// A reply holds a record twice and more: one far under the size is not tried.
+		if err != nil || len(encoded) < f.size/8 || alone(encoded, f.size) {
+			return full
+		}
+		note := leftOutForNow
+		if !alone(encoded, agentout.MaxResponseBytes) {
+			note = leftOutAlways
+		}
+		// The reference names the object. Nothing else of it is here: names and entries alone can be more than a reply holds.
+		only := record.Record
+		var none resourcev2.Value
+		none.Kind = jsonNull
+		only.Body, only.Derived = none, nil
+		only.Coverage = resourcev2.Coverage{Kind: only.Coverage.Kind, Paths: []string{}, Reason: only.Coverage.Reason}
+		named := viewdata.NewHostRecord(record.Key, record.AddressKey, record.TargetID, only, record.Route, nil)
+		return ruledRecord{value: &ResourceRecord{HostRecord: named, Derived: nil, LeftOut: note}, ruled: ruled}
+	}
 	return listPlan(v.Records, false, askSmallerLimit, entry, func(kept []json.RawMessage, cut *cutNotice) any {
 		out := collectionDoc{ResourceCollection: v, Records: kept}
 		out.ResourceCollection.Records = nil
@@ -477,7 +528,7 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 	if v.Logs == nil {
 		return wholePlan(v)
 	}
-	return listPlan(v.Logs.Lines, true, askFewerLines, func(line *sdklogs.LogLine) any {
+	return listPlan(followedLines(v.Logs.Lines), true, askFewerLines, func(line *sdklogs.LogLine) any {
 		defused := *line
 		defused.Content = plainShown(defused.Content)
 		return &defused
@@ -486,6 +537,32 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 		out.Cut = cut // the newest line came first, and the lines are in their order
 		return out
 	})
+}
+
+// followedLines is the lines of a read without what a line before announced in them: each line is shown by itself, and the
+// one that says "Bearer", names a credential or starts a private key may be another. The lines of each source are followed,
+// oldest first, before the reply takes the newest. A read starts somewhere in a source, so its first line of each is read
+// as though nothing came before it. It is lines itself where none changes.
+func followedLines(lines []sdklogs.LogLine) []sdklogs.LogLine {
+	sources := map[string]*devdiag.Following{}
+	var out []sdklogs.LogLine // a copy, made at the first change
+	for i := range lines {
+		source := sources[lines[i].SourceID]
+		if source == nil {
+			source = new(devdiag.Following)
+			sources[lines[i].SourceID] = source
+		}
+		if content := source.Hide(lines[i].Content); content != lines[i].Content {
+			if out == nil {
+				out = slices.Clone(lines)
+			}
+			out[i].Content = content
+		}
+	}
+	if out == nil {
+		return lines
+	}
+	return out
 }
 
 // metricsReply keeps the newest points of every series of a metric read. An entry of the plan is the point of each series that
@@ -602,6 +679,8 @@ type catalogRequest struct {
 	action string
 	// after, when it is set, is the tool after which a compact list goes on.
 	after string
+	// operation, when it is set, is the only operation that is answered, and language the only one of its query languages.
+	operation, language string
 	// notOffered is what the catalog that the tools are of left out.
 	notOffered notOffered
 }
@@ -621,7 +700,7 @@ const typesShare = 8
 //
 // A call that names a resource type is answered with the tools of that type only. When they do not fit whole, they are listed
 // without their input schemas, a page at a time: the answer says where the next page goes on, so that every tool can be reached at
-// the least size. A call that names an action is answered with that action in full. A call that names neither gets the tools in
+// the least size. A call that names an action, or an operation of a type that is one tool, is answered with it in full. A call that names neither gets the tools in
 // the order of the catalog, and, when they do not fit, the resource types, which can be cut too and then say so.
 func catalogResult(ctx context.Context, pluginID, connection string, want catalogRequest, descriptors []resourceGroupDescriptor) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, pluginID, kindCatalog, connection)
@@ -639,6 +718,15 @@ func catalogResult(ctx context.Context, pluginID, connection string, want catalo
 		}
 		return fitCatalog(frame, shapeOf(list, left, askRaiseSize, fullDescriptor))
 	case want.resourceType == "":
+		if want.operation != "" {
+			switch asked := onlyOperation(descriptors, want.operation, want.language); len(asked) {
+			case 0:
+				return errorResult(unknownOperation(pluginID, want.operation, descriptors)), nil
+			case 1:
+				// It belongs to no type, or one type alone has it.
+				return fitCatalog(frame, shapeOf(asked, left, askRaiseSize, fullDescriptor))
+			}
+		}
 		shape := shapeOf(descriptors, left, askResourceType, fullDescriptor)
 		shape.types, shape.typesOmitted = capTypes(catalogTypes(descriptors), frame.size)
 		return fitCatalog(frame, shape)
@@ -646,6 +734,16 @@ func catalogResult(ctx context.Context, pluginID, connection string, want catalo
 	list := ofType(descriptors, want.resourceType)
 	if len(list) == 0 {
 		return errorResult(unknownType), nil
+	}
+	if want.operation != "" {
+		asked := onlyOperation(list, want.operation, want.language)
+		switch len(asked) {
+		case 0:
+			return errorResult(unknownOperation(pluginID, want.operation, list)), nil
+		case 1:
+			return fitCatalog(frame, shapeOf(asked, left, askRaiseSize, fullDescriptor))
+		}
+		list = asked
 	}
 	if want.after == "" {
 		answer, err := fitPlan(frame, shapeOf(list, left, askRaiseSize, fullDescriptor).plan())
@@ -657,8 +755,8 @@ func catalogResult(ctx context.Context, pluginID, connection string, want catalo
 	if !found {
 		return errorResult(unknownPosition), nil
 	}
-	shape := shapeOf(rest, left, askOneAction, compactOf)
-	shape.compact = askOneAction
+	shape := shapeOf(rest, left, askOneTool, compactOf)
+	shape.compact = askOneTool
 	return fitCatalog(frame, shape)
 }
 
@@ -757,6 +855,39 @@ func onlyAction(descriptors []resourceGroupDescriptor, resourceType, action stri
 		}
 	}
 	return out
+}
+
+// onlyOperation is the tools of descriptors of the operation, and of the query language when there is one.
+func onlyOperation(descriptors []resourceGroupDescriptor, operation, language string) []resourceGroupDescriptor {
+	return slices.DeleteFunc(slices.Clone(descriptors), func(descriptor resourceGroupDescriptor) bool {
+		return descriptor.Operation != operation || language != "" && descriptor.Language != language
+	})
+}
+
+// unknownOperation says which operations there are or, of one that there is, which query languages. The names of operations are the host's, those of languages a plugin's.
+func unknownOperation(pluginID, operation string, descriptors []resourceGroupDescriptor) string {
+	names, languages, known := make([]string, len(descriptors)), []string(nil), ""
+	for i, descriptor := range descriptors {
+		names[i] = descriptor.Operation
+		if descriptor.Operation != operation {
+			continue
+		}
+		known = descriptor.Operation
+		if descriptor.Language != "" {
+			languages = append(languages, descriptor.Language)
+		}
+	}
+	listed := func(values []string) string {
+		slices.Sort(values)
+		return strings.Join(slices.Compact(values), ", ")
+	}
+	switch {
+	case known == "":
+		return "Unknown operation. There are: " + listed(names) + "."
+	case len(languages) == 0:
+		return "The operation " + known + " takes no language."
+	}
+	return "Unknown language. There are: " + echoed(pluginID, listed(languages))
 }
 
 // ofType is the tools of descriptors that are of the resource type, in their order.

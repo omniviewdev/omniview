@@ -26,8 +26,35 @@ export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'actio
 // @public
 export type Answered = Served | boolean | null;
 
+// Warning: (ae-forgotten-export) The symbol "Published" needs to be exported by the entry point wire.d.ts
+//
+// @public
+type Cell = {
+    readonly kind: 'cell';
+} & Published;
+
+// @public
+const CELLS: Readonly<{
+    readonly 'host/column@1': Readonly<{
+        readonly label: 24;
+        readonly sources: readonly ["label", "linked"];
+        readonly widths: readonly ["narrow", "normal", "wide"];
+    }>;
+}>;
+
 // @public (undocumented)
 export function checkManifest(value: unknown, installedId: string, outlet: OutletTests | undefined, unit?: Unit): asserts value is ExtensionManifest;
+
+// Warning: (ae-forgotten-export) The symbol "LabelValueV1" needs to be exported by the entry point wire.d.ts
+// Warning: (ae-forgotten-export) The symbol "LinkedValueV1" needs to be exported by the entry point wire.d.ts
+//
+// @public (undocumented)
+type ColumnValueV1 = LabelValueV1 | LinkedValueV1;
+
+// Warning: (ae-forgotten-export) The symbol "CELLS" needs to be exported by the entry point wire.d.ts
+//
+// @public (undocumented)
+type ColumnWidthV1 = (typeof CELLS)['host/column@1']['widths'][number];
 
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
@@ -49,6 +76,7 @@ type Comparison = {
     readonly serves?: never;
 } | {
     readonly linked: string;
+    readonly of?: string;
     readonly field?: never;
     readonly type?: never;
     readonly label?: never;
@@ -99,7 +127,6 @@ export type ExtensionEdge = {
 };
 
 // Warning: (ae-forgotten-export) The symbol "Named" needs to be exported by the entry point wire.d.ts
-// Warning: (ae-forgotten-export) The symbol "Published" needs to be exported by the entry point wire.d.ts
 //
 // @public
 export type ExtensionHostPoint = Named & Published & {
@@ -121,6 +148,7 @@ export type ExtensionManifest = {
 // Warning: (ae-forgotten-export) The symbol "Menu" needs to be exported by the entry point wire.d.ts
 // Warning: (ae-forgotten-export) The symbol "View" needs to be exported by the entry point wire.d.ts
 // Warning: (ae-forgotten-export) The symbol "Item" needs to be exported by the entry point wire.d.ts
+// Warning: (ae-forgotten-export) The symbol "Cell" needs to be exported by the entry point wire.d.ts
 //
 // @public (undocumented)
 export type ExtensionOffer = Named & {
@@ -136,6 +164,11 @@ export type ExtensionOffer = Named & {
     readonly order?: never;
 }) | (Item & {
     readonly action?: Action;
+    readonly order?: number;
+}) | (Cell & {
+    readonly value: ColumnValueV1;
+    readonly width?: ColumnWidthV1;
+    readonly align?: 'end';
     readonly order?: number;
 }) | (Published & {
     readonly kind: 'section' | 'view';
@@ -192,7 +225,10 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "b7a9926df15406f1";
+type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
+
+// @public
+export const HOST_GENERATION = "f4ddf1faf5b4fa09";
 
 // @public
 export const HOST_OWNER = "host";
@@ -307,6 +343,19 @@ export const HOST_POINTS: Readonly<{
         }>;
         readonly placement: "resource-section";
     }>;
+    readonly listColumn: Readonly<{
+        readonly owner: "host";
+        readonly id: "list-column";
+        readonly label: "List column";
+        readonly protocol: Readonly<{
+            readonly id: "host/column@1";
+            readonly published: true;
+            readonly kind: "cell";
+            readonly fields: Readonly<{}>;
+            readonly optional: readonly [];
+        }>;
+        readonly placement: "list-column";
+    }>;
 }>;
 
 // @public
@@ -333,7 +382,14 @@ type Item = {
 } & Published;
 
 // @public
+type LabelValueV1 = {
+    readonly label: string;
+    readonly linked?: never;
+};
+
+// @public
 type Linked = {
+    readonly of?: string;
     readonly kinds: readonly string[];
     readonly relationships?: readonly string[];
     readonly includeWeak?: true;
@@ -341,6 +397,15 @@ type Linked = {
 
 // @public (undocumented)
 export function linkedBounds(input: ExtensionManifest): void;
+
+// @public
+type LinkedValueV1 = {
+    readonly linked: {
+        readonly of?: string;
+        readonly kind: string;
+    };
+    readonly label?: never;
+};
 
 // @public
 export const loadNewer: () => Promise<NewerReader>;
@@ -372,6 +437,7 @@ type Menu = {
 type MenuActionItemV1 = {
     readonly kind: 'action';
     readonly id: string;
+    readonly fill?: Readonly<Record<string, FilledFactV1>>;
 };
 
 // @public (undocumented)
@@ -405,10 +471,14 @@ export type Outlet = {
 
 // @public
 export type OutletTests = {
+    readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
+    readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+    readonly typeMatches: (selector: string, type: string) => boolean;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
     readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
+    readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
     readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
 
@@ -727,6 +797,29 @@ export const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
+    readonly 'list-column': Readonly<{
+        readonly placement: "list-column";
+        readonly kind: "cell";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "list-column";
+            readonly protocol: "host/column@1";
+        }>;
+        readonly facts: Readonly<{}>;
+        readonly optional: readonly [];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: false;
+        readonly scoped: false;
+        readonly caps: Readonly<{
+            readonly surface: 24;
+            readonly contributor: 8;
+            readonly edgeWindow: 128;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: false;
+        readonly hideable: false;
+    }>;
 }>;
 
 // @public
@@ -735,6 +828,7 @@ export const PLACEMENTS_BY_KIND: Readonly<{
     menu: readonly ["context-menu", "resource-item"];
     view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab"];
     item: readonly ["status-bar", "top-bar"];
+    cell: readonly ["list-column"];
 }>;
 
 // @public
@@ -826,6 +920,13 @@ export const PUBLISHED_PROTOCOLS: Readonly<{
             readonly version: "string";
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/column@1': Readonly<{
+        readonly id: "host/column@1";
+        readonly published: true;
+        readonly kind: "cell";
+        readonly fields: Readonly<{}>;
+        readonly optional: readonly [];
     }>;
 }>;
 
@@ -922,11 +1023,14 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:212:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:58:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:88:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:91:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:158:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:63:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:93:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:96:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:105:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:106:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:169:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

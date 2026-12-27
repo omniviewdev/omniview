@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,7 +26,8 @@ func TestPreserveStandaloneDependenciesWithoutAdoption(t *testing.T) {
 	if err := os.Symlink(parent, redirect); err == nil {
 		_, err = Reconcile(ctx, w, repo, string(modules), filepath.Join(redirect, leaf))
 		require.ErrorContains(t, err, "preservation destination")
-		require.ErrorContains(t, err, parent)
+		// The message quotes its paths, which doubles the separators of a Windows one.
+		require.ErrorContains(t, err, strconv.Quote(parent))
 		require.NotContains(t, err.Error(), "producer path")
 		require.NoDirExists(t, dest)
 	}

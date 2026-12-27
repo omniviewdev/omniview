@@ -30,8 +30,13 @@ main.main()
 
 func writeSession(t *testing.T, dir, id string, marker bool, crashText string) {
 	t.Helper()
+	writeSessionAt(t, dir, id, marker, crashText, time.Now().Add(-time.Hour))
+}
+
+func writeSessionAt(t *testing.T, dir, id string, marker bool, crashText string, start time.Time) {
+	t.Helper()
 	meta, err := json.Marshal(crash.Meta{
-		SessionID: id, Service: Service, AppVersion: "1.0.0", StartTime: time.Now().Add(-time.Hour).UTC(),
+		SessionID: id, Service: Service, AppVersion: "1.0.0", StartTime: start.UTC(),
 		OS: "linux", Arch: "amd64", PID: 2147483646, Mode: "monitor",
 	})
 	require.NoError(t, err)
@@ -297,6 +302,37 @@ func TestProcessRemovesUncleanPluginSessionsWithoutRecording(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, "unclean1.running"))
 	require.NoFileExists(t, filepath.Join(dir, "unclean1.json"))
 	require.Equal(t, []string{"hostunclean", "p1"}, readLedger(LedgerPath(state)), "the host's own unclean exit is still recorded")
+}
+
+func TestDiscardLatestUncleanKeepsWhatItCannotKnow(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name      string
+		crashText string
+		since     time.Time
+		left      []string
+	}{
+		{"the previous quit", "", now.Add(-2 * time.Hour), []string{"older"}},
+		{"a crash", panicTrace, now.Add(-2 * time.Hour), []string{"older", "previous"}},
+		{"a session from before", "", now.Add(-30 * time.Minute), []string{"older", "previous"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSessionAt(t, dir, "older", true, "", now.Add(-90*time.Minute))
+			writeSessionAt(t, dir, "previous", true, tc.crashText, now.Add(-time.Hour))
+			writeSessionAt(t, dir, "current", true, "", now)
+
+			require.NoError(t, DiscardLatestUnclean(dir, "current", tc.since))
+			reports, err := Collect(dir, "current")
+			require.NoError(t, err)
+			var left []string
+			for _, r := range reports {
+				left = append(left, r.SessionID)
+			}
+			require.ElementsMatch(t, tc.left, left)
+			require.FileExists(t, filepath.Join(dir, "current.running"))
+		})
+	}
 }
 
 func TestPeekChangesNothing(t *testing.T) {

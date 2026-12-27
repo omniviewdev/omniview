@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
+import { WindowLiveMetrics } from './shell/live-metrics/LiveMetrics';
 import { PlacementReportContext, type PlacementReport } from './page';
 import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
@@ -142,7 +143,9 @@ function Screen() {
           {profilingItem}
           <RegistryThemePreviewItem />
           <WindowSettledContext value={startupSettled}>
-            <PluginHostScreen />
+            <WindowLiveMetrics>
+              <PluginHostScreen />
+            </WindowLiveMetrics>
           </WindowSettledContext>
           <MainWindowConsent />
         </ChromeItemsProvider>

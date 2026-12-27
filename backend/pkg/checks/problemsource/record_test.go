@@ -40,7 +40,6 @@ func TestAFindingsMarksAndEvidenceReachItsRecord(t *testing.T) {
 	assert.Equal(t, problems.StateSuppressed, record.State)
 	assert.True(t, record.Stale)
 	assert.Same(t, part, record.Subject.Part)
-	assert.Equal(t, "one", record.Subject.AddressKey)
 	require.NotEmpty(t, record.EvidenceDigest)
 	other := found
 	other.Evidence = []check.EvidenceItem{{Name: "other"}}

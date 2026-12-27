@@ -1,24 +1,31 @@
 import { Button, ChoiceCards, FormActions, Notice, Sheet, Stack, Text } from '@omniviewdev/kit';
 import { useId, useState } from 'react';
 import { CHOICES, type ConsentChoice } from './consentHost';
-import type { ConsentReason } from './consentRules';
+import type { ConsentReason, Sends } from './consentRules';
 
-// The first-run consent sheet (plan 01 §2.2): the plan's words, four choices of equal weight and no choice made for the person beyond the level they have now.
+// The first-run consent sheet (plan 01 §2.2): the plan's words, its choices of equal weight, only what this build can send, and no choice made for the person beyond the level they have now.
 
 export const CONSENT_TITLE = 'Help make Omniview faster';
 
 type Option = { readonly value: ConsentChoice; readonly title: string; readonly description?: string };
 
-/** The four choices, as the plan words them. Each is one level; none is the default, the one that is chosen is the level in effect. */
-const OPTIONS: readonly Option[] = [
-  { value: 'local', title: 'Keep it on this computer' },
-  { value: 'crash', title: 'Share crash reports' },
-  { value: 'error', title: 'Share crash reports and errors' },
-  { value: 'all', title: 'Share crash reports, errors and performance data', description: 'Helps us find what is slow on machines like yours.' },
-];
+/** The choices, as the plan words them, of what this build can send. Each is one level; none is the default, the one that is chosen is the level in effect. */
+function optionsOf({ telemetry, reports }: Sends): readonly Option[] {
+  const shared = (rest: string) => (reports ? `Share crash reports${rest}` : undefined);
+  return [
+    { value: 'local', title: 'Keep it on this computer' },
+    ...(reports ? [{ value: 'crash', title: 'Share crash reports' } as const] : []),
+    ...(telemetry ? [
+      { value: 'error', title: shared(' and errors') ?? 'Share errors' } as const,
+      { value: 'all', title: shared(', errors and performance data') ?? 'Share errors and performance data', description: 'Helps us find what is slow on machines like yours.' } as const,
+    ] : []),
+  ];
+}
 
 export type ConsentSheetProps = {
   readonly reason: ConsentReason;
+  /** What this build can send: there is no card for the rest. */
+  readonly sends: Sends;
   /** The level in effect: the card that starts chosen when it is one of the four. */
   readonly level: string;
   /** What changed since the person answered, for a sheet that comes back because the catalogue changed. */
@@ -33,8 +40,9 @@ export type ConsentSheetProps = {
 
 const isChoice = (level: string): level is ConsentChoice => (CHOICES as readonly string[]).includes(level);
 
-export function ConsentSheet({ reason, level, changed, busy, failed, onSave, onNotNow, onCatalog }: ConsentSheetProps) {
-  const [chosen, setChosen] = useState<string>(isChoice(level) ? level : '');
+export function ConsentSheet({ reason, sends, level, changed, busy, failed, onSave, onNotNow, onCatalog }: ConsentSheetProps) {
+  const options = optionsOf(sends);
+  const [chosen, setChosen] = useState<string>(options.some((option) => option.value === level) ? level : '');
   const aboutId = useId();
   const saveReason = chosen === '' ? 'Choose what Omniview shares.' : undefined;
   return (
@@ -66,7 +74,7 @@ export function ConsentSheet({ reason, level, changed, busy, failed, onSave, onN
         </Stack>
         <ChoiceCards
           label="What Omniview shares"
-          groups={[{ id: 'levels', title: 'What Omniview shares', options: OPTIONS }]}
+          groups={[{ id: 'levels', title: 'What Omniview shares', options }]}
           value={chosen}
           onValueChange={setChosen}
         />

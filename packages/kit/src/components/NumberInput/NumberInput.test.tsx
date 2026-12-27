@@ -63,8 +63,10 @@ describe('NumberInput', () => {
       rerender(number({ value: 'abc', unit: 'px' }));
       expect(field().hasAttribute('aria-valuenow')).toBe(false);
       expect(field().hasAttribute('aria-valuetext')).toBe(false);
-      rerender(number({ value: '99' }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      // A number outside the bounds is still the number the field holds: without it a reader is told 0.
+      rerender(number({ value: '99', unit: 'px' }));
+      expect(field().getAttribute('aria-valuenow')).toBe('99');
+      expect(field().getAttribute('aria-valuetext')).toBe('99 px');
       rerender(number({ min: undefined, max: undefined }));
       expect(field().hasAttribute('aria-valuemin')).toBe(false);
       expect(field().hasAttribute('aria-valuemax')).toBe(false);
@@ -148,7 +150,7 @@ describe('NumberInput', () => {
       expect(onValueChange).toHaveBeenLastCalledWith('10000000.02');
       onValueChange.mockClear();
       rerender(number({ value: '10000000.035', min: 0, max: 20000000, step: 0.01, onValueChange }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      expect(field().getAttribute('aria-valuenow')).toBe('10000000.035');
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       fireEvent.keyDown(field(), { key: 'ArrowDown' });
       expect(onValueChange).not.toHaveBeenCalled();
@@ -177,7 +179,7 @@ describe('NumberInput', () => {
       expect(onValueChange).toHaveBeenLastCalledWith('0.25');
       onValueChange.mockClear();
       rerender(number({ value: '0.1', min: 0.05, max: 1, step: 0.1, onValueChange }));
-      expect(field().hasAttribute('aria-valuenow')).toBe(false);
+      expect(field().getAttribute('aria-valuenow')).toBe('0.1');
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).not.toHaveBeenCalled();
     });
@@ -234,12 +236,35 @@ describe('NumberInput', () => {
       expect(onValueChange).toHaveBeenLastCalledWith('1');
     });
 
-    it('start from the minimum when the text is not a number, and stay inside the bounds', () => {
+    it('are off while the field is empty or holds no number: a step would have to invent where it starts', () => {
       const onValueChange = vi.fn();
       const { rerender } = render(number({ value: '', onValueChange }));
+      for (const value of ['', '  ', 'abc']) {
+        rerender(number({ value, onValueChange }));
+        for (const step of [increase(), decrease()]) {
+          expect(step.getAttribute('aria-disabled'), `"${value}"`).toBe('true');
+          expect(description(step)).toBe('Type a number first');
+          fireEvent.click(step);
+        }
+
+        fireEvent.keyDown(field(), { key: 'ArrowUp' });
+      }
+
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('start from a known value while the field is empty', () => {
+      const onValueChange = vi.fn();
+      render(number({ value: '', start: '20', onValueChange }));
       fireEvent.click(increase());
-      expect(onValueChange).toHaveBeenLastCalledWith('9');
-      rerender(number({ value: '99', onValueChange }));
+      expect(onValueChange).toHaveBeenLastCalledWith('21');
+      fireEvent.click(decrease());
+      expect(onValueChange).toHaveBeenLastCalledWith('19');
+    });
+
+    it('bring a number past a bound back inside it', () => {
+      const onValueChange = vi.fn();
+      render(number({ value: '99', onValueChange }));
       fireEvent.click(decrease());
       expect(onValueChange).toHaveBeenLastCalledWith('32');
     });

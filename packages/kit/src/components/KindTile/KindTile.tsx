@@ -30,7 +30,14 @@ export type TileVisual = {
 };
 
 /** A mark in the tile's corner (another object's visual: the resource a terminal is attached to), over its own fallback glyph. */
-export type TileBadge = TileVisual & { readonly fallback: IconName };
+export type TileBadge = TileVisual & {
+  readonly fallback: IconName;
+  /** A filled round plate in this colour under the glyph: what the page does with the object. */
+  readonly plate?: TilePlate | undefined;
+};
+
+/** The colour of a plate: the accent, or the error colour for what removes the object. */
+export type TilePlate = 'accent' | 'danger';
 
 export type KindTileProps = {
   /** The glyph of the kind, from the registry. The mapping from a kind to its glyph and tone is the caller's data: the kit knows no kind. */
@@ -40,7 +47,7 @@ export type KindTileProps = {
   readonly visual?: TileVisual | undefined;
   /** A screen-reader equivalent for a resolved identity not already named by adjacent text. */
   readonly visualLabel?: string | undefined;
-  /** 10 px in the bottom-right corner, ringed by the surface colour. It covers the glyph's corner and changes nothing of the tile's box. */
+  /** In the bottom-right corner, ringed by the surface colour: 10 px, and 14 px on a tile of 24 or 32; on a `plate` 14, 18 and 20 px on a tile of 20, 24 and 32. It covers the glyph's corner and changes nothing of the tile's box. */
   readonly badge?: TileBadge | undefined;
 } & DataAttributes;
 
@@ -58,12 +65,17 @@ function Picture({ src, fallback, size }: { readonly src: string; readonly fallb
     return <Icon name={fallback} size={size} />;
   }
 
-  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => {
+  // Decoded as it is painted: with `async`, WebKit paints nothing first for a picture it has and has not decoded, so the tile blanks for one paint. The stored pictures are at most 64 px a side.
+  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="sync" draggable={false} onError={() => {
     setFailed(true);
   }} />;
 }
 
-/** An image drawn in the tile's colour, through a mask. A mask cannot say that its image failed, so a hidden image of the same source does, and the glyph is drawn instead. */
+/**
+ * An image drawn in the tile's colour, through a mask. A mask cannot say that its image failed, so a hidden image of the same source does, and the glyph is drawn instead.
+ * A mask asks for its image in CORS mode, and every other loader of a mask's source must ask the same way (`crossOrigin="anonymous"`): WebKit keeps one copy of an address,
+ * a request in another mode replaces it, and the next mask of it is blank until the image has been loaded again.
+ */
 function Mask({ src, fallback, size }: { readonly src: string; readonly fallback: IconName; readonly size: IconSize }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -72,7 +84,7 @@ function Mask({ src, fallback, size }: { readonly src: string; readonly fallback
 
   return <>
     <span className={styles.mask} data-ov-size={size} style={{ '--_mask': `url("${src}")` }} />
-    <img src={src} alt="" hidden onError={() => {
+    <img crossOrigin="anonymous" src={src} alt="" hidden onError={() => {
       setFailed(true);
     }} />
   </>;
@@ -105,7 +117,7 @@ export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabe
     <span {...dataAttributes(rest)} className={styles.root} aria-hidden={visualLabel ? undefined : true} data-ov-tone={visual?.tone ?? tone} data-ov-size={size}>
       <Art visual={visual} fallback={icon} size={size === 32 ? 24 : size === 24 ? 20 : 16} />
       {badge === undefined ? null : (
-        <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'}>
+        <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'} data-ov-plate={badge.plate}>
           <Art visual={badge} fallback={badge.fallback} size={12} />
         </span>
       )}

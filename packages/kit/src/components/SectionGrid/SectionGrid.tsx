@@ -42,9 +42,9 @@ function Cell({ section }: { readonly section: SectionGridSection }) {
 }
 
 /**
- * The sections of a page laid out in as many columns as the width holds: the sections that take one column share the width in columns of 20 rem at the least (one column where the place is narrower than that, so the sections stack), and a
- * section that takes the whole row stands on a row of its own between them. The sections that stand next to one another share the row equally, so two of them split the width in half and three in thirds, rather than leave a column empty. The
- * order is the order of the sections in both directions, so reading, Tab and layout agree. A section is as high as it is: sections are not stretched to the height of the tallest in their row. It draws no edge and no fill: the sections are
+ * The sections of a page laid out in two columns where the width holds two of 30 rem, and in one where it does not, so the sections stack: the sections that take one column stand two to a row, and a
+ * section that takes the whole row stands on a row of its own between them. The sections that stand next to one another share the row equally, and the last of an odd number takes its row alone, rather than leave a column empty. The
+ * order is the order of the sections in both directions, so reading, Tab and layout agree. The sections of a row are as high as the tallest of them, so that their panels end on one line. It draws no edge and no fill: the sections are
  * `SectionCard`s, tables and the like, which have theirs. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Layout
  */

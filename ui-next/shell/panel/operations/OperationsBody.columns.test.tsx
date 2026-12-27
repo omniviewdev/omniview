@@ -65,7 +65,7 @@ type Options = { readonly document?: unknown; readonly answered?: boolean; reado
 /** The window as the screen builds it: the host's store over a stand-in for the host's saved state, started when the window is, and the body in a Profiler. */
 function mount(feed: readonly ActivityRecordLike[], { document, answered = true, provided = true, error }: Options = {}) {
   const { backend, layouts } = hostWindow(document, { answered });
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   operations.attach();
   control.push(feed, error);
@@ -86,7 +86,7 @@ function mount(feed: readonly ActivityRecordLike[], { document, answered = true,
 }
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const tools = () => screen.getByRole('toolbar', { name: 'Operations tools' });
+const tools = () => screen.getByRole('toolbar', { name: 'Activity tools' });
 const trigger = () => within(tools()).getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('checkbox', { name });
@@ -136,19 +136,19 @@ describe('the Columns command of the Operations tool', () => {
   it('stays in every state of the body: when no operation is listed, and when the activity service could not be read', () => {
     const { view } = mount([], { document: stored(HIDING) });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     view.unmount();
 
     mount([], { document: stored(HIDING), error: 'The activity service did not answer.' });
     expect(trigger()).toBeInTheDocument();
-    expect(screen.getByText('Couldn\'t read operations')).toBeInTheDocument();
+    expect(screen.getByText('Couldn\'t read activity')).toBeInTheDocument();
   });
 
   it('is not drawn in a window that keeps no choices of columns, and the body is as it was: the declared columns, no handle', () => {
     mount(records(2), { provided: false });
-    expect(screen.queryByRole('toolbar', { name: 'Operations tools' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Activity tools' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
-    expect(headers()).toEqual(['Operation', 'Source', 'Target', 'State', 'Progress', 'Started', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
@@ -157,7 +157,7 @@ describe('the Columns command of the Operations tool', () => {
     fireEvent.click(trigger());
 
     expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([
-      ['Source', false], ['Target', true], ['State', true], ['Progress', true], ['Started', false],
+      ['Plugin', false], ['Connection', true], ['State', true], ['Progress', true], ['Time', false],
     ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Actions')).toBeNull();
@@ -168,10 +168,11 @@ describe('the columns the host holds for the Operations tool', () => {
   it('draws them from the first frame, and calls the cell of a column that is hidden for no row: not at the mount, and not for the rows that arrive after', () => {
     mount(records(3), { document: stored(HIDING) });
 
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout).toEqual({ order: ['operation', 'source', 'target', 'state', 'progress', 'started'], hidden: ['source', 'started'] });
-    expect(held.cells.get('operation')).toBe(3);
+    // Three runs and the heading over them.
+    expect(held.cells.get('operation')).toBe(4);
     expect(held.cells.get('source')).toBeUndefined();
     expect(held.cells.get('started')).toBeUndefined();
   });
@@ -194,7 +195,7 @@ describe('the columns the host holds for the Operations tool', () => {
 
   it('holds the drawing while the first read of the host is out, then draws the layout it answers with and never the declared columns first', () => {
     mount(records(3), { document: stored(HIDING), answered: false });
-    expect(screen.queryByRole('region', { name: 'Operations' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Activity' })).toBeNull();
     expect(held.tables).toHaveLength(0);
   });
 
@@ -203,14 +204,14 @@ describe('the columns the host holds for the Operations tool', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(FIRST_READ_MS);
     });
-    expect(headers()).toEqual(['Operation', 'Source', 'Target', 'State', 'Progress', 'Started', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeUndefined();
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
 
     act(() => {
       backend.answer();
     });
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeTypeOf('function');
   });
 });
@@ -225,8 +226,9 @@ describe('what a choice costs the Operations tool', () => {
     fireEvent.click(box('Progress'));
 
     expect(commits).toEqual(['update']);
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Actions']);
-    expect(held.cells.get('operation')).toBe(3);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Actions']);
+    // Three runs and the heading over them.
+    expect(held.cells.get('operation')).toBe(4);
     expect(held.cells.get('progress')).toBeUndefined();
     expect(box('Progress').checked).toBe(false);
   });
@@ -252,7 +254,7 @@ describe('what a choice costs the Operations tool', () => {
     const { backend } = mount(records(2), { document: stored(HIDING) });
     fireEvent.click(trigger());
     fireEvent.click(box('Progress'));
-    fireEvent.click(box('Source'));
+    fireEvent.click(box('Plugin'));
     expect(backend.swaps).toHaveLength(0);
 
     await act(async () => {
@@ -288,7 +290,7 @@ describe('the choices persist', () => {
     // The next start: a new window, a new store, over what the host holds.
     mount(records(2), { document: kept });
 
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Activity', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout?.widths?.target).toBeGreaterThan(160);
   });
@@ -309,11 +311,13 @@ describe('the choices persist', () => {
   });
 });
 
-describe('the words the Operation column is fitted to', () => {
-  it('hold what the cell says of an operation that a fix made, before its title', () => {
-    mount([{ ...task('a', { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' } }]);
-    const column = lastTable().columns.find((one) => one.id === 'operation');
-
-    expect(column?.text?.(lastTable().rows[0])).toBe('Fix for a finding Task a');
-  });
+it('fits the Operation column to the whole of what its cell says, the object too', () => {
+  mount([task('alone', { title: 'Scale', source: {
+    pluginID: 'alpha', connectionID: 'c-1', resource: {
+      route: { connection: 'c-1' },
+      reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'web', scope: [{ dimension: 'zone', value: 'shop' }] } },
+    },
+  } })]);
+  const table = lastTable();
+  expect(table.columns[0]?.text?.(table.rows[1])).toBe('Scale web');
 });

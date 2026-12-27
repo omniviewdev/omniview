@@ -48,6 +48,12 @@ export type Moved = { readonly history: History; readonly pageState: Json };
 /** The member of a page state that says where the page is scrolled (ch16 S141): the one thing in it the model reads. */
 export const PAGE_SCROLL = 'scroll';
 
+/** The member of a page state that says which filter a list page has taken from its route (`ui-next/page/ListPage.tsx`): a new navigation to the place asks for it again, so it is not seeded either. */
+export const PAGE_ASKED_FILTER = 'askedFilter';
+
+/** What a page is left with that is of the one visit. */
+const OF_A_VISIT: readonly string[] = [PAGE_SCROLL, PAGE_ASKED_FILTER];
+
 // A seed is another holder of the same kept view. Its volatile lineage never retains the JSON or enters the session.
 export type PageStateLineage = { readonly kind: 'page-state-lineage' };
 const pageStateLineages = new WeakMap<Readonly<Record<string, unknown>>, PageStateLineage>();
@@ -72,11 +78,11 @@ export function ensurePageStateLineage(state: Readonly<Record<string, unknown>>)
  * what give a place back as it was left, offset included.
  */
 export function seeded(state: Json): Json {
-  if (!isPlainObject(state) || !Object.hasOwn(state, PAGE_SCROLL)) {
+  if (!isPlainObject(state) || !OF_A_VISIT.some((member) => Object.hasOwn(state, member))) {
     return state;
   }
 
-  const rest = Object.fromEntries(Object.entries(state).filter(([member]) => member !== PAGE_SCROLL));
+  const rest = Object.fromEntries(Object.entries(state).filter(([member]) => !OF_A_VISIT.includes(member)));
   if (Object.keys(rest).length === 0) {
     return null;
   }

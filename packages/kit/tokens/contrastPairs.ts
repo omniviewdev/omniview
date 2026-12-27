@@ -95,6 +95,7 @@ const groups = {
     bodyText('fg', 'bg-editor', overWindow),
     bodyText('fg', 'bg-inline', overIsland),
     bodyText('fg', 'bg-feedback', overIsland), // TooltipHost
+    bodyText('fg-muted', 'bg-feedback', overIsland), // a toast's message
     bodyText('fg', 'error-bg', overIsland), // DataView failure
     bodyText('fg', 'warning-bg', overIsland), // LogView found text
     ...diffFills.flatMap(([, fill]) => [

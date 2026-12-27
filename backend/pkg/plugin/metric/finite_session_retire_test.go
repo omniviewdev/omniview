@@ -164,6 +164,27 @@ func TestMetricSessionsAreReleasedWhenANativeWindowCloses(t *testing.T) {
 	require.Equal(t, 65, ctrl.count())
 }
 
+func TestTenReloadsOfAWindowLeaveOneMetricSessionAndThatOfAnotherWindowStays(t *testing.T) {
+	ctrl := &retiredSessions{}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewWindowRealm(nil)}
+	open := func(window application.Window) *metricFrontendSession {
+		_, session, err := wrapper.metricSession(context.WithValue(context.Background(), application.WindowKey, window))
+		require.NoError(t, err)
+		return session
+	}
+	reloading, other := &nativeMetricWindow{id: 1}, &nativeMetricWindow{id: 2}
+	kept, last := open(other), open(reloading)
+	for range 10 {
+		wrapper.Realm.EndPage(reloading)
+		require.Error(t, last.ctx.Err(), "what the page before observed ends")
+		last = open(reloading)
+	}
+	require.Equal(t, 10, ctrl.count())
+	require.Equal(t, 2, sessionCount(wrapper))
+	require.NoError(t, last.ctx.Err())
+	require.NoError(t, kept.ctx.Err())
+}
+
 func TestMetricSessionOfARetiredWindowIsNotRecreated(t *testing.T) {
 	wrapper, _, pages := metricPageFixture()
 	window := openMetricPage(t, wrapper, pages, 1)

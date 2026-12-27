@@ -340,6 +340,33 @@ func TestAViewOfANewDocumentRetiresTheViewsOfTheOldOne(t *testing.T) {
 	})
 }
 
+func TestThePageOfAWindowThatIsOverLeavesNoGraphViewAndTheNextOpensItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader, other := rig.reader(11), rig.reader(12)
+		open := func(by *graphReader, document string) viewdata.Opened {
+			decoded, err := viewdata.Decode([]byte(rig.findPods("busy")))
+			require.NoError(t, err)
+			opened, err := rig.arm.Open(by.ctx, decoded, viewdata.Reader{Document: document})
+			require.NoError(t, err)
+			synctest.Wait()
+			return opened
+		}
+		old, kept := open(reader, "first"), open(other, "first")
+
+		for _, end := range rig.arm.ViewsOf(reader.owner) {
+			end()
+		}
+
+		assert.Zero(t, rig.slotsHeld(reader.owner))
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(rig.arm.Sync(reader.ctx, old.ViewID)))
+		require.NoError(t, rig.arm.Sync(other.ctx, kept.ViewID), "the page of another window lives")
+		next := open(reader, "second")
+		require.NoError(t, rig.arm.Sync(reader.ctx, next.ViewID))
+		assert.Equal(t, 1, rig.slotsHeld(reader.owner))
+	})
+}
+
 // An open that the old document sent can still be waiting for its admission when the new one opens. It must not come back and evict what the new document holds.
 func TestADelayedOpenOfADocumentTheWindowLeftEvictsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

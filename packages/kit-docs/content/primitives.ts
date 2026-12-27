@@ -78,7 +78,7 @@ export const entries = {
     guidance: [
       'Pass Markdown as `source`. Supply `label` when the document needs a named region.',
       'Raw HTML is ignored and images show their alternative text without fetching an image.',
-      'Only absolute HTTP(S) links and document footnotes are interactive. Set `onOpenLink` when the host should own external navigation.',
+      'Only absolute HTTP(S) links and document footnotes are interactive. A web link is an ExternalLink under a LinkProvider that has `external`; set `onOpenLink` to handle it yourself.',
     ],
   },
   MiddleEllipsis: {

@@ -16,6 +16,7 @@ export type {
   LogSourceSelection,
 } from './catalog';
 export type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogStalled, LogSummary, LogSupportedOptions, LogTarget } from './feed';
+export { sessionLogKeep } from './kept';
 export { createLogStreams } from './LogStreams';
 export type { LogFeedStatusStore, LogOpened, LogReopened, LogSessionRecord, LogStreams, LogStreamsOptions } from './LogStreams';
 export type { LogReadChange, LogReads, LogSince, LogSinceId } from './reads';

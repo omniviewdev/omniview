@@ -470,11 +470,19 @@ export class HostSourceStatus {
     "error"?: resourcev2$0.ResourceOperationError | null;
 
     /**
-     * Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
-     * larger batches further apart (budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
-     * (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+     * Degraded says that the rows of a view that follows its source are not kept current now. The window is over its budget for bytes, and the host holds events back and tells them in
+     * larger batches further apart (budget.go); or the server behind the source has stopped answering the checks of its connection, and the source has not said so. It is set on the status
+     * that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
+     * window says is not for another.
      */
     "degraded"?: boolean;
+
+    /**
+     * Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+     * after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+     * Like Degraded, only the status a view is told carries it; the status of a session never does.
+     */
+    "answers"?: number;
 
     /** Creates a new HostSourceStatus instance. */
     constructor($$source: Partial<HostSourceStatus> = {}) {
@@ -811,6 +819,12 @@ export class ReadRecord {
      * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
      */
     "projectedFrom"?: string;
+
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
     "targetId": string;
     "route": resourcev2$0.AccessRoute;
 
@@ -842,7 +856,8 @@ export class ReadRecord {
         const $$createField2_0 = $$createType37;
         const $$createField3_0 = $$createType39;
         const $$createField5_0 = $$createType40;
-        const $$createField8_0 = $$createType16;
+        const $$createField7_0 = $$createType18;
+        const $$createField9_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -853,8 +868,11 @@ export class ReadRecord {
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
         }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
+        }
         if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField8_0($$parsedSource["route"]);
+            $$parsedSource["route"] = $$createField9_0($$parsedSource["route"]);
         }
         return new ReadRecord($$parsedSource as Partial<ReadRecord>);
     }
@@ -1223,6 +1241,12 @@ export class ViewRecord {
      */
     "projectedFrom"?: string;
 
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
+
     /** Creates a new ViewRecord instance. */
     constructor($$source: Partial<ViewRecord> = {}) {
         if (!("key" in $$source)) {
@@ -1245,6 +1269,7 @@ export class ViewRecord {
         const $$createField2_0 = $$createType37;
         const $$createField3_0 = $$createType39;
         const $$createField5_0 = $$createType40;
+        const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -1254,6 +1279,9 @@ export class ViewRecord {
         }
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
         }
         return new ViewRecord($$parsedSource as Partial<ViewRecord>);
     }

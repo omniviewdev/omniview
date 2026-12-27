@@ -2,7 +2,8 @@ import type { ExtensionAuthority } from './extensionAuthority';
 import { ownData, type DetailOrigin, type DetailScope } from './detailScope';
 
 export type DetailSelect = (stillAllowed?: () => boolean) => boolean;
-type Destination = { readonly scope: DetailScope; readonly resolve: (point: string, offer: string) => DetailSelect | undefined };
+/** `hosted` is what the host's own points of the page are keyed by: the incarnation of the resource it shows. A tab of the host is matched by it, and a tab of the owner by the owner's own key. */
+type Destination = { readonly scope: DetailScope; readonly hosted?: string | undefined; readonly resolve: (point: string, offer: string) => DetailSelect | undefined };
 // One currently displayed detail strip per window. No retained intents, data or fallback navigation.
 const strips = new WeakMap<ExtensionAuthority, Destination>();
 const observers = new WeakMap<ExtensionAuthority, Set<() => void>>();
@@ -73,8 +74,11 @@ export function detailMenuTarget(authority: ExtensionAuthority, origin: DetailOr
   }
 
   const { scope } = target;
-  if (!scope.current() || origin.owner !== scope.owner || origin.connection !== scope.connection ||
-      origin.extensionScopeKey !== scope.extensionScopeKey || origin.route.page !== scope.route.page) {
+  // A scope of the host's own points says it is owned by the host: the page's plugin is what it is about.
+  const plugin = 'subject' in origin ? origin.subject : origin.owner;
+  const key = point.startsWith('host/') ? target.hosted : scope.extensionScopeKey;
+  if (!scope.current() || plugin !== scope.subject || origin.connection !== scope.connection ||
+      origin.extensionScopeKey !== key || origin.route.page !== scope.route.page) {
     return undefined;
   }
 

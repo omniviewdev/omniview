@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -226,6 +227,22 @@ func DiscardPlugin(stateDir, pluginID string) error {
 	}
 	reports, err := Collect(dir, "")
 	return errors.Join(err, removeUnclean(dir, reports))
+}
+
+// DiscardLatestUnclean removes the latest earlier session in dir when it is an unclean exit with no crash text that started after since: the
+// caller knows that this session ended normally. A session before it, and any crash, stays.
+func DiscardLatestUnclean(dir, currentSession string, since time.Time) error {
+	reports, err := Collect(dir, currentSession)
+	var latest *crash.Report
+	for _, r := range reports {
+		if r != nil && (latest == nil || r.StartTime.After(latest.StartTime)) {
+			latest = r
+		}
+	}
+	if latest == nil || !latest.StartTime.After(since) {
+		return err
+	}
+	return errors.Join(err, removeUnclean(dir, []*crash.Report{latest}))
 }
 
 // removeUnclean removes the sessions of the reports that are an unclean exit with no crash text, and returns the others.

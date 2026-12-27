@@ -117,27 +117,37 @@ func TestAStormOfReadyConnectionsReadsAViewOnceAtATime(t *testing.T) {
 
 // A connection whose catalog is another may link what it did not: it is planned again, and the views read once more, though no type of it that makes keys is listed again.
 func TestAConnectionWhoseCatalogChangedWakesTheViewsThatFollowLinks(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
-		reader := rig.reader(11)
-		rig.open(reader, rig.podNeighbourhood("busy", "", ""))
-		rig.settle()
-		reads := rig.reads(graphquery.OperationNeighbourhood)
+	// The catalog is read by a source session, or by any other read that the host keeps: both make the ingest plan again.
+	for name, heard := range map[string]func(ingest *GraphIngest){
+		"a source session read it": func(ingest *GraphIngest) {
+			ingest.catalogObserved("p1", resourcev2.AccessRoute{Connection: "quiet"}, "r2")
+		},
+		"the host kept it": func(ingest *GraphIngest) { ingest.catalogKept("p1", "quiet") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newGraphArmRig(t)
+				reader := rig.reader(11)
+				rig.open(reader, rig.podNeighbourhood("busy", "", ""))
+				rig.settle()
+				reads := rig.reads(graphquery.OperationNeighbourhood)
 
-		provider := rig.provider.mockProvider
-		read := provider.currentCatalog()
-		provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			catalog, err := read(ctx, request)
-			if request.Route.Connection == "quiet" {
-				catalog.Revision = "r2"
-			}
-			return catalog, err
+				provider := rig.provider.mockProvider
+				read := provider.currentCatalog()
+				provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+					catalog, err := read(ctx, request)
+					if request.Route.Connection == "quiet" {
+						catalog.Revision = "r2"
+					}
+					return catalog, err
+				})
+				heard(rig.ingest)
+				rig.settle()
+
+				require.Greater(t, rig.reads(graphquery.OperationNeighbourhood), reads)
+			})
 		})
-		rig.ingest.catalogObserved("p1", resourcev2.AccessRoute{Connection: "quiet"}, "r2")
-		rig.settle()
-
-		require.Greater(t, rig.reads(graphquery.OperationNeighbourhood), reads)
-	})
+	}
 }
 
 // A view whose answer no connection can change is not read again for one that becomes ready: the answer of an instant that has passed, and a read that follows no link.

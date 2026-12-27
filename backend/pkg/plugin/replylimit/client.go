@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -17,7 +18,14 @@ const maxGetReplyBytes = 2 << 20
 
 // NewClient is the published SDK client of a plugin's resources over a connection that holds a Get to the limit its context reserves.
 func NewClient(conn grpc.ClientConnInterface) *resourceplugin.Client {
-	return resourceplugin.NewClient(getLimitConn{conn})
+	client := resourceplugin.NewClient(getLimitConn{conn})
+	// What this host does with the features that ask something of it. Add one here only with the code that does it.
+	client.Announce(
+		resourcev2.FeatureActivityRun,     // The actions host takes the run out of every event before it records or passes one on: see splitRun there.
+		resourcev2.FeatureActionFormHints, // A window reads the titles, the defaults and the read of an action's form.
+		resourcev2.FeatureConnectionTarget,
+	)
+	return client
 }
 
 type getLimitKey struct{}

@@ -278,7 +278,7 @@ func TestARefusedRunNamesItsRecordAndSaysWhy(t *testing.T) {
 
 		refused := requireCode(t, err, "DECLINED")
 		assert.Equal(t, "record-9", refused.Instance)
-		assert.Equal(t, "You did not approve the fix.", refused.Detail)
+		assert.Equal(t, "The request was not approved.", refused.Detail)
 	})
 }
 

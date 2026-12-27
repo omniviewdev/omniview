@@ -70,10 +70,12 @@ const TAB_COUNTS = reference.tabCounts;
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
 const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
-const ACTIONS = 144;
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;
+/** A face, and the strip and scroller that hold it, is 32 px high in the 40 px row, where the mock's is 28 px: the same centre line, 2 px more above and below. */
+const FACE_HEIGHT = 32;
+const asTall = ([x, y, w, h]) => [x, y - (FACE_HEIGHT - h) / 2, w, FACE_HEIGHT];
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The shell's side of the reference's reading: the same names, from the shell's own markup.
@@ -151,10 +153,10 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
     if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
     if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
-    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 136 px at least (decisions.md A34). `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
     const count = mock.tabs.length;
-    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
-    const expected = Math.min(208, Math.max(96, room / count));
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - shell.actions[2] - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const expected = Math.min(208, Math.max(136, room / count));
     if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
     shell.tabs.forEach((tab, index) => {
       if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
@@ -162,12 +164,13 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     for (const problem of problems) fail(`parity ${where}`, problem);
     return { worst, problems: problems.length };
   }
-  for (const name of ['strip', 'scroller', 'plus', 'plusSvg']) near(name, mock[name], shell[name]);
+  for (const name of ['strip', 'scroller']) near(name, asTall(mock[name]), shell[name]);
+  for (const name of ['plus', 'plusSvg']) near(name, mock[name], shell[name]);
   near('lane', [mock.lane[0], mock.lane[1], mock.lane[2] - taken, mock.lane[3]], shell.lane);
   if (mock.tabs.length !== shell.tabs.length) problems.push(`tabs: mock ${mock.tabs.length} shell ${shell.tabs.length}`);
   // For 12 tabs and more the reference keeps only the first three and last two faces when the file was too big; it keeps them all when it fits.
   const wanted = mock.tabs.length === shell.tabs.length ? mock.tabs.map((rectangle, index) => [rectangle, shell.tabs[index], index]) : [];
-  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, rectangle, got);
+  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, asTall(rectangle), got);
   for (const which of ['first', 'active']) {
     const a = mock[which];
     const b = shell[which];
@@ -218,7 +221,7 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
-  if (width < 96 || !active || active[2] < 96 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
+  if (width < 136 || !active || active[2] < 136 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
 }
@@ -232,6 +235,11 @@ async function laneInvariance(browser, engine, viewportName, viewport, origin) {
     const { page, context, errors } = await open(browser, fixtureUrl(origin, query), viewport);
     await normalizeFont(page, { rootVar: '--ov-font-ui' });
     if (CONTROL === 'lane-content') await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 1 auto !important; }' });
+    // Where faces are out of view the button of the list of all tabs comes with its own chunk: the strip is read once it is there.
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector('[data-shell-part="tabStrip"] > [role="tablist"]');
+      return scroller === null || scroller.scrollWidth <= scroller.clientWidth + 1 || document.querySelector('[data-all-tabs]') !== null;
+    });
     await sleep(250);
     const got = await page.evaluate(READ);
     await context.close();
@@ -309,12 +317,16 @@ async function states(browser, engine, viewportName, viewport, origin) {
     }
   }
   await page.mouse.move(1, 1);
+  const token = (name) => page.evaluate((property) => { const el = document.createElement('i'); el.style.backgroundColor = `var(${property})`; document.body.append(el); const fill = getComputedStyle(el).backgroundColor; el.remove(); return fill; }, name);
+  // The tab on screen is a neutral raised face (decision A33), where the mock's is in the accent.
+  const activeFace = { backgroundColor: await token('--ov-surface-content'), edge: await token('--ov-border-popup') };
   report.states[`${engine} ${viewportName}`] = mine;
   const mock = reference.states[engine][viewportName];
   for (const [name, byState] of Object.entries(mine)) {
     for (const [state, entry] of Object.entries(byState)) {
-      const wanted = mock[name]?.[state];
-      if (wanted === undefined || wanted === null) continue;
+      const measured = mock[name]?.[state];
+      if (measured === undefined || measured === null) continue;
+      const wanted = name === 'activeTab' ? { ...measured, ...activeFace } : measured;
       const where = `states ${engine} ${viewportName} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(where, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible)) fail(where, 'not really focus-visible');
@@ -440,6 +452,8 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
 async function drag(browser, engine, viewportName, viewport, origin) {
   const where = `drag ${engine} ${viewportName}`;
   const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=tabs&tabs=5'), viewport);
+  // The gestures below are on five faces that are all on screen: the scope track beside the strip is given to it, as five faces of 136 px do not fit beside the track at 1280.
+  await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; }' });
   const log = {};
   const check = (name, ok, got) => {
     log[name] = got;
@@ -484,12 +498,14 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   let r = await faces();
   const y = r[0].y + r[0].height / 2;
   // Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the marker is in that gap, the order is still the model's own, and the faces have not moved.
-  let d = await take(4, r[1].right + 1, y);
+  // A whole pixel: the engine gives the pointer's place in whole pixels, and the faces' edges need not be on one.
+  const gap = Math.ceil(r[1].right) + 1;
+  let d = await take(4, gap, y);
   const marker = d.layer?.marker;
   check('a press moved past the threshold is a drag: the window and the face are marked, <html> is not', d.window && !d.root && d.source === 'Page 5', d);
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
-  check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - 28) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
-  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
+  check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - FACE_HEIGHT) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
+  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (gap + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
   check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
   await page.mouse.up();
@@ -561,10 +577,9 @@ async function counts(browser, engine, viewportName, viewport, originDev) {
     return (await commits()) - before;
   })();
   report.counts[`${engine} ${viewportName}`] = { 'switch to another tab': switchCost, 'and to a third': again, 'the tab already on screen': same, 'a roving arrow key': key };
-  // Three commits: the switch itself, and two more that React makes for the two Activity boundaries it changes (the page hidden, the page shown) [INFERENCE: the count is observed, the cause is not
-  // traced]. Observed in both engines at both viewports; a fourth would be a page rendering for a tab it does not belong to.
-  if (switchCost !== 3) fail(where, `a tab switch is ${switchCost} commits, wanted 3`);
-  if (again !== 3) fail(where, `a second tab switch is ${again} commits, wanted 3`);
+  // Two commits, since #1413 (three before it, and the same in both engines at both viewports). [INFERENCE] the switch itself and the deferred render of the Activity boundary; more would be a page rendering for a tab it does not belong to.
+  if (switchCost !== 2) fail(where, `a tab switch is ${switchCost} commits, wanted 2`);
+  if (again !== 2) fail(where, `a second tab switch is ${again} commits, wanted 2`);
   if (same !== 0) fail(where, `a click on the tab on screen is ${same} commits, wanted 0`);
   if (key !== 1) fail(where, `a roving arrow key is ${key} commits, wanted 1 (the focus is state of the strip)`);
   await context.close();
@@ -577,13 +592,14 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   await page.waitForSelector('[role=region][aria-label="Widgets"] tbody tr');
   const log = {};
   const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-page-slot]')].map((el) => ({ id: el.dataset.tabId, display: getComputedStyle(el).display, size: el.getBoundingClientRect().height, nodes: el.querySelectorAll('*').length })));
-  // Tab 1 is Widgets, with 500 rows. Scroll its list and type in its search; open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
+  // Tab 1 is Widgets, with 500 rows. Type in its search and scroll what it leaves (the search narrows the list, which clamps an offset); open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
   const region = page.locator('[role=region][aria-label="Widgets"]').first();
-  await region.evaluate((el) => { el.scrollTop = 4000; });
-  await sleep(200);
-  const scrolledTo = await region.evaluate((el) => el.scrollTop);
   await page.getByRole('searchbox', { name: 'Search Widgets' }).first().fill('widget-04');
   await sleep(300);
+  await region.evaluate((el) => { el.scrollTop = 1000; });
+  await sleep(200);
+  const scrolledTo = await region.evaluate((el) => el.scrollTop);
+  if (scrolledTo !== 1000) fail(where, `the list cannot be scrolled to 1000 px (it is at ${scrolledTo}): the premise of the offset check does not hold`);
   await page.getByRole('treeitem', { name: 'Gadgets' }).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('treeitem', { name: 'Clock' }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 3, STRIP_TABS);

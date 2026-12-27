@@ -175,9 +175,9 @@ step1() {
 step2() {
   echo "Step 2: delete a Deployment. The delete is destructive: it is asked, and the question carries the dependents count."
   require_context
-  echo "Needs a build with the history provider and recording on for this connection and kind. Without it the confirmation says that the graph gave no count: record that as what you saw."
+  echo "Needs a build with the history provider and recording on for this connection and kind. Without it the confirmation says Dependents Unknown: record that as what you saw."
   echo "Wait until the Deployments list has loaded the ReplicaSet of gadgets."
-  ask 2a "Delete the Deployment gadgets (namespace $namespace) from its row menu. In the confirmation window: does the header name gadgets? Is a count of dependency links by resource type shown, or the statement that the graph gave no count? Is a name or the word delete asked to be typed? Confirm."
+  ask 2a "Delete the Deployment gadgets (namespace $namespace) from its row menu. In the confirmation window: does the header name gadgets? Does the Dependents line show a count by resource type, or Unknown? Is a name or the word delete asked to be typed? Confirm."
   # Gone means: the read worked (exit 0) and found nothing. A connection or authorization error is not a deletion.
   local found rc=0
   found=$(k --namespace "$namespace" get deployment gadgets --ignore-not-found -o name) || rc=$?

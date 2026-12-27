@@ -1,0 +1,740 @@
+{
+  "params": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer"
+      },
+      "ratio": {
+        "type": "number"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "list": {
+        "type": "array"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "everything about a whole number",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "int64",
+                    "value": "3"
+                  },
+                  "minimum": {
+                    "kind": "int64",
+                    "value": "2"
+                  },
+                  "maximum": {
+                    "kind": "int64",
+                    "value": "8"
+                  },
+                  "unit": {
+                    "kind": "string",
+                    "value": "replicas"
+                  },
+                  "setBy": {
+                    "kind": "string",
+                    "value": "web-hpa"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {
+          "current": "3",
+          "minimum": "2",
+          "maximum": "8",
+          "unit": "replicas",
+          "setBy": "web-hpa"
+        }
+      }
+    },
+    {
+      "name": "a text, a yes and a number",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "mode": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "string",
+                    "value": "fast"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "mode": {
+          "current": "fast"
+        }
+      }
+    },
+    {
+      "name": "a yes",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "on": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "bool",
+                    "value": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "on": {
+          "current": false
+        }
+      }
+    },
+    {
+      "name": "a number that is not whole",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "ratio": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "double",
+                    "value": 1.5
+                  },
+                  "minimum": {
+                    "kind": "double",
+                    "value": 0.5
+                  },
+                  "maximum": {
+                    "kind": "int64",
+                    "value": "2"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "ratio": {
+          "current": "1.5",
+          "minimum": "0.5",
+          "maximum": "2"
+        }
+      }
+    },
+    {
+      "name": "a whole number past a double",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "uint64",
+                    "value": "18446744073709551615"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {
+          "current": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "nothing known",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {}
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {}
+      }
+    },
+    {
+      "name": "a member of a later SDK",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "int64",
+                    "value": "1"
+                  },
+                  "shade": {
+                    "kind": "string",
+                    "value": "blue"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {
+          "current": "1"
+        }
+      }
+    },
+    {
+      "name": "a field the schema does not declare",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "other": {
+                "kind": "string",
+                "value": "anything"
+              },
+              "on": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "bool",
+                    "value": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "on": {
+          "current": true
+        }
+      }
+    },
+    {
+      "name": "current of another type",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "string",
+                    "value": "3"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a double for a whole number",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "double",
+                    "value": 3
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "current that is not a scalar",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "list": {
+                "kind": "map",
+                "value": {
+                  "current": {
+                    "kind": "string",
+                    "value": "a"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a bound of a text",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "mode": {
+                "kind": "map",
+                "value": {
+                  "minimum": {
+                    "kind": "int64",
+                    "value": "1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a double bound of a whole number",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "maximum": {
+                    "kind": "double",
+                    "value": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "minimum above maximum",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "minimum": {
+                    "kind": "int64",
+                    "value": "9"
+                  },
+                  "maximum": {
+                    "kind": "int64",
+                    "value": "8"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "minimum above maximum past a double",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "minimum": {
+                    "kind": "int64",
+                    "value": "9007199254740993"
+                  },
+                  "maximum": {
+                    "kind": "int64",
+                    "value": "9007199254740992"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a unit of 32 bytes",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "unit": {
+                    "kind": "string",
+                    "value": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {
+          "unit": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+        }
+      }
+    },
+    {
+      "name": "a unit of 34 bytes",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "unit": {
+                    "kind": "string",
+                    "value": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a setBy of 253 bytes",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": {
+        "count": {
+          "setBy": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "a setBy of 254 bytes",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "an empty unit",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "unit": {
+                    "kind": "string",
+                    "value": ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a unit that is not text",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "unit": {
+                    "kind": "int64",
+                    "value": "1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a unit of two lines",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "unit": {
+                    "kind": "string",
+                    "value": "a\nb"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a setBy that turns text around",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "a\u202eb"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a setBy with a space that is not the space",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "a\u00a0b"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a setBy with a space at its end",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "web "
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "a setBy with markup",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "map",
+                "value": {
+                  "setBy": {
+                    "kind": "string",
+                    "value": "<b>web</b>"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "no fields",
+      "result": {
+        "kind": "map",
+        "value": {}
+      },
+      "fields": null
+    },
+    {
+      "name": "fields that are no map",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "string",
+            "value": "x"
+          }
+        }
+      },
+      "fields": null
+    },
+    {
+      "name": "an entry that is no map",
+      "result": {
+        "kind": "map",
+        "value": {
+          "fields": {
+            "kind": "map",
+            "value": {
+              "count": {
+                "kind": "string",
+                "value": "x"
+              }
+            }
+          }
+        }
+      },
+      "fields": null
+    }
+  ]
+}

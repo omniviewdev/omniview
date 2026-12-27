@@ -63,10 +63,20 @@ func CheckHostBindings(manifest []byte) error {
 	return nil
 }
 
+// typeTest is a test of the type, which every column makes.
+func typeTest() map[string]any {
+	return map[string]any{testType: []any{map[string]any{"provider": "acme", "type": "widgets:/cogs"}}}
+}
+
+// cellValue is a value from the first source the point takes, which is a label of the row.
+func cellValue(cell *Cell) map[string]any {
+	return map[string]any{cell.Sources[0]: "tier"}
+}
+
 // manifestAt is a manifest that offers one item to a host point, as the catalogue lets it, with what a test changes of the offer and of its binding.
 func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[string]any) []byte {
 	t.Helper()
-	want := map[string]any{"id": "cost", "label": "Cost", "kind": entry.Kind, "protocol": entry.HostPoint.Protocol, "requests": slices.Sorted(maps.Keys(entry.Facts))}
+	want := map[string]any{"id": "cost", "label": "Cost", "kind": entry.Kind, "protocol": entry.HostPoint.Protocol, "requests": append([]string{}, slices.Sorted(maps.Keys(entry.Facts))...)}
 	// A menu item says what it does, and no other offer must.
 	if entry.Kind == KindMenu {
 		want["action"] = map[string]any{"kind": ActionInfo}
@@ -79,6 +89,12 @@ func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[str
 		}
 	}
 	edge := map[string]any{"offer": "cost", "target": HostOwner + "/" + entry.HostPoint.ID}
+	if entry.Cell != nil {
+		if _, said := offer["value"]; !said {
+			want["value"] = cellValue(entry.Cell)
+		}
+		edge["when"] = []any{typeTest()}
+	}
 	for member, value := range binding {
 		edge[member] = value
 	}
@@ -143,9 +159,12 @@ func refusedAt(t *testing.T, entry Entry) {
 		refusedAs(t, manifestAt(t, entry, map[string]any{"linked": links}, nil), "linked of "+own)
 	}
 	refusedAs(t, manifestAt(t, entry, map[string]any{"requests": []string{"absent"}}, nil), "requests of "+own)
+	// A cell is given no fact: the host reads what it names.
 	facts := slices.Sorted(maps.Keys(entry.Facts))
-	require.NotEmpty(t, facts)
-	refusedAs(t, manifestAt(t, entry, map[string]any{"requests": []string{facts[0], facts[0]}}, nil), "requests of "+own)
+	require.Equal(t, entry.Cell == nil, len(facts) > 0, entry.Placement)
+	if len(facts) > 0 {
+		refusedAs(t, manifestAt(t, entry, map[string]any{"requests": []string{facts[0], facts[0]}}, nil), "requests of "+own)
+	}
 	for _, order := range []any{OfferOrderMin - 1, OfferOrderMax + 1, 1.5, "10", []any{}, map[string]any{}} {
 		refusedAs(t, manifestAt(t, entry, map[string]any{"order": order}, nil), "order of "+own)
 	}

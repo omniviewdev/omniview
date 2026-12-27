@@ -1,10 +1,9 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import { HOST_SOURCE } from '../../../shell/panel/activity';
-import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
-import type { Condition, FacetCount, FindingRef, Fixes, Problems, ProblemsSnapshot, Severity } from '../../../shell/panel/problems/types';
-import type { Subject } from '../../../shell/panel/subject';
-import { FINDING_KEY } from '../checks/words';
+import { NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
+import { checkingLabel } from '../../../shell/panel/problems/tool';
+import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot } from '../../../shell/panel/problems/types';
+import { conditionOfRow, sourceNameOf } from './condition';
 import { reading } from './reading';
 import type { HostProblems } from './store';
 
@@ -14,29 +13,8 @@ import type { HostProblems } from './store';
 /** The most rows read at once: the host's own largest page. */
 const PAGE = 500;
 
-function subjectOf({ subject }: Row): Subject | undefined {
-  const { kind, plugin = '', connection = '', page = '', reference } = subject;
-  switch (kind) {
-    case 'plugin':
-      return { kind, plugin };
-    case 'connection':
-      return { kind, plugin, connection };
-    case 'page':
-      return { kind: 'host', page };
-    case 'resource':
-      return reference === undefined || reference === null ? { kind: 'connection', plugin, connection } : { kind, plugin, connection, address: { ...reference.address, scope: reference.address.scope ?? [] } };
-    case undefined:
-    default:
-      return undefined;
-  }
-}
-
-/** The finding a row of the checks is of. The other rows of the checks say what was not checked. */
-function findingOf({ source, key, subject: { plugin = '', connection = '' } }: Row): FindingRef | undefined {
-  return source === 'checks' && key.startsWith(FINDING_KEY) ? { plugin, connection, id: key.slice(FINDING_KEY.length) } : undefined;
-}
-
-const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resolving', suppressed: 'suppressed', snoozed: 'snoozed' };
+/** Whether the host could not evaluate a row or cannot confirm it. */
+const isUnsure = (row: Row): boolean => row.stale === true || row.unknown === true;
 
 export function createProblemsList(host: HostProblems): Problems {
   const listeners = new Set<() => void>();
@@ -47,49 +25,31 @@ export function createProblemsList(host: HostProblems): Problems {
   let refusal: string | undefined;
   let failed = false;
   let unfollow: (() => void) | undefined;
-  /** What each row was made from and as, by its id. */
+  /** The groups a person opened, and the members of each as last read. */
+  const open = new Set<string>();
+  let members: ReadonlyMap<string, readonly Row[]> = new Map();
+  /** What each row was made from and as, by its id, and by its place under a group. */
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
-  function nameOf(row: Row, plugin: string): string {
-    if (plugin === '') {
-      return row.sourceName ?? host.nameOfPlugin('');
-    }
-
-    // A plugin that the window does not list is named by what the host says of it.
-    const listed = host.nameOfPlugin(plugin);
-    if (listed !== plugin) {
-      return listed;
-    }
-
-    return row.sourceName === undefined || row.sourceName === '' ? plugin : row.sourceName;
-  }
-
-  function conditionOf(row: Row, next: typeof made): Condition {
-    const plugin = row.subject.plugin ?? '';
-    const name = nameOf(row, plugin);
-    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject, row.source, row.key, row.fixable]);
+  function conditionOf(row: Row, next: typeof made, several: boolean, member = false): Condition {
+    const name = sourceNameOf(host, row);
+    const { plugin = '', connection: key = '' } = row.subject;
+    const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
+    const opened = !member && row.group !== undefined && open.has(row.group);
+    const said = JSON.stringify([
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable,
+    ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
-    const held = made.get(row.id);
+    const id = member ? `member:${row.id}` : row.id;
+    const held = made.get(id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
-      next.set(row.id, held);
+      next.set(id, held);
       return held.condition;
     }
 
-    const finding = findingOf(row);
-    const condition: Condition = {
-      key: row.id,
-      severity: row.severity as Severity,
-      label: row.label === undefined || row.label === '' ? row.title : row.label,
-      title: row.title,
-      source: { id: plugin === '' ? HOST_SOURCE : plugin, name },
-      target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
-      subject: subjectOf(row),
-      state: STATES[row.state],
-      ...(fixes === undefined ? {} : { fixes }),
-      ...(finding === undefined ? {} : { finding }),
-      ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
-    };
-    next.set(row.id, { said, fixes, condition });
+    const one = conditionOfRow(row, name, fixes, opened, connection);
+    const condition = member ? { ...one, member } : one;
+    next.set(id, { said, fixes, condition });
     return condition;
   }
 
@@ -98,17 +58,46 @@ export function createProblemsList(host: HostProblems): Problems {
   const sameRow = (a: Condition, b: Condition): boolean => a === b;
   const sameFacet = (a: FacetCount, b: FacetCount): boolean => a.value === b.value && a.count === b.count;
 
+  /** What stands where the list says there is no problem, while that is not known: of a connection that is being made, or that the checks have not first answered for. */
+  function checkingNow(): string | undefined {
+    const waited = new Map<string, string | undefined>();
+    for (const { plugin, connection } of [...host.connecting(), ...(answer?.reads ?? []).filter((one) => !one.answered)]) {
+      waited.set(`${plugin}\n${connection}`, host.nameOfConnection(plugin, connection));
+    }
+
+    return waited.size > 0 || answer?.checking === true ? checkingLabel([...waited.values()]) : undefined;
+  }
+
   /** Makes the snapshot again from the last answer, and tells the listeners when it says another thing. */
   function show(): void {
     const next: typeof made = new Map();
+    // A row says its connection when there is another to mistake it for: among the rows, those that could not be evaluated too, and what the checks read, so that the names stay when one of two fails.
+    const known = new Set((answer?.reads ?? []).map((one) => `${one.plugin}\n${one.connection}`));
+    for (const { subject: { plugin = '', connection = '' } } of answer?.rows ?? []) {
+      if (connection !== '') {
+        known.add(`${plugin}\n${connection}`);
+      }
+    }
+
+    const several = known.size > 1;
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
-      (row.stale === true || row.unknown === true ? unsure : rows).push(conditionOf(row, next));
+      const doubted = isUnsure(row);
+      const into = doubted ? unsure : rows;
+      const condition = conditionOf(row, next, several);
+      into.push(condition);
+      if (condition.group?.open === true) {
+        // Those of the members that stand where their row does.
+        for (const one of members.get(condition.group.id) ?? []) {
+          if (isUnsure(one) === doubted) {
+            into.push(conditionOf(one, next, several, true));
+          }
+        }
+      }
     }
 
     made = next;
-    const badge = badgeOf(answer?.badge ?? 0, answer?.warnings ?? 0);
     const after: ProblemsSnapshot = {
       rows: unchanged(snapshot.rows, rows, sameRow),
       unsure: unchanged(snapshot.unsure, unsure, sameRow),
@@ -122,7 +111,9 @@ export function createProblemsList(host: HostProblems): Problems {
       refusal,
       failed,
       loaded: snapshot.loaded || answer !== undefined,
-      badge: JSON.stringify(badge) === JSON.stringify(snapshot.badge) ? snapshot.badge : badge,
+      checking: checkingNow(),
+      putAway: answer?.putAway ?? 0,
+      open: answer?.open ?? 0,
     };
     if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {
       return;
@@ -143,17 +134,33 @@ export function createProblemsList(host: HostProblems): Problems {
       }
 
       const asked = query;
+      const { api } = host;
+      const sent = asked === '' ? UNSEARCHED : asked;
       try {
-        const found = await host.api.search(JSON.stringify({ query: asked === '' ? UNSEARCHED : asked, limit: PAGE }));
+        const found = await api.search(JSON.stringify({ query: sent, limit: PAGE, fold: true }));
         // An answer to another search than the one now asked for is not shown, nor one that came too late.
         if (asked !== query || found === null || !current()) {
           return;
+        }
+
+        const opened = found.rows.flatMap((row) => (row.group !== undefined && open.has(row.group) ? [row.group] : []));
+        if (opened.length > 0) {
+          const listed = await Promise.all([...new Set(opened)].map(async (group) => [group, (await api.search(JSON.stringify({ query: sent, limit: PAGE, group })))?.rows ?? []] as const));
+          if (asked !== query || !current()) {
+            return;
+          }
+
+          members = new Map(listed);
         }
 
         answer = found;
         answered = asked;
         refusal = undefined;
         failed = false;
+        // Of a list that nobody looks at any more, the tab has asked for itself since.
+        if (listeners.size > 0) {
+          host.counted(found);
+        }
       } catch (error) {
         if (asked !== query || !current()) {
           return;
@@ -166,12 +173,14 @@ export function createProblemsList(host: HostProblems): Problems {
         }
 
         refusal = envelope.detail;
+        host.recount();
       }
 
       show();
     },
     () => {
       failed = true;
+      host.recount();
       show();
     },
   );
@@ -183,7 +192,7 @@ export function createProblemsList(host: HostProblems): Problems {
       if (unfollow === undefined) {
         unfollow = host.follow(() => {
           void read();
-        }, show);
+        }, show, () => answer !== undefined && refusal === undefined && !failed);
         // What was offered and named while nobody looked, and then what the host says now.
         show();
         void read();
@@ -208,6 +217,16 @@ export function createProblemsList(host: HostProblems): Problems {
       void read();
     },
     retry: () => {
+      void read();
+    },
+    toggle: (group) => {
+      if (open.delete(group)) {
+        show();
+        return;
+      }
+
+      open.add(group);
+      show();
       void read();
     },
   };

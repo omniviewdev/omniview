@@ -3,7 +3,10 @@
 package window
 
 /*
+#include <stdbool.h>
 void ovHoldUntilPainted(void *window);
+void ovEndPathPanel(void *window);
+bool ovPresent(void *window);
 #cgo CFLAGS: -x objective-c -fobjc-arc -fblocks
 #cgo LDFLAGS: -framework AppKit -framework WebKit
 */
@@ -26,4 +29,28 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // ordered in.
 func holdUntilPainted(window application.Window) {
 	C.ovHoldUntilPainted(window.NativeWindow())
+}
+
+// endPathPanel cancels the panel for a file or a folder that is open on a window about to be hidden. Left alone it would wait on a window that nobody sees, and
+// whoever asked for the path with it.
+func endPathPanel(window application.Window) {
+	if window.NativeWindow() == nil {
+		return
+	}
+	application.InvokeSync(func() {
+		if native := window.NativeWindow(); native != nil {
+			C.ovEndPathPanel(native)
+		}
+	})
+}
+
+// Present reports whether the window is there for a person: shown, minimised, or hidden with the whole app, whatever covers it and on whichever Space it is.
+// The window's own IsVisible says no for one that another covers.
+func Present(window application.Window) bool {
+	present := false
+	application.InvokeSync(func() {
+		native := window.NativeWindow()
+		present = native != nil && bool(C.ovPresent(native))
+	})
+	return present
 }

@@ -21,7 +21,7 @@ test.describe('Navigation', () => {
       appPage.request, Service.windows, 'List',
     )).filter(window => window.kind === 'settings').map(({ name, kind }) => ({ name, kind }));
     expect(nativeWindows).toHaveLength(1);
-    await settings.getByRole('option', { name: 'Developer Settings', exact: true }).click();
+    await settings.getByRole('option', { name: 'Advanced', exact: true }).click();
     const draft = settingRow(settings, 'developer.gopath').getByRole('textbox');
     await draft.fill('/tmp/e2e-retained-settings-draft');
     const root = await settings.locator('[data-visible]').elementHandle();

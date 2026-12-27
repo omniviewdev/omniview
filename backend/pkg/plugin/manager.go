@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,11 +41,13 @@ import (
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -89,6 +92,8 @@ type Manager interface {
 	Initialize(ctx context.Context) error
 	Run(ctx context.Context)
 	Shutdown()
+	// KillProcesses ends every plugin process of this host at once, for a quit that is abandoned: none of them outlives the app.
+	KillProcesses()
 
 	InstallInDevMode() (*config.PluginMeta, error)
 	InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error)
@@ -107,6 +112,14 @@ type Manager interface {
 	ReloadManagedPlugin(ctx context.Context, id, source, generation string) error
 	RetryFailedPlugin(id string) (plugintypes.PluginInfo, error)
 	UninstallPlugin(id string) (plugintypes.PluginInfo, error)
+
+	// ListKeptPluginFiles is what recoveries of interrupted installations set aside and that is still there.
+	ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, error)
+	// DeleteKeptPluginFiles deletes what was set aside of one plugin, on a person's word.
+	DeleteKeptPluginFiles(id string) error
+	// ResolveInterruptedInstall ends an installation that was cut off and that the start held the plugin back on, as a person chose: restore puts back the version
+	// it replaced, and otherwise the plugin is removed. Its files are kept either way.
+	ResolveInterruptedInstall(id string, restore bool) (plugintypes.PluginInfo, error)
 	SetPluginEnabled(id string, enabled bool) (plugintypes.PluginInfo, error)
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
@@ -115,6 +128,8 @@ type Manager interface {
 	PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error)
 	// ThemeAppearance reads the confirmed policy without copying colors.
 	ThemeAppearance(id string) ThemeMaterialPolicy
+	// BuiltinTheme is the built-in theme that stands for id where only those can be drawn, of the scheme if it is set.
+	BuiltinTheme(id, scheme string) string
 	ConfirmThemeAppearance(id, revision string, selection hostsettings.ThemeSelection, admitted bool) bool
 	ReportThemeRefusals(ownerID, revision string, refusals []ThemeVariantRefusal)
 	// GetRailLayout, MoveRailEntry and SetRailEntryHidden are the order of the window's rail (manager_rail.go): one for every window, kept by the host.
@@ -127,6 +142,8 @@ type Manager interface {
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
+	// HasUnbackedUI reports whether an enabled plugin runs window code with no backend of its own.
+	HasUnbackedUI() bool
 	// RefusedPluginIDs are the ids of the installed plugins that the ID rule refuses, for the MCP relay's quarantine of saved grants; never a Wails method.
 	RefusedPluginIDs() ([]string, error)
 	// SettleRefusedIDs is the MCP relay saying that the grants these refused IDs could have owned are quarantined in its saved document; never a Wails method.
@@ -151,6 +168,9 @@ type Manager interface {
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
 	ListPluginUpdates(ctx context.Context) PluginUpdates
+	TakeUnreadSetups() map[string]string
+	// WindowLoadRefusal says why a window may not load the plugin by itself; nil when it may.
+	WindowLoadRefusal(id string) error
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
@@ -162,6 +182,7 @@ type Manager interface {
 	SetDevServerManager(mgr *devserver.DevServerManager)
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
+	SetPrepareReplace(prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}))
 	AddUninstallObserver(observer UninstallObserver)
 	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
 	SetVisualPacks(engine *derived.Engine)
@@ -193,6 +214,9 @@ type Manager interface {
 	// CredentialDeclarations is what the plugin's bind pinned of the credential types that a user enters for it and of the slots of its
 	// connections, as a form needs them: the credential service reads it (credential_declarations.go), and it is not a Wails method.
 	CredentialDeclarations(pluginID string) CredentialDeclarations
+	// VisitConnections calls visit with each connection that the plugins list, which the credential service computes its
+	// suggestions from (credential_suggest.go): it is not a Wails method.
+	VisitConnections(visit func(pluginID string, connection *types.Connection))
 	// CredentialIssuers is what the plugins that run declare of issuers, with whether the host serves each (credential_declarations.go):
 	// the credential service reads it, and it is not a Wails method.
 	CredentialIssuers() []CredentialIssuer
@@ -249,30 +273,32 @@ func NewManager(
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
 		},
-		managers:              managers,
-		settingsProvider:      settingsProvider,
-		registryClient:        registryClient,
-		devServerCheck:        nil, // set by SetDevServerChecker
-		devServerMgr:          nil, // set by SetDevServerManager
-		pidTracker:            NewPIDTracker(stateRoot),
-		healthChecker:         nil, // set by Run
-		pluginLogMgr:          nil, // set by SetPluginLogManager
-		pluginStateRelease:    nil, // set by SetPluginStateReleaser
-		startupEraseBudget:    0,   // zero: defaultStartupUninstallBudget
-		uninstallObservers:    nil, // set by AddUninstallObserver
-		builtinBindingChanged: nil, // set by OnBuiltinBindingChange
-		backendFactory:        nil, // tests only
-		telemetryConfigFn:     telemetryConfigFn,
-		pluginPprofEnabled:    pluginPprofEnabled,
-		emitter:               resource.NoopEmitter{},
-		pluginOpsMu:           sync.Mutex{},
-		pluginOpsLocks:        make(map[string]*sync.Mutex),
-		localSelectionsMu:     sync.Mutex{},
-		localSelections:       nil,
-		registrySettingsMu:    sync.Mutex{},
-		railOnce:              sync.Once{},
-		rail:                  nil, // made by railStore
-		railSettled:           atomic.Bool{},
+		managers:           managers,
+		settingsProvider:   settingsProvider,
+		registryClient:     registryClient,
+		devServerCheck:     nil, // set by SetDevServerChecker
+		devServerMgr:       nil, // set by SetDevServerManager
+		pidTracker:         NewPIDTracker(stateRoot),
+		healthChecker:      nil, // set by Run
+		pluginLogMgr:       nil, // set by SetPluginLogManager
+		pluginStateRelease: nil, // set by SetPluginStateReleaser
+		prepareReplace:     nil, // set by SetPrepareReplace
+		replaceWhenIdle:    nil, // set by SetPrepareReplace
+		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
+		uninstallObservers: nil, // set by AddUninstallObserver
+		boundSecretChanged: nil, // set by OnBoundSecretChange
+		backendFactory:     nil, // tests only
+		telemetryConfigFn:  telemetryConfigFn,
+		pluginPprofEnabled: pluginPprofEnabled,
+		emitter:            resource.NoopEmitter{},
+		pluginOpsMu:        sync.Mutex{},
+		pluginOpsLocks:     make(map[string]*sync.Mutex),
+		localSelectionsMu:  sync.Mutex{},
+		localSelections:    nil,
+		registrySettingsMu: sync.Mutex{},
+		railOnce:           sync.Once{},
+		rail:               nil, // made by railStore
+		railSettled:        atomic.Bool{},
 	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -281,6 +307,9 @@ func NewManager(
 	}
 	if logger != nil {
 		lifecycle.SetLogger(logger.Named("lifecycle"))
+	}
+	if reading, ok := resourceController.(resourceReading); ok {
+		pm.resources = reading
 	}
 	pm.configureConnectionSharing(resourceController, boundary)
 	pm.configureCredentialSources(resourceController)
@@ -299,13 +328,16 @@ type pluginManager struct {
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
-	safeStart           atomic.Bool
-	pluginsRoot         *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	safeStart   atomic.Bool
+	pluginsRoot *appstate.ScopedRoot // scoped to ~/.omniview/plugins
+	// unbackedSeen says that a plugin with window code and no backend has been enabled since the app started.
+	unbackedSeen        atomic.Bool
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
 	catalog             *Catalog
 	icons               iconCache                                 // the icons the host has described; its own lock
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
+	resources           resourceReading                           // the host's own reading of the resources its windows show
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
 
@@ -336,27 +368,33 @@ type pluginManager struct {
 	syncLedgerDir        func() error        // syncs the directory that holds the ledger after it is renamed into place; nil: the state root
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
-	pluginLogMgr         *pluginlog.Manager
-	stderrRings          sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
-	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
-	uninstallObservers   []UninstallObserver
-	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
-	builtinBindingChanged func(pluginID string)
-	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
-	crashReported         func() // tests only: a controller's report is about to wait for the plugin's lock
-	emitter               resource.EventEmitter
-	telemetryConfigFn     func(string) (TelemetryEnvConfig, error)
-	pluginPprofEnabled    bool // immutable startup snapshot; changes require a host restart
-	sharing               *sharingState
-	activities            *activityBinding
-	hostGraph             *hostGraphBinding
-	telemetry             telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
-	credentialBinds       credentialBinds
-	packs                 packQueue
-	visualPacks           *visualPacks
-	checkPacks            *checkPacks
-	phases                phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
+	// leftoverBound bounds the wait of a start for a plugin process that a host which died left (recoverOnceGone); nil is leftoverProcessGrace. leftoverWaits counts those waits.
+	leftoverBound      func(context.Context) (context.Context, context.CancelFunc)
+	leftoverWaits      sync.WaitGroup
+	leftoverEnd        func(context.Context, devcontract.ProcessIdentity) error // waits for such a process to end; nil: devsession.AwaitProcessEnd
+	pluginLogMgr       *pluginlog.Manager
+	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
+	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
+	prepareReplace     func(ctx context.Context, pluginID, verb, do string) (func(), error)
+	replaceWhenIdle    func(pluginID string) (func(), int, int, <-chan struct{})
+	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers []UninstallObserver
+	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
+	boundSecretChanged func(pluginID, connectionID, datasource string)
+	backendFactory     func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	crashReported      func() // tests only: a controller's report is about to wait for the plugin's lock
+	emitter            resource.EventEmitter
+	telemetryConfigFn  func(string) (TelemetryEnvConfig, error)
+	pluginPprofEnabled bool // immutable startup snapshot; changes require a host restart
+	sharing            *sharingState
+	activities         *activityBinding
+	hostGraph          *hostGraphBinding
+	telemetry          telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
+	credentialBinds    credentialBinds
+	packs              packQueue
+	visualPacks        *visualPacks
+	checkPacks         *checkPacks
+	phases             phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -385,6 +423,9 @@ type pluginManager struct {
 
 	// borrowerStarts are the loads of plugins that waited for an owner to have an update (loadWaiting). Shutdown joins them.
 	borrowerStarts sync.WaitGroup
+	// ownersToStartFor are owners whose waiting borrowers are still to be looked for: one that a borrower's load started, and one that ran already when a borrower was stored as waiting for it. The next loadWaiting takes
+	// them. Guarded by recordsMu.
+	ownersToStartFor []string
 
 	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
 	devTicker func() (<-chan time.Time, func())
@@ -673,7 +714,11 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 	}
 }
 
-// Shutdown stops all plugins and persists state.
+// KillProcesses ends the processes without a word to them.
+func (pm *pluginManager) KillProcesses() { pm.pidTracker.KillOwn() }
+
+// Shutdown stops all plugins and persists state. The plugins are stopped side by side, so that each has all of the quit's one bound on
+// remote work (remoteQuitBudget).
 func (pm *pluginManager) Shutdown() {
 	pm.quit.begin()
 	defer pm.quit.finish()
@@ -710,26 +755,30 @@ func (pm *pluginManager) Shutdown() {
 
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",
 		trace.WithAttributes(attribute.Int("plugin_count", len(snapshot))))
-	shutdownFailures := 0
+	var shutdownFailures atomic.Int32
+	var stopping sync.WaitGroup
 	for id := range snapshot {
-		lock := pm.pluginOpsLock(id)
-		lock.Lock()
-		pm.recordsMu.RLock()
-		record := pm.records[id]
-		pm.recordsMu.RUnlock()
-		if record != nil {
+		stopping.Go(func() {
+			lock := pm.pluginOpsLock(id)
+			lock.Lock()
+			defer lock.Unlock()
+			pm.recordsMu.RLock()
+			record := pm.records[id]
+			pm.recordsMu.RUnlock()
+			if record == nil {
+				return
+			}
 			unbind := pm.lifecycleBind(shutdownCtx, id)
-			err := pm.shutdownPlugin(id, record)
-			unbind()
-			if err != nil {
-				shutdownFailures++
+			defer unbind()
+			if err := pm.shutdownPlugin(id, record); err != nil {
+				shutdownFailures.Add(1)
 				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to shut down plugin", err, "pluginID", id)
 			}
-		}
-		lock.Unlock()
+		})
 	}
-	shutdownSpan.SetAttributes(attribute.Int("failed_count", shutdownFailures))
-	if shutdownFailures > 0 {
+	stopping.Wait()
+	shutdownSpan.SetAttributes(attribute.Int("failed_count", int(shutdownFailures.Load())))
+	if shutdownFailures.Load() > 0 {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "failure"))
 	} else {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "success"))
@@ -783,6 +832,16 @@ func (pm *pluginManager) SetPluginStateReleaser(release func(pluginID string)) {
 	pm.pluginStateRelease = release
 }
 
+// SetPrepareReplace sets the function that asks, once a checked package is about to replace a running plugin, about the operations that this
+// cuts off, and stops them. An error means that the plugin must stay; the returned function follows the replacement. An automatic update,
+// which nobody asked for, asks nobody: whenIdle gives that function only while no such operation runs and no page holds unsaved changes, and
+// else how many operations run, how many tabs hold changes, and a channel that closes when that may have changed. It must be called before plugin operations begin.
+func (pm *pluginManager) SetPrepareReplace(
+	prepare func(ctx context.Context, pluginID, verb, do string) (func(), error), whenIdle func(pluginID string) (func(), int, int, <-chan struct{}),
+) {
+	pm.prepareReplace, pm.replaceWhenIdle = prepare, whenIdle
+}
+
 // AddUninstallObserver registers an observer of plugin uninstalls that is not a controller: something that keeps
 // state for a plugin outside every controller, the credential store's records. An uninstall calls each one after
 // the controllers, in the order they were added, under the contract of UninstallObserver. It must be called before
@@ -826,6 +885,15 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(builtinErr, fmt.Errorf("validate pending plugin uninstalls: %w", err))
 	}
+	pm.removeUnnamedStages()
+	// An install or update that was cut off is ended here; what it restores is what the plugins are loaded from.
+	// Also where one did not get to its end: the state read before it may be of an installation that it has undone.
+	tried, leftRunning := pm.finishArchiveRecoveries(blockedUninstalls)
+	if tried {
+		if states, err = pm.startupStates(pluginDir); err != nil {
+			return errors.Join(builtinErr, err)
+		}
+	}
 	blockedArchives, err := pm.reconcileArchiveRecoveries()
 	if err != nil {
 		var builtinRecovery builtinArchiveRecoveryError
@@ -835,6 +903,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		builtinErr = errors.Join(builtinErr, err)
 	}
 	for id := range blockedArchives {
+		pm.keepSavedState(id, states)
 		if blockedUninstalls == nil {
 			blockedUninstalls = make(map[string]bool)
 		}
@@ -900,6 +969,8 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err = pm.mergeAndWritePluginState(states); err != nil {
 		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to merge and persist plugin state", err)
 	}
+
+	pm.awaitLeftovers(ctx, leftRunning)
 
 	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)
@@ -984,7 +1055,8 @@ func (pm *pluginManager) planPluginLoads(
 		if _, owned := pm.builtin(file.Name()); owned {
 			continue
 		}
-		if !file.IsDir() {
+		// A dot name is never a plugin's: it is the staging of a transaction, or what a recovery set aside.
+		if !file.IsDir() || strings.HasPrefix(file.Name(), ".") {
 			continue
 		}
 		if workspaceDev[file.Name()] {
@@ -1213,6 +1285,23 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 		plugins[i].RefusedRequirements = pm.refusedRequirements(plugins[i].Metadata)
 	}
 	return plugins
+}
+
+// HasUnbackedUI reports whether an enabled plugin runs code in the window and has no backend of its own. Such code has no access of its own, so the host asks what it asks apart while one is there.
+func (pm *pluginManager) HasUnbackedUI() bool {
+	// Once true it stays so until the app starts again: a plugin that is turned off can leave its script in a window that has not reloaded.
+	if pm.unbackedSeen.Load() {
+		return true
+	}
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	for _, record := range pm.records {
+		if record.Enabled && runsInWindows(record.Metadata) && !record.Metadata.HasBackendCapabilities() {
+			pm.unbackedSeen.Store(true)
+			return true
+		}
+	}
+	return false
 }
 
 // GetPluginMeta returns the metadata for a plugin.

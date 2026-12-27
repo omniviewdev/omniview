@@ -25,13 +25,14 @@ func (h *Hub) retireUntoldOffLock(plugin, connection string) func(string, string
 	cause := retiredBy(connection)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.forgetAllowedLocked(plugin, connection)
 	var standing []*Live
 	for l := range h.live {
 		if l.cause == "" && (retires(plugin, connection, l.origin) || retires(plugin, connection, l.source)) {
 			standing = append(standing, l)
 		}
 	}
-	for _, l := range h.retireLocked(plugin, connection, cause, nil) {
+	for _, l := range h.retireLocked(plugin, connection, cause, nil, "") {
 		h.queueEndLocked(l, true)
 	}
 	// A delivery that has the turn owes its sink the end: the queue owes it instead, and the delivery says when it is ready.

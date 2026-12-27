@@ -135,6 +135,53 @@ func TestWhenTheRealmRetiresAWindowItsSessionsAreClosedAtThePluginAndThoseOfOthe
 	assert.Empty(t, h.window.all(), "there is no window left to tell: what a session held for it is dropped, and no end is sent")
 }
 
+func TestTenReloadsOfAWindowLeaveOneSessionAndThoseOfAnotherWindowStay(t *testing.T) {
+	h := newHost(t)
+	h.provider.strictClose = true
+	h.startPlugin()
+	w := wrapperOf(h)
+	reloading, other := newFrontWindow(2), newFrontWindow(3)
+	create := func(window *frontWindow) string {
+		session, err := w.CreateSession(window.calling(t.Context()), testPlugin, testConnection, `{"origins": [{"resource_key": "workload", "resource_id": "w1"}]}`)
+		require.NoError(t, err)
+		return session.ID
+	}
+	kept, last := create(other), create(reloading)
+	for range 10 {
+		h.realm.EndPage(reloading)
+		assert.False(t, h.indexed(last), "the host has let go of the session when the next page begins")
+		last = create(reloading)
+	}
+
+	require.Eventually(t, func() bool { return len(h.provider.callsOf("CloseSession")) == 10 }, 10*time.Second, time.Millisecond, "the plugin is asked to close each")
+	assert.Len(t, h.ctrl.sessions, 2)
+	for _, id := range []string{kept, last} {
+		assert.True(t, h.provider.holds(id))
+		assert.True(t, h.indexed(id))
+	}
+}
+
+func TestAPluginThatDoesNotAnswerACloseDoesNotHoldBackTheNextPage(t *testing.T) {
+	h := newHost(t)
+	h.startPlugin()
+	w := wrapperOf(h)
+	window := newFrontWindow(2)
+	session, err := w.CreateSession(window.calling(t.Context()), testPlugin, testConnection, `{"origins": [{"resource_key": "workload", "resource_id": "w1"}]}`)
+	require.NoError(t, err)
+	answer, done := make(chan struct{}), make(chan struct{})
+	h.provider.closeSession = func(*sdktypes.PluginContext, string) error {
+		defer close(done)
+		<-answer
+		return nil
+	}
+
+	h.realm.EndPage(window)
+
+	assert.False(t, h.indexed(session.ID))
+	close(answer)
+	<-done
+}
+
 func TestAWindowThatIsRetiredLosesItsSessionsEvenWhenThePluginCannotCloseThem(t *testing.T) {
 	h := newHost(t)
 	h.startPlugin()

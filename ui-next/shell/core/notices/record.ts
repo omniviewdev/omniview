@@ -1,7 +1,7 @@
 import { resolveActions, type ActionDecl } from './actions';
 import { present, type Phrase } from './copy';
 import { attention, isActive, unread, urgent, type Facts } from './policy';
-import type { ActionCall, Availability, CommandRef, Field, FoldKind, Initiator, Kind, Origin, RecordView, Route, Severity, State, Target } from './types';
+import type { ActionCall, Availability, CommandRef, Field, FoldKind, Initiator, Kind, Origin, RecordView, Route, RunRow, Severity, State, Target } from './types';
 
 // The record the store holds (mutable, private) and the view it makes of it (frozen, public). A view is made once for a change of the record and reused until it changes again: a record that did not
 // change is the same object in the next snapshot, so a view that renders it can skip it, and the work of a snapshot is bounded by what changed, never by what exists.
@@ -29,6 +29,10 @@ export type Rec = {
   /** The highest severity the producer asked for: an operation's severity never goes below it. */
   raised: Severity | undefined;
   severity: Severity;
+  /** A question of the host's (`NoticeInput.asks`). */
+  asks?: boolean;
+  /** The row of the run it is drawn from. The store saves none of these. */
+  run?: RunRow;
   fields: readonly Field[];
   decls: readonly ActionDecl[];
   /** How it folds, and the key it is found by: the kind is only said once it has folded something (`count` above one). */
@@ -65,7 +69,7 @@ export type ViewContext = {
   readonly counted: () => void;
 };
 
-export const factsOf = (rec: Rec, action: boolean): Facts => ({ kind: rec.kind, state: rec.state, severity: rec.severity, initiator: rec.initiator, read: rec.read, action });
+export const factsOf = (rec: Rec, action: boolean): Facts => ({ kind: rec.kind, state: rec.state, severity: rec.severity, initiator: rec.initiator, read: rec.read, action, asks: rec.asks === true });
 
 /** Whether two values of plain data say the same: the same object, or the same primitives, arrays and objects, member for member. */
 export function equalPlain(a: unknown, b: unknown): boolean {
@@ -144,6 +148,8 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
     rev: rec.rev,
     source: rec.source,
     sourceName: phrase.sourceName,
+    from: rec.run?.from,
+    pile: rec.run?.pile,
     initiator: rec.initiator,
     severity: rec.severity,
     state: rec.state,
@@ -174,6 +180,9 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
     attention: attention(facts, muted),
     urgent: urgent(facts),
     toasted: rec.toasted,
+    run: rec.run?.id,
+    rank: rec.run?.rank ?? 4,
+    asks: rec.asks === true,
     inlineDismissed: rec.inlineDismissed,
   });
   const prior = rec.prior;

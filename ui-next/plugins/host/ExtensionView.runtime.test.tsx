@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { runExtensionCommand, type CommandHost } from './extensionCommand';
+import type { CommandHost } from './extensionCommand';
+import { runExtensionCommand } from './extensionCommandRun';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionView } from './ExtensionView';
 
@@ -295,7 +296,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     await waitFor(() => {
       expect(notify).toHaveBeenCalled();
     });
-    expect(notify.mock.calls[0]?.[0]).toMatchObject({ title: 'Peer › Failed to load connections', severity: 'error' });
+    expect(notify.mock.calls[0]).toMatchObject([{ title: 'Failed to load connections', severity: 'error' }, PEER]);
     const counts = h.authority.backendCalls(PEER)!;
     expect([counts.failed, counts.calls > 0, counts.last?.call, typeof counts.last?.at]).toEqual([1, true, 'useConnections', 'number']);
     expect(h.authority.backendCalls(OWNER)).toEqual({ calls: 0, failed: 0 });

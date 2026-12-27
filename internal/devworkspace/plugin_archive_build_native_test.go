@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/devsdk/sdktest"
 	"github.com/omniviewdev/omniview/internal/instance"
 )
 
@@ -23,7 +24,7 @@ func TestStoppedArchiveRecordsRealBackendBetweenGuardsWithoutAmbientHome(t *test
 	env := newPubEnv(t)
 	workspace := env.workspace()
 	env.activate()
-	ambient, err := filepath.EvalSymlinks(t.TempDir())
+	ambient, err := filepath.EvalSymlinks(sdktest.Home(t))
 	require.NoError(t, err)
 	t.Setenv("HOME", ambient)
 	t.Setenv("USERPROFILE", ambient)

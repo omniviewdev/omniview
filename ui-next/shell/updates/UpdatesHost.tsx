@@ -1,21 +1,22 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell';
 import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/hostItems';
-import { watchUpdateNotices } from './notices';
 import type { Updates } from './store';
-import { UpdatesDialog } from './UpdatesDialog';
 import type { PluginUpdate } from './types';
 import { percentOf } from './words';
 
-/** The status bar's item: absent unless there is an app update to tell of. */
+// Loaded when it is first opened: it is not part of a window's first frame.
+const UpdatesDialog = lazy(async () => ({ default: (await import('./UpdatesDialog')).UpdatesDialog }));
+
+/** The status bar's item: absent unless there is an app update to tell of, or the plugins are being updated, which goes on with the dialog closed. */
 function useStatusItem(updates: Updates): void {
-  const { status, progress } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
+  const { status, progress, updating } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
   const state = status?.state;
   // A download that failed by itself leaves the update there to be taken.
   const offered = state === 'available' || (state === 'error' && status?.availableVersion !== '');
   const percent = percentOf(progress);
   const downloading = percent === 'indeterminate' ? 'Downloading update' : `Downloading update ${percent}%`;
-  const word = offered ? 'Update available' : state === 'ready' ? 'Restart to update' : state === 'downloading' ? downloading : undefined;
+  const word = updating ? 'Updating plugins' : offered ? 'Update available' : state === 'ready' ? 'Restart to update' : state === 'downloading' ? downloading : undefined;
   const spec = useMemo((): HostBarSpec | undefined => (word === undefined ? undefined : {
     id: 'host/updates',
     point: 'status-bar',
@@ -59,9 +60,13 @@ export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostP
     let stopNotices: (() => void) | undefined;
     let live = true;
     const stop = updates.attach({ main });
-    void main.then((own) => {
+    // Loaded after the first frame's code: nothing is said of an update before the host answered.
+    void main.then(async (own) => {
       if (own && live) {
-        stopNotices = watchUpdateNotices(updates, notices);
+        const { watchUpdateNotices } = await import('./notices');
+        if (live) {
+          stopNotices = watchUpdateNotices(updates, notices);
+        }
       }
     });
     return () => {
@@ -71,9 +76,9 @@ export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostP
     };
   }, [updates, isMain, notices]);
   const { open } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
-  return open ? <UpdatesDialog updates={updates} onReview={(update) => {
+  return open ? <Suspense fallback={null}><UpdatesDialog updates={updates} onReview={(update) => {
     updates.close();
     // One task later the dialog is gone and the focus is back where it was: opened now, the page would be under the modal.
     setTimeout(onReview, 0, update);
-  }} /> : null;
+  }} /></Suspense> : null;
 }

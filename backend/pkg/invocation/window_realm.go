@@ -60,6 +60,9 @@ type windowEntry struct {
 	browser application.Window
 	// window is the window the scope was issued for. WindowOf tells it of a native window only: a page is told through the socket that is registered for it when it is asked.
 	window application.Window
+	// ending is held while what a page of the window held is ended: one end at a time. began is the mark of the page that last said it had begun (StartPage), under the lock of the realm.
+	ending sync.Mutex
+	began  float64
 	// absent counts the sweeps in a row that found no events socket registered for client.
 	absent int
 }
@@ -82,7 +85,9 @@ type WindowRealm struct {
 	closed   map[WindowIdentity]time.Time
 	onRetire func(string)
 	// subscribers hear of each retirement after onRetire: the registries keyed by window.
-	subscribers   []func(WindowIdentity, *Scope)
+	subscribers []func(WindowIdentity, *Scope)
+	// pageEnds hear that a page of a native window is over while the window stays: it was loaded again, or its process ended.
+	pageEnds      []func(WindowIdentity, *Scope)
 	browserWindow func(client string) application.Window
 	every         time.Duration
 	// native holds exact windows registered before their first request. Nil
@@ -150,7 +155,7 @@ func WithNativeWindowCreation(onCreate func(func(application.Window))) WindowRea
 func NewWindowRealm(onRetire func(string), options ...WindowRealmOption) *WindowRealm {
 	r := &WindowRealm{
 		mu: sync.Mutex{}, scopes: make(map[WindowIdentity]*windowEntry), closed: make(map[WindowIdentity]time.Time), onRetire: onRetire,
-		subscribers: nil, browserWindow: registeredPage, every: pageSweepEvery, native: nil, sweeper: nil, log: nil, now: time.Now,
+		subscribers: nil, pageEnds: nil, browserWindow: registeredPage, every: pageSweepEvery, native: nil, sweeper: nil, log: nil, now: time.Now,
 		refused: make(map[WindowIdentity]time.Time), suppressed: 0,
 	}
 	for _, option := range options {
@@ -179,6 +184,70 @@ func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 	r.mu.Lock()
 	r.subscribers = append(r.subscribers, fn)
 	r.mu.Unlock()
+}
+
+// OnPageEnd registers fn to run each time a page of a native window is over and the window stays (EndPage, StartPage): it ends what the page held that no later page can take over.
+// What outlives a page on purpose, as a terminal does, does not subscribe. The next page waits for fn, so fn waits for nobody: it notes what is there and takes it out of its books, and leaves what takes long,
+// as asking a plugin, to a goroutine that knows only what was noted. What is opened after fn returned is the next page's.
+// The scope of the window, which fn is given, stays as it is. A page of a browser is a window of its own to the realm, so its end is a retirement (OnRetire).
+func (r *WindowRealm) OnPageEnd(fn func(WindowIdentity, *Scope)) {
+	if fn == nil {
+		return
+	}
+	r.mu.Lock()
+	r.pageEnds = append(r.pageEnds, fn)
+	r.mu.Unlock()
+}
+
+// EndPage says that the page a native window had is gone: its process ended. It returns when every subscriber has let go of what the page held. It does nothing for a page of a browser.
+func (r *WindowRealm) EndPage(window application.Window) {
+	if r == nil || window == nil || IsBrowserPage(window) {
+		return
+	}
+	r.mu.Lock()
+	entry := r.scopes[IdentityOf(window)]
+	r.mu.Unlock()
+	if entry != nil { // Else no page of the window has asked for anything yet.
+		r.endPage(IdentityOf(window), entry, nil)
+	}
+}
+
+// StartPage says that the top document of a native window has begun and has asked for nothing yet, so that the page before it is over. began is the mark of the document, the time it began in milliseconds: the word of a page that
+// a later one has followed, and a second word of the same page, end nothing, for the page that is there lives. A mark that is more than a minute older is no late word: the clock of the machine was set back.
+func (r *WindowRealm) StartPage(window application.Window, began float64) {
+	if r == nil || window == nil || IsBrowserPage(window) {
+		return
+	}
+	if _, err := r.AdmitWindow(window); err != nil {
+		return
+	}
+	r.mu.Lock()
+	entry := r.scopes[IdentityOf(window)]
+	r.mu.Unlock()
+	if entry != nil {
+		r.endPage(IdentityOf(window), entry, &began)
+	}
+}
+
+// lateWordMillis is how much older than the last mark the mark of a late word can be.
+const lateWordMillis = 60_000
+
+func (r *WindowRealm) endPage(key WindowIdentity, entry *windowEntry, began *float64) {
+	entry.ending.Lock()
+	defer entry.ending.Unlock()
+	r.mu.Lock()
+	switch {
+	case began == nil:
+		entry.began = 0 // Whatever page comes next is a new one.
+	case *began <= entry.began && entry.began-*began <= lateWordMillis:
+		r.mu.Unlock()
+		return
+	default:
+		entry.began = *began
+	}
+	subscribers := slices.Clone(r.pageEnds)
+	r.mu.Unlock()
+	r.concurrently(len(subscribers), func(i int) { subscribers[i](key, entry.scope) })
 }
 
 func registeredPage(client string) application.Window {
@@ -304,7 +373,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 	} else {
 		scope = ForWindow(r.browserWindow, client, window)
 	}
-	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, absent: 0}
+	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, ending: sync.Mutex{}, began: 0, absent: 0}
 	if client != "" {
 		entry.browser = window
 		if r.sweeper == nil {

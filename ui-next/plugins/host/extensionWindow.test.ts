@@ -59,8 +59,11 @@ describe('window admission', () => {
     });
     try {
       const [owner, peer] = pair();
-      await bridge.inventory(async () => [{ ...owner, metadata: { name: 'Owner', version: '1.2.0' } }, { ...peer, metadata: { name: '' } }]);
+      const requires = { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] };
+      await bridge.inventory(async () => [{ ...owner, metadata: { name: 'Owner', version: '1.2.0' } }, { ...peer, metadata: { name: '', requires } }]);
       expect(replace.mock.calls[0][0].map(({ id, name, version }) => [id, name, version])).toEqual([['owner', 'Owner', '1.2.0'], ['peer', 'peer', undefined]]);
+      // What a plugin asks other plugins for goes with it: its menu items are held to it.
+      expect(replace.mock.calls[0][0].map(source => source.requires)).toEqual([undefined, requires]);
     } finally {
       stop();
     }

@@ -21,7 +21,7 @@ import (
 //   - estate: a node refers to the instance it runs on when its provider ID is one of AWS (the condition reads the path that the field does), a service account to the role it assumes, an Ingress to the
 //     security groups, the certificate and the load balancer it names, and a Service to its load balancer when it is of type LoadBalancer and to the name it stands for when it is an ExternalName. The
 //     Services of the listing are of type ClusterIP, so that each of them reads two conditions and no key, as nearly every Service of a cluster does. Pods, which are the bulk of the listing, hold none.
-//   - pods: the same, and every pod refers to the repository of each image it runs, the containers and the init containers: the keys of the bulk of the listing.
+//   - pods: the same, and every pod refers to the repository of each image its containers name and to the digest its status reports for each: the keys of the bulk of the listing.
 //
 // A pass reads the keys of each member and the leaves fail when a member reads other keys than the extractor of the SDK reads from it.
 func BenchmarkIngestWithKeys(b *testing.B) {
@@ -56,7 +56,7 @@ func ingestBenchKeys() (map[string][]link.KeyField, map[string][]link.KeyField) 
 	}
 	withPods := map[string][]link.KeyField{"k8s:/pods": {
 		{Kind: link.KindOCIRepository, Path: "spec.containers.#.image", Split: "", Relationship: "uses", When: nil},
-		{Kind: link.KindOCIRepository, Path: "spec.initContainers.#.image", Split: "", Relationship: "uses", When: nil},
+		{Kind: link.KindOCIDigest, Path: "status.containerStatuses.#.imageID", Split: "", Relationship: "uses", When: nil},
 	}}
 	for typ, fields := range estate {
 		withPods[typ] = fields

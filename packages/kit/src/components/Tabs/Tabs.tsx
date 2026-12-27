@@ -2,7 +2,10 @@ import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, typ
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusEntry, requestFocus, tryFocus } from '../../shared/entry';
 import { Count } from '../Count';
+import type { FacetVisual } from '../FacetLabel';
 import { Icon, type IconName } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
+import type { StatusIndicator } from '../Status/roles';
 import styles from './Tabs.module.css';
 
 export type TabsItem = {
@@ -10,8 +13,12 @@ export type TabsItem = {
   readonly label: string;
   /** A glyph before the label. */
   readonly icon?: IconName | undefined;
+  /** Whose the tab is, where it is another's than the page's: that owner's mark before the label, in a box of 16 px from the start, so that an image that arrives moves nothing. Decoration: `note` says the name. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
   /** A number after the label, in the count box of the kit: how many things the section holds. Zero is a value. */
   readonly count?: number | undefined;
+  /** What the name of the tab does not say of it (whose it is): its tip, and its description for assistive technology. */
+  readonly note?: string | undefined;
 };
 
 /**
@@ -199,6 +206,8 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
             tabIndex={tab.id === stop ? 0 : -1}
             data-ov-part="tab"
             data-ov-selected={isSelected ? 'true' : undefined}
+            aria-description={tab.note}
+            data-ov-tip={tab.note}
             onClick={(event) => {
               const face = event.currentTarget;
               face.focus({ preventScroll: true });
@@ -210,6 +219,7 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
               }
             }}
           >
+            {tab.mark === undefined ? null : <PluginIcon src={tab.mark.image} fallback={tab.mark.icon} brand={tab.mark.brand} tone={tab.mark.tone} size={16} />}
             {tab.icon === undefined ? null : <Icon name={tab.icon} />}
             {tab.label}
             {tab.count === undefined ? null : (

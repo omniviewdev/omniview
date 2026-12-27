@@ -3,6 +3,7 @@
 package devsession
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -84,6 +85,20 @@ func CaptureProcess(pid int, owner ProcessOwner) (devcontract.ProcessIdentity, e
 	return devcontract.ProcessIdentity{PID: pid, StartIdentity: start, Executable: executable, WorkspaceID: owner.WorkspaceID, Generation: owner.Generation, Role: owner.Role, Source: owner.Source}, nil
 }
 
+// CaptureLaunched is CaptureProcess for a child that was launched from executable. Where the system does not say what a live child runs, the record keeps the
+// launched path and the child's start, which alone says whether that lifetime exists (ProcessRecordLive).
+func CaptureLaunched(pid int, owner ProcessOwner, executable string) (devcontract.ProcessIdentity, error) {
+	record, err := CaptureProcess(pid, owner)
+	if err == nil || pid <= 0 || !filepath.IsAbs(executable) || owner.Validate() != nil {
+		return record, err
+	}
+	start, startErr := processStartIdentity(pid)
+	if startErr != nil {
+		return record, errors.Join(err, startErr)
+	}
+	return devcontract.ProcessIdentity{PID: pid, StartIdentity: start, Executable: executable, WorkspaceID: owner.WorkspaceID, Generation: owner.Generation, Role: owner.Role, Source: owner.Source}, nil
+}
+
 func validateOwnedRecord(record devcontract.ProcessIdentity, expected ProcessOwner) error {
 	if err := expected.Validate(); err != nil {
 		return err
@@ -130,16 +145,25 @@ func TerminateOwnedProcess(record devcontract.ProcessIdentity, expected ProcessO
 	return terminateExactProcess(record)
 }
 
-// processRecordLive asks whether the recorded process lifetime still exists,
+// AwaitProcessEnd returns nil once the recorded process is gone: it has ended, or its id is another's by now. It waits for the system's word that that very process ended; ctx bounds the wait, and its error is the answer then.
+func AwaitProcessEnd(ctx context.Context, record devcontract.ProcessIdentity) error {
+	if err := validateOwnedRecord(record, ownerOf(record)); err != nil {
+		return err
+	}
+	return awaitProcessEnd(ctx, record.PID, record.StartIdentity)
+}
+
+// ProcessRecordLive asks whether the recorded process lifetime still exists,
 // not whether its executable still authorizes termination. An exec or Linux's
 // "(deleted)" executable suffix does not end that lifetime. Only disappearance
 // or a positively different start identity makes the record stale; inaccessible
 // or changing identities fail closed.
-func processRecordLive(record devcontract.ProcessIdentity) (bool, error) {
+func ProcessRecordLive(record devcontract.ProcessIdentity) (bool, error) {
 	if err := validateOwnedRecord(record, ownerOf(record)); err != nil {
 		return false, err
 	}
-	start, _, err := inspectProcess(record.PID)
+	// The start alone: the id of a process that is gone can be another's by now, whose executable may be closed to this user.
+	start, err := processStartIdentity(record.PID)
 	if errors.Is(err, ErrProcessGone) {
 		return false, nil
 	}

@@ -9,6 +9,8 @@ const (
 	MaxInterests = 512
 	// MaxJobs keeps the coordinator's finiteMaxJobs bound on concurrent provider calls.
 	MaxJobs = 4
+	// MaxSourceJobs is how many of them the metrics reads of one source may hold, so that a source that is slow to answer leaves places for the others. A source is a provider's connection and a datasource of it.
+	MaxSourceJobs = 2
 	// MaxRequestedPairs keeps the coordinator's readFiniteLane bound on all outstanding subject and signal pairs.
 	MaxRequestedPairs = 32_768
 
@@ -54,8 +56,10 @@ const (
 	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 
-	// MetricDeadline is the plan's shorter metric timeout (formerly 30 seconds) so slow polls free their slots sooner.
-	MetricDeadline = 5 * time.Second
+	// MetricDeadline is how long a metrics read is waited for. A source may be slow to answer one; [MaxSourceJobs] keeps it from the places of the others.
+	MetricDeadline = 15 * time.Second
+	// DescribeDeadline is how long a source is waited for to say what it serves.
+	DescribeDeadline = 5 * time.Second
 	// RowsDeadline is new for logs and events: the plan gives larger reads the coordinator's full 30-second timeout.
 	RowsDeadline = 30 * time.Second
 	// DeadlineGrace is how much longer the hub waits for a call than the deadline that it hands the provider, which
@@ -64,6 +68,10 @@ const (
 
 	// PollFloor raises the coordinator's one-second minimum to the plan's 15 seconds to bound repeated provider work.
 	PollFloor = 15 * time.Second
+
+	// CurrentStep is the grid of the instant of a current read that names none: the reads of one step ask for one instant,
+	// so that they share an answer of the cache.
+	CurrentStep = PollFloor
 
 	// ReadBytes uses the coordinator's finiteMaxBytes as the reader's default and ceiling, matching the SDK response cap.
 	ReadBytes = 4 << 20
@@ -82,4 +90,11 @@ const (
 	// CloseDeadline bounds the close of a provider's session. It is longer than the ten seconds that a plugin waits for the
 	// goroutines of a session, as logs v2's is.
 	CloseDeadline = 15 * time.Second
+
+	// MaxSourceRecords bounds the sources whose health is kept. One more takes the place of the one that was written longest ago, which then reads as not read yet.
+	MaxSourceRecords = 1024
+	// MaxStoppedConnections bounds the connections that a record names as those whose reads failed.
+	MaxStoppedConnections = 16
+	// HealthEventInterval is the least time between two tellings that the health of sources changed.
+	HealthEventInterval = time.Second
 )

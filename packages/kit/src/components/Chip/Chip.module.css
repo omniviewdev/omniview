@@ -95,7 +95,7 @@
     justify-content: flex-start;
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8);
-    cursor: pointer;
+    cursor: default;
   }
 
   /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
@@ -185,7 +185,7 @@
     color: var(--ov-icon);
     font: inherit;
     text-overflow: ellipsis;
-    cursor: pointer;
+    cursor: default;
   }
 
   .remove:hover {

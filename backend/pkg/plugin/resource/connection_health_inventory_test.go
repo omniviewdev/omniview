@@ -21,8 +21,7 @@ func TestHealthInventoryFollowsLossNotSingleFailures(t *testing.T) {
 	require.Zero(t, told, "a single missed check changed no listed state")
 
 	h.refused()
-	h.timers.fire(t)
-	h.timers.fire(t)
+	h.lose()
 	require.Equal(t, 1, told)
 	h.answers(types.ConnectionStatusForbidden, nil)
 	h.timers.fire(t)
@@ -47,9 +46,10 @@ func TestHealthLossAndRecoveryTellTheInventorySubscribers(t *testing.T) {
 
 	h.refused()
 	h.timers.fire(t)
-	require.Zero(t, told, "one failed check is a blip, which changes nothing that is listed")
 	h.timers.fire(t)
-	require.Equal(t, 1, told, "the second failed check is the loss, which is told once")
+	require.Zero(t, told, "a server that is away for seconds changes nothing that is listed")
+	h.timers.fire(t)
+	require.Equal(t, 1, told, "the loss is told once")
 	h.timers.fire(t)
 	require.Equal(t, 1, told, "a loss that goes on is not told again")
 

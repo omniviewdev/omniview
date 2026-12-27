@@ -15,6 +15,7 @@ import (
 // Use the real JSON, rename and fsync path. Fill the other rows in memory
 // rather than measuring 2,499 unrelated commits while building the dataset.
 func BenchmarkFixRunPersist(b *testing.B) {
+	const maxPersistedActivities = 2500
 	s, root := newActionBaselineService(b)
 	spec := taskSpec("Repair")
 	spec.Source = &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "conn-1"}
@@ -33,17 +34,20 @@ func BenchmarkFixRunPersist(b *testing.B) {
 			row.Record.Task.State, row.Record.FinishedAt = stateSucceeded, row.Record.UpdatedAt
 		}
 		s.state.Records[row.Record.ID] = row
+		s.tally = nil
 	}
 	s.state.Revision = maxPersistedActivities
 	require.NoError(b, validatePersistedState(s.state))
 	changes := largestPreImage(b)
 	delete(s.state.Records, run.ID)
-	_, err = s.persistFittedLocked("")
+	s.tally = nil
+	err = s.persistStateLocked()
 	require.NoError(b, err)
 	withoutRun, err := root.Stat(actionBaselineFile)
 	require.NoError(b, err)
 	s.state.Records[run.ID] = initial
-	_, err = s.persistFittedLocked(run.ID)
+	s.tally = nil
+	err = s.persistStateLocked()
 	require.NoError(b, err)
 	before, err := root.Stat(actionBaselineFile)
 	require.NoError(b, err)
@@ -55,6 +59,7 @@ func BenchmarkFixRunPersist(b *testing.B) {
 		row := s.state.Records[run.ID]
 		row.PreImage = nil
 		s.state.Records[run.ID] = row
+		s.tally = nil
 		b.StartTimer()
 	}
 	after, err := root.Stat(actionBaselineFile)

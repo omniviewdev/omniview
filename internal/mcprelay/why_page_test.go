@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,7 @@ func TestTheListLeavesOutAConnectionThatThePolicyHasNotRead(t *testing.T) {
 	require.NoError(t, err)
 	var listed []string
 	for _, view := range views {
-		if view.PluginID == "widgets" && view.OwnerID == "" {
+		if view.PluginID == "widgets" && view.OwnerID == "" && view.ConnectionID != "" {
 			listed = append(listed, view.ConnectionID)
 		}
 	}
@@ -70,9 +71,13 @@ func TestLiftingAnInheritedNoneLeavesEverythingElseInherited(t *testing.T) {
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, global, "widgets_remove", ToolOverride{Enabled: new(false)}))
 	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
 	r.claim(t, "one<alpha")
+	person := &askedBroker{answer: true}
+	setBroker(r.relay, person.broker())
 
 	require.NoError(t, r.service.LiftInheritedNone(r.settingsCtx, "widgets", "one"))
 
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Contains(t, open, "Agents may then use the tools of the default preset on this connection, also when it changes.")
 	require.False(t, r.enabled(t, one, "widgets_remove"), "a tool that is off globally stays off")
 	require.True(t, r.enabled(t, one, "widgets_inspect"))
 	row := store.saved(t)["one"]

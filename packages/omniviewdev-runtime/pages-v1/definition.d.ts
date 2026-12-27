@@ -71,7 +71,7 @@ export type ListPageDefinition<TRow> = {
   readonly title: string;
   /** The footer's count: "1 Item", "89 Items". */
   readonly nouns: { readonly one: string; readonly other: string };
-  /** A kind tile before the heading. A list's header has none in the design; a page may. `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
+  /** A kind tile before the heading. Absent: the header draws the glyph and visual of the page's tab. `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
   readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
   /** The page's own commands. The Refresh command is the page's, not the definition's: it is not here. A command that acts on one of several targets gives them as its `menu` (the kit Menu's items) and its button then opens them; an overflow entry with `items` opens a submenu of its own. The `onSelect` of a target is the plugin's callback, like a command's. */
   readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
@@ -99,9 +99,14 @@ export type ListPageDefinition<TRow> = {
    */
   readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
   /**
+   * The items of `rowMenu` that a person can add to the rows as buttons: each `id` is the id of an item `rowMenu` gives. The page says them here, without a row, so that the same buttons stand on every row; a press on a row whose menu has
+   * no such item says so. An `icon` the host does not have is drawn as a neutral glyph, with the label as its tip. `destructive` draws the button as the menu draws its item. At most 32.
+   */
+  readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
+  /**
    * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
-   * placement is `getRowKey(row)`.
+   * placement is `getRowKey(row)`. It is called of one row, too, when a person opens the list's Columns command: the point it names says which of other plugins' items can be added to the rows as buttons.
    */
   readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
   /**

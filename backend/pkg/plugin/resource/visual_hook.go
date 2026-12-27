@@ -111,7 +111,7 @@ func observedOf(key string, member sourceMember, named bool) derived.Observed {
 	if hasLabels {
 		labels = member.metadata.Labels
 	}
-	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts}
+	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts, Version: h.representation.ID}
 }
 
 // visualReplaceLocked counts the controller links a snapshot replacement

@@ -206,3 +206,22 @@ func (c *controller) withStartFailure(pluginID string, state *ConnectionState) {
 	state.Readiness = types.ConnectionStatusFailed
 	state.ReadinessError = failure
 }
+
+// LoginRefused is why a connection needs a person to sign in, by what the host heard last: its last start failed so, or its login is refused since.
+// Nil: it does not.
+func (c *controller) LoginRefused(pluginID, connectionID string) *apperror.AppError {
+	c.connsMu.RLock()
+	refusal := c.startFailures[pluginID][connectionID]
+	c.connsMu.RUnlock()
+	if refusal == nil {
+		c.health.mu.Lock()
+		if entry := c.health.entries[healthKey{pluginID, connectionID}]; entry != nil {
+			refusal = entry.lost
+		}
+		c.health.mu.Unlock()
+	}
+	if refusal == nil || refusal.Code != "UNAUTHORIZED" {
+		return nil
+	}
+	return refusal
+}

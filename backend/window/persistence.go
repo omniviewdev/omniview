@@ -111,6 +111,10 @@ func writeSessionFile(path string, session persistedSession) error {
 	if err != nil {
 		return fmt.Errorf("encode window session: %w", err)
 	}
+	return writeFileAtomically(path, content)
+}
+
+func writeFileAtomically(path string, content []byte) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary window session: %w", err)
@@ -218,3 +222,6 @@ func (p *sessionPersister) close() error {
 	}
 	return p.flush()
 }
+
+// FlushSession writes the session file now, without waiting for the delay of a change. It is no method of the service: no page calls it.
+func FlushSession(s *Service) error { return s.persister.flush() }

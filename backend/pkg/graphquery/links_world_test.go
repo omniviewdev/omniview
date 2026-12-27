@@ -139,6 +139,12 @@ func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
 
 func (s *worldSource) Declared(allowed []access.Key) []ConnectionDeclarations {
 	var out []ConnectionDeclarations
+	// A world that declares nothing has a plan of each connection that says so.
+	if s.declared == nil {
+		for _, key := range allowed {
+			out = append(out, ConnectionDeclarations{Plugin: key.Plugin, Connection: key.Connection, Planned: true, Types: nil})
+		}
+	}
 	for _, one := range s.declared {
 		if slices.Contains(allowed, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
 			out = append(out, one)

@@ -149,6 +149,18 @@ func (d *Disk) write(id string, data []byte) error {
 	return nil
 }
 
+// read answers a stored image. One that is gone, or is not what its name says, is forgotten, so that it can be stored again.
+func (d *Disk) read(id string) ([]byte, bool) {
+	data, err := os.ReadFile(d.path(id))
+	if digest := sha256.Sum256(data); err == nil && hex.EncodeToString(digest[:]) == id {
+		return data, true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.used, id)
+	return nil, false
+}
+
 // Lookup implements Store.
 func (d *Disk) Lookup(id string) (Asset, bool) {
 	d.mu.Lock()

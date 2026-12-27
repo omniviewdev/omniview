@@ -22,6 +22,71 @@ const COLUMNS: readonly MatrixHeader[] = [
 
 type Cell = MatrixProps['cell'];
 
+it('keeps denied regions visible but out of inspection and clears the previous detail', () => {
+  render(<examples.Comparison />);
+  const control = screen.getByRole('combobox', { name: 'Inspect region' });
+  const denied = screen.getByRole('row', { name: /ap-south-1/ });
+  expect(within(denied).getAllByRole('img', { name: 'Access denied' })).toHaveLength(3);
+  expect(screen.getByRole('img', { name: /eu-central-1, .*: none/ }).textContent).toBe('—');
+  expect(within(control).queryByRole('option', { name: 'ap-south-1' })).toBeNull();
+  expect(screen.getByRole('cell', { name: /eu-west-1, .*: not applicable/ })).toBeDefined();
+  expect(screen.getByRole('img', { name: 'No observation' })).toBeDefined();
+
+  fireEvent.change(control, { target: { value: 'east' } });
+  const detail = screen.getByRole('status');
+  expect(detail.textContent).toContain('14:12');
+  fireEvent.change(control, { target: { value: 'west' } });
+  expect(detail.textContent).toContain('Ireland');
+  expect(detail.textContent).not.toContain('14:12');
+  fireEvent.change(control, { target: { value: '' } });
+  expect(detail.textContent).toBe('');
+});
+
+it('lets the names of column groups stop where the pinned names really end, however wide they become', () => {
+  let width = 212;
+  let resized: () => void = () => undefined;
+  const disconnect = vi.fn();
+  // Only the corner is told of: the names in the cells watch themselves for another reason.
+  vi.stubGlobal('ResizeObserver', class {
+    #corner = false;
+    readonly #told: () => void;
+    constructor(told: () => void) {
+      this.#told = told;
+    }
+
+    observe(seen: HTMLElement) {
+      if (seen.dataset.ovPart === 'corner') {
+        this.#corner = true;
+        resized = this.#told;
+      }
+    }
+
+    unobserve = () => undefined;
+
+    disconnect() {
+      if (this.#corner) {
+        disconnect();
+      }
+    }
+  });
+  const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, this.dataset.ovPart === 'corner' ? width : 0, 0);
+  });
+  try {
+    const { container, unmount } = render(<examples.ColumnGroupsWholeTable />);
+    const pinned = () => container.querySelector<HTMLElement>('[data-ov-part="column-group"]')?.style.getPropertyValue('--_pinned');
+    expect(pinned()).toBe('212px');
+    width = 340;
+    act(resized);
+    expect(pinned()).toBe('340px');
+    unmount();
+    expect(disconnect).toHaveBeenCalledOnce();
+  } finally {
+    measured.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('Matrix header hues', () => {
   it('draw a swatch in the hue of the row or the column before its name, for the eye only', () => {
     render(
@@ -269,6 +334,31 @@ describe('Matrix headers', () => {
     expect(screen.getByRole('rowheader', { name: 'Ungrouped' }).closest('tr')).toBe(screen.getByRole('rowheader', { name: 'last' }).closest('tr'));
   });
 
+  it('puts a header of its columns over each run of columns with one group, and counts both lines of heads', () => {
+    const red = { id: 'red', label: 'Red' };
+    const blue = { id: 'blue', label: 'Blue' };
+    render(matrix({ viewport: { maxRows: 4 }, columns: [
+      { id: 'one', label: 'one', group: red }, { id: 'two', label: 'two', group: red }, { id: 'three', label: 'three', group: blue }, { id: 'last', label: 'last' },
+    ] }));
+    const groups = ['Red', 'Blue', 'Ungrouped'].map((name) => screen.getByRole('columnheader', { name }));
+    expect(groups.map((header) => [header.getAttribute('scope'), header.getAttribute('colspan')])).toEqual([['colgroup', '2'], ['colgroup', '1'], ['colgroup', '1']]);
+    const table = screen.getByRole('table');
+    expect([...table.querySelectorAll('colgroup')].map((group) => group.span)).toEqual([1, 2, 1, 1]);
+    expect(table.getAttribute('aria-rowcount')).toBe('4');
+    expect(screen.getByRole('rowheader', { name: 'api' }).closest('tr')?.getAttribute('aria-rowindex')).toBe('3');
+    // The line of the groups and the line of the names, and the corner over both.
+    expect(table.querySelectorAll('thead tr')).toHaveLength(2);
+    expect(table.querySelector('[data-ov-part="corner"]')?.getAttribute('rowspan')).toBe('2');
+    // A line stands before every group but the first, in the heads and in the cells.
+    expect([...table.querySelectorAll('tbody [data-ov-part="cell"][data-ov-group-start]')]).toHaveLength(4);
+  });
+
+  it('keeps one line of heads and no group of columns where no column has one', () => {
+    render(matrix({}));
+    expect(document.querySelectorAll('thead tr')).toHaveLength(1);
+    expect(document.querySelector('colgroup, [data-ov-group-start]')).toBeNull();
+  });
+
   it('folds by stable group id without resolving hidden cells, retains its button and reveals the current rows on expansion', () => {
     const group = { id: 'red', label: 'Red' };
     const rows = ROWS.map((r) => ({ ...r, group }));
@@ -393,6 +483,110 @@ describe('Matrix headers', () => {
     expect(more).toHaveBeenCalledTimes(2);
     expect(range).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(control);
+  });
+
+  it('is one Tab stop whose marks the arrows move between, also across the groups of rows', () => {
+    const grouped = [['api', 'a'], ['worker', 'a'], ['cache', 'b'], ['queue', 'b']].map(([id, group]) => ({ id: id!, label: id!, group: { id: group!, label: group! } }));
+    const holes = new Set(['worker tls', 'cache config', 'cache tls', 'cache queue']);
+    render(matrix({ rows: grouped, cell: (row, column) => holes.has(`${row} ${column}`) ? null : { label: `${row} ${column}`, icon: 'check', details: { label: 'Used by', values: [row] } } }));
+    const stops = () => screen.getAllByRole('button').filter((button) => button.tabIndex === 0).map((button) => button.getAttribute('aria-label'));
+    const press = (key: string, more = {}) => {
+      fireEvent.keyDown(document.activeElement!, { key, ...more });
+      return document.activeElement?.getAttribute('aria-label');
+    };
+
+    expect(stops()).toEqual(['api config']);
+    act(() => {
+      screen.getByRole('button', { name: 'api config' }).focus();
+    });
+    expect(press('ArrowRight')).toBe('api tls');
+    expect(stops()).toEqual(['api tls']);
+    // The next row has nothing there, and the first of the other group nothing at all. The column is kept.
+    expect(press('ArrowDown')).toBe('worker config');
+    expect(press('ArrowDown')).toBe('queue tls');
+    expect(press('ArrowDown')).toBe('queue tls');
+    expect(press('End')).toBe('queue queue');
+    expect(press('Home')).toBe('queue config');
+    expect(press('ArrowRight', { metaKey: true })).toBe('queue config');
+    expect(stops()).toEqual(['queue config']);
+  });
+
+  it('leaves alone what a table in open details holds, and keeps the focus when their row goes', async () => {
+    const mark: MatrixMark = { label: 'Grant', detailContent: { label: 'Grant details', render: () => <table><tbody><tr><td><button type="button">First</button></td><td><button type="button">Second</button></td></tr></tbody></table> } };
+    const cell: Cell = (row) => row === 'worker' ? mark : null;
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    });
+    const [first, second] = ['First', 'Second'].map((name) => screen.getByRole('button', { name }));
+    expect([first!.tabIndex, second!.tabIndex]).toEqual([0, 0]);
+    act(() => {
+      first!.focus();
+    });
+    fireEvent.keyDown(first!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(first);
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('region'));
+  });
+
+  it('is done with details that closed, and takes no focus when their row goes later', async () => {
+    const shown = (content: boolean): Cell => (row) => row === 'worker' ? { label: 'Grant', detailContent: { label: 'Grant details', render: () => content ? <button type="button">Inner</button> : null } } : null;
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell: shown(true) }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    });
+    act(() => {
+      screen.getByRole('button', { name: 'Inner' }).focus();
+    });
+    await act(async () => {
+      rerender(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell: shown(false) }));
+    });
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell: shown(false) }));
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('goes from the name of a folded group to the first column', () => {
+    const rows = [['api', 'a'], ['worker', 'b']].map(([id, group]) => ({ id: id!, label: id!, group: { id: group!, label: group! } }));
+    render(matrix({ rows, groupDisclosure: { collapsed: new Set(['a']), onToggle: vi.fn() }, cell: (row, column) => ({ label: `${row} ${column}`, icon: 'check', details: { label: 'Used by', values: [row] } }) }));
+    const [name] = grid().querySelectorAll<HTMLElement>('tbody button');
+    act(() => {
+      name!.focus();
+    });
+    fireEvent.keyDown(name!, { key: 'ArrowDown' });
+    const next = document.activeElement!;
+    if (next.closest('th') !== null) {
+      fireEvent.keyDown(next, { key: 'ArrowRight' });
+    }
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('worker config');
+  });
+
+  it('keeps the focus when the row that has it goes, and takes none that was elsewhere', async () => {
+    const cell: Cell = (row) => ({ label: `mark ${row}`, icon: 'check', details: { label: 'Used by', values: [row] } });
+    const { rerender } = render(matrix({ rows: ROWS, columns: [COLUMNS[0]!], cell }));
+    act(() => {
+      screen.getByRole('button', { name: 'mark worker' }).focus();
+    });
+    await act(async () => {
+      // Chromium says so before it takes the element out.
+      fireEvent.focusOut(screen.getByRole('button', { name: 'mark worker' }));
+      rerender(matrix({ rows: [ROWS[0]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('region'));
+    expect(screen.getByRole('button', { name: 'mark api' }).tabIndex).toBe(0);
+    act(() => {
+      screen.getByRole('button', { name: 'mark api' }).focus();
+      screen.getByRole('button', { name: 'mark api' }).blur();
+    });
+    await act(async () => {
+      rerender(matrix({ rows: [ROWS[1]!], columns: [COLUMNS[0]!], cell }));
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {

@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
@@ -24,6 +25,8 @@ type Trigger = {
   readonly id: string;
   readonly mode: MenuTriggerMode;
   readonly key: string | null;
+  /** Opened by code (`openAt`): the element carries no trigger attributes of its own. */
+  readonly asked?: true | undefined;
 };
 
 type Focus = 'first' | 'last' | 'panel' | 'none';
@@ -57,11 +60,13 @@ export type MenuController = {
   readonly snapshot: () => MenuView | null;
   readonly setMenus: (menus: MenuRegistry | undefined) => void;
   readonly register: (id: string, definition: MenuDefinition) => () => void;
+  /** Opens the menu `id` at `element` for `key`, as a press on a trigger does: for a button whose press acts, and needs a menu only when it cannot. A second call for the same element closes it. */
+  readonly openAt: (element: HTMLElement, id: string, key?: string) => void;
   readonly invalidate: (id: string) => void;
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
   /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
   readonly anchor: (level: MenuLevel, edges: Edges | undefined) => void;
-  readonly panelReady: (level: MenuLevel) => void;
+  readonly panelReady: (level: MenuLevel, upward: boolean) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
@@ -109,9 +114,9 @@ function triggerAt(target: EventTarget | null, mode: MenuTriggerMode): Trigger |
   return id !== null ? { element, id, mode, key: element.getAttribute(KEY) } : null;
 }
 
-function isLive({ element, id, mode, key }: Trigger): boolean {
-  return element.isConnected && element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
-    element.getAttribute(KEY) === key && !element.matches(':disabled, [aria-disabled="true"]') &&
+function isLive({ element, id, mode, key, asked }: Trigger): boolean {
+  return element.isConnected && (asked === true || (element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
+    element.getAttribute(KEY) === key)) && !element.matches(':disabled, [aria-disabled="true"]') &&
     element.closest('[hidden], [inert], dialog:not([open])') === null;
 }
 
@@ -484,7 +489,7 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const definition = definitionFor(trigger.id);
-    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined) : definition;
+    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined, trigger.element) : definition;
     let source: MenuSource | undefined;
     if (items != null && 'subscribe' in items) {
       source = items;
@@ -693,7 +698,7 @@ export function createMenuController(rootId: string): MenuController {
     panels.get(level)?.element.focus({ preventScroll: true });
   }
 
-  function panelReady(level: MenuLevel) {
+  function panelReady(level: MenuLevel, upward: boolean) {
     const open = live(level);
     if (open === undefined) {
       return;
@@ -723,7 +728,7 @@ export function createMenuController(rootId: string): MenuController {
 
       const unsubscribe = source.subscribe((items) => {
         update(open, items);
-      });
+      }, upward);
       open.dismiss = (row) => {
         unsubscribe(row?.entry.id);
         row?.select?.();
@@ -1191,6 +1196,9 @@ export function createMenuController(rootId: string): MenuController {
         close();
       }
     },
+    openAt(element: HTMLElement, id: string, key?: string): void {
+      openMenu({ element, id, mode: 'dropdown', key: key ?? null, asked: true }, 'first', { kind: 'trigger', element });
+    },
     register(id: string, definition: MenuDefinition): () => void {
       local.set(id, definition);
       return () => {
@@ -1227,10 +1235,17 @@ export function createMenuController(rootId: string): MenuController {
       }
     },
     panelReady,
-    panelBlur(level: MenuLevel) {
-      if (session?.view.levels[level.depth] === level) {
-        close(false);
-      }
+    panelBlur({ depth, epoch: at }: MenuLevel) {
+      closeAfterBlur({
+        holdsFocus: () => {
+          const active = session?.trigger.element.ownerDocument.activeElement;
+          return session !== undefined && active != null && inMenu(session, active);
+        },
+        isOpen: () => session?.view.levels[depth]?.epoch === at,
+        close: () => {
+          close(false);
+        },
+      });
     },
     keyDown,
     pointerMove,

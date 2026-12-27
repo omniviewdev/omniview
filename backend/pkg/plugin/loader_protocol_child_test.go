@@ -9,10 +9,12 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -87,6 +89,8 @@ const (
 	modeRaw = "raw"
 	// modeReportsUnknown serves a lifecycle service whose capabilities include a name that is not on the host's list, as a plugin built on a newer SDK does.
 	modeReportsUnknown = "reports-unknown"
+	// modeOutlivesHost is a plugin that lives on after its host is killed, as one that does not end with its server can.
+	modeOutlivesHost = "outlives-host"
 )
 
 // protocolChildHeard writes down one thing the host said to the child.
@@ -200,6 +204,10 @@ func TestProtocolChildProcess(t *testing.T) {
 		require.NoError(t, handle.Close())
 	}
 	mode := os.Getenv(protocolChildModeEnv)
+	if mode == modeOutlivesHost {
+		// A write to the pipes of a host that is gone would end a Go process: a plugin that says nothing lives on, and so does this one.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	switch mode {
 	case modeTarpit:
 		protocolChildTarpit(t, protocol)
@@ -237,6 +245,9 @@ func TestProtocolChildProcess(t *testing.T) {
 			return grpc.NewServer(append(options, protocolChildInterceptors(mode)...)...)
 		},
 	})
+	if mode == modeOutlivesHost {
+		time.Sleep(2 * time.Minute) // The test that started the host ends this process.
+	}
 	os.Exit(0)
 }
 

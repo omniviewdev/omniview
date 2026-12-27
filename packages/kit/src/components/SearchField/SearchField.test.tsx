@@ -292,10 +292,10 @@ describe('a SearchField with match modes', () => {
   it('draws case, whole word and regex toggles inside the field, each a tab stop with its pressed state', () => {
     render(withModes({ modes: { wholeWord: true } }));
     const group = screen.getByRole('group', { name: 'Match options' });
-    expect(within(group).getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-pressed'), b.hasAttribute('tabindex')])).toEqual([
-      ['Match case', 'Aa', 'false', false],
-      ['Whole words', 'ab', 'true', false],
-      ['Regex', '.*', 'false', false],
+    expect(within(group).getAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-pressed'), b.getAttribute('tabindex')])).toEqual([
+      ['Match case', 'Aa', 'false', '0'],
+      ['Whole words', 'ab', 'true', '0'],
+      ['Regex', '.*', 'false', '0'],
     ]);
   });
 
@@ -465,8 +465,9 @@ describe('the SearchField stylesheet', () => {
 
   it('reserves the end of the field for the button and the lane even when they are not drawn, so the text never reflows', () => {
     // the 24 px button, 2 px from the edge, and 2 px more before the text
-    expect(rule('.input')['padding-inline-end']).toBe('28px');
-    expect(rule('.root[data-ov-counted=\'true\'] .input')['padding-inline-end']).toBe('calc(28px + 4px + var(--_lane))');
+    // A field that shows its keycap hands down a larger room (--_hint-room).
+    expect(rule('.input')['padding-inline-end']).toBe('var(--_hint-room, 28px)');
+    expect(rule('.root[data-ov-counted=\'true\'] .input')['padding-inline-end']).toBe('calc(var(--_hint-room, 28px) + 4px + var(--_lane))');
   });
 
   it('gives the lane a fixed width that grows with the text size, in the muted tabular 12/16 type, on one line, and out of the pointer\'s way', () => {

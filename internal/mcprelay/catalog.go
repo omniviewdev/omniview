@@ -40,6 +40,8 @@ type ToolInfo struct {
 	OutputSchema    map[string]any
 	BuiltIn         bool
 	Status          string
+	// refusal is why [toolcatalog.Admit] refused the descriptor, for the log. Empty for a tool that it admitted.
+	refusal string
 	// Group is the group of a grouped resource tool (resource_groups.go); empty for every other tool. Only the relay sets it.
 	Group string
 	// Host marks a tool of a host family (host_tools.go). Only the relay sets it.
@@ -103,10 +105,13 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolcata
 	info.OutputSchema, info.outputValidator = admission.OutputSchema, admission.Output
 	switch {
 	case errors.Is(err, toolcatalog.ErrToolName):
-		info.Status = StatusInvalidName
+		info.Status, info.refusal = StatusInvalidName, "the id of a tool must match "+ident.ToolIDPattern
+		if kind == toolcatalog.HostKind {
+			info.refusal = "the id of a host tool must be omniview/<area>.<verb>.v<major>"
+		}
 		return info
 	case err != nil:
-		info.Status = StatusInvalidSchema
+		info.Status, info.refusal = StatusInvalidSchema, agentout.Inline(err.Error(), echoBytes)
 		return info
 	}
 	if info.Scope == ScopeConnection {

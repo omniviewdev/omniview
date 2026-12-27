@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 1,
+  "revision": 4,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:286cebdf0965076a5066e23baf87a9cd696fb46db6791c015fce36e3c304d668",
+  "digest": "sha256:0d0be49821dde761ff684f95999a7c1597eeb79c3b5d2eb7143cf91fc977b540",
   "items": [
     {
       "key": "key:bindings",
@@ -43,6 +43,10 @@
     {
       "key": "key:bindings[].when[].linked",
       "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].of",
+      "since": 2
     },
     {
       "key": "key:bindings[].when[].serves",
@@ -101,6 +105,10 @@
       "since": 0
     },
     {
+      "key": "key:offers[].action.fill",
+      "since": 3
+    },
+    {
       "key": "key:offers[].action.id",
       "since": 0
     },
@@ -115,6 +123,10 @@
     {
       "key": "key:offers[].action.point",
       "since": 0
+    },
+    {
+      "key": "key:offers[].align",
+      "since": 4
     },
     {
       "key": "key:offers[].fields",
@@ -143,6 +155,10 @@
     {
       "key": "key:offers[].linked.kinds",
       "since": 0
+    },
+    {
+      "key": "key:offers[].linked.of",
+      "since": 2
     },
     {
       "key": "key:offers[].linked.relationships",
@@ -175,6 +191,30 @@
     {
       "key": "key:offers[].schema.value",
       "since": 0
+    },
+    {
+      "key": "key:offers[].value",
+      "since": 4
+    },
+    {
+      "key": "key:offers[].value.label",
+      "since": 4
+    },
+    {
+      "key": "key:offers[].value.linked",
+      "since": 4
+    },
+    {
+      "key": "key:offers[].value.linked.kind",
+      "since": 4
+    },
+    {
+      "key": "key:offers[].value.linked.of",
+      "since": 4
+    },
+    {
+      "key": "key:offers[].width",
+      "since": 4
     },
     {
       "key": "key:points",

@@ -34,7 +34,7 @@ func placementsOf(target, kind string, points map[string]string) []Entry {
 // placement is one of placements. `type` and `label` are of the resource an outlet is at, which only a point of the host
 // that the catalogue says names one can tell: it is asked of the point, also where nobody knows its placement. `serves`
 // is of the connection an outlet is read in, which its placement says.
-func checkConditions(name, target string, placements []Entry, when []extmanifest.Comparison) error {
+func checkConditions(source, name, target string, placements []Entry, when []extmanifest.Comparison) error {
 	point, _ := LookupHostPoint(target)
 	seen := make(map[string]bool, len(when))
 	for i := range when {
@@ -44,6 +44,10 @@ func checkConditions(name, target string, placements []Entry, when []extmanifest
 		var ofResource bool
 		var err error
 		switch {
+		case test.Of != nil && test.Linked == nil:
+			return refuse(where, "`of` beside `linked` alone")
+		case test.Of != nil && !anotherPlugin(source, *test.Of):
+			return refuse(where, "the ID of another plugin, or `of` to be omitted")
 		case test.Type != nil:
 			once, ofResource = testType, true
 			err = checkSelectors(where, once, test, test.Type)

@@ -172,6 +172,7 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
       {hidden.length === 0 ? null : (
         <button
           type="button"
+          tabIndex={0}
           className={styles.more}
           aria-label={`${hidden.length} more: ${labels.join(', ')}`}
           {...dataAttributes(attributes)}

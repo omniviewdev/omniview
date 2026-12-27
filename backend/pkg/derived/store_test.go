@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -166,5 +169,36 @@ func TestWatchAnswersDefaultsAndSkipsWhatItCannotFollow(t *testing.T) {
 	}
 	if _, ok := answered[keys[maxKeysPerCall]]; ok {
 		t.Fatal("a key past the call's bound was answered")
+	}
+}
+
+// What is held of a resource is what a session holds now: the values kept for a watched key that no session holds any
+// more, as after a read that is refused, are not given, and the watcher is told both ways.
+func TestWhatIsHeldIsWhatASessionHoldsNow(t *testing.T) {
+	h := newHarness(t)
+	pod := item{typ: "pod", id: "p", labels: map[string]string{"app": "web"}}
+	key := h.key("pod", "p")
+	told := make(chan struct{}, 16)
+	defer h.engine.Watch(key, func() { told <- struct{}{} })()
+	h.upsert(nil, pod)
+	h.engine.Pin([]string{ResourceKeyPrefix + key})
+	<-told
+
+	h.detach(h.holder, key)
+	_, held := h.engine.Held(key)
+	assert.False(t, held, "no session holds it")
+	select {
+	case <-told:
+	case <-time.After(time.Second):
+		t.Fatal("the watcher is not told that nothing holds it")
+	}
+
+	h.upsert(nil, pod)
+	_, held = h.engine.Held(key)
+	assert.True(t, held)
+	select {
+	case <-told:
+	case <-time.After(time.Second):
+		t.Fatal("the watcher is not told that it is held again")
 	}
 }

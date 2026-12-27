@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -64,7 +65,7 @@ function service() {
       set.delete(listener);
     };
   });
-  const windows = { name: async () => 'main', viewport: async () => undefined, list: async () => [], on } as unknown as WindowService;
+  const windows = { name: async () => 'main', viewport: async () => undefined, unsaved: async () => undefined, confirmDiscard: async () => false, list: async () => [], on } as unknown as WindowService;
   return {
     windows,
     on,
@@ -83,7 +84,7 @@ function mount(windows?: WindowService, options: Pick<PluginHostProps, 'openSett
   const loader: FakeEngineLoader = fakeEngineLoader();
   const terminals: TerminalsOptions = { load: loader.load, target: () => ({ plugin: PANEL_HOST, id: 'fake', title: 'Terminal', open: () => fakeTerminalFeed() }) };
   const panel = createPanelStore();
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} />);
+  const view = render(<QueryClientProvider client={new QueryClient()}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} /></QueryClientProvider>);
   return { ...view, loader, panel };
 }
 
@@ -210,7 +211,7 @@ describe('the menu\'s commands in a native window', () => {
     await user.type(await screen.findByRole('combobox'), 'Rename widget');
     await user.click(await screen.findByRole('option', { name: /Rename widget/ }));
     const form = await screen.findByRole('dialog', { name: 'Rename widget' });
-    const name = within(form).getByRole('textbox', { name: 'name' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
     await user.type(name, 'unsent draft');
 
     world.emit('host.search');

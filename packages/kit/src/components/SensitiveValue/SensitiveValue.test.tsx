@@ -5,7 +5,7 @@ import axe from 'axe-core';
 import { Activity, Profiler, StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
+import { HiddenValue, SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
 import * as examples from './SensitiveValue.examples';
 
 // jsdom has no layout: a table mounts the rows its region has room for, and the example of a table (InTable) needs a region that has some.
@@ -953,4 +953,11 @@ describe('the SensitiveValue stylesheet', () => {
     expect(declarationsOf(css, '.value')).toMatchObject({ 'overflow-y': 'auto', 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'min-inline-size': '0' });
     expect(declarationsOf(css, '.value')['max-block-size']).toBeDefined();
   });
+});
+
+it('draws a value that cannot be revealed as dots alone, named by why it is hidden', () => {
+  render(<HiddenValue label="Hidden: may be secret" />);
+  const dots = screen.getByRole('img', { name: 'Hidden: may be secret' });
+  expect(dots.textContent).toBe('••••••••');
+  expect(screen.queryByRole('button')).toBeNull();
 });

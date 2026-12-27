@@ -12,13 +12,13 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
 });
 
 const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => ({
-  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, badge: 0, warnings: 0, leftOut: 0, revision: 1, ...over,
+  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, worst: rows[0]?.severity ?? '', leftOut: 0, revision: 1, reads: [], checking: false, ...over,
 });
 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
-  const asked: Array<{ readonly query: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
+  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
@@ -28,6 +28,7 @@ function host() {
   let reconnected = (): void => undefined;
   const api: ProblemsApi = {
     findings: async () => new Promise(() => undefined),
+    resolved: async () => null,
     search: async (encoded) => {
       const { promise, resolve, reject } = Promise.withResolvers<SearchAnswer>();
       const after = async (): Promise<void> => {
@@ -37,7 +38,7 @@ function host() {
         await Promise.resolve();
       };
 
-      const { query, limit } = JSON.parse(encoded) as { query: string; limit: number };
+      const { query, limit, fold, group } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string };
       if (limit === 1) {
         badges.push(async (found) => {
           resolve(found);
@@ -48,6 +49,8 @@ function host() {
 
       asked.push({
         query,
+        fold,
+        group,
         reply: async (found) => {
           resolve(found);
           await after();
@@ -99,13 +102,14 @@ function host() {
 }
 
 /** A window's problems with its tool on screen: what the window holds from its start, and the list its body reads. */
-function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`)) {
-  const window = createHostProblems(of.api, nameOfPlugin, () => undefined);
+function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`), names: Record<string, string> = {}) {
+  const window = createHostProblems(of.api, nameOfPlugin, (_plugin, id) => names[id]);
   const list = createProblemsList(window);
   return {
     ...list,
     publish: window.publish,
     fixes: window.fixes,
+    renamed: window.renamed,
     badge: () => window.getSnapshot().badge,
     attach: () => {
       const stop = window.attach();
@@ -132,14 +136,12 @@ describe('the list the host keeps', () => {
     store.attach();
     expect(of.asked.map((read) => read.query)).toEqual(['-is:snoozed -is:suppressed']);
 
-    await of.asked[0].reply(answer([row('a'), row('u', { unknown: true })], { badge: 1 }));
-
-    await of.badges[0](answer([], { badge: 1 }));
+    await of.asked[0].reply(answer([row('a'), row('u', { unknown: true })], { open: 1 }));
 
     const { rows, unsure, loaded } = store.getSnapshot();
     expect(rows.map((one) => [one.key, one.source.name, one.target])).toEqual([['a', 'The alpha', 'north']]);
     expect(unsure.map((one) => one.key)).toEqual(['u']);
-    expect(store.badge()).toEqual({ kind: 'count', count: 1, label: '1 error' });
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
     expect(loaded).toBe(true);
   });
 
@@ -176,6 +178,20 @@ describe('the list the host keeps', () => {
     await of.asked[2].reply(answer([row('a'), row('b', { title: 'Another sentence.' })]));
     expect(store.getSnapshot().rows[0]).toBe(before.rows[0]);
     expect(store.getSnapshot().rows[1]).not.toBe(before.rows[1]);
+  });
+
+  it('draws a row again when the only change is that it cannot be confirmed any more', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a')]));
+    const [before] = store.getSnapshot().rows;
+
+    of.change();
+    await of.asked[1].reply(answer([row('a', { stale: true })]));
+
+    expect(store.getSnapshot().unsure[0]).not.toBe(before);
+    expect(store.getSnapshot().unsure[0].state).toBe('not confirmed');
   });
 
   it('says a read failed, and never that the list is empty', async () => {
@@ -215,18 +231,84 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
-  it('counts what was not evaluated apart, shows the warnings on the tab, and says what was left out', async () => {
+  it('counts what was not evaluated apart, says the same number on the tab, and says what was left out', async () => {
     const of = host();
     const store = problems(of);
     store.attach();
 
-    await of.asked[0].reply(answer([row('a', { severity: 'warning' }), row('s', { stale: true })], { total: 7, unsure: 4, warnings: 3, leftOut: 2 }));
-
-    await of.badges[0](answer([], { warnings: 3 }));
+    await of.asked[0].reply(answer([row('a', { severity: 'warning' }), row('s', { stale: true })], { total: 7, unsure: 4, open: 3, leftOut: 2 }));
 
     const { rows, unsure, total, unsureTotal, leftOut, answered } = store.getSnapshot();
     expect([rows.map((one) => one.key), unsure.map((one) => one.key), total, unsureTotal, leftOut, answered]).toEqual([['a'], ['s'], 7, 4, 2, '']);
-    expect(store.badge()).toEqual({ kind: 'dot', tone: 'warning', label: '3 warnings' });
+    expect(store.badge()).toEqual({ kind: 'count', count: 3, tone: 'warning', label: '3 problems, worst: warning' });
+  });
+
+  it('gives the tab and the list one number from one answer, whatever is searched for', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a'), row('b')]));
+    expect([store.badge()?.kind === 'count' && store.badge(), store.getSnapshot().open]).toEqual([{ kind: 'count', count: 2, tone: 'error', label: '2 problems, worst: error' }, 2]);
+    // What the tab asked for itself, before the list had answered, comes too late to say another number.
+    await of.badges[0](answer([row('a')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+
+    of.change();
+    expect(of.badges).toHaveLength(1);
+    await of.asked[1].reply(answer([row('a'), row('b'), row('c')]));
+    expect([store.badge(), store.getSnapshot().open]).toEqual([expect.objectContaining({ count: 3 }), 3]);
+
+    store.search('north');
+    await of.asked[2].reply(answer([row('a')], { open: 3, worst: 'error', putAway: 1 }));
+    expect(store.getSnapshot().putAway).toBe(1);
+    expect([store.badge(), store.getSnapshot().open, store.getSnapshot().total]).toEqual([expect.objectContaining({ count: 3 }), 3, 1]);
+  });
+
+  it('counts for the tab without the list while the host refuses what is searched for', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.badges[0](answer([row('a')]));
+    await of.asked[0].reply(answer([row('a')]));
+    store.search('is:what');
+    await of.asked[1].fail(Object.assign(new Error('refused'), { cause: { type: 'omniview:validation', title: 'Invalid', status: 400, detail: 'Unknown word "what".' } }));
+    // The refused read was the list's word on what is open now: the tab asks for itself, and at each change after it.
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+    of.change();
+    await of.badges[2](answer([row('a'), row('b'), row('c')]));
+    expect(store.badge()).toMatchObject({ count: 3 });
+  });
+
+  it('counts for the tab without the list when the list could not be read', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.badges[0](answer([row('a')]));
+    await of.asked[0].reply(answer([row('a')]));
+    of.change();
+    expect(of.badges).toHaveLength(1);
+    await of.asked[1].fail(new Error('no host'));
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(store.badge()).toMatchObject({ count: 2 });
+  });
+
+  it('counts for the tab again when the list goes off the screen, whose last read may not have ended', async () => {
+    const of = host();
+    const window = createHostProblems(of.api, (id) => id, () => undefined);
+    const list = createProblemsList(window);
+    window.attach();
+    await of.badges[0](answer([row('a')]));
+    const close = list.subscribe(() => undefined);
+    await of.asked[0].reply(answer([row('a')]));
+    of.change();
+    close();
+    await settled();
+    await of.badges[1](answer([row('a'), row('b')]));
+    expect(window.getSnapshot().badge).toMatchObject({ count: 2 });
+    // The list's own answer comes last, and is the older.
+    await of.asked[1].reply(answer([row('a')]));
+    expect(window.getSnapshot().badge).toMatchObject({ count: 2 });
   });
 
   it('makes a row again when its state changes, and says the state', async () => {
@@ -459,6 +541,109 @@ describe('what bounds a read and a publication', () => {
     const body = JSON.parse(publication('extensions', rows)) as { rows: unknown[] };
 
     expect(body.rows).toHaveLength(500);
+  });
+});
+
+describe('the problems of one owner, which the host folds into one row', () => {
+  const head = (id: string, members: number): Row => row(id, {
+    label: 'Cannot start', targetName: id, members, group: 'g1', typeName: 'Widget', labels: { owner: 'web', ownerKind: 'Set' },
+  });
+
+  it('is one row that says how many of what, under one key while the members come and go', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    expect(of.asked[0].fold).toBe(true);
+    await of.asked[0].reply(answer([head('web-b', 2)], { total: 2 }));
+    const [before] = store.getSnapshot().rows;
+    expect([before.key, before.target, before.group]).toEqual(['group:g1', 'web · 2 Widgets', { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false }]);
+
+    of.change();
+    // A member whose name sorts first joins: the host now lists the row under it.
+    await of.asked[1].reply(answer([head('web-a', 3)], { total: 3 }));
+    const [after] = store.getSnapshot().rows;
+    expect([after.key, after.target]).toEqual(['group:g1', 'web · 3 Widgets']);
+  });
+
+  it('opens into its members, which follow it, and closes at once', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([head('web-a', 2), row('other')], { total: 3 }));
+
+    store.toggle('g1');
+    expect(store.getSnapshot().rows[0].group?.open).toBe(true);
+    await of.asked[1].reply(answer([head('web-a', 2), row('other')], { total: 3 }));
+    expect([of.asked[2].group, of.asked[2].query]).toEqual(['g1', '-is:snoozed -is:suppressed']);
+    await of.asked[2].reply(answer([row('web-a'), row('web-b')]));
+    expect(store.getSnapshot().rows.map((one) => [one.key, one.member === true])).toEqual([['group:g1', false], ['web-a', true], ['web-b', true], ['other', false]]);
+
+    store.toggle('g1');
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['group:g1', 'other']);
+  });
+});
+
+describe('which connection a problem is in', () => {
+  const found = (id: string, connection: string, over: Partial<Row> = {}): Row => row(id, {
+    subject: { kind: 'resource', plugin: 'alpha', connection, reference: null }, targetName: 'web-1', connectionName: connection, ...over,
+  });
+  const NAMES = { 'c-1': 'production', 'c-2': 'staging' };
+  const read = (...connections: string[]) => ({ reads: connections.map((connection) => ({ plugin: 'alpha', connection, answered: true })) });
+  const listed = async (rows: Row[], over: Partial<SearchAnswer> = {}) => {
+    const of = host();
+    const store = problems(of, undefined, NAMES);
+    store.attach();
+    await of.asked[0].reply(answer(rows, over));
+    return store;
+  };
+
+  const named = (store: ReturnType<typeof problems>) => store.getSnapshot().rows.map((one) => [one.target, one.connection]);
+
+  it('is named on every row while the checks read more than one connection, by the name a person knows it by and never by its id', async () => {
+    const store = await listed([found('a', 'c-1'), found('b', 'c-2'), found('c', 'c-9')], read('c-1', 'c-2'));
+    expect(named(store)).toEqual([['web-1', 'production'], ['web-1', 'staging'], ['web-1', undefined]]);
+  });
+
+  it('is not named while the rows and what the checks read are all of one connection', async () => {
+    const store = await listed([found('a', 'c-1')], read('c-1'));
+    expect(named(store)).toEqual([['web-1', undefined]]);
+  });
+
+  it('stays named when one of two fails: the rows, those that could not be evaluated too, are still of two', async () => {
+    const store = await listed([found('a', 'c-1'), found('b', 'c-2', { stale: true })], read('c-1'));
+    expect([...store.getSnapshot().rows, ...store.getSnapshot().unsure].map((one) => one.connection)).toEqual(['production', 'staging']);
+  });
+
+  it('is named where the only rows are of a connection that the checks no longer read, beside one that they do', async () => {
+    const store = await listed([found('b', 'c-2', { stale: true })], read('c-1'));
+    expect(store.getSnapshot().unsure.map((one) => one.connection)).toEqual(['staging']);
+  });
+
+  it('is named on a row that is about the connection itself, whether or not it has a target', async () => {
+    const store = await listed([
+      found('unread', 'c-1', { targetName: undefined, subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }),
+      found('down', 'c-2', { targetName: 'staging', subject: { kind: 'connection', plugin: 'alpha', connection: 'c-2' } }),
+    ]);
+    expect(named(store)).toEqual([[undefined, 'production'], ['staging', 'staging']]);
+  });
+
+  it('is named on the row that stands for several', async () => {
+    const store = await listed([found('a', 'c-2', { members: 2, group: 'g1', typeName: 'Widget', labels: { owner: 'web' } })], read('c-1', 'c-2'));
+    expect(named(store)).toEqual([['web \u00b7 2 Widgets', 'staging']]);
+  });
+});
+
+describe('a list with no row while the checks have not first answered', () => {
+  it('says so until the host says that they have', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    const waited = (connection: string) => ({ plugin: 'alpha', connection, answered: false });
+    await of.asked[0].reply(answer([], { checking: true, reads: [waited('c-1'), waited('c-2')] }));
+    expect(store.getSnapshot().checking).toBe('Checking 2 connections');
+    of.change();
+    await of.asked[1].reply(answer([]));
+    expect(store.getSnapshot().checking).toBeUndefined();
   });
 });
 

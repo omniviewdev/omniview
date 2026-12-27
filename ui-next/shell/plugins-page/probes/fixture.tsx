@@ -183,6 +183,8 @@ const actions: PluginActions = {
     records.delete(id);
     emit('plugin/inventory_changed');
   },
+  // The fixture holds no plugin back on a cut-off installation; asked anyway, these do what the closest action does.
+  resolve: async (id, restore) => (restore ? actions.reload(id) : actions.uninstall(id)),
 };
 
 const world = {

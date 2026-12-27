@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './MiddleEllipsis.module.css';
 
@@ -30,6 +31,46 @@ function pathTail(characters: readonly string[]): number | undefined {
   return keep;
 }
 
+/** The longest end that is kept to begin it at a word: a longer one is cut in turn in a narrow cell, with nothing to show that it is. */
+const MAX_WORD_TAIL = 16;
+
+/**
+ * Of a sentence (what has a space, which a name has not) the kept end begins at a word, so that a number or a word is not cut through ("403 Forbidden", not "03 Forbidden"): from the last space before the cut, while what stays is
+ * not longer than `MAX_WORD_TAIL`; where the word the cut falls in is longer, from the next word. Undefined when neither leaves a fitting end.
+ */
+function wordTail(characters: readonly string[], wanted: number): number | undefined {
+  const cut = characters.length - wanted;
+  const before = characters.lastIndexOf(' ', cut - 1);
+  if (before >= 0 && characters.length - before - 1 <= MAX_WORD_TAIL) {
+    return characters.length - before - 1;
+  }
+
+  const after = characters.indexOf(' ', cut);
+  const kept = characters.length - after - 1;
+  return after >= 0 && kept >= MIN_TAIL ? kept : undefined;
+}
+
+/** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
+const CUT = 'data-ov-cut';
+
+let watcher: ResizeObserver | undefined;
+
+/** Is the name cut, along the axis its text runs in: its width, or its height where it stands upright (a Matrix column). The hidden copy of the whole name gives the root that size whichever way it is drawn. */
+function overflows(target: Element): boolean {
+  return getComputedStyle(target).writingMode.startsWith('vertical') ? target.scrollHeight > target.clientHeight : target.scrollWidth > target.clientWidth;
+}
+
+/** Every name is measured by one observer, all of them read before any is written.
+ *  It is done in the next frame: drawing the halves can change the size of another observed box, which WebKit reports as a resize loop when it happens while sizes are being delivered. */
+function measure(entries: readonly ResizeObserverEntry[]): void {
+  requestAnimationFrame(() => {
+    const cut = entries.map(({ target }) => overflows(target));
+    for (const [index, { target }] of entries.entries()) {
+      target.toggleAttribute(CUT, cut[index] === true);
+    }
+  });
+}
+
 export type MiddleEllipsisProps = {
   /** The name. Whatever is cut on screen, it reads once and whole. */
   readonly children: string;
@@ -41,7 +82,8 @@ export type MiddleEllipsisProps = {
 
 /**
  * A name that keeps its distinguishing end when it is cut (design 13 COL4, T5): the start gives way with an ellipsis and the tail stays
- * whole. CSS decides where the cut falls, so nothing is measured and no listener is added. The root is the clipping box and carries
+ * whole. A name that fits is its own text, which a person selects and copies as any other. While it is cut it is drawn in the two halves, CSS deciding where the cut falls, and the whole name lies over them unseen: a selection takes all of it,
+ * so what is copied is never the cut words. Whether it is cut is measured by one `ResizeObserver` for all names, and no listener is added. The root is the clipping box and carries
  * the signal for the shared tip host: the marker `data-ov-clip`, and in two halves `data-ov-full`, the whole name; the host shows the
  * full name only while the root is cut (its scroll width exceeds its width). It is a block-level box: in a block container it fills the
  * width, in a flex row it takes the width of its name up to the space it is given; its type is the context's. Props are closed: no
@@ -49,7 +91,7 @@ export type MiddleEllipsisProps = {
  *
  * The name is announced and copied once, whole. The two halves are boxes of a flex row, which assistive technology reads as two words
  * (`alertmanager-5d5bcf5596 -qxv45`) and a selection copies with a line break between, so they hold no text: each is hidden from assistive
- * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own that takes no room.
+ * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own.
  * @category Text
  * @icon scaling
  */
@@ -62,6 +104,21 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
   const clip = clipTip ? '' : undefined;
   // Characters, not code units: a pair is never split.
   const characters = Array.from(children);
+  const root = useRef<HTMLSpanElement>(null);
+  // Observed again for another name: an observer answers a new observation, and not a new text in a box of the same size.
+  useEffect(() => {
+    const element = root.current;
+    if (element === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    watcher ??= new ResizeObserver(measure);
+    const watched = watcher;
+    watched.observe(element);
+    return () => {
+      watched.unobserve(element);
+    };
+  }, [children]);
   if (characters.length < SPLIT_FROM) {
     return (
       <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="plain" data-ov-clip={clip}>
@@ -72,13 +129,14 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
 
   const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
   const wanted = given ?? (path === true ? pathTail(characters) : undefined) ?? Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
-  const keep = Math.min(characters.length - 1, wanted);
+  // A tail that was asked for stays, and a path is cut by its own rule, at a slash.
+  const keep = Math.min(characters.length - 1, (given === undefined && path !== true ? wordTail(characters, wanted) : undefined) ?? wanted);
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
+    <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
       <span aria-hidden="true" className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
       <span aria-hidden="true" className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
-      <span className={styles.name}>{children}</span>
+      <span className={styles.name} data-ov-whole="">{children}</span>
     </span>
   );
 }

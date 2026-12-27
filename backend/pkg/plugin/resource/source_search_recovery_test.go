@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -130,18 +131,9 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 			_, retryErr := ctrl.StartConnection(ctx, "p1", route.Connection)
 			retryDone <- retryErr
 		}()
-		synctest.Wait()
-		select {
-		case <-closeEntered:
-		default:
-			t.Fatal("the committed revision did not refresh the source")
-		}
-		select {
-		case err = <-retryDone:
-			require.NoError(t, err)
-		default:
-			t.Fatal("connection admission is waiting for source close")
-		}
+		// The session is locked until the close ends, and synctest.Wait would wait for whoever waits for it: a mutex is no durable block.
+		<-closeEntered
+		require.NoError(t, <-retryDone, "the connection is admitted while the source closes")
 		finishClose()
 		after := sourceNextOpen(t, provider)
 		require.Equal(t, catalog.Revision, after.revision)
@@ -159,6 +151,42 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 		synctest.Wait()
 		require.Empty(t, provider.opens, "an already restored watch must keep its snapshot")
 	})
+}
+
+// The session is locked while its stream closes. A start that waited for that lock would hold Connect for as long as the close takes. The test runs in no synctest bubble: a goroutine that
+// waits for a mutex is not durably blocked, so a bubble would wait for it until the test binary ends.
+func TestAStartDoesNotWaitForASourceThatCloses(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+		p.StartConnectionFunc = func(_ context.Context, connection string) (types.ConnectionStatus, error) {
+			return types.ConnectionStatus{Connection: &types.Connection{ID: connection}, Status: types.ConnectionStatusConnected}, nil
+		}
+	})
+	_, ctx := windowScope(t, ctrl)
+	view, err := ctrl.openView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	require.NoError(t, err)
+	sourceNextOpen(t, provider)
+	session := retryTestSession(ctrl, view.ViewID)
+	require.Eventually(t, func() bool {
+		session.mu.Lock()
+		defer session.mu.Unlock()
+		return session.stream != nil
+	}, 5*time.Second, time.Millisecond)
+	closeEntered, finishClose := blockSearchRefreshClose(session)
+	refreshed, started := make(chan error, 1), make(chan error, 1)
+	go func() { refreshed <- ctrl.refreshView(ctx, "p1", view.ViewID) }()
+	<-closeEntered
+	go func() {
+		_, startErr := ctrl.StartConnection(ctx, "p1", target.Target.Route.Connection)
+		started <- startErr
+	}()
+	select {
+	case err = <-started:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Error("the start waits for the source to close")
+	}
+	finishClose()
+	require.NoError(t, <-refreshed)
 }
 
 func blockSearchRefreshClose(s *sourceSession) (<-chan struct{}, func()) {

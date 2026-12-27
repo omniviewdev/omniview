@@ -22,6 +22,8 @@ export type SecretInputWidth = 'normal' | 'wide' | 'fill';
 type SecretInputBase = {
   /** Whether the host holds a secret for this field: the model's `secret.presence`. It is all a view may know of one. */
   readonly presence: 'set' | 'unset';
+  /** What an empty field of an `unset` presence says where the word is not "Not set": the view was not told whether one is saved, and leaving it empty keeps what is. */
+  readonly unsetLabel?: string | undefined;
   /**
    * The user has typed a new value (or cleared the saved one) that is not applied yet: the model's `secret.changed`. This is also how the
    * part is told to let go: when it turns false (the value was applied, reverted, or the field is gone) the part empties its field.
@@ -105,7 +107,7 @@ const NOTHING_TYPED: TextSize = { lines: 0, bytes: 0 };
  * @category Inputs
  * @icon key-round
  */
-export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur, onRevert, label, width = 'fill', invalid, readOnly, disabledReason, multiline, rows = 6, maxBytes, ...rest }: SecretInputProps) {
+export function SecretInput({ presence, unsetLabel = 'Not set', changed, onValueChange, onCommit, onBlur, onRevert, label, width = 'fill', invalid, readOnly, disabledReason, multiline, rows = 6, maxBytes, ...rest }: SecretInputProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const sizeId = useId();
@@ -370,7 +372,7 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
         rows={multiline === true ? rows : undefined}
         readOnly={!open}
         required={control.required && presence === 'unset'}
-        placeholder={changed ? 'Changed' : presence === 'set' ? 'Saved · hidden' : 'Not set'}
+        placeholder={changed ? 'Changed' : presence === 'set' ? 'Saved · hidden' : unsetLabel}
         autoComplete="new-password"
         autoCapitalize="off"
         autoCorrect="off"

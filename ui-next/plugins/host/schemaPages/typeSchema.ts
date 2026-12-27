@@ -2,6 +2,7 @@ import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, Schema
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
 import { at, member, pointerOf, readingOf, same } from './editDraft';
+import { nameWords } from './words';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -12,7 +13,7 @@ const DEPTH = 30;
 /** The most nodes read to know one place. A place with more is read in part, and no form is made of its schema. */
 const STEPS = 256;
 /** The deepest place of a value whose marks are looked for. */
-const VALUE_DEPTH = 64;
+export const VALUE_DEPTH = 64;
 const DEFINITION = '#/definitions/';
 const ITEM = 'Item';
 const FORM_TYPES: Readonly<Record<string, true>> = { string: true, integer: true, number: true, boolean: true, object: true, array: true, null: true };
@@ -20,7 +21,7 @@ const NAME_MAX = 256;
 const FORMAT_MAX = 64;
 const CHOICES = 256;
 /** A node of the schema, and whether it is one of the ways of a union. */
-type Node = { readonly node: unknown; readonly branch: boolean };
+export type Node = { readonly node: unknown; readonly branch: boolean };
 
 /** What the schema says of one place, through its references and its unions. */
 type Place = {
@@ -37,6 +38,8 @@ type Place = {
   readonly writeOnly: boolean;
   /** The definitions read, to see a type that holds itself. */
   readonly definitions: ReadonlySet<string>;
+  /** The nodes outside every union: what each says of the value holds. */
+  readonly stated: readonly unknown[];
   /** Not every node of the place was read. */
   readonly partial: boolean;
 };
@@ -55,6 +58,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
   const items: Node[] = [];
   const outside = new Set<string>();
   const within = new Set<string>();
+  const stated: unknown[] = [];
   let choices: readonly unknown[] | undefined;
   let format: string | undefined;
   let title: string | undefined;
@@ -74,6 +78,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
     }
 
     if (!branch) {
+      stated.push(node);
       const type = own(node, 'type');
       for (const word of typeof type === 'string' ? [type] : listOf(type)) {
         if (typeof word === 'string' && Object.hasOwn(FORM_TYPES, word)) {
@@ -128,7 +133,7 @@ function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
   }
 
   return {
-    types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly,
+    types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly, stated,
     definitions: new Set([...outside, ...within]), partial: queue.length > STEPS,
   };
 }
@@ -166,6 +171,29 @@ class NoForm extends Error {
 
 /** Where a field stands: its names from the top (none inside a list), what the record holds there, and whether it is under a write-only one. */
 type Where = { readonly path: readonly string[] | undefined; readonly stored: Value | undefined; readonly secret: boolean };
+
+/** The names of a place of the object in the words its form says them by: a field by its label, an element by the label of its list's items and its number, and a key of a value as it is written. */
+export function placeWords(fields: readonly SchemaFormField[]): (names: readonly string[]) => readonly string[] {
+  return (names) => {
+    let at: SchemaFormItem | undefined = { children: fields };
+    return names.map((name) => {
+      const field: SchemaFormField | undefined = at?.children?.find((one) => one.name === name);
+      if (field !== undefined) {
+        at = field;
+        return field.label ?? name;
+      }
+
+      const items: SchemaFormItem | undefined = /^\d+$/.test(name) ? at?.items : undefined;
+      if (items !== undefined) {
+        at = items;
+        return `${items.label ?? ITEM} ${String(Number(name) + 1)}`;
+      }
+
+      at = at?.additional;
+      return name;
+    });
+  };
+}
 
 /** The form of a type, from the schema the host renders, with what the type says the server owns read-only. `body` is the record the form is for. */
 export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath[], body: Value): FormModelRead {
@@ -238,7 +266,9 @@ export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath
       // What a required object or list owes is asked of its members. A write-only value that the record does not hold was not read, and the server holds it: it is not asked for again.
       const unread = (where.secret || child.writeOnly) && at.stored === undefined;
       const required = place.required.has(name) && !holdsMore(child) && !unread ? true : undefined;
-      fields.push({ ...itemOf(child, depth, above, at), name, required });
+      const item = itemOf(child, depth, above, at);
+      // The words the page of the object says the field by, where the schema gives no title.
+      fields.push({ ...item, label: item.label ?? nameWords(name), name, required });
     }
 
     return fields;
@@ -319,7 +349,7 @@ export function declaresMember(document: unknown, path: FieldPath): boolean {
 }
 
 /** The places of a schema, each read once for the nodes that name it: every element of a list asks of the same ones. */
-function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
+export function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
   const places = new WeakMap<readonly Node[], Place>();
   return (nodes) => {
     let place = places.get(nodes);

@@ -72,6 +72,8 @@ export type Release = {
   readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
+  /** Set for a release of the plugin format before this Omniview's, so that no older one fits either: what the page says, where `compatibility_reason` says why. */
+  readonly no_version_yet?: string | undefined;
   readonly artifact_size: number;
   readonly artifact_checksum: string;
   readonly registry_source: string;
@@ -187,6 +189,16 @@ export function registryInstallation(row: RowView | undefined, registry?: Regist
     otherRegistry(row, registry) !== undefined ? undefined : row;
 }
 
+/**
+ * What a registry's view says of an installed archive that no receipt of the registry ties to its listing, or nothing where one does: any file may name any ID.
+ * Such a package is still offered the registry's releases (`registryInstallation`), and is never shown as the listing's installed copy.
+ */
+export function unverifiedInstallation(installed: RowView | undefined): string | undefined {
+  const kind = installed?.plugin.archiveProvenance?.kind;
+  return installed === undefined || kind === 'registry' ? undefined
+    : kind === 'local' ? 'Installed from a file, not from this registry.' : 'Installed. Where it came from is not recorded.';
+}
+
 export function releaseChangeBlocked(row: RowView | undefined, registry?: RegistryRef): string | undefined {
   if (row === undefined) {
     return undefined;
@@ -202,7 +214,7 @@ export function releaseChangeBlocked(row: RowView | undefined, registry?: Regist
   }
 
   if (row.op !== null || row.state.busy) {
-    return 'Wait for the current plugin operation to finish.';
+    return 'Wait for the current plugin activity to finish.';
   }
 
   // An archive install loads the selected package. Never start a disabled plugin by replacing it.

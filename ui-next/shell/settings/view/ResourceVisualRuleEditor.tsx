@@ -6,6 +6,7 @@ import {
   type VisualRuleTone, type VisualScalar, type VisualSelector, type VisualStyle, type VisualTarget,
 } from '../model/visualRules';
 import styles from './ResourceVisualSettings.module.css';
+import { useHeldDraft } from '../../useHeldDraft';
 
 // One rule of the person's, as a form: what it applies to (a type of resource, or a plugin's connections or folders), when (conditions on the facts the engine has), and what it draws (a glyph or an image, a tone,
 // the name a reader hears). The tile beside the form is the draft drawn here; the preview under it is the engine's answer for the draft, asked a moment after the person stops changing it.
@@ -241,6 +242,10 @@ export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, o
     ...(initial?.order === undefined ? {} : { order: initial.order }),
   };
   const draft = rule === undefined ? undefined : JSON.stringify(rule);
+  // What the fields hold, against what they held when the editor opened.
+  const fields = JSON.stringify([label, targetKind, type, plugin, part, conditions, icon, tone, identity, asset?.id, propagate]);
+  const [opened] = useState(fields);
+  useHeldDraft(fields === opened ? undefined : cleaned === '' ? 'Visual rule' : cleaned);
 
   // The engine's answer for the draft, a moment after it stops changing. An answer for an older draft is dropped.
   useEffect(() => {

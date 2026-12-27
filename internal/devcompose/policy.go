@@ -49,7 +49,7 @@ func reconcile(w devcontract.ResolvedWorkspace, s sourceSet) (reconciledPolicy, 
 			if key == "packages" {
 				continue
 			}
-			if settledByVendoring(s.vendored, relative(w.Root, filepath.Dir(path)), key, settings[key]) {
+			if s.settledByWorkspace(relative(w.Root, filepath.Dir(path)), key, settings[key]) {
 				continue
 			}
 			raw, vendored := settings[key], map[string]any(nil)

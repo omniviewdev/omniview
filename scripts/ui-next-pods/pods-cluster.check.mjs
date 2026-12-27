@@ -10,7 +10,7 @@
 //                             a press on a column header sorts a list (K3a): the Pods list by Restarts and the Deployments list by Age, twice each, against `kubectl get <kind> -A -o json` (sort.mjs)
 //                             a Pod that declares a port offers Forward port in its page's menu (PF3-k8s, plugin #288), and the forward started from it is listed in the Ports tool as `localhost:<port> → :8080/TCP`, the host the plugin states (parity.mjs, `checkForward`)
 //                             control-fixture-absent: both checks, the Pods list's and the Overview's, must report FIXTURE_MISSING (cluster without the fixture)
-//                             control-plugin-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no tab (host without the plugin: the kit's empty state of the plugin list)
+//                             control-plugin-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no tab (host without the plugin: the first-start screen, "No plugins yet")
 //                             control-bundle-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no section (plugin installed without assets/: "Couldn't load Kubernetes"), and the failure must be found from the empty
 //                                                     window's rail: an entry "Kubernetes, did not load" whose tip says why and whose choice opens the page that names it
 //                             unavailable-group:      INV4 (plugin #281): the host started AFTER an API group that cannot answer was registered (an APIService whose Service has no endpoints: unavailable-group.yaml, applied by the workflow before the host starts): the plugin's page opens from the list of plugins and lists the Pods with no press on Retry, no request the host refused, and the connection's facts name the group (unavailable.mjs)
@@ -55,6 +55,17 @@ async function failure(options, check = checkParity) {
   return assert.fail('the check passed where it must fail: the negative control is blind');
 }
 
+// A window with no plugin says so on its first-start screen (#1874), which is no list page: the reader of the checks finds no page there.
+async function saysNoPlugins() {
+  const page = await openWindow(browser, baseURL);
+  try {
+    await page.getByRole('heading', { level: 1, name: 'Plugins', exact: true }).waitFor({ timeout: 15_000 });
+    await page.getByText('Add a plugin', { exact: true }).waitFor({ timeout: 15_000 });
+  } finally {
+    await page.close();
+  }
+}
+
 if (mode === 'control-fixture-absent') {
   test('negative control: a cluster without the fixture fails the check', async () => {
     const error = await failure();
@@ -70,9 +81,7 @@ if (mode === 'control-fixture-absent') {
     const error = await failure({ timeoutMs: 15_000 });
     assert.equal(error.code, 'PAGE_MISMATCH', error.message);
     assert.deepEqual(error.detail.pageNames, [], 'with the plugin absent the page lists no Pods');
-    // The window has no plugin to open: the host's own screen says so, in the kit's empty state, under the name of the list of plugins.
-    assert.equal(error.detail.read.state, 'empty', error.message);
-    assert.match(error.detail.status ?? '', /No Plugins/, 'the page must be stopped at the list of plugins');
+    await saysNoPlugins();
   });
   test('negative control: a host without the Kubernetes plugin has no Overview to read: the Overview check fails at the list of plugins', async () => {
     const error = await failure({ timeoutMs: 15_000 }, checkOverview);
@@ -80,8 +89,7 @@ if (mode === 'control-fixture-absent') {
     assert.equal(error.detail.pressed, false, 'the window has no row for the plugin to press');
     assert.deepEqual(error.detail.overview.tabs, [], 'no page opened');
     assert.deepEqual(error.detail.overview.sections, [], 'with the plugin absent the page draws no section');
-    assert.equal(error.detail.page.state, 'empty', error.message);
-    assert.match(error.detail.page.status ?? '', /No Plugins/, 'the page must be stopped at the list of plugins');
+    await saysNoPlugins();
   });
 } else if (mode === 'control-bundle-absent') {
   test('negative control: the Kubernetes plugin installed without its bundle fails the check at the plugin', async () => {
@@ -134,13 +142,13 @@ if (mode === 'control-fixture-absent') {
   });
 } else {
   // The Overview (HM3c, plugin #287): the page a connection opens on, reached as a person reaches it (KL3, plugin #289). The window opens as the native app opens it, the plugin's row is pressed and opens the plugin's landing, and the connection of the current context is
-  // pressed there: two tabs, the landing and then the Overview, on screen, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
-  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again from its tab: it lists the
+  // pressed there: one tab, turned into the Overview, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
+  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again after Back: it lists the
   // connection of the current context, Connected, with the version kubectl says the server is (landing.mjs, with its controls in landing.test.mjs: the one assertion about the landing). It comes first: it is the one test that sees the page load on a connection the host has not started yet.
   test('the plugin\'s landing opens the connection: its Overview says what kubectl says, and says no zero while it loads, and the landing then shows it Connected, with the server\'s version', async (t) => {
     const { read, expected, identity, frames, landing } = await checkOverview({ browser, baseURL, kubeconfig });
     t.diagnostic(`the page was sampled every 10 ms from the press: ${String(frames.samples)} samples read ${String(frames.distinct)} distinct pages, ${String(frames.loading.distinct)} of them with a row that was Loading (${String(frames.loading.samples)} samples), and it settled ${String(frames.settledAt)} ms after the press`);
-    assert.deepEqual(read.tabs.map((tab) => tab.title), ['Kubernetes', 'Overview'], 'two tabs: the plugin\'s landing, then the Overview the press on the connection opened');
+    assert.deepEqual(read.tabs.map((tab) => tab.title), ['Overview'], 'one tab: the landing\'s, turned into the Overview by the press on the connection');
     assert.deepEqual(read.headings, [identity.context], 'the one heading is the connection\'s NAME, and not the ID the host lists for it');
     assert.deepEqual(read.current, ['Overview'], 'the sidebar\'s Overview entry is the current one');
     assert.equal(read.attention.count, expected.failingCount, 'Needs attention counts the objects kubectl lists as failing');

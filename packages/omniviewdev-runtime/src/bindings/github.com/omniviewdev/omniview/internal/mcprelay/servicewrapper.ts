@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 export function ApplyPreset(scope: $models.Scope, name: string): $CancellablePromise<void> {
@@ -137,6 +141,15 @@ export function SetAgentContent(pluginID: string, enabled: boolean): $Cancellabl
     return $Call.ByID(823224834, pluginID, enabled);
 }
 
+/**
+ * SetAgentReach sets what agents may do on one connection, or on every connection that has no choice of its own when scope is empty, as
+ * one change: the person is asked once, in the host's own window, where it gives agents more, and it is in force at once where it does not.
+ * It is admitted from the person's own native window alone.
+ */
+export function SetAgentReach(scope: $models.Scope, reach: $models.Reach): $CancellablePromise<void> {
+    return $Call.ByID(1999973816, scope, reach);
+}
+
 export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromise<void> {
     return $Call.ByID(2119350976, block);
 }
@@ -160,7 +173,7 @@ export function SetContextSearchText(include: boolean): $CancellablePromise<void
 
 /**
  * SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
- * lowering it applies at once.
+ * lowering it applies at once, also when it cannot be saved.
  */
 export function SetContextSharing(level: $models.ContextSharing): $CancellablePromise<void> {
     return $Call.ByID(1283610385, level);

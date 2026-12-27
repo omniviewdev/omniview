@@ -16,6 +16,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
+import { askId } from './extensionLinked';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { DetailFocus } from './DetailFocus';
@@ -31,11 +32,13 @@ const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());
 const contribution = vi.hoisted(() => vi.fn());
 // The host's own Relationships section, drawn as the place it takes: what it reads is its own tests' to say.
-vi.mock('./relationships/ConnectedSection', () => ({ ConnectedSection: () => <section data-detail-section="host/relationships">Relationships</section> }));
+vi.mock('./relationships/ConnectedSection', () => ({ default: () => <section data-detail-section="host/relationships">Relationships</section> }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
 }));
+// The reads rest on the catalog of the page's connection besides; how they follow it is `useLinkedContributions.test.ts`'s to say.
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', () => ({ useResourceCatalog: () => ({ data: 'r1', isFetching: false }) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GetActions: async () => [],
@@ -103,7 +106,7 @@ const ready = (v: DetailView): DetailSource => ({ state: { kind: 'ready' }, refr
 const noShells: readonly never[] = [];
 const OBJECT = { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'first' } };
 
-async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = [], graph?: GraphSource) {
+async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', contributor: ExtensionSource = peer, lane: DetailPageViewV1['scope'] = [], graph?: GraphSource, named = graph !== undefined) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([contributor, owner]);
   let source = ready(initial);
@@ -126,13 +129,14 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   // The page's hook runs in the window, so it can hand the test the window's own notices.
   const usePage = () => {
     notices = useNotices().store;
-    return { scope: lane, source: useSyncExternalStore(subscribe, () => source), ...(graph ? { resourceReference: OBJECT } : {}) };
+    return { scope: lane, source: useSyncExternalStore(subscribe, () => source), ...(named ? { resourceReference: OBJECT } : {}) };
   };
 
   const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
     tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] }, usePage };
   const landing: OverviewPageV1 = { kind: 'overview', definition: { title: 'Overview', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }] }, usePage };
-  const contribution = acme({ pages: { ...acme().pages, item: page, landing } });
+  // The owner says where one of its resources is shown, which is what opening a resource asks of it.
+  const contribution = acme({ pages: { ...acme().pages, item: page, landing }, palette: { ...acme().palette, resourceTarget: ({ id }) => ({ page: 'item', params: { name: id } }) } });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
   const here = kind === 'detail' ? route : { plugin: 'owner', contribution: 'landing', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
@@ -162,7 +166,13 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await (kind === 'detail' ? screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' }) : screen.findByRole('heading', { name: 'Usage' }));
-  return { tabs, set, authority, changeConnection, notices: () => notices };
+  // The page says which object it is, or stops saying it, while it stays ready.
+  const name = (next: boolean) => {
+    named = next;
+    set({ ...source });
+  };
+
+  return { tabs, set, name, authority, changeConnection, notices: () => notices, plugins };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -199,6 +209,17 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   expect(network).not.toHaveBeenCalled();
+});
+
+it('asks a card at the owner\'s outlet again when the person presses Refresh', async () => {
+  let asks = 0;
+  vi.stubGlobal('__asked', () => ++asks);
+  const counted = features.replace('String(p.used)+\'/\'+String(p.capacity)', 'String(globalThis.__asked())');
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? counted : views));
+  await mount(view('first', scope, true));
+  await screen.findByText('1');
+  fireEvent.click(screen.getByRole('button', { name: /^Refresh / }));
+  expect(await screen.findByText('2')).toBeVisible();
 });
 
 it('gives a view on the page of a resource that resource as an anchor of its graph', async () => {
@@ -265,6 +286,62 @@ it('offers on the page of a resource what opens its links, read for the contribu
   });
 });
 
+it('draws a row of a contributed view as a link once the plugin that shows it is there', async () => {
+  const rows = `System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return {setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+    var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
+    ex('inspect',function Inspect(){return null;});
+    ex('notes',function Notes(p){return jsx('ul',{children:(p.linked.state==='ready'?p.linked.rows:[]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});});
+  }};});`;
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : rows));
+  const mounted = await mount();
+  const elsewhere = { plugin: 'widgetry', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
+  const row = { relationship: 'uses', sense: 'outgoing' as const, plugin: 'widgetry', type: 'widgets', connectionLabel: 'West', name: 'second', displayName: 'second', handle: 'h1' };
+  const answer = { state: 'ready' as const, asks: new Map([[askId(['widgets'], undefined, false), {
+    linked: 'yes' as const, rows: [row], targets: new Map([['h1', elsewhere]]), truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+  }]]) };
+  vi.spyOn(mounted.authority, 'linkedOf').mockReturnValue(answer);
+
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByRole('img', { name: 'Link: No page shows it.' })).toBeInTheDocument();
+
+  const [owned] = mounted.plugins.getSnapshot();
+  act(() => {
+    mounted.plugins.set([owned, { ...owned, id: 'widgetry', name: 'Widgetry' }]);
+  });
+
+  // The row is of a plugin other than the view's own: it is a link with no address, so that the view's document names no connection, and a press opens its page.
+  expect(await screen.findByRole('link', { name: 'second' })).toHaveAttribute('href', '#');
+});
+
+/** A window that reads links and whose reads never answer: a contributor that is being read for stays loading. */
+function silentGraph(): GraphSource {
+  // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
+  const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
+  return { reads: new Proxy({}, { get: () => never }) as GraphSource['reads'], authority: { resolve: never }, catalog: never, refreshLinks: never,
+    recorded: { subscribe: () => () => undefined, getSnapshot: () => recorded as ReturnType<GraphSource['recorded']['getSnapshot']>, markNoticed: never }, offered: () => true };
+}
+
+it('tells a contributor that nothing will answer once a page that stays ready names its resource no longer', async () => {
+  const mounted = await mount(view(), 'detail', peer, [], silentGraph());
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+
+  mounted.name(false);
+
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+});
+
+it('reads for a contributor once a page that stays ready names a resource it had not', async () => {
+  const mounted = await mount(view(), 'detail', peer, [], silentGraph(), false);
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
+
+  mounted.name(true);
+
+  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+});
+
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {
   const { tabs, authority } = await mount();
   const strip = screen.getByRole('tablist', { name: 'Item sections' });
@@ -279,7 +356,8 @@ it('lists ordered rich tabs without code, avoids owner IDs and mounts only on se
   fireEvent.click(activity);
   const ownerState = tabs.getSnapshot().tabs.T;
   fireEvent.keyDown(activity, { key: 'End' });
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  // Nothing will read links for this page (it names no resource, in a window with no graph): the contributor is told so and does not wait.
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   fireEvent.keyDown(faces[4], { key: 'ArrowLeft' });
   const button = await screen.findByRole('button', { name: 'Inspect {"input":{"tag":"enabled"},"graph":{}}' });
   expect(within(screen.getByRole('tabpanel', { name: 'Peer panel (peer/inspect)' })).getByRole('button')).toBe(button);
@@ -598,7 +676,7 @@ it('leaves out what a person turned off and draws it again when they turn it on:
 it('takes a mounted tab away when its offer is turned off, and does not select it again when it is turned on', async () => {
   const { authority } = await mount();
   fireEvent.click(tab('Peer panel (peer/notes)'));
-  expect(await screen.findByText('Peer notes: loading')).toBeVisible();
+  expect(await screen.findByText('Peer notes: unavailable')).toBeVisible();
   act(() => {
     authority.setSwitches({ enabled: true, disabled: new Set(['peer/notes']) });
   });

@@ -1,13 +1,13 @@
 {
   "aws": {
-    "commit": "e41fb5160d0bca5db1589ddc30378af409cc0553",
-    "sdk": "v0.57.0",
+    "commit": "6a493bcfe47fb25af68178c6bfc6561ad427cd15",
+    "sdk": "v0.68.0",
     "treeChanged": false
   },
   "description": "What the real plugins give of the estate of the fixture, for the proof of the hub: see capture.go in scripts/links/estate-eks-small. Written by `go run ./scripts/links/estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -update`.",
   "kubernetes": {
-    "commit": "6c2e8f3d90eface9f4abe4ab4ca2c21761c101e1",
-    "sdk": "v0.57.0",
+    "commit": "8119ed0601bbe066fc68a8de9a4b6b4e9ff6b719",
+    "sdk": "v0.77.0",
     "treeChanged": false
   },
   "plugins": {

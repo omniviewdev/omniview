@@ -62,7 +62,7 @@ describe('the command stylesheet (Button and IconButton)', () => {
   it('keeps the label whole and the text off a native button face', () => {
     expect(css).toMatch(/white-space:\s*nowrap/);
     expect(css).toMatch(/font-feature-settings:\s*var\(--ov-font-features\)/);
-    expect(css).toMatch(/cursor:\s*pointer/);
     expect(css).toMatch(/cursor:\s*default/);
+    expect(css).not.toMatch(/cursor:\s*pointer/);
   });
 });

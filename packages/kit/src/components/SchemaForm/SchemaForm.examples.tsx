@@ -75,6 +75,44 @@ export const Conditional = () => {
   );
 };
 
+const ROUTES: readonly SchemaFormField[] = [
+  {
+    name: 'rules',
+    label: 'Rule',
+    types: ['array'],
+    items: {
+      types: ['object'],
+      children: [
+        { name: 'host', label: 'Host name', types: ['string'] },
+        {
+          name: 'paths',
+          label: 'Path',
+          types: ['array'],
+          items: {
+            types: ['object'],
+            children: [
+              { name: 'prefix', label: 'Path prefix', types: ['string'] },
+              { name: 'match', label: 'Match', types: ['string'], enum: ['exact', 'prefix', 'regular expression'] },
+              { name: 'weight', label: 'Weight', types: ['integer'] },
+            ],
+          },
+        },
+      ],
+    },
+  },
+];
+
+/** A list of objects that hold a list of objects. In a narrow place a field's label stands above its control, and a group takes little of the width. */
+export const Nested = () => {
+  const draft = useDraft({ rules: [{ host: 'shop.example.com', paths: [{ prefix: '/cart', weight: 10 }] }] });
+  return (
+    <div className={styles.frame}>
+      <SchemaForm label="Routes" fields={ROUTES} value={draft.value} onValueChange={draft.onValueChange} onSubmit={draft.onSubmit} submit={{ label: 'Save' }} />
+      {draft.note}
+    </div>
+  );
+};
+
 /** What the server said of each field, by JSON Pointer, is drawn on its field and named to a screen reader; one that no drawn field takes is drawn above the form. */
 export const WithErrors = () => {
   const draft = useDraft({ name: '', quantity: 1 });

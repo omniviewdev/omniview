@@ -1,5 +1,5 @@
 import { isIconName } from '@omniviewdev/kit';
-import { addressKey, parseAppError, type ActionDescriptor, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, parseAppError, type ActionDescriptor, type AppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
@@ -16,6 +16,8 @@ const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE = 'The resources are no longer available for deletion. Refresh and select them again.';
 const UNPINNED = 'Refresh the resource to verify its identity and revision before deleting it.';
 const ALREADY_REQUESTED = 'Deletion has already been requested for a selected resource.';
+// The titles the host gives an object it found gone or replaced (`errDeleteGone`, `errDeleteReplaced`). A notice's line is short, and holds these words beside the objects' names.
+const LOST: ReadonlyMap<string, string> = new Map([['Resource gone', 'gone.'], ['Resource replaced', 'replaced.']]);
 const RESOURCE_WITNESS = 'resource:';
 const OPAQUE_WITNESS = 'opaque:';
 
@@ -26,7 +28,7 @@ type SnapshotTarget = ResourceDeleteTargetV1 & {
   readonly key: string;
   readonly addressKey: string;
 };
-type DeleteSelection = Pick<ListSelectionBatch<unknown>, 'rowKeys' | 'current' | 'watch' | 'clear'>;
+type DeleteSelection = Pick<ListSelectionBatch<unknown>, 'rowKeys' | 'current' | 'clear'>;
 type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
 export type DisplayedDeleteTarget = {
   readonly reference: ResourceReference;
@@ -39,10 +41,13 @@ type PageEvidence = {
   readonly refresh: () => Promise<void>;
 } & ({
   readonly key: string | undefined;
-  readonly readDisplayed: (pinned?: DisplayedDeleteTarget) => DisplayedDeleteTarget | undefined;
+  readonly readDisplayed: () => DisplayedDeleteTarget | undefined;
 } | {
   readonly verifySelection: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
 });
+
+/** How a page says what its Delete would be of, and takes that back (`null`). */
+export type BindPageDelete = (evidence: PageEvidence | null) => void;
 
 type DeleteOrigin = {
   readonly owner: Owner;
@@ -51,12 +56,18 @@ type DeleteOrigin = {
   readonly stillReady: (targets: readonly SnapshotTarget[]) => boolean;
   readonly watch: (notify: () => void) => () => void;
   readonly refresh: () => void;
+  /** The plural of the targets' type, as the page names it. */
+  readonly many?: string | undefined;
   readonly selection?: DeleteSelection | undefined;
 };
 
 export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
+  /** Whether the object is being deleted: the yes to the host's question is given, and the host has not answered. */
+  readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
+  /** What of the plugin's is on its way, pressed and not yet answered: another set each time that it changes. */
+  readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
 };
@@ -195,7 +206,7 @@ export function matchesDeleteSelection<TRow>(
         continue;
       }
 
-      if (approved.key !== key || approved.expectedRevision !== current.expectedRevision) {
+      if (approved.key !== key) {
         return false;
       }
 
@@ -212,7 +223,7 @@ export function matchesDeleteSelection<TRow>(
   return false;
 }
 
-/** A live row or caller-owned array must not change a pending native request. */
+/** A live row or caller-owned array must not change a pending native request. The request names each object by its incarnation: the host reads which version it is at. */
 function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined {
   const { name, kind, expectedRevision, reference } = target;
   const shownName = line(name, 256), shownKind = line(kind, 120);
@@ -240,14 +251,57 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
   return exactKey === undefined ? undefined : { reference: exact, addressKey: exactKey, key: JSON.stringify([exactKey, incarnation]), name: shownName, kind: shownKind, expectedRevision };
 }
 
-/** One in-flight request per window. The native lane owns approval and records the result. */
-export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost): ResourceDeletes {
+const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
+
+/** One request in flight per object. The native lane owns approval and records the result. `tellsEnd`: whether the run of this record is told as failed in this window, which then says it alone. */
+export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost, tellsEnd: (id: string) => Promise<boolean>): ResourceDeletes {
   const listeners = new Set<() => void>();
   // An acknowledgement belongs to a plugin load, connection and incarnation, never to a name or displayed row key.
   const requested = new WeakMap<Owner, Set<string>>();
-  let submitting = false;
-  const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
+  const sending = new WeakMap<Owner, ReadonlySet<string>>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
+  // Of what is sent, what has the person's yes: nothing is deleted while the host's question is open.
+  const confirmed = new WeakMap<Owner, Set<string>>();
+  const running = (owner: Owner) => sending.get(owner);
+  const isSent = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const isRunning = (owner: Owner, connection: string, key: string) => confirmed.get(owner)?.has(receiptKey(connection, key)) === true;
+  const changed = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  function confirm({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], yes: boolean) {
+    const next = confirmed.get(owner) ?? new Set<string>();
+    for (const { key } of targets) {
+      if (yes) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+      }
+    }
+
+    confirmed.set(owner, next);
+    changed();
+  }
+
+  function mark({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], on: boolean) {
+    const next = new Set(sending.get(owner));
+    for (const { key } of targets) {
+      if (on) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+        confirmed.get(owner)?.delete(receiptKey(connection, key));
+      }
+    }
+
+    sending.set(owner, next);
+    changed();
+  }
+
+  /** A delete that was not sent and ran out of time was not answered in time, whichever limit it met. */
+  const unanswered = ({ notDispatched, code }: AppError) => (notDispatched && code === 'TIMEOUT' ? 'No answer. Nothing was sent.' : undefined);
 
   function refuse(detail: string, requestId?: string) {
     const id = line(requestId, 256);
@@ -261,21 +315,27 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   }
 
   async function submit(origin: DeleteOrigin, targets: readonly SnapshotTarget[]) {
+    // What changes in the object is the host's to judge, after the answer: `origin.current` speaks of the page and the connection alone.
     try {
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
-        targets: targets.map(({ reference, expectedRevision }) => ({ reference, expectedRevision })),
-      }, () => origin.current() && origin.stillReady(targets), origin.watch).catch(cause => {
+        targets: targets.map(({ reference }) => ({ reference })),
+      }, origin.current, origin.watch, yes => {
+        confirm(origin, targets, yes);
+      }, origin.many).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
-          if (origin.current()) {
-            if (error.status === 404 || error.status === 409) {
-              origin.refresh();
-            }
+          if ((error.status === 404 || error.status === 409) && origin.current()) {
+            origin.refresh();
+          }
 
-            // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
-            if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
-              refuse(error.detail, error.requestId);
+          // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
+          if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
+            // That the host found the object gone or replaced is said of the object, by its name, and needs no request to look up.
+            if (LOST.has(error.title)) {
+              refuse(targets.length === 1 ? `${targets[0].name}: ${error.detail}` : error.detail);
+            } else {
+              refuse(unanswered(error) ?? error.detail, error.requestId);
             }
           }
         } else {
@@ -283,7 +343,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           origin.refresh();
           notices.notify({
             title: 'Deletion outcome unverified', severity: 'warning', initiator: 'user', source: origin.owner.id,
-            detail: 'Check Operations and refresh the affected resources before trying again.',
+            detail: 'Check Activity and refresh the affected resources before trying again.',
           });
         }
 
@@ -298,6 +358,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       let accepted = 0;
       let uncertain = 0;
       let refresh = false;
+      // Why some were left (gone, replaced, refused): each reason once, with the objects it holds for.
+      const left = new Map<string, string[]>();
       let acceptedRows: Set<string> | undefined;
       let receipts: Set<string> | undefined;
       for (const [index, outcome] of result.outcomes.entries()) {
@@ -306,7 +368,13 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
             uncertain++;
           }
 
-          refresh ||= outcome.status === 'uncertain' || outcome.error.status === 404 || outcome.error.status === 409;
+          const changed = outcome.error.status === 404 || outcome.error.status === 409;
+          if (outcome.status !== 'uncertain') {
+            const why = unanswered(outcome.error) ?? LOST.get(outcome.error.title) ?? outcome.error.detail;
+            left.set(why, [...left.get(why) ?? [], targets[index].name]);
+          }
+
+          refresh ||= outcome.status === 'uncertain' || changed;
           continue;
         }
 
@@ -334,9 +402,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           selection?.clear(acceptedRows);
         }
 
-        for (const listener of listeners) {
-          listener();
-        }
+        changed();
       }
 
       if (refresh) {
@@ -350,20 +416,32 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           title: 'Deletion requested', severity: 'info', initiator: 'user',
           detail: name ?? `${total} ${total === 1 ? 'resource' : 'resources'}`, source: origin.owner.id,
         });
-      } else {
+      } else if (result.record.task?.state === 'cancelled' && (accepted > 0 || result.outcomes.some((one) => one.status !== 'accepted' && one.error.code === 'CANCELLED'))) {
+        // Who stopped it knows. One that ended so by itself found nothing to delete.
+      } else if (result.outcomes.every(({ status }) => status === 'skipped') || !await tellsEnd(result.record.id)) {
+        const said = Array.from(left, ([why, names]) => `${names.join(', ')}: ${why}`);
+        if (uncertain > 0) {
+          said.unshift('Verify unconfirmed outcomes before trying again.');
+        }
+
+        // Where nothing was deleted the title says so, and the sentence has its room for the reason.
+        const nothing = accepted === 0 && uncertain === 0 && said.length > 0;
+        const detail = nothing ? said.join(' ') : `${accepted} of ${total} deletion requests accepted. ${said.join(' ')}`;
+        const long = detail.length > LIMITS.detail;
         notices.notify({
-          title: uncertain > 0 ? 'Deletion outcome unverified' : 'Deletion incomplete',
-          severity: 'warning', initiator: 'user', source: origin.owner.id,
-          detail: `${accepted} of ${total} deletion requests accepted. ${uncertain > 0 ? 'Verify unconfirmed outcomes before trying again.' : 'See Operations for details.'}`,
+          title: uncertain > 0 ? 'Deletion outcome unverified' : nothing ? 'Couldn’t delete resources' : 'Deletion incomplete',
+          severity: nothing ? 'error' : 'warning', initiator: 'user', source: origin.owner.id,
+          detail: long ? `${detail.slice(0, detail.lastIndexOf(' ', LIMITS.detail - 1))}…` : line(detail, LIMITS.detail), details: long ? line(detail, 4096) : undefined,
         });
       }
     } finally {
-      submitting = false;
+      mark(origin, targets, false);
     }
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (submitting || !origin.current() || input.length === 0) {
+    // A press while a question is open is for that question, whatever it was on.
+    if (!origin.current() || input.length === 0 || actions.runner.front()) {
       return;
     }
 
@@ -392,6 +470,17 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           return;
         }
 
+        if (isSent(origin.owner, origin.connection, target.key)) {
+          // Before the yes, nothing has failed and nothing is said: the question is on its way, or with the person.
+          if (isRunning(origin.owner, origin.connection, target.key)) {
+            refuse('A selected resource is still being deleted.');
+          } else {
+            actions.runner.raise(origin.owner.id);
+          }
+
+          return;
+        }
+
         addresses.add(target.addressKey);
         targets.push(target);
       }
@@ -405,7 +494,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       return;
     }
 
-    submitting = true;
+    mark(origin, targets, true);
     void submit(origin, targets);
   }
 
@@ -417,6 +506,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       };
     },
     wasRequested,
+    isRunning,
+    running,
     ask,
     unavailable: (detail = UNAVAILABLE) => {
       refuse(detail);
@@ -425,7 +516,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 }
 
 /** Bind a native request to the tab, visit, load, and connection that supplied committed delete evidence. */
-export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean) {
+export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean, many?: string) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
   // Whether the host lists a delete now. A plugin that kept `ask` from when it did is answered, not ignored.
@@ -434,25 +525,9 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     offeredNow.current = offered;
   }, [offered]);
   const onEvidence = useRef<(() => void) | undefined>(undefined);
-  const bind = useCallback((evidence: PageEvidence | null) => {
-    const previous = held.current;
+  const bind = useCallback<BindPageDelete>((evidence) => {
     held.current = evidence;
-    const notify = onEvidence.current;
-    if (notify === undefined) {
-      return;
-    }
-
-    if (evidence === null || previous === null || evidence.scope !== previous.scope ||
-        'readDisplayed' in evidence || evidence.verifySelection === undefined) {
-      notify();
-    } else {
-      // Selection and filter guards from sibling layout effects must see the same committed view.
-      queueMicrotask(() => {
-        if (onEvidence.current === notify) {
-          notify();
-        } 
-      });
-    }
+    onEvidence.current?.();
   }, []);
   useLayoutEffect(() => () => {
     bind(null);
@@ -488,42 +563,35 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     const stillBound = () => {
       const row = listed();
       const latest = held.current;
-      return latest !== null && latest.scope === evidence.scope && plugins.getSnapshot().includes(entry) &&
+      // A page that reads its object again, or says it is gone, has not moved.
+      return (latest === null || latest.scope === evidence.scope) && plugins.getSnapshot().includes(entry) &&
         row?.state === 'connected' && row.busy === undefined &&
         (generation === undefined || getConnectionReadinessGeneration(entry.id, connection) === generation);
     };
 
-    const current = () => stillBound() && place.current() && tabs.getSnapshot().tabs[tabId]?.location === location;
-    const stillReady = (confirmed: readonly SnapshotTarget[]) => {
-      const latest = held.current;
-      if (latest === null || latest.scope !== evidence.scope) {
-        return false;
-      }
-
+    // A covered window reads as hidden (macOS), and the native question is what covers it: the page has not moved for that.
+    const current = () => stillBound() && (document.hidden || place.current()) && tabs.getSnapshot().tabs[tabId]?.location === location;
+    // What is asked for is what the page shows at the press.
+    const stillReady = (asked: readonly SnapshotTarget[]) => {
       if (selection !== undefined && selection.current() === undefined) {
         return false;
       }
 
-      if ('readDisplayed' in latest) {
-        return displayed !== undefined && latest.key === key && confirmed.length === 1 &&
-          confirmed[0].key === key && confirmed[0].expectedRevision === displayed.revision && latest.readDisplayed(displayed) === displayed;
-      }
-
-      return displayed === undefined && latest.verifySelection?.(confirmed, selection?.rowKeys) === true;
+      return 'readDisplayed' in evidence
+        ? asked.length === 1 && asked[0].key === key
+        : evidence.verifySelection?.(asked, selection?.rowKeys) === true;
     };
 
     deletes.ask({
-      owner: entry, connection, current, stillReady, selection,
+      many, owner: entry, connection, current, stillReady, selection,
       watch(notify) {
         onEvidence.current = notify;
         const offPlace = place.watch(notify);
         const offPlugins = plugins.subscribe(notify);
-        const offSelection = selection?.watch(notify);
         return () => {
           onEvidence.current = undefined;
           offPlace();
           offPlugins();
-          offSelection?.();
         };
       },
       refresh() {
@@ -537,11 +605,11 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         });
       },
     }, targets);
-  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
+  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes, many]);
   return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 
-type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'subscribe' | 'capture'> & {
+type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'rowItemsRevision' | 'rowButtons' | 'subscribe' | 'capture'> & {
   readonly action: ListSelectionAction<TRow>;
 };
 
@@ -550,7 +618,7 @@ type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'ro
  * offers no delete until the host has listed one.
  */
 export function listDeleteActions<TRow>(
-  { entry, deletes, owner, connection, ask, targetOf, ready }: {
+  { entry, deletes, owner, connection, ask, targetOf, ready, running }: {
     readonly entry: ActionDescriptor;
     readonly deletes: ResourceDeletes;
     readonly owner: Owner;
@@ -558,9 +626,10 @@ export function listDeleteActions<TRow>(
     readonly ask: AskPageResourceDelete;
     readonly targetOf: (row: TRow) => ResourceDeleteTargetV1 | undefined;
     readonly ready: boolean;
+    readonly running: ReadonlySet<string> | undefined;
   },
 ): ListDeleteOptions<TRow> {
-  const requested = (key: string) => deletes.wasRequested(owner, connection, key);
+  const requested = (key: string) => deletes.wasRequested(owner, connection, key) || running?.has(receiptKey(connection, key)) === true;
   function targetFor(row: TRow, pinned: unknown) {
     try {
       const target = targetOf(row);
@@ -582,7 +651,7 @@ export function listDeleteActions<TRow>(
         },
         reason: ALREADY_REQUESTED,
       },
-      onSelect({ rows, rowKeys, clear, current, watch, witnessFor, capturedFor }) {
+      onSelect({ rows, rowKeys, clear, current, witnessFor, capturedFor }) {
         const targets: ResourceDeleteTargetV1[] = [];
         for (const [index, row] of rows.entries()) {
           const rowKey = rowKeys[index];
@@ -596,7 +665,7 @@ export function listDeleteActions<TRow>(
           targets.push(target);
         }
 
-        ask(targets, { rowKeys, clear, current, watch });
+        ask(targets, { rowKeys, clear, current });
       },
     },
     capture: {
@@ -616,7 +685,9 @@ export function listDeleteActions<TRow>(
     subscribe: deletes.subscribeReceipts,
     // What the row item says of Delete is the entry's: an open menu is dismissed when the host declares it differently.
     rowItemsRevision: JSON.stringify([entry.id, entry.label, entry.icon, entry.effect]),
-    rowItems(row, { rowKeys, clear, current, watch, witnessFor }) {
+    // A person can add it to the rows as a button: pressed, it is the row's own menu item, with the host's question.
+    rowButtons: [{ id: 'host:delete', item: entry.id, label: entry.label, ...(isIconName(entry.icon) ? { icon: entry.icon } : {}), ...(entry.effect === 'destructive' ? { destructive: true as const } : {}) }],
+    rowItems(row, { rowKeys, clear, current, witnessFor }) {
       const pinned = witnessFor(rowKeys[0]);
       let target: SnapshotTarget | undefined;
       let unavailable = UNAVAILABLE;
@@ -642,7 +713,7 @@ export function listDeleteActions<TRow>(
         kind: 'action', id: entry.id, label: entry.label, icon: isIconName(entry.icon) ? entry.icon : undefined, destructive: entry.effect === 'destructive', disabled,
         onSelect: () => {
           if (target !== undefined) {
-            ask([target], { rowKeys, current, watch, clear: keys => {
+            ask([target], { rowKeys, current, clear: keys => {
               clear(keys, witness); 
             } });
           }

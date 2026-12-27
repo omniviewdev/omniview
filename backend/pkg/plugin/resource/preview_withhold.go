@@ -50,30 +50,6 @@ func isIndex(segment string) bool {
 	return segment == "-" || segment != "" && strings.Trim(segment, "0123456789") == ""
 }
 
-// withholdsPlanned is [withholdsValue] for the host's own apply, which holds the objects that it compares: what lies
-// beside the path in one of them may name the value a secret.
-func withholdsPlanned(objects ...resourcev2.Value) func(path, value string) bool {
-	rule := withholdsValue(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
-	return func(path, value string) bool {
-		if value == "" {
-			return false
-		}
-		if rule(path, value) {
-			return true
-		}
-		var segments []string
-		if path != "" {
-			for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
-				segments = append(segments, unescapeSegment(segment))
-			}
-		}
-		return slices.ContainsFunc(objects, func(object resourcev2.Value) bool {
-			walk := readWalk{looked: 0, read: 0, own: object.Map["metadata"].Map["name"].String}
-			return walk.secretOn(object, segments, walk.ownName(object, segments))
-		})
-	}
-}
-
 func unescapeSegment(segment string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
 }

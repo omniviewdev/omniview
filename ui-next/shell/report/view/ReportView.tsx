@@ -1,4 +1,4 @@
-import { Button, Checkbox, Field, Notice, SegmentedControl, Select, Text, TextArea, TextInput } from '@omniviewdev/kit';
+import { Button, Checkbox, Field, Notice, PageHeader, SegmentedControl, Select, Text, TextArea, TextInput } from '@omniviewdev/kit';
 import { useContext, useState } from 'react';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
 import type { ImageCodec } from '../images/codec';
@@ -33,7 +33,7 @@ export function ReportView({ report, codec }: ReportViewProps) {
   return (
     <div className={styles.window} data-report-part="window" data-category={category}>
       <div className={styles.scroll}>
-        <Text as="h1" variant="heading">Report a problem</Text>
+        <PageHeader title="Report a problem" tile={{ icon: 'bug' }} />
         <Text tone="muted">Nothing leaves this computer until you press Send. You choose what goes in and can look at every part of it. You can also save the bundle to a file instead.</Text>
         {unsavedTextSize === 0 ? null : <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />}
         {error === undefined ? null : <Notice tone="error" live="alert">{error}</Notice>}

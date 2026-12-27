@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,11 +83,27 @@ type Host interface {
 	Serves(pluginID, connection string) bool
 }
 
+// waiting is the reason of a row of the checks that says what of a connection is not listed yet.
+const waiting = "waiting"
+
+// Read is a connection that the checks read, and whether they have said all they first find of it.
+type Read struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+	Answered   bool   `json:"answered"`
+}
+
 // Config is what the service stands on. Every member is required.
 type Config struct {
 	Registry *problems.Registry
 	Windows  Windows
 	Host     Host
+	// Checks lists the connections the checks read, in order, and says whether the list may still lack what they first
+	// find of one of them.
+	Checks func() ([]Read, bool)
+	// FollowChecks calls rechecked each time what Checks answers may be another, until the function it answers is
+	// called. The list may not have changed with it.
+	FollowChecks func(rechecked func()) (stop func())
 	// Emit tells every window of a change. It does not block.
 	Emit func(topic, payload string)
 }
@@ -94,6 +111,8 @@ type Config struct {
 // Service is the Wails service of the list. Each exported method is bound to the page.
 type Service struct {
 	config Config
+	// started is when the service was made, with the application.
+	started time.Time
 
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
 	// order it was taken. It guards windows and said.
@@ -108,6 +127,11 @@ type Service struct {
 	timer    *time.Timer
 	closed   bool
 	leave    func()
+	unfollow func()
+	// read is what the checks read when windows were last told of it, and owed is set once a window was answered that
+	// they had not all answered.
+	read []Read
+	owed bool
 }
 
 // saying is one row as a window said it, the latest of which a key shows.
@@ -118,13 +142,14 @@ type saying struct {
 
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
-	if config.Registry == nil || config.Windows == nil || config.Host == nil || config.Emit == nil {
+	if config.Registry == nil || config.Windows == nil || config.Host == nil || config.Checks == nil || config.FollowChecks == nil || config.Emit == nil {
 		return nil, errors.New("problems: the window service needs the list, windows, the check host and what sends an event")
 	}
 	s := &Service{ //nolint:exhaustruct // Nothing has been said or told yet.
-		config: config, windows: map[*invocation.Scope]map[string]map[string]saying{},
+		config: config, started: time.Now(), windows: map[*invocation.Scope]map[string]map[string]saying{},
 	}
 	s.leave = config.Registry.Subscribe(s.changed)
+	s.unfollow = config.FollowChecks(s.rechecked)
 	config.Windows.OnScopeRetire(s.retired)
 	return s, nil
 }
@@ -132,6 +157,7 @@ func New(config Config) (*Service, error) {
 // ServiceShutdown stops the events.
 func (s *Service) ServiceShutdown() error {
 	s.leave()
+	s.unfollow()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
@@ -152,6 +178,29 @@ func (s *Service) changed(revision uint64) {
 	if s.timer == nil {
 		s.timer = time.AfterFunc(quiet, s.tell)
 	}
+}
+
+// rechecked tells the windows when the checks read another set of connections, or have answered for those a window was
+// told they had not.
+func (s *Service) rechecked() {
+	s.mu.Lock()
+	read, checking := s.config.Checks()
+	told := !checking && s.owed || !slices.Equal(read, s.read)
+	s.read, s.owed = read, checking
+	revision := s.revision
+	s.mu.Unlock()
+	if told {
+		s.changed(revision)
+	}
+}
+
+// checks is what the checks read now, for an answer. A window that hears that they are not done is owed the news.
+func (s *Service) checks() ([]Read, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	read, checking := s.config.Checks()
+	s.owed = s.owed || checking
+	return read, checking
 }
 
 func (s *Service) tell() {
@@ -226,9 +275,16 @@ func errInvalid() error  { return refusal(codeInvalid, "The request is not valid
 func errTooLarge() error { return refusal(codeLimit, "The request is too large.") }
 func errNotFound() error { return refusal(codeNotFound, "The problem was not found.") }
 
-// admit refuses a call that no window made, and then reads its request strictly.
-func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (*invocation.Scope, error) {
-	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+// Admit refuses a call that no window made or that is larger than a request is, and then reads it strictly.
+func Admit(ctx context.Context, windows Windows, encoded string, out any) (*invocation.Scope, error) {
+	return admitted(ctx, windows, encoded, maxRequestBytes, out)
+}
+
+// Refused is what a request that is not valid is answered with.
+func Refused() error { return errInvalid() }
+
+func admitted(ctx context.Context, windows Windows, encoded string, limit int, out any) (*invocation.Scope, error) {
+	_, scope, err := windows.AdmitCaller(ctx)
 	if err != nil {
 		return nil, refusal(codeForbidden, "The call is not allowed.")
 	}
@@ -238,11 +294,20 @@ func (s *Service) admit(ctx context.Context, encoded string, limit int, out requ
 	if err = transportjson.Decode(encoded, out); err != nil {
 		return nil, errInvalid()
 	}
+	return scope, nil
+}
+
+// admit is [Admit] with the limit of the call, and the check of the request.
+func (s *Service) admit(ctx context.Context, encoded string, limit int, out request) (*invocation.Scope, error) {
+	scope, err := admitted(ctx, s.config.Windows, encoded, limit, out)
+	if err != nil {
+		return nil, err
+	}
 	return scope, out.check()
 }
 
-// access says what is served at the moment it is asked, asking the host once of each connection.
-func (s *Service) access() query.Access {
+// AccessOf says what is served at the moment it is asked, asking the host once of each connection.
+func AccessOf(host Host) query.Access {
 	type of struct{ plugin, connection string }
 	connected, serves := map[of]bool{}, map[of]bool{}
 	ask := func(held map[of]bool, one of, holds func(string, string) bool) bool {
@@ -254,17 +319,19 @@ func (s *Service) access() query.Access {
 		return answer
 	}
 	source := func(src problems.Source) bool {
-		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, s.config.Host.Connected)
+		return src.Name != checksSource || src.Plugin == "" || ask(connected, of{src.Plugin, src.Connection}, host.Connected)
 	}
 	return query.Access{
 		Source: source,
 		Record: func(r *problems.Record) bool {
-			if !source(r.Source) {
+			// What is not listed yet is not something that could not be checked: a search says so by Checking, until the
+			// type has answered or failed.
+			if !source(r.Source) || r.Source.Name == checksSource && r.Reason == waiting {
 				return false
 			}
 			// A finding of a connection that checks no longer read is not served, however late the list is told.
 			return r.Source.Name != checksSource || !strings.HasPrefix(r.Key, findingKey) ||
-				ask(serves, of{r.Source.Plugin, r.Source.Connection}, s.config.Host.Serves)
+				ask(serves, of{r.Source.Plugin, r.Source.Connection}, host.Serves)
 		},
 	}
 }
@@ -304,6 +371,11 @@ type Row struct {
 	Flapping       bool              `json:"flapping,omitempty"`
 	Fixable        bool              `json:"fixable,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
+	// Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
+	// members are asked for by, and TypeName what one of them is.
+	Members  int    `json:"members,omitempty"`
+	Group    string `json:"group,omitempty"`
+	TypeName string `json:"typeName,omitempty"`
 }
 
 // idOf names one record to a window: its source and key.
@@ -312,6 +384,9 @@ func idOf(r *problems.Record) string {
 	encoded, _ := json.Marshal([]string{r.Source.Name, r.Source.Plugin, r.Source.Connection, r.Source.Window, r.Key})
 	return base64.RawURLEncoding.EncodeToString(encoded)
 }
+
+// RowOf is a record as a row.
+func RowOf(r *problems.Record) Row { return rowOf(r) }
 
 func rowOf(r *problems.Record) Row {
 	s := &r.Subject
@@ -340,10 +415,13 @@ type searchRequest struct {
 	Query  string `json:"query"`
 	Cursor string `json:"cursor"`
 	Limit  int    `json:"limit"`
+	// Fold makes one row of what one check says of the things of one owner; Group asks for the members of one.
+	Fold  bool   `json:"fold"`
+	Group string `json:"group"`
 }
 
 func (r *searchRequest) check() error {
-	if r.Limit < 0 {
+	if r.Limit < 0 || len(r.Group) > maxNameBytes {
 		return errInvalid()
 	}
 	return nil
@@ -355,7 +433,7 @@ type Count struct {
 	Count int    `json:"count"`
 }
 
-// Facets count the whole match by what a person narrows by.
+// Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
 type Facets struct {
 	Severity   []Count `json:"severity"`
 	Category   []Count `json:"category"`
@@ -373,12 +451,21 @@ type SearchAnswer struct {
 	Total  int    `json:"total"`
 	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
 	Unsure int `json:"unsure"`
-	// Badge counts the open errors and fatals that are confirmed, of the whole list.
-	Badge int `json:"badge"`
-	// Warnings counts the open warnings that are confirmed, of the whole list.
-	Warnings int    `json:"warnings"`
+	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+	PutAway int `json:"putAway"`
+	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
+	Open int `json:"open"`
+	// Worst is the worst severity of the open ones, and is empty when there is none.
+	Worst    string `json:"worst"`
 	LeftOut  int    `json:"leftOut"`
 	Revision uint64 `json:"revision"`
+	// Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
+	Reads    []Read `json:"reads"`
+	Checking bool   `json:"checking"`
+	// Resolved says that something resolved that is served now: there is something to ask for.
+	Resolved bool `json:"resolved,omitempty"`
+	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
+	Unread bool `json:"unread,omitempty"`
 }
 
 func counts(of []query.Count) []Count {
@@ -400,14 +487,28 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		// The errors of a query are of the host's words and name a key of the host.
 		return nil, refusal(codeInvalid, err.Error())
 	}
-	found, err := query.Search(s.config.Registry.Snapshot(), s.access(), asked, in.Cursor, in.Limit)
+	asked.Fold, asked.Group = in.Fold && in.Group == "", in.Group
+	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
+	reads, checking := s.checks()
+	found, err := query.Search(s.config.Registry.Snapshot(), AccessOf(s.config.Host), asked, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, errInvalid()
 	}
+	rows := rowsOf(found.Rows)
+	for i, fold := range found.Folds {
+		if fold.Count > 1 {
+			first := found.Rows[i]
+			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, first.Group, first.TypeNames[0], string(fold.State)
+		}
+	}
 	return &SearchAnswer{
-		Rows: rowsOf(found.Rows), Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, Badge: found.Badge, Warnings: found.Warnings,
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
+		Reads:    reads,
+		Checking: checking,
+		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
+		Unread:   s.config.Registry.HasGaps(s.started),
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
@@ -435,7 +536,7 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := s.access()
+	access := AccessOf(s.config.Host)
 	if r := find(s.config.Registry, in.ID); r != nil && access.Record(r) {
 		row := rowOf(r)
 		return &row, nil
@@ -480,7 +581,7 @@ func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswe
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := s.access()
+	access := AccessOf(s.config.Host)
 	rows := []Row{}
 	for _, r := range s.config.Registry.ForSubject(in.Plugin, in.Connection, in.AddressKey) {
 		if access.Record(r) {

@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { useEffect } from 'react';
 import { waitFor } from '../../../tests/waitFor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
@@ -616,4 +617,94 @@ describe('recovery of a page that saw the server fail', () => {
     });
     expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
   });
+});
+
+describe('a page that connects what it finds stopped, when its connection is dropped and returns', () => {
+  it('tries nothing while the connection is gone, and connects once per return', async () => {
+    const told = async (value: string) => {
+      emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: value });
+      await act(async () => Promise.resolve());
+    };
+    const phases: string[] = [];
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    renderHook(() => {
+      const { phase, connect } = useConnectionReadiness(options);
+      if (phases[phases.length - 1] !== phase) phases.push(phase);
+      useEffect(() => { if (phase === 'disconnected') void connect(); }, [phase, connect]);
+    });
+    await waitFor(() => { expect(phases).toContain('connected'); });
+    phases.splice(0, phases.length - 1);
+
+    await told('NOT_FOUND');
+    await told('NOT_FOUND');
+    expect(transport.start).not.toHaveBeenCalled();
+    expect(phases).toEqual(['connected', 'not-found']);
+
+    await told('DISCONNECTED');
+    await waitFor(() => { expect(phases[phases.length - 1]).toBe('connected'); });
+    expect(transport.start).toHaveBeenCalledTimes(1);
+    expect(phases).toEqual(['connected', 'not-found', 'disconnected', 'connecting', 'connected']);
+
+    // A return whose start fails is not asked for again.
+    transport.start.mockReset().mockRejectedValue(new Error('refused'));
+    await told('NOT_FOUND');
+    await told('DISCONNECTED');
+    await waitFor(() => { expect(phases[phases.length - 1]).toBe('error'); });
+    expect(transport.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Two windows of one connection whose login waits in a browser: one shows its pages, the other was opened meanwhile. The host tells only its list.
+describe('a login that is not done', () => {
+  const told = (name: string, data: unknown) => {
+    act(() => {
+      for (const listener of transport.listeners.get(name) ?? []) listener({ data });
+    });
+  };
+  const focus = async () => {
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+  };
+
+  it('leaves a window that shows its pages as it is, also when it gets the focus', async () => {
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => { expect(result.current.phase).toBe('connected'); });
+    const shown = getConnectionReadinessGeneration('kubernetes', 'cluster');
+    const before = transport.check.mock.calls.length;
+    transport.check.mockResolvedValue(status('PENDING'));
+    await focus();
+    await waitFor(() => { expect(transport.check.mock.calls.length).toBeGreaterThan(before); });
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    told('kubernetes/connection/sync', [[]]);
+    expect(result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration('kubernetes', 'cluster')).toBe(shown);
+  });
+
+  it.each([['done', 'CONNECTED', 'connected'], ['refused', 'UNAUTHORIZED', 'unauthorized'], ['given up', 'DISCONNECTED', 'disconnected']])('tells a window that has nothing to show when it is %s', async (_, end, phase) => {
+    transport.check.mockResolvedValue(status('PENDING'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => { expect(result.current.phase).toBe('connecting'); });
+    await focus();
+    await waitFor(() => { expect(result.current.phase).toBe('connecting'); });
+    transport.check.mockResolvedValue(status(end));
+    told('kubernetes/connection/sync', [[]]);
+    await waitFor(() => { expect(result.current.phase).toBe(phase); });
+    const asked = transport.check.mock.calls.length;
+    told('kubernetes/connection/sync', [[]]);
+    expect(transport.check.mock.calls.length).toBe(asked);
+  });
+});
+
+it('says that its start was cancelled, also where another window cancelled it', async () => {
+  transport.check.mockResolvedValue(status('UNAUTHORIZED'));
+  const { result } = renderHook(() => useConnectionReadiness(options));
+  await waitFor(() => { expect(result.current.phase).toBe('unauthorized'); });
+  const start = deferred();
+  transport.start.mockReturnValue(start.promise);
+  act(() => { void result.current.connect(); });
+  await waitFor(() => { expect(result.current.phase).toBe('connecting'); });
+  await act(async () => { start.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }); });
+  expect(result.current).toMatchObject({ phase: 'error', message: 'The operation was cancelled.' });
 });

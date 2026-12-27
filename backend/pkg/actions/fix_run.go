@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -65,13 +66,35 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
 	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes})
-	launch, err := h.askedRun(ctx, plugin, request, func(ctx context.Context) (activityLaunch, error) {
-		return h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
-	})
+	ctx, ask, err := h.askingFix(ctx, plugin, request)
+	if err != nil {
+		return "", err
+	}
+	launch, err := h.startTrackedAction(ctx, plugin, request, nil, "", observer, false)
+	// The question was held back when its turn came.
+	if err != nil && ask != nil && ask.held.Load() > 0 {
+		err = pagePaused(ask)
+	}
 	if launch.recording == nil {
 		return "", err
 	}
 	return launch.recording.Current().ID, err
+}
+
+// askingFix holds a fix to the pause that a page's question has ([Hub.askingPage]): a page runs in the code of its window
+// and can call what the sheet calls, so without it a refused question could be put again without end.
+func (h *Hub) askingFix(ctx context.Context, plugin string, request resourcev2.ActionRequest) (context.Context, *pageAsk, error) {
+	// The call is not admitted yet: its principal is who calls.
+	window, ok := invocation.PrincipalOf(ctx)
+	if !ok || window.Kind() != invocation.KindWindow {
+		return ctx, nil, nil
+	}
+	// The lane marks what names the question, and nothing else: the run is the window's own.
+	_, ask, err := h.askingPage(withPageLane(ctx, laneRun, window), plugin, request)
+	if err != nil || ask == nil {
+		return ctx, nil, err
+	}
+	return context.WithValue(ctx, pageAskKey{}, ask), ask, nil
 }
 
 // fixable says whether the request is a finite change of one instance whose action has a dry run.
@@ -274,12 +297,6 @@ var errFixBlocked = errors.New("the dry run of the fix found blockers")
 
 // FixBlocked says that a fix was not run for a blocker of its dry run.
 func FixBlocked(err error) bool { return errors.Is(err, errFixBlocked) }
-
-// errSilenced is the cause of a run that is not asked for, after two questions of it were not approved.
-var errSilenced = errors.New("the run was not approved twice")
-
-// QuestionsSilenced says that a run was refused without a question, because two of it were not approved just before.
-func QuestionsSilenced(err error) bool { return errors.Is(err, errSilenced) }
 
 // QuestionExpired says that a run was not made because nobody answered its question in time.
 func QuestionExpired(err error) bool {

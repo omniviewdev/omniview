@@ -201,6 +201,24 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
     expectDisjoint(wrapped.nodes);
   });
 
+  it('keeps up to three cards of a rank abreast in a pane of any shape: folded, they would stand in line with the next rank', () => {
+    // Two owners with one part each and a card that a part refers to, in one frame, and other lines between them.
+    const inFrame = (id: string) => node(id, { groupId: 'frame' });
+    const graph = {
+      nodes: [inFrame('part'), inFrame('entry'), inFrame('route'), inFrame('owner'), inFrame('account'), node('host')],
+      edges: [line('entry', 'route'), line('owner', 'part'), line('entry', 'part', 'reference'), line('route', 'part', 'reference'), line('host', 'part', 'reference'), line('account', 'part')],
+      groups: [{ id: 'frame', label: 'frame' }],
+    };
+    const { main } = axes(direction);
+    for (const aspect of [0.1, 1, 1.6, 4.4, 10]) {
+      const at = (id: string) => flow(graph, direction, aspect).byId.get(id)![main];
+      expect(at('owner')).toBe(at('entry'));
+      expect(at('account')).toBe(at('entry'));
+      expect(at('part')).toBe(at('route'));
+      expect(at('part')).toBeGreaterThan(at('entry'));
+    }
+  });
+
   it('shares rank coordinates in aligned frames and sizes packed frames independently', () => {
     const nodes = [
       ...['a', 'b'].map((id) => node(id, { groupId: 'small', form: 'dot' })),

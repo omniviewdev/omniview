@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { reportDrafts } from '../core/drafts';
 import { browserCodec, type ImageCodec } from './images/codec';
 import { runtimeCaptureClient, runtimeLaunchClient, runtimeReportClient } from './runtime';
 import type { CaptureClient, LaunchClient, ReportClient } from './types';
@@ -24,6 +25,9 @@ export default function ReportWindow({ client, launches, capture, images }: Repo
   const [window] = useState(() => launches ?? runtimeLaunchClient());
   const [slowness] = useState(() => capture ?? runtimeCaptureClient());
   const [codec] = useState(() => images ?? browserCodec);
+  // What is written and not sent, which the host asks about before this window closes or the app quits.
+  const tell = window.unsaved;
+  useEffect(() => (tell === undefined ? undefined : reportDrafts(tell).stop), [tell]);
   return <Window client={report} launches={window} capture={slowness} codec={codec} />;
 }
 

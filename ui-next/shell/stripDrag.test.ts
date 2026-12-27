@@ -76,7 +76,7 @@ function frame(): void {
   }
 }
 
-const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 6, bottom: 34, height: 28, x: left, y: 6, toJSON: () => ({}) });
+const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 4, bottom: 36, height: 32, x: left, y: 4, toJSON: () => ({}) });
 const pointer = (x: number, y = 20, extra: PointerEventInit = {}): PointerEventInit => ({ bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: x, clientY: y, ...extra });
 const fire = (target: EventTarget, type: string, x: number, y?: number, extra?: PointerEventInit) => target.dispatchEvent(new PointerEvent(type, pointer(x, y, extra)));
 
@@ -86,7 +86,7 @@ const travel = (target: EventTarget, x: number, y?: number, extra?: PointerEvent
   frame();
 };
 
-/** A window with a strip of four tabs, a, b, c and d, each in a face with its close control, and the page they control. jsdom lays nothing out: the faces are 100 px wide and 4 px apart from x = 0, the scroller 500 px wide and 28 px high from y = 6, the page 400 by 300 from (10, 50). */
+/** A window with a strip of four tabs, a, b, c and d, each in a face with its close control, and the page they control. jsdom lays nothing out: the faces are 100 px wide and 4 px apart from x = 0, the scroller 500 px wide and 32 px high from y = 4, the page 400 by 300 from (10, 50). */
 function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
   const onMove = vi.fn();
   const shell = document.createElement('div');
@@ -157,7 +157,7 @@ describe('a drag', () => {
     const before = root.getAttribute('style');
     const { marker, ghost } = drag(300);
 
-    expect(marker()?.style.translate).toBe('310px 6px');
+    expect(marker()?.style.translate).toBe('310px 4px');
     expect(ghost()?.style.translate).toBe('312px 32px');
     expect(root.hasAttribute('data-tab-dragging')).toBe(false);
     expect(root.getAttribute('style')).toBe(before);
@@ -290,7 +290,7 @@ describe('a drag', () => {
 
     fire(tab('a'), 'pointerdown', 450);
     travel(scroller, 300);
-    expect(marker()?.style.translate).toBe('294px 6px');
+    expect(marker()?.style.translate).toBe('294px 4px');
     fire(scroller, 'pointerup', 300);
     expect(onMove.mock.calls).toEqual([['a', 1, undefined]]);
   });
@@ -298,7 +298,7 @@ describe('a drag', () => {
   it('follows the pointer that pressed and no other', () => {
     const { scroller, onMove, marker } = drag(300);
     travel(scroller, 10, 20, { pointerId: 2 });
-    expect(marker()?.style.translate).toBe('310px 6px');
+    expect(marker()?.style.translate).toBe('310px 4px');
     fire(scroller, 'pointerup', 10, 20, { pointerId: 2 });
     expect(onMove).not.toHaveBeenCalled();
   });
@@ -432,11 +432,11 @@ describe('a strip as the place a tab dragged in from another window lands (ch16 
 
     expect(receive({ x: 300, y: 20 })).toMatchObject({ to: 3, pinned: undefined });
     const marker = shell.querySelector<HTMLElement>('[data-shell-part="tabDrag"] > :first-child');
-    expect(marker?.style.translate).toBe('310px 6px');
+    expect(marker?.style.translate).toBe('310px 4px');
     expect(marker?.parentElement?.parentElement).toBe(shell);
     expect(receive({ x: 10, y: 20 })).toMatchObject({ to: 0 });
     expect(shell.querySelectorAll('[data-shell-part="tabDrag"]')).toHaveLength(1);
-    expect(marker?.style.translate).toBe('0px 6px');
+    expect(marker?.style.translate).toBe('0px 4px');
     expect(receive({ x: 450, y: 20 })).toMatchObject({ to: 4 });
   });
 
@@ -446,7 +446,7 @@ describe('a strip as the place a tab dragged in from another window lands (ch16 
     expect([205, 207].map((x) => receive({ x, y: 20 })?.pinned)).toEqual([true, false]);
   });
 
-  it('takes the marker away and answers nothing for a point that is not in the strip\'s row (6 px above or below it) and for none', () => {
+  it('takes the marker away and answers nothing for a point that is not in the strip\'s row (4 px above or below it) and for none', () => {
     const { shell, receive } = strip();
     const layer = () => shell.querySelector('[data-shell-part="tabDrag"]');
 

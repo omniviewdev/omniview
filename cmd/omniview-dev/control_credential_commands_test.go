@@ -386,7 +386,7 @@ func TestCredentialListsSayWhenThereIsNothingToList(t *testing.T) {
 		"credentials.list": []devcontrol.CredentialInfo{}, "credentials.bindings": []devcontrol.CredentialBinding{},
 		"credentials.types": []devcontrol.CredentialTypeDeclaration{}, "credentials.uses": []devcontrol.CredentialUse{},
 		"credentials.declarations": devcontrol.CredentialDeclarations{Plugin: "kubernetes", Reason: "not-loaded"},
-		"credentials.status":       devcontrol.CredentialStoreStatus{Usable: false, Reason: "custody-locked", Recovery: "retry"},
+		"credentials.status":       devcontrol.CredentialStoreStatus{Usable: false, Reason: "custody-locked", Recovery: "retry", Advice: "Unlock your keyring."},
 	}
 	root, _ := controlFixture(t, nil, route.handle)
 	for _, tt := range []struct {
@@ -399,6 +399,7 @@ func TestCredentialListsSayWhenThereIsNothingToList(t *testing.T) {
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "no bindings for plugin kubernetes"},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "no declarations: the plugin is not running with credential support"},
 		{[]string{"credentials", "status"}, "reason:   custody-locked"},
+		{[]string{"credentials", "status"}, "Unlock your keyring."},
 	} {
 		stdout, _, code := runCredentialCommand(t, root, "", tt.args...)
 		if code != 0 || !strings.Contains(stdout, tt.want) {

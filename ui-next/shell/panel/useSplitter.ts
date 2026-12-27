@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { collapses, heightKey, limitsOf, resolveHeight, type PanelStore } from '../core/panel';
-import { createSplitter, type Splitter, type SplitterModel } from '../splitter';
+import { createSplitter, type Splitter, type SplitterModel } from '@omniviewdev/kit/splitter';
 import { leaveHandle } from './focus';
 import { usePanel } from './context';
 
@@ -35,7 +35,7 @@ export function panelSplitterModel(store: PanelStore, viewport: () => number = (
 }
 
 /**
- * The splitter of the panel's top edge: the shell's splitter (`../splitter.ts`) for as long as the panel is mounted, and the one hand-back it needs React for: once the committed size is drawn, the
+ * The splitter of the panel's top edge: the shell's splitter (`@omniviewdev/kit/splitter`) for as long as the panel is mounted, and the one hand-back it needs React for: once the committed size is drawn, the
  * inline size the drag wrote is removed and the stylesheet's rule (`--_size`, else the default) is the size again. It runs in a layout effect, in the commit that draws the new size, so the
  * panel never shows the old size between the two.
  */

@@ -1175,6 +1175,45 @@ func TestPeerSettingsOfARootThatVendorsAHostPackage(t *testing.T) {
 	}
 }
 
+// A root that takes the host package from npm is in the same position: the workspace's own package replaces it.
+func TestPeerSettingsOfARootThatTakesAHostPackageFromNpm(t *testing.T) {
+	npm := func(policy string) (devcontract.ResolvedWorkspace, []Root, map[string]string) {
+		w, roots, targets := vendoring(t)
+		put(t, w.Root, pluginJSON, `{"name":"plugin-ui","private":true,"dependencies":{"@test/runtime":"1.0.0"}}`)
+		put(t, w.Root, pluginLock, `lockfileVersion: '9.0'
+settings: {autoInstallPeers: false, excludeLinksFromLockfile: false}
+importers:
+  .:
+    dependencies:
+      '@test/runtime':
+        specifier: 1.0.0
+        version: 1.0.0
+packages:
+  '@test/runtime@1.0.0':
+    resolution: {integrity: `+integrityOf(npmTarball(t, runtimeName))+`}
+snapshots:
+  '@test/runtime@1.0.0': {}
+`)
+		put(t, w.Root, pluginYAML, "packages: ['widgets/*']\n"+policy)
+		return w, roots, targets
+	}
+	w, roots, targets := npm(peerSettings)
+	policy := policyAfter(t, w, roots, targets)
+	if policy[autoInstallPeers] != nil || policy[peerRules] != nil {
+		t.Fatalf("the root's peer settings were applied to every importer of the feature: %+v", policy)
+	}
+	if mapping(policy["overrides"])[runtimeName] != "workspace:*" {
+		t.Fatalf("the workspace's package does not replace the published one: %+v", policy)
+	}
+	p, err := New(w, roots, targets)
+	must(t, err)
+	must(t, CheckInputs(p))
+	w, roots, targets = npm("peerDependencyRules:\n  allowAny: ['react']\n")
+	if _, err = New(w, roots, targets); err == nil || !strings.Contains(err.Error(), peerRules) {
+		t.Fatalf("allowAny was not refused: %v", err)
+	}
+}
+
 func TestPeerRulesOtherThanTheRootsOwnStayRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, policy string

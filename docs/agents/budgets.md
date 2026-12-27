@@ -51,3 +51,28 @@ Every benchmark below is a Go benchmark in `internal/mcprelay` unless the row sa
 ## Owed to the owner
 
 The rows that need the container, in the order of the plan: 1 to 4 (the reply path, which the plan asks to be at most 0.2 ms), 7, 8 (time and heap for four generations), 9, 10, 12 (needs the benchmark first), 13. Until they are recorded this file says "Not recorded" and the AC1 proof (`ac1-proof.md`) says so too.
+
+## Page context (AC4)
+
+The budgets of the page that an agent reads are counts of calls and bytes, held by tests. Times are **Not recorded**: none was measured in the 2-CPU container.
+
+| Path | Bound | Held by |
+| --- | --- | --- |
+| Record held | At most 8,192 bytes a window, 64 windows | `TestDecodeRefusesARecordOverTheByteBoundBeforeReadingIt`, `TestTheSixtyFifthWindowIsNotHeldAndNothingIsRefused` (`backend/pkg/agentcontext`) |
+| Publishes of a window | None while sharing is off; none without a change; one in flight; none for a new version of the object on the page | `publisher.test.ts`, `PluginHost.resourcePoints.test.tsx` |
+| A publish in the host | No plugin call, no read of a signal | `TestContextUpdatesCoalesce` |
+| Answer | At most 8 KiB and the room of the call | `TestAnAgentReadsNoMoreOfAPageThanItShows`, `TestAPageAtTheLeastReplySizeIsCutAndNotRefused` |
+| `resources/updated` | At most 1 a second for a subscription; none for what the subscriber may not see; no read of a signal | `TestContextUpdatesCoalesce`, `TestWhatIsKeptFromAnAgentLeavesNoTrace` |
+| One read with signals | For the subject and the focus: one catalog of each, one read of current values of each source, one read of events. 2 s deadline for all | `TestTheRowsOfEventsAreReadOnceInAStep` (`backend/pkg/signals/contextsource`) |
+| The same read again within its 15 s step | No call to a source, whether it answered, refused, failed or timed out. A read that passed a limit of the hub is not kept | `TestTheRowsOfEventsAreReadOnceInAStep`, `TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep`, `TestASourceIsAskedOnceInAStepWhateverItAnswers`, `TestWhatALimitStoppedForOneAgentIsNotKeptForAnother` |
+| A source that fails the list of its signals | Asked for it once in a step; twice where it is the resource's own and another source is read, because the hub asks again as it reads that one | `TestAListThatFailsIsNotAskedAgainInTheStep` |
+| Health | From memory: no plugin call. A change of the checks is told once, after the list of problems has taken it up | By construction: `backend/pkg/checks/healthsource` reads the registry and the check host; `TestANewFindingIsToldOnce` |
+| Reads kept | At most 32 reads (one of a resource for each set of permissions), each at most 6 values and 5 events, for one 15 s step | `TestWhatIsKeptIsDroppedAtTheEndOfItsStep`, `TestTheTextsOfKeptEventsAreRedactedAndCut`, `TestAgentsWithOtherRightsKeepTheirOwnReads` |
+| Idle | No publish, no update, no periodic timer. A read that is kept sets one timer of at most 15 s, which drops it | `TestContextUpdatesCoalesce`, `TestWhatIsKeptIsDroppedAtTheEndOfItsStep` |
+
+| Benchmark (`backend/pkg/agentcontext`) | Bytes, the same on every machine | Time |
+| --- | --- | --- |
+| `BenchmarkPublish`: one record of a detail page | record 391 B | Not recorded |
+| `BenchmarkRead`: subject, focus and one of everything that a source says | answer 1,939 B | Not recorded |
+| `BenchmarkWatched`: one watch looking at one change | | Not recorded |
+

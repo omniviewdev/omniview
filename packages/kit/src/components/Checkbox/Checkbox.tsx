@@ -42,6 +42,7 @@ export function Checkbox({ checked, onCheckedChange, label, readOnly, disabledRe
       ref={input}
       id={control.id}
       type="checkbox"
+      tabIndex={0}
       className={styles.box}
       checked={checked === true}
       aria-describedby={control.describedBy}

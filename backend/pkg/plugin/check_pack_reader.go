@@ -32,7 +32,7 @@ const (
 type CheckRefusal struct {
 	// Check is the id of the check, or its position when its id is not well formed. It is empty for a whole pack.
 	Check string
-	// Field is the field of the check, or the pack, as packs[1].
+	// Field is the field of the check, or the file of a pack that is refused whole.
 	Field   string
 	Message string
 }

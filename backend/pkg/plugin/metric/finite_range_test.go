@@ -820,6 +820,12 @@ func testFiniteRangeFailureOfAnyFragmentTheReaderStillNeedsIsItsOwn(t *testing.T
 	// so [7,10] is the second of its two fragments, not its first.
 	tail := finiteTestRead(c, ctx, finiteRangeSpec(7, 10))
 	finiteTestWaiters(t, f, 1)
+	// The tail is the older reader, whose range is fetched first. In the bubble two reads can be queued at one instant, and then either is taken.
+	f.mu.Lock()
+	for w := range f.pending {
+		w.queued = w.queued.Add(-time.Millisecond)
+	}
+	f.mu.Unlock()
 	wide := finiteTestRead(c, ctx, finiteRangeSpec(0, 10))
 	finiteTestWaiters(t, f, 2)
 	finiteRangeDispatch(f, now.Add(2*finiteDispatchInterval))

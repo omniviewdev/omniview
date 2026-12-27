@@ -1,0 +1,180 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { DetailPageDefinition, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { DetailPage } from '../../page';
+import { createConnectionsStore, faceOf, loginActOf, type ConnectionsApi, type HostConnections } from './connections';
+import type { StateRecord } from './connections/api';
+import { HeldPage } from './HeldPage';
+import { unusedVerbs } from './homeTesting';
+
+afterEach(cleanup);
+
+const definition: DetailPageDefinition = { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] };
+
+// Asking again with a login that was refused does nothing. The page of the plugin still says Retry, and the host knows better.
+it('offers the sign-in in the place of Retry while the login of the connection is refused', async () => {
+  let record: Omit<StateRecord, 'connection'> = { readiness: 'FAILED', readinessError: { type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'The connection needs you to sign in.', code: 'UNAUTHORIZED' } };
+  let answer = (): void => undefined;
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const start = vi.fn(async () => {
+    await asked;
+    record = { readiness: 'CONNECTED' };
+    return { status: 'CONNECTED' };
+  });
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const retry = vi.fn();
+  render(
+    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+    </HeldPage>,
+  );
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  });
+  expect(start).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  // The host can ask before it ends what runs, and a login takes its time.
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  await act(async () => {
+    answer();
+    await store.refresh();
+  });
+  expect(retry).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+});
+
+// The login program can wait for a person who closed its page. Nothing on the page moves then, and asking again waits as well.
+it('says that the connection logs in, and starts over at a press alone', async () => {
+  let record: Omit<StateRecord, 'connection'> = { readiness: 'CONNECTED', pending: 'login' };
+  const start = vi.fn(async () => {
+    record = { readiness: 'CONNECTED' };
+    return { status: 'CONNECTED' };
+  });
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const [row] = store.getSnapshot().connections;
+  expect(faceOf(row)).toEqual({ role: 'progress', word: 'Logging in' });
+  await expect(store.connect('acme', 'north')).resolves.toEqual({ status: 'connected' });
+  expect(start).not.toHaveBeenCalled();
+  const page = (state: DetailState, view?: DetailView) => (
+    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state, view, refreshing: false, refresh: async () => undefined }} />
+    </HeldPage>
+  );
+  const { rerender } = render(page({ kind: 'loading' }));
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  rerender(page({ kind: 'failed', message: 'Late.', retry: () => undefined }));
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+  });
+  expect(start).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  expect(screen.queryByText('Logging in')).toBeNull();
+});
+
+// A first start gives up after a while, and its login program still runs. Another start would only wait for the same one.
+it('asks the host to start over after a start that gave up', async () => {
+  const did: string[] = [];
+  const failed = { type: 'omniview:resource/conflict', title: 'Conflict', status: 409, detail: 'The login command has not finished. Sign in, then connect again.', code: 'CONFLICT' };
+  const api: ConnectionsApi = {
+    ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'FAILED', readinessError: failed }] }), onStatus: () => () => undefined, onSync: () => () => undefined,
+    start: async () => {
+      did.push('start');
+      return { status: 'CONNECTED' };
+    },
+    startOver: async () => {
+      did.push('start over');
+      return { status: 'CONNECTED' };
+    },
+  };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  expect(loginActOf(store.getSnapshot().connections[0])).toBe('Start over');
+  await store.connect('acme', 'north');
+  expect(did).toEqual(['start']);
+  await store.startOver('acme', 'north');
+  expect(did).toEqual(['start', 'start over']);
+});
+
+it('calls a check that waits for something else connecting, and offers nothing for it', async () => {
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED', pending: 'connecting' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const [row] = store.getSnapshot().connections;
+  expect(row?.state).toBe('connected');
+  expect(faceOf(row)).toEqual({ role: 'progress', word: 'Connecting' });
+  expect(loginActOf(row)).toBeUndefined();
+});
+
+it('ends a start under way at Cancel', async () => {
+  let end: ((error: Error) => void) | undefined;
+  const start = vi.fn(async () => new Promise<never>((_, reject) => {
+    end = reject;
+  }));
+  const cancel = vi.fn(async () => {
+    end?.(new Error('Canceled'));
+  });
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }] }), start, cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const started = store.connect('acme', 'north');
+  expect(store.getSnapshot().connections[0]?.state).toBe('connecting');
+  await store.cancel('acme', 'north');
+  await expect(started).resolves.toMatchObject({ status: 'failed' });
+  expect(cancel).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  expect(store.getSnapshot().connections[0]?.state).toBe('disconnected');
+});
+
+it('offers to cancel a start that takes long, in the place of what does not come', async () => {
+  vi.useFakeTimers();
+  try {
+    const cancel = vi.fn(async () => undefined);
+    const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }] }), start: async () => new Promise<never>(() => undefined), cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+    const store = createConnectionsStore(api);
+    await store.refresh();
+    void store.connect('acme', 'north');
+    render(
+      <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+        <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+      </HeldPage>,
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    expect(screen.getByText('Connecting')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says in the place of the start why it was not cancelled', async () => {
+  const cancel = vi.fn(async () => Promise.reject(new Error('{"type":"omniview:action/declined","title":"Declined","status":409,"detail":"The request was not approved.","code":"DECLINED"}')));
+  let finish: ((status: { status: string }) => void) | undefined;
+  let readiness = 'DISCONNECTED';
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness }] }), start: async () => new Promise((resolve) => {
+    finish = resolve;
+  }), cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const started = store.connect('acme', 'north');
+  await store.cancel('acme', 'north');
+  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connecting', reason: 'Not cancelled' });
+  cancel.mockRejectedValueOnce(new Error('{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The start has already ended.","code":"CONFLICT"}'));
+  await store.cancel('acme', 'north');
+  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connecting', reason: 'The start has already ended.' });
+  readiness = 'CONNECTED';
+  finish?.({ status: 'CONNECTED' });
+  await started;
+  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected', reason: undefined });
+});

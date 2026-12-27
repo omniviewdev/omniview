@@ -65,6 +65,9 @@ func (pm *pluginManager) configureCredentialSources(resources resource.Controlle
 	if changes, ok := resources.(connectionCredentialChanges); ok {
 		pm.credentialBinds.changes = changes
 	}
+	if resources != nil {
+		pm.credentialBinds.listed = resources
+	}
 }
 
 // declaredCredentialSlots is the names of the slots a plugin declared, as the bind pinned them.

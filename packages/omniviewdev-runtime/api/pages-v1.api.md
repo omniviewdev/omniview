@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
 import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
@@ -16,6 +17,7 @@ import type { DonutPart } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
 import type { FindingCell } from '@omniviewdev/kit';
+import type { FindingsHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
@@ -31,6 +33,7 @@ import type { LogFeedSourceState } from '@omniviewdev/kit';
 import { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { MenuItem } from '@omniviewdev/kit';
 import type { MenuSource } from '@omniviewdev/kit';
+import type { MeterStripItem } from '@omniviewdev/kit';
 import type { NoticeTone } from '@omniviewdev/kit';
 import type { PageHeaderCommand } from '@omniviewdev/kit';
 import type { PageHeaderCommands } from '@omniviewdev/kit';
@@ -149,6 +152,7 @@ export type ContextV1 = {
     readonly route: RouteV1;
     readonly panel?: PanelHostV1 | undefined;
     readonly graph?: GraphHostV1 | undefined;
+    readonly findings?: FindingsHostV1 | undefined;
     readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
     readonly scope?: readonly ScopeSelectionV1[] | undefined;
     readonly deleteResources?: ((targets: readonly ResourceDeleteTargetV1[]) => void) | undefined;
@@ -173,7 +177,11 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
-    readonly settings?: { readonly open: () => void } | undefined;
+    readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
+    readonly settings?: {
+        readonly open: () => void;
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+    } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
@@ -189,6 +197,8 @@ export type CustomPageV1 = {
     readonly icon: IconName;
     readonly layout?: 'document' | 'pane' | 'frame' | undefined;
     readonly subject?: string | undefined;
+    readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
+    readonly dimensions?: readonly string[] | undefined;
     readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
@@ -204,6 +214,20 @@ export type DetailBarSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailBucketsSection = DetailSectionBase & {
+    readonly kind: 'buckets';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly bucketMs: number;
+    readonly series: readonly BarChartSeries[];
+    readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
+};
+
+// @public
 export type DetailChartSection = DetailSectionBase & {
     readonly kind: 'chart';
     readonly placement?: DetailPlacement | undefined;
@@ -215,6 +239,8 @@ export type DetailChartSection = DetailSectionBase & {
     readonly max?: number | undefined;
     readonly thresholds?: readonly LineChartThreshold[] | undefined;
     readonly height?: LineChartHeight | undefined;
+    readonly needsSource?: 'metrics' | undefined;
+    readonly loading?: boolean | undefined;
 };
 
 // @public
@@ -226,6 +252,15 @@ export type DetailDonutSection = DetailSectionBase & {
     readonly center?: string | undefined;
     readonly centerNote?: string | undefined;
     readonly legend?: 'column' | 'row' | undefined;
+};
+
+// @public
+export type DetailEvent = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone?: 'info' | 'warning' | 'error' | undefined;
 };
 
 // @public
@@ -260,14 +295,23 @@ export type DetailListRow = {
     readonly meta?: Cell | undefined;
     readonly to?: LinkTarget | undefined;
     readonly tip?: string | undefined;
+    readonly note?: string | undefined;
     readonly removed?: boolean | undefined;
 };
 
 // @public
 export type DetailListSection = DetailSectionBase & {
     readonly kind: 'list';
+    readonly meta?: string | undefined;
     readonly placement?: DetailPlacement | undefined;
     readonly rows: readonly DetailListRow[];
+};
+
+// @public
+export type DetailMetersSection = DetailSectionBase & {
+    readonly kind: 'meters';
+    readonly placement?: DetailPlacement | undefined;
+    readonly items: readonly MeterStripItem[];
 };
 
 // @public
@@ -307,7 +351,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {
@@ -316,12 +360,14 @@ export type DetailSectionBase = {
     readonly count?: number | undefined;
     readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
     readonly priority?: number | undefined;
+    readonly covers?: readonly string[] | undefined;
 };
 
 // @public
 export type DetailSource = {
     readonly state: DetailState;
     readonly view: DetailView | undefined;
+    readonly readAt?: number | undefined;
     readonly refreshing: boolean;
     readonly refresh: () => Promise<void>;
 };
@@ -354,6 +400,7 @@ export type DetailTabContent =
 | {
     readonly kind: 'overview';
     readonly sections: readonly DetailSection[];
+    readonly events?: readonly DetailEvent[] | undefined;
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }
 | {
@@ -510,6 +557,7 @@ export type ListPageDefinition<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
+    readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
     readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
     readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
     readonly refreshNotice?: 'updated' | 'none' | undefined;
@@ -529,6 +577,7 @@ export type ListPageV1<TRow> = {
 export type ListPageViewV1<TRow> = {
     readonly frame: FrameV1;
     readonly source: ListSource<TRow>;
+    readonly layer?: ReactNode;
     readonly summary?: ListSummaryV1 | undefined;
     readonly headerMenuOutlet?: MenuOutlet | undefined;
     readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
@@ -624,12 +673,19 @@ export type LogFeedOptionsV1 = {
 };
 
 // @public
+export type LogFeedRetryingV1 = {
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+};
+
+// @public
 export type LogFeedSnapshotV1 = LogFeedSnapshot & {
     readonly sources?: readonly LogFeedSourceV1[] | undefined;
     readonly dimensions?: readonly LogFeedDimensionV1[] | undefined;
     readonly summary?: LogFeedSummaryV1 | undefined;
     readonly options?: LogFeedOptionsV1 | undefined;
     readonly stalled?: LogFeedStalledV1 | undefined;
+    readonly retrying?: LogFeedRetryingV1 | undefined;
     readonly revoked?: boolean | undefined;
     readonly endMessage?: string | undefined;
 };
@@ -782,6 +838,31 @@ export { MenuActionItemV1 }
 export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public
+export type OpenExternalRefusalV1 =
+/** Not `http` or `https`. */
+| 'scheme'
+/** A user name or a password is in the address: it can show one host and open another. */
+| 'userinfo'
+/** A server of the host itself, in any spelling. */
+| 'own-server'
+/** Not an address, or one with a space, a control character or a character the system's opener does not take. */
+| 'malformed'
+| 'too-long'
+/** No press of a person is under way, or an address was opened for it already. */
+| 'no-press'
+/** The window has not the focus, or the page is not on screen. */
+| 'not-in-front'
+/** Another address is being opened. */
+| 'busy'
+/** The host did not answer within 10 seconds. The browser may still open. */
+| 'timeout'
+/** The browser could not be started. */
+| 'failed';
+
+// @public
+export type OpenExternalResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+
+// @public
 export type OpenPageOptionsV1 = {
     readonly newTab?: boolean | undefined;
 };
@@ -897,6 +978,9 @@ export type PaletteV1 = {
 };
 
 // @public
+export type PaneContextV1 = SidebarContextV1 & { readonly pane: string };
+
+// @public
 export type PanelBodyPropsV1 = {
     readonly session: PanelSessionV1;
     readonly visible: boolean;
@@ -976,6 +1060,22 @@ export type PanelV1 = {
 };
 
 // @public
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
+
+// @public
+export type PortForwardEndReasonV1 =
+/** Closed through the host: `stop()`, the Ports tool, another window, or the host itself when the connection came to reach another system. */
+| 'stopped'
+/** The tunnel broke, as when what it reaches goes. */
+| 'failed'
+/** Its connection is no longer connected. */
+| 'connection'
+/** Its plugin stopped, crashed or was unloaded. */
+| 'plugin'
+/** It no longer runs, and nothing says why. */
+| 'unknown';
+
+// @public
 export type PortForwardErrorCodeV1 =
 /** The request is not one the host or the plugin's forwarder takes: no resource, a port that is not a whole number from 1 to 65535, a protocol that is not TCP or UDP, a text or a body over the host's bounds (the host refuses these itself, in words that name the member and the number: the request's size, a resource id of more than 1024 characters), or one the forwarder does not take (UDP, for a TCP forwarder). */
 | 'INVALID_REQUEST'
@@ -1031,6 +1131,7 @@ export type PortForwardSessionV1 = {
     readonly localPort: number;
     readonly localHost?: string | undefined;
     readonly stop: () => Promise<void>;
+    readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
 
 // @public
@@ -1145,6 +1246,37 @@ export type SidebarNodeV1 = Omit<ShellTreeNode, 'children'> & {
 };
 
 // @public
+export type SidebarPaneActionV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon: IconName;
+    readonly disabledReason?: string | undefined;
+    readonly busy?: boolean | undefined;
+} & (
+| { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; /** As an entry's: the connection the page is opened in. */ readonly connection?: string | undefined; readonly onSelect?: undefined }
+| { readonly onSelect: () => void; readonly page?: undefined }
+);
+
+// @public (undocumented)
+export type SidebarPaneHeaderV1 = {
+    readonly status?: ShellRowStatus | undefined;
+    readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+};
+
+// @public
+export type SidebarPaneV1 = {
+    readonly id: string;
+    readonly title: string;
+    readonly icon: IconName;
+    readonly visual?: string | undefined;
+    readonly nodes?: readonly SidebarNodeV1[] | undefined;
+    readonly useTree?: ((context: PaneContextV1) => TreeV1) | undefined;
+    readonly useHeader?: ((context: PaneContextV1) => SidebarPaneHeaderV1 | undefined) | undefined;
+    readonly size?: number | undefined;
+    readonly collapsed?: true | undefined;
+};
+
+// @public
 export type SidebarPluginScopeV1 = {
     readonly label?: string | undefined;
     readonly title?: string | undefined;
@@ -1158,6 +1290,8 @@ export type SidebarV1 = {
     readonly outlet?: string | undefined;
     readonly nodes: readonly SidebarNodeV1[];
     readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
+    readonly panes?: readonly SidebarPaneV1[] | undefined;
+    readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
 
@@ -1180,6 +1314,16 @@ export type TerminalMenuOutletV1 = {
 export type TerminalSessionsV1 = PanelSessionsV1 & {
     readonly useMenuOutlet?: ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined) | undefined;
 };
+
+// @public
+export type TreeV1 =
+| { readonly state: 'loading' }
+| {
+    readonly state: 'ready';
+    readonly nodes: readonly SidebarNodeV1[];
+    readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+}
+| { readonly state: 'unavailable'; readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed' };
 
 // (No @packageDocumentation comment for this package)
 

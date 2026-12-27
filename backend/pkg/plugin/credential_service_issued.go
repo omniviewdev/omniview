@@ -308,7 +308,7 @@ func (s *CredentialService) issued() (*IssuedCredentials, error) {
 	if issued := s.manager.IssuedCredentials(); issued != nil {
 		return issued, nil
 	}
-	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 }
 
 // leaseChanged tells the windows that the lease of an issued credential stands elsewhere than it did: ids only.

@@ -1,4 +1,4 @@
-import { isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_OWNER, isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ArrangedItem } from '../../page/columnLayout';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
@@ -47,13 +47,13 @@ function request(scope: DetailScope, surface: Placement, adapter: unknown): Deta
 
 /** An object's strip only: the page of a connection names no object for a tab to be about. */
 export function detailTabPoint(scope: DetailScope | undefined, view: unknown): readonly DetailRequest[] {
-  const tab = scope?.identity && request(scope, 'detail-tab', ownData(view, 'tabOutlet'));
+  const tab = scope?.identity && request(scope, scope.owner === HOST_OWNER ? 'resource-tab' : 'detail-tab', ownData(view, 'tabOutlet'));
   return tab ? [tab] : NONE;
 }
 
 /** The point the owner's header menu names (`adapter` is the owner's `headerMenuOutlet`), checked as every outlet is. */
 export function headerMenuPoint(scope: DetailScope, adapter: unknown): DetailRequest | undefined {
-  return request(scope, 'context-menu', adapter);
+  return request(scope, scope.owner === HOST_OWNER ? 'resource-item' : 'context-menu', adapter);
 }
 
 /** What an owner's Overview names to be filled: the requests it makes of the host, and the first point it named twice (a repeated outlet is ignored). */
@@ -95,12 +95,12 @@ function ownDataLength(entries: readonly unknown[]): number {
  * the authority already holds is nothing to it). Only the strip is arranged; no other surface names a place.
  */
 function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
-  if (surface !== 'detail-tab' || !scope.layout) {
+  if ((surface !== 'detail-tab' && surface !== 'resource-tab') || !scope.layout) {
     return undefined;
   }
 
   const { store, scope: kept } = scope.layout;
-  const place = `details/${scope.owner}/${kept}/tabs`;
+  const place = `details/${scope.subject}/${kept}/tabs`;
   let pushed: readonly ArrangedItem[] | undefined;
   const push = () => {
     const { tabs } = store.snapshot(kept);

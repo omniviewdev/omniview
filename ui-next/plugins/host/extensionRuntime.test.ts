@@ -13,14 +13,14 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
-const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
+const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry'];
+const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useFindings'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
@@ -362,7 +362,7 @@ describe('the curated entry as a contributor sees it', () => {
     // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource, a record for its body.
     const address = { provider: 'p', authority: 'a', type: 't', scope: [], id: 'i' };
     const given: Record<string, unknown[]> = {
-      addressKey: [address], coverageUnitsOf: [[]], exactAt: [{ body: {} }, []], exactBody: [{ body: {} }], populationOf: [address], scopeKeyOf: [[]], sortedScope: [[]], unobservedSet: [[]],
+      addressKey: [address], coverageUnitsOf: [[]], describedVisualKey: ['provider', 'type', {}], exactAt: [{ body: {} }, []], exactBody: [{ body: {} }], populationOf: [address], scopeKeyOf: [[]], sortedScope: [[]], unobservedSet: [[]],
     };
     for (const name of PASSED) {
       seen[name](...(given[name] ?? ['x']));

@@ -1,9 +1,6 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ClosePortForwardSession,
-  ListAllPortForwardSessions,
-} from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/networker/servicewrapper';
+import { ClosePortForwardSession, ListAllPortForwardSessions } from '../../networker';
 import { Events } from '@wailsio/runtime';
 import { openExternalURL } from '../../openExternal';
 import { useNotifications } from '../../activity/context';

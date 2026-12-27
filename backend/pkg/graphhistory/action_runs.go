@@ -41,8 +41,6 @@ type ActionRun struct {
 	ActionID string `json:"actionId"`
 	// DescriptorDigest is the lowercase hexadecimal SHA-256 of the canonical SDK descriptor.
 	DescriptorDigest string `json:"descriptorDigest"`
-	// ParamsHash is a keyed digest of canonical, safe parameters, in lowercase hexadecimal.
-	ParamsHash string `json:"paramsHash"`
 	// ActorKind is person, agent or automation. Only agents and automations have a SessionLabel:
 	// the first eight characters of the session or grant ID, respectively.
 	ActorKind    string        `json:"actorKind"`
@@ -195,7 +193,7 @@ func (r *ActionRun) validateMetadata() error {
 		!ValidLabelValue(r.RetryOf) || !ValidLabelValue(r.ParentID) {
 		return invalidActionRun("invalid action run identity")
 	}
-	if !validActionDigest(r.DescriptorDigest) || !validActionDigest(r.ParamsHash) {
+	if !validActionDigest(r.DescriptorDigest) {
 		return invalidActionRun("invalid action run digest")
 	}
 	switch r.ActorKind {
@@ -308,7 +306,7 @@ func (link ActionLink) validate(environment Environment) error {
 
 // Count the compact JSON encoding without allocating it again in the sink and in the reader.
 const (
-	actionRunJSONBase    = len(`{"environment":"","runId":"","pluginId":"","actionId":"","descriptorDigest":"","paramsHash":"","actorKind":"","sessionLabel":"","outcome":"","retryOf":"","parentId":"","started":"","finished":"","incomplete":false,"links":[]}`)
+	actionRunJSONBase    = len(`{"environment":"","runId":"","pluginId":"","actionId":"","descriptorDigest":"","actorKind":"","sessionLabel":"","outcome":"","retryOf":"","parentId":"","started":"","finished":"","incomplete":false,"links":[]}`)
 	actionOriginJSONBase = len(`,"origin":{"kind":"","checkId":"","checkVersion":"","findingId":"","fixId":"","evidenceHash":""}`)
 	actionLinkJSONBase   = len(`{"node":{"environment":"","type":"","scope":"","name":""},"incarnation":"","role":"","disposition":""}`)
 )
@@ -316,7 +314,7 @@ const (
 func (r *ActionRun) jsonBaseBytes() int {
 	size := actionRunJSONBase + max(0, len(r.Links)-1) + jsonStringBytes(string(r.Environment)) + jsonStringBytes(r.RunID) +
 		jsonStringBytes(r.PluginID) + jsonStringBytes(r.ActionID) + jsonStringBytes(r.RetryOf) + jsonStringBytes(r.ParentID) +
-		len(r.DescriptorDigest) + len(r.ParamsHash) + len(r.ActorKind) + len(r.SessionLabel) + len(r.Outcome) +
+		len(r.DescriptorDigest) + len(r.ActorKind) + len(r.SessionLabel) + len(r.Outcome) +
 		len(r.Started) + len(r.Finished)
 	if o := r.Origin; o != nil {
 		size += actionOriginJSONBase + len(o.Kind) + jsonStringBytes(o.CheckID) + jsonStringBytes(o.CheckVersion) +

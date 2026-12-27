@@ -24,6 +24,8 @@ class Observer {
     // The column is counted when the observer is attached, as a browser would report it.
   }
 
+  unobserve(): void { /* what is watched here is never taken back */ }
+
   disconnect(): void {
     Observer.live.delete(this);
   }

@@ -38,7 +38,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -111,7 +112,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -193,7 +195,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -266,7 +269,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -344,7 +348,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -417,7 +422,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -490,7 +496,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -516,6 +523,19 @@
         },
         {
           "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "action",
           "scope": [
             {
               "dimension": "id",
@@ -592,7 +612,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -618,6 +639,19 @@
         },
         {
           "operation": "enumerate",
+          "scope": [
+            {
+              "dimension": "id",
+              "match": "any"
+            },
+            {
+              "dimension": "region",
+              "match": "any"
+            }
+          ]
+        },
+        {
+          "operation": "action",
           "scope": [
             {
               "dimension": "id",
@@ -674,7 +708,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -751,7 +786,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -833,7 +869,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -915,7 +952,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1036,7 +1074,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "cluster",
@@ -1145,7 +1184,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1226,7 +1266,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1311,7 +1352,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "loadBalancer",
@@ -1416,7 +1458,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "vpc",
@@ -1510,7 +1553,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "loadBalancer",
@@ -1598,7 +1642,8 @@
       "queryDimensions": [
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1659,7 +1704,8 @@
       "queryDimensions": [
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1715,7 +1761,8 @@
       "queryDimensions": [
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1780,7 +1827,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1853,7 +1901,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -1926,7 +1975,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2007,7 +2057,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2075,7 +2126,8 @@
       "queryDimensions": [
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2154,7 +2206,8 @@
       "queryDimensions": [
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2219,7 +2272,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2297,7 +2351,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2370,7 +2425,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [
@@ -2443,7 +2499,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "vpc",
@@ -2566,7 +2623,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "vpc",
@@ -2660,7 +2718,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         },
         {
           "name": "vpc",
@@ -2754,7 +2813,8 @@
         },
         {
           "name": "id",
-          "allowEmpty": false
+          "allowEmpty": false,
+          "selectsId": true
         }
       ],
       "representations": [

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,9 +92,14 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		_, err = service.ListPinned(stale, "p1", route, "opaque")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
 		requireActionBindingCode(t, get(stale), "UNAVAILABLE")
-		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, wailsTestDeleteCurrentLane, laneApply, laneCommand} {
+		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, laneApply, laneCommand} {
 			_, err = service.Run(stale, "p1", lane, `{"invalid":"not dispatched"}`)
 			requireActionBindingCode(t, err, "UNAVAILABLE")
+		}
+		// A start that is not admitted says that nothing was sent: the window takes one without that word for a lost answer.
+		for _, lane := range []string{laneTracked, laneBulk, laneRetry} {
+			_, err = service.Run(stale, "p1", lane, `{}`)
+			require.True(t, requireActionBindingFailure(t, err).NotDispatched, lane)
 		}
 		_, err = service.Attach(stale, "old-handle")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
@@ -195,6 +201,48 @@ func wailsTestDeleteToken() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 }
 
+// A start is answered before anything is sent, and every failure it returns says so: the window takes one without that word for a lost answer.
+func TestAStartThatFailsSaysNothingWasSent(t *testing.T) {
+	// A start whose request the host cannot read sent nothing either.
+	unread, window, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	for _, lane := range []string{laneTracked, laneBulk, laneRetry} {
+		_, err := unread.Run(window, "p1", lane, `{"invalid":true}`)
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, lane)
+		require.True(t, problem.NotDispatched, lane)
+	}
+	refused := func() error { return resourcev2.NewError("UNAVAILABLE", "not reachable") }
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{
+		bulk: func(context.Context, string, BulkRequest) (sdkactivity.Record, error) {
+			return sdkactivity.Record{}, refused()
+		},
+		retry: func(context.Context, string, RetryRequest) (sdkactivity.Record, error) {
+			return sdkactivity.Record{}, refused()
+		},
+	})
+
+	for lane, request := range map[string]string{
+		laneBulk:  `{"requests":[` + wailsTestActionJSON + `]}`,
+		laneRetry: `{"request":` + wailsTestActionJSON + `,"retryOf":"prior"}`,
+	} {
+		_, err := service.Run(ctx, "p1", lane, request)
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, lane)
+		require.True(t, problem.NotDispatched, lane)
+	}
+}
+
+// A page reads the flag as a refusal before anything was sent, on whichever of its run lanes the call was not admitted.
+func TestAPageRunThatIsNotAdmittedSaysNothingWasSent(t *testing.T) {
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, lane := range []string{laneRun, laneFront} {
+		_, err := service.RunAsking(ctx, "p1", lane, wailsTestActionJSON)
+		require.True(t, requireActionBindingFailure(t, err).NotDispatched, lane)
+	}
+}
+
 func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
 	origin, marshalErr := json.Marshal(fixtureOrigin())
@@ -224,7 +272,7 @@ func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 				app := requireActionBindingFailure(t, err)
 				require.Equal(t, "INVALID_REQUEST", app.Code)
 				require.Equal(t, test.message, app.Detail)
-				require.Equal(t, test.lane == laneDelete || test.lane == laneApply, app.NotDispatched)
+				require.Equal(t, slices.Contains([]string{laneDelete, laneApply, laneTracked, laneBulk, laneRetry}, test.lane), app.NotDispatched)
 				require.Empty(t, result)
 			})
 		}
@@ -275,14 +323,6 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		{"delete withdrawal duplicate token", laneDeleteWithdraw, `{"token":"` + token + `","token":"replacement"}`},
 		{"delete withdrawal caller owner", laneDeleteWithdraw, `{"token":"` + token + `","ownerId":"other-window"}`},
 		{"delete withdrawal caller plugin", laneDeleteWithdraw, `{"token":"` + token + `","pluginID":"other-plugin"}`},
-		{"delete current missing token", wailsTestDeleteCurrentLane, `{"challenge":""}`},
-		{"delete current missing challenge", wailsTestDeleteCurrentLane, `{"token":"` + token + `"}`},
-		{"delete current null challenge", wailsTestDeleteCurrentLane, `{"token":"` + token + `","challenge":null}`},
-		{"delete current nonstring challenge", wailsTestDeleteCurrentLane, `{"token":"` + token + `","challenge":true}`},
-		{"delete current case alias", wailsTestDeleteCurrentLane, `{"token":"` + token + `","Challenge":""}`},
-		{"delete current duplicate challenge", wailsTestDeleteCurrentLane, `{"token":"` + token + `","challenge":"","challenge":"replacement"}`},
-		{"delete current caller owner", wailsTestDeleteCurrentLane, `{"token":"` + token + `","challenge":"","ownerId":"other-window"}`},
-		{"delete current caller approval", wailsTestDeleteCurrentLane, `{"token":"` + token + `","challenge":"","approved":true}`},
 		{"command caller approval", laneCommand, wailsTestCommandJSON[:len(wailsTestCommandJSON)-1] + `,"approved":true}`},
 		{"command ambiguous generation", laneCommand, wailsTestCommandJSON[:len(wailsTestCommandJSON)-1] + `,"OwnerGeneration":"g2"}`},
 		{"command missing provenance", laneCommand, `{"point":"owner/point@1","offer":"p1/command","target":{"subject":"deployment","scopeKey":"selected"},"input":{}}`},
@@ -297,7 +337,7 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 			switch test.lane {
 			case laneDelete, laneApply:
 				require.True(t, app.NotDispatched)
-			case laneDeleteWithdraw, wailsTestDeleteCurrentLane:
+			case laneDeleteWithdraw:
 				require.False(t, app.NotDispatched, "a malformed control request says nothing about the delete request")
 			}
 			require.Empty(t, result)
@@ -335,8 +375,6 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		require.Equal(t, "conn-1", input.Route.Connection)
 		require.Len(t, input.Targets, 1)
 		require.Equal(t, deleteToken, input.Token)
-		require.NotNil(t, input.Targets[0].ExpectedRevision)
-		require.Equal(t, "v1", *input.Targets[0].ExpectedRevision)
 		return DeleteBatchResult{Record: sdkactivity.Record{ID: "delete-parent"}, Outcomes: nil}, nil
 	}
 	var answer bool
@@ -368,7 +406,7 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 	require.NotNil(t, retry.Record)
 	require.Equal(t, "retry-attempt", retry.Record.ID)
 
-	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`,"expectedRevision":"v1"}],"token":"`+deleteToken+`"}`)
+	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`}],"token":"`+deleteToken+`"}`)
 	require.NoError(t, err)
 	require.NotNil(t, deletion.Delete)
 	require.Equal(t, "delete-parent", deletion.Delete.Record.ID)
@@ -454,12 +492,11 @@ func TestWailsTrackedStreamRefreshesOnlyIssuingCatalog(t *testing.T) {
 			require.NoError(t, err)
 
 			result, err := service.Run(ctx, pipelineGuardPlugin, laneTracked, string(encoded))
+			// The window is answered at the admission, whatever the plugin says next: the record tells it.
+			require.NoError(t, err)
+			require.NotNil(t, result.Record)
 			if test.ready {
-				require.NoError(t, err)
-				require.NotNil(t, result.Record)
 				require.Empty(t, issuer.events)
-			} else {
-				requireActionBindingCode(t, err, actionResetRequired)
 			}
 			finish()
 			event := receiveConsentTest(t, issuer.events)
@@ -544,7 +581,7 @@ func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
 
 func TestWailsRunAdmitsCallerBeforeDecodingNewLanes(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
-	for _, lane := range []string{laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, wailsTestDeleteCurrentLane, laneCommand} {
+	for _, lane := range []string{laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, laneCommand} {
 		t.Run(lane, func(t *testing.T) {
 			page := ctx.Value(application.WindowKey)
 			fallback := context.WithValue(invocation.HostContext(t.Context()), application.WindowKey, page)

@@ -139,6 +139,7 @@ func TestAnAgentUpdateNeverWritesOverAWriteOnlyValue(t *testing.T) {
 	call := agentUpdate(t, h, service, service)
 	connections, ok := h.relay.connections.(*laneHTTPConnections)
 	require.True(t, ok)
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = marksKnown{laneHTTPConnections: connections, writeOnlyMarks: marks}
 	set := func(confirm bool) {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, call.Name, ToolOverride{Enabled: new(true), Confirm: &confirm}))

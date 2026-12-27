@@ -101,11 +101,28 @@ func (s *UpdateService) checkFreeSpace(archive int64) error {
 	return nil
 }
 
+func (s *UpdateService) setHelper(running bool) {
+	s.mu.Lock()
+	s.helper = running
+	s.mu.Unlock()
+}
+
+// lastChance is the last moment to take a restart back, for the helper waits only so long for this process to end. Neither the unpacking nor the
+// helper watches the context: a quit or a cancel stops here, and then the person is asked about what the restart would cut off or lose by now.
+func lastChance(ctx context.Context, allow func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return allow(ctx)
+}
+
 // unpackAndRestart has Wails unpack the downloaded file into its folder beside the app and start the swap helper. The
 // folder is hidden and recorded as soon as it exists; a failure deletes it. target is the version to record as the one
 // the restart tries to start, or "" for none; it is written only once a helper is about to run, so that quitting while
 // the file unpacks does not count as a failed start.
-func (s *UpdateService) unpackAndRestart(ctx context.Context, release *wailsupdater.Release, target string) (err error) {
+func (s *UpdateService) unpackAndRestart(
+	ctx context.Context, release *wailsupdater.Release, target string, allow func(context.Context) error,
+) (err error) {
 	if err = s.checkFreeSpace(release.Artifact.Size); err != nil {
 		return err
 	}
@@ -142,12 +159,17 @@ func (s *UpdateService) unpackAndRestart(ctx context.Context, release *wailsupda
 	if dir := filepath.Dir(s.updater.DownloadedPath()); folder == "" && s.ownsStaging(dir) {
 		keep(dir)
 	}
-	// Neither the unpacking nor the helper watches the context: a quit or a cancel stops here.
-	if err = ctx.Err(); err != nil {
+	if err = lastChance(ctx, allow); err != nil {
 		return err
 	}
+	return s.startHelper(ctx, target)
+}
+
+// startHelper records target and starts the swap helper. From then on the quit that the restart makes can be declined, also before the call
+// returns (abandonRestart).
+func (s *UpdateService) startHelper(ctx context.Context, target string) error {
 	if target != "" {
-		if err = os.WriteFile(filepath.Join(s.root, restartTargetFile), []byte(target), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.root, restartTargetFile), []byte(target), 0o600); err != nil {
 			return fmt.Errorf("record update restart: %w", err)
 		}
 	}
@@ -155,8 +177,13 @@ func (s *UpdateService) unpackAndRestart(ctx context.Context, release *wailsupda
 	if restart == nil {
 		restart = s.updater.Restart
 	}
-	if err = restart(ctx); err != nil && target != "" {
-		_ = os.Remove(filepath.Join(s.root, restartTargetFile))
+	s.setHelper(true)
+	err := restart(ctx)
+	if err != nil {
+		s.setHelper(false)
+		if target != "" {
+			_ = os.Remove(filepath.Join(s.root, restartTargetFile))
+		}
 	}
 	return err
 }

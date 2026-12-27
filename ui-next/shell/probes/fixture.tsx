@@ -17,6 +17,7 @@
 //                   cannot open must not appear in it)
 //   ?case=inspector the frame `full` and the right region (LH4b: the kit's `InspectorPanel` in the region, over the window's one menu host) over a page with one control, "Inspect", which opens it. `window.__inspector` is what the probe reads and drives:
 //                   `closed` counts the owner's `onClose` (the owner then stops registering the region, as a host does), `swap()` replaces the content in place and `drop()` stops registering it without being asked
+//   ?case=panes     the frame `full` with three trees in its sidebar, the second with the page on screen in a long group and the third closed; `window.__panel` is the layout model
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { Button, InspectorPanel, MenuHost, ThemeProvider, TooltipHost, useMenu, type IconName } from '@omniviewdev/kit';
@@ -24,9 +25,11 @@ import { createRoot } from 'react-dom/client';
 import { Profiler, useEffect, useState, type ReactNode } from 'react';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellRegistration } from '..';
+import { arrangeViews } from '../../plugins/host/sidebarViews';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';
+import styles from './fixture.module.css';
 
 /** What a case registers: the frame, and the words of its one tab. */
 type Described = ShellRegistration & { readonly tab: { readonly title: string; readonly icon: IconName }; readonly path: readonly string[] };
@@ -90,6 +93,32 @@ const named: Described = {
   },
 };
 
+const paned: Described = {
+  ...deep,
+  sidebar: {
+    ...deep.sidebar!,
+    label: 'Acme items',
+    title: 'Items',
+    current: undefined,
+    panes: [
+      {
+        id: 'orders',
+        title: 'Orders',
+        icon: 'list',
+        weight: 80,
+        current: 'late-9',
+        status: { role: 'attention', label: '2 late' },
+        nodes: [
+          { id: 'open-orders', label: 'Open', icon: 'box', count: 12 },
+          { id: 'late', label: 'Late', icon: 'clock', count: 30, children: Array.from({ length: 30 }, (_, index) => ({ id: `late-${String(index)}`, label: `Order ${String(index)}`, icon: 'box' as const })) },
+        ],
+        actions: [{ id: 'add', label: 'Add order', icon: 'plus', onSelect: () => undefined }],
+      },
+      { id: 'notes', title: 'Notes', icon: 'file-text', weight: 60, collapsed: true, nodes: [{ id: 'note', label: 'A note', icon: 'box' }] },
+    ],
+  },
+};
+
 type Case = { readonly described: Described; readonly page: () => ReactNode };
 
 const cases: Record<string, Case> = {
@@ -127,6 +156,7 @@ const cases: Record<string, Case> = {
   titles: { described: { ...full, scope: [] }, page: () => <p>A page.</p> },
   panel: { described: full, page: () => <></> },
   inspector: { described: full, page: () => <></> },
+  panes: { described: paned, page: () => <p>A page.</p> },
 };
 
 /** The tools of the mock's host, in its order, under the kit's glyphs (the mock's own for the terminal and the log; the other three have none in the kit yet, and every glyph is 16 px, which is all a tab's width reads). Names of the host's own tools, no plugin's. */
@@ -135,7 +165,7 @@ const PANEL_TOOLS: readonly ToolInput[] = [
   { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
   { id: 'ports', label: 'Ports', icon: 'columns', order: 30 },
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
-  { id: 'operations', label: 'Operations', icon: 'clock', order: 50 },
+  { id: 'operations', label: 'Activity', icon: 'clock', order: 50 },
 ];
 
 const params = new URLSearchParams(window.location.search);
@@ -200,7 +230,7 @@ const panel =
         },
       }),
     })
-    : undefined;
+    : params.get('case') === 'panes' ? staticPanel({}) : undefined;
 Reflect.set(window, '__panel', panel?.store);
 Reflect.set(window, '__lines', () => Object.fromEntries([...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [el.getAttribute('data-session'), Number(el.getAttribute('data-lines'))])));
 
@@ -265,6 +295,7 @@ function InspectorFrame() {
       <button
         type="button"
         data-fixture="opener"
+        className={styles.opener}
         onClick={() => {
           setBare(false);
           setOpen(true);
@@ -272,6 +303,25 @@ function InspectorFrame() {
       >
         Inspect
       </button>
+    </StaticShell>
+  );
+}
+
+/** What `?case=panes` lets a person arrange, as the host keeps it. */
+function PanesFrame({ children }: { readonly children: ReactNode }) {
+  const [trees, setTrees] = useState<Parameters<typeof arrangeViews>[1]>([]);
+  const [listed, setListed] = useState(false);
+  const { sidebar } = registration;
+  const panes = sidebar?.panes ?? [];
+  const { shown, list } = arrangeViews([{ id: 'main', title: sidebar?.title ?? '' }, ...panes], trees, 16, setTrees);
+  const views = { ...list, open: listed, onOpen: () => {
+    setListed(true);
+  }, onClose: () => {
+    setListed(false);
+  } };
+  return (
+    <StaticShell registration={{ ...registration, sidebar: sidebar && { ...sidebar, panes: panes.filter(({ id }) => shown.includes(id)), order: shown, views } }} tabs={tabs} panel={panel}>
+      {children}
     </StaticShell>
   );
 }
@@ -291,6 +341,12 @@ createRoot(document.getElementById('root')!).render(
       {params.get('case') === 'inspector' ? (
         <MenuHost>
           <InspectorFrame />
+        </MenuHost>
+      ) : params.get('case') === 'panes' ? (
+        <MenuHost>
+          <PanesFrame>
+            <Page />
+          </PanesFrame>
         </MenuHost>
       ) : (
         <StaticShell

@@ -662,31 +662,37 @@ func (a *ReadArm) viewOf(ctx context.Context, id, operation string) (*readView, 
 // the open itself (settle).
 func (a *ReadArm) RetireOwner(owner string) {
 	a.delivery.Retire(owner)
-	a.mu.Lock()
-	var gone []*readView
-	for _, v := range a.views {
-		if v.owner == owner {
-			gone = append(gone, v)
-		}
-	}
-	a.mu.Unlock()
-	for _, v := range gone {
+	for _, v := range a.viewsOf(owner) {
 		a.detach(v, detachRetired)
 	}
 }
 
-// ResyncOwner asks every view of the owner that was told a snapshot to tell it again: the window was not told what they made while it could not be reached. A view that was never asked for its
-// snapshot has nothing the window missed.
-func (a *ReadArm) ResyncOwner(owner string) {
+// ViewsOf notes the views that an owner has now, and answers what closes each of them, as the page's own close does. A view that is opened later is not among them.
+func (a *ReadArm) ViewsOf(owner string) []func() {
+	views := a.viewsOf(owner)
+	closes := make([]func(), len(views))
+	for i, v := range views {
+		closes[i] = func() { a.detach(v, detachClosed) }
+	}
+	return closes
+}
+
+func (a *ReadArm) viewsOf(owner string) []*readView {
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	var views []*readView
 	for _, v := range a.views {
 		if v.owner == owner {
 			views = append(views, v)
 		}
 	}
-	a.mu.Unlock()
-	for _, v := range views {
+	return views
+}
+
+// ResyncOwner asks every view of the owner that was told a snapshot to tell it again: the window was not told what they made while it could not be reached. A view that was never asked for its
+// snapshot has nothing the window missed.
+func (a *ReadArm) ResyncOwner(owner string) {
+	for _, v := range a.viewsOf(owner) {
 		v.resync()
 	}
 }

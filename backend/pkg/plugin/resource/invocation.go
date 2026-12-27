@@ -45,7 +45,34 @@ func finishResource(ctx context.Context, err *error) {
 		return
 	}
 	request, _ := invocation.FromContext(ctx)
-	*err = apperror.ForResource(*err, request.ID())
+	failure := apperror.ForResource(*err, request.ID())
+	*err = failure
+	if request.Principal().Kind() == invocation.KindWindow && ctx.Err() == nil && passes(failure) {
+		if c, ok := ctx.Value(admittedByKey{}).(*controller); ok {
+			session, _ := sdkresource.SessionFromContext(ctx)
+			if session.Connection != nil {
+				c.healthShown(session.PluginID, session.Connection.ID)
+				if failure.Class == apperror.ClassOffline { // a person got no answer: the check does not wait for its turn
+					c.healthSuspect(session.PluginID, session.Connection.ID)
+				}
+			}
+		}
+	}
+}
+
+// admittedByKey is the controller that admitted a call, which its end is told to.
+type admittedByKey struct{}
+
+// passes says that the failure of a call can end with an outage of its connection.
+func passes(failure *apperror.AppError) bool {
+	switch failure.Class {
+	case apperror.ClassOffline, apperror.ClassInternal, apperror.ClassRetrying:
+		return true
+	case apperror.ClassDenied:
+		return failure.Code == unauthorizedCode
+	case apperror.ClassBusy, apperror.ClassInvalid:
+	}
+	return false
 }
 
 func (c *controller) admit(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
@@ -58,7 +85,7 @@ func (c *controller) admit(ctx context.Context, operation string, target invocat
 	if target.Connection != "" {
 		session.Connection = &sdktypes.Connection{ID: target.Connection}
 	}
-	return sdkresource.WithSession(ctx, session), nil
+	return context.WithValue(sdkresource.WithSession(ctx, session), admittedByKey{}, c), nil
 }
 
 type actionHost struct{ ctrl *controller }
@@ -75,7 +102,24 @@ func (h actionHost) ConsentConnectionName(pluginID, connectionID string) string 
 	return h.ctrl.connectionNameOf(pluginID, connectionID)
 }
 
+// ConsentConnectionLabel is what a question calls a connection, and whether its id must stand beside that.
+func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (string, bool) {
+	return actions.ConnectionLabel(connectionID, h.ctrl.connectionNamesOf(pluginID))
+}
+
+// ConnectionMoved refuses a connection that points at another system than a person last had it connected to.
+func (h actionHost) ConnectionMoved(pluginID, connectionID string) error {
+	if connectionID != "" && h.ctrl.targetMoved(pluginID, connectionID) {
+		return connectionMoved()
+	}
+	return nil
+}
+
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
+	// Its plugin would say only that the connection is not started.
+	if err := h.ConnectionMoved(plugin, route.Connection); err != nil {
+		return actions.Source{}, nil, err
+	}
 	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
 	if err != nil {
 		return actions.Source{}, nil, err

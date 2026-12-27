@@ -17,6 +17,7 @@ function NavButton({ name, icon, reason, onClick }: NavButtonProps) {
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.button}
       aria-label={name}
       aria-disabled={reason === undefined ? undefined : 'true'}

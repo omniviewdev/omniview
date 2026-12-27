@@ -1,6 +1,6 @@
-import { useId, type ReactNode } from 'react';
-import { Button } from '@omniviewdev/kit';
-import { capabilityWord } from './capabilityWords';
+import type { ReactNode } from 'react';
+import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
+import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
 import type { Installed } from './core/types';
@@ -55,7 +55,6 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
   readonly update?: Release | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
 }) {
-  const heading = useId();
   const published = 'latest_version' in plugin ? plugin : undefined;
   const installed = 'versionIdentity' in plugin ? plugin : undefined;
   const version = installed?.version ?? release?.version ?? published?.latest_version ?? '';
@@ -72,28 +71,26 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Reads', value: installed?.reads ?? '' },
-    { label: 'Shares', value: installed?.shares ?? '' },
+    { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{installed.shares}</span> },
     { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },
-    { label: 'Provides', value: installed === undefined ? '' : [...new Set(installed.capabilities.map(capabilityWord))].join(', ') },
+    { label: 'Provides', value: installed === undefined ? '' : capabilityList(installed.capabilities) },
     { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
   ];
 
   return (
-    <section className={styles.card} aria-labelledby={heading} data-pl-part="card">
-      <h3 id={heading} className={styles.title}>
-        Details
-      </h3>
-      <dl className={styles.list}>
-        {facts.filter(({ value }) => value !== '').map((fact) => (
-          <div key={fact.label} className={styles.row} data-pl-part="card-row">
-            <dt className={styles.term}>{fact.label}</dt>
-            <dd className={fact.mono ? styles.code : styles.value} data-ov-selectable>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {onOpenSettings === undefined ? null : <Button icon="settings" onClick={onOpenSettings}>Open plugin settings</Button>}
+    <section aria-label="Details">
+      <SectionCard title="Details" level={3} pad data-pl-part="card">
+        <Stack gap={12}>
+          <KeyValue rows={facts.filter(({ value }) => value !== '')} labelWidth={96} />
+          {onOpenSettings === undefined ? null : (
+            <Stack direction="row">
+              <Button icon="settings" onClick={onOpenSettings}>Open plugin settings</Button>
+            </Stack>
+          )}
+        </Stack>
+      </SectionCard>
     </section>
   );
 }

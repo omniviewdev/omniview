@@ -119,6 +119,16 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
     expect(stateOf({ installed: plugin(), entry: gone(cause), removing: false })).toMatchObject({ kind, word, faulted, cause, sentence: unloadedFailure(cause).message, busy: cause === 'reloaded' });
   });
 
+  it('a plugin that needs a newer Omniview says which in its title', () => {
+    const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, minOmniview: { major: 0, minor: 37, patch: 0 } }) };
+
+    expect(stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false })).toMatchObject({
+      kind: 'incompatible',
+      title: 'Alpha Metrics needs Omniview 0.37 or newer',
+      needsOmniview: true,
+    });
+  });
+
   it('a plugin the host refused for the protocol it speaks says update required in the rail\'s word and the host\'s sentence with both versions, and is of its own kind so that no Retry is drawn for it (S4)', () => {
     const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } }) };
 
@@ -148,6 +158,22 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
       sentence: `This plugin's id "acme_widgets" is not valid for this version of Omniview: ${rule}.`,
       faulted: true,
     });
+  });
+
+  it('a plugin held back on an installation that was cut off says so, whatever its phase and the person\'s choice', () => {
+    const held = (enabled: boolean) => stateOf({ installed: plugin({ phase: 'Failed', enabled, interrupted: 'restore' }), entry: undefined, removing: false });
+
+    expect(held(true)).toEqual({
+      kind: 'failed',
+      word: 'Held back',
+      tone: 'error',
+      busy: false,
+      cause: 'interrupted',
+      title: 'Alpha Metrics is held back',
+      sentence: 'Its installation was cut off and Omniview could not finish it.',
+      faulted: true,
+    });
+    expect(held(false)).toMatchObject({ cause: 'interrupted' });
   });
 
   it('quotes the id as inert text, whatever it holds, and cuts it', () => {

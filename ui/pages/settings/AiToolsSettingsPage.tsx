@@ -598,6 +598,7 @@ const AiToolsSettingsPage: React.FC = () => {
                 {tools?.length ? 'No tools match your search.' : 'No plugin exposes tools yet.'}
               </Text>
             )}
+            {isGlobal && <CatalogToolRows on={config?.enabled ?? false} search={toolSearch} />}
             {grouped.map(([pluginID, group]) => (
               <PluginToolGroup
                 key={pluginID}
@@ -879,6 +880,35 @@ type PluginToolGroupProps = {
   lender: string;
   onPluginEnabled: (enabled: boolean) => void;
   onOverride: (scope: McpScope, mcpName: string, override: { enabled: boolean | null; confirm: boolean | null }) => void;
+};
+
+// The tools of the agents' catalog are no rows of the policy, so nobody switches one: they are on while AI Tools is, and
+// each call is judged by the policy of the tool that it runs.
+const CATALOG_TOOLS = [
+  'omniview_tools_search', 'omniview_tools_describe', 'omniview_tools_call_read', 'omniview_tools_call', 'omniview_connections',
+];
+
+const CatalogToolRows: React.FC<{ on: boolean; search: string }> = ({ on, search }) => {
+  const wanted = search.trim().toLowerCase();
+  const shown = CATALOG_TOOLS.filter((name) => name.includes(wanted));
+  if (shown.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.PluginGroup} role='group' aria-label='Omniview catalog'>
+      <div className={styles.PluginHeader}>
+        <Text size='sm' weight='semibold'>Omniview catalog</Text>
+        <Text size='xs' className={styles.Muted}>On with AI Tools</Text>
+      </div>
+      {shown.map((name) => (
+        <div key={name} className={styles.ToolRow}>
+          <Text size='sm' className={styles.ToolName}>{name}</Text>
+          <Switch size='sm' checked={on} disabled aria-label={`${name} is on with AI Tools`} />
+        </div>
+      ))}
+    </div>
+  );
 };
 
 const PluginToolGroup: React.FC<PluginToolGroupProps> = ({

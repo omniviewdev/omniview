@@ -221,22 +221,28 @@ func TestRouteBindingEndsWithEveryEventThatChangesWhatThePluginSaysOfTheRoute(t 
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			bench := smallReadBench(t)
-			first := bench.binding(t)
-			assert.Same(t, first, bench.binding(t), "the binding is kept while nothing changed")
-			assert.Zero(t, bench.catalogReads.Load())
+			synctest.Test(t, func(t *testing.T) {
+				bench := smallReadBench(t)
+				synctest.Wait() // Finish the connection's initial planning before changing what it observes.
+				first := bench.binding(t)
+				assert.Same(t, first, bench.binding(t), "the binding is kept while nothing changed")
+				assert.Zero(t, bench.catalogReads.Load())
 
-			test.event(t, bench)
-			if endsSessions[name] {
-				bench.sessionsEnded(t)
-			}
+				test.event(t, bench)
+				// The ingest plans again from a catalog of another revision that the event read, and the sources it starts anew drop
+				// the binding: it has done so before the next one is taken.
+				synctest.Wait()
+				if endsSessions[name] {
+					bench.sessionsEnded(t)
+				}
 
-			next := bench.binding(t)
-			assert.NotSame(t, first, next, "the binding that was kept before the event is not used after it")
-			assert.Same(t, next, bench.binding(t), "and the one taken after it is kept")
-			if test.changed != nil {
-				test.changed(t, first, next)
-			}
+				next := bench.binding(t)
+				assert.NotSame(t, first, next, "the binding that was kept before the event is not used after it")
+				assert.Same(t, next, bench.binding(t), "and the one taken after it is kept")
+				if test.changed != nil {
+					test.changed(t, first, next)
+				}
+			})
 		})
 	}
 }

@@ -259,3 +259,13 @@ function closePane(state: PanelState, session: Session, group: PaneGroup): Step<
   const settledState = settle(next);
   return { state: settledState, result: { status: 'done', closed: session.id, active: effectiveSession(settledState, session.tool) } };
 }
+
+/** Every session of the connection `key` of `plugin` keeps `sentence`, why it is over once it is: the connection reaches another cluster. A session opened later is of that one, and is told nothing. */
+export function sayMoved(state: PanelState, plugin: string, key: string, sentence: string): Step<PanelResult> {
+  const told = Object.values(state.sessions).filter((session) => session.context?.plugin?.id === plugin && session.context.connection?.id === key && session.moved !== sentence);
+  if (told.length === 0) {
+    return unchanged(state);
+  }
+
+  return { state: patch(state, { sessions: Object.freeze({ ...state.sessions, ...Object.fromEntries(told.map((session) => [session.id, Object.freeze({ ...session, moved: sentence })])) }) }), result: { status: 'done' } };
+}

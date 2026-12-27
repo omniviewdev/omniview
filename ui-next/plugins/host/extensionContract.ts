@@ -1,8 +1,12 @@
+import type { IconName } from '@omniviewdev/kit';
 import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
+
+/** What a plugin's manifest says it is drawn by: the image the host serves for it, the brand it is the product of and the glyph its category stands for. It is there for a plugin with no page, which the window holds no other entry of. */
+export type SourceMark = { readonly image?: string; readonly brand?: string; readonly glyph?: IconName };
 
 /** One load of one installed plugin. Only the native inventory adapter constructs these rows; a generation string alone is not evidence of a load. */
 export type ExtensionSource = {
@@ -17,8 +21,11 @@ export type ExtensionSource = {
   readonly error?: string;
   /** Whether the plugin has a process that serves data (any capability but `ui`), as the inventory says. A contribution's data calls are refused for one that has none; when the inventory does not say, the host is asked and answers. */
   readonly backend?: boolean;
+  /** `requires` of its manifest: the types it asks other plugins' connections for. A menu item that fills a parameter is offered on such a type alone. */
+  readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
   /** The plugin is linked to its source tree (a development link): its dev server serves its interface and each edit of its source is another generation. The Extensions page says so. */
   readonly dev?: boolean;
+  readonly mark?: SourceMark;
 };
 
 export type DeclaredExtensionPoint = {

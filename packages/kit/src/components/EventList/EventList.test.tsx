@@ -72,6 +72,13 @@ describe('EventList', () => {
     expect(options()[0]?.getAttribute('aria-label')).toBe('2026-12-07 23:59:40. Warning. BackOff. worker-0. 3 times. attempt 0 failed');
   });
 
+  it('has no second line for an event without a message', () => {
+    mount([event(0, { message: '' }), event(1)]);
+
+    expect(options().map((row) => row.querySelectorAll('[data-ov-selectable]').length)).toEqual([0, 1]);
+    expect(options()[0]?.getAttribute('aria-label')).toBe('2026-12-07 23:59:40. Warning. BackOff. worker-0. 3 times');
+  });
+
   it('updates the one row of an id that has a newer version', () => {
     const events = [event(0), event(1), event(2)];
     const { rerender } = mount(events);

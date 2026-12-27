@@ -133,6 +133,15 @@ export const entries = {
       'Normal text stays inline and inherits its type. Use mono for identifiers. In a constrained row, wrap a long name in MiddleEllipsis to keep its suffix visible and its full text accessible.',
     ],
   },
+  ExternalLink: {
+    summary: 'ExternalLink is a link that leaves the app, and always shows the host it opens.',
+    guidance: [
+      'Use it for every web address outside the app: it opens through LinkProvider’s external, and no page starts a browser by itself. Use Link for a page of the app.',
+      'Give it words when there are better ones than the address. The host then stands beside them, whole and as it is opened: a look-alike letter shows as xn--. The rest of the address is in the tip.',
+      'Why an address did not open is said beside the link, and its context menu copies the address. Do not add a second Copy button.',
+      'Where the app cannot open addresses it is text with the same menu, so a page needs no second form for that.',
+    ],
+  },
   PageHeader: {
     summary: 'PageHeader lays out the page heading, optional breadcrumb and identity details, and a responsive command lane.',
     guidance: [
@@ -170,6 +179,18 @@ export const entries = {
       'status takes the platform’s own word and a role, as the state of PageHeader does. The notice sits under the facts, in a tone, for what needs a sentence. It is not a live region: a record swapped in later is not announced, so announce it where that matters.',
       'primary is the one filled command; give it a disabledReason when it cannot run, and it stays a Tab stop; busy says its request is in flight. menu names a menu the owner registered with useMenu: pass its id and the key of this thing. The panel registers nothing, and the window’s MenuHost opens it.',
       'Close asks through onClose; the panel never closes itself. The body is a Tab stop, a group named by the title, only while its content overflows it, so facts longer than the box can be scrolled from the keyboard; the header and the footer stay in place.',
+    ],
+  },
+  PaneStack: {
+    summary: 'PaneStack divides one height between titled panes that a person can resize, close and move.',
+    guidance: [
+      'Use it for a sidebar that shows more trees than one, each of its own scope, or a list of sources beside a view. It takes any number of panes. Put it in a box of a definite height. For sections that unfold in a page that scrolls, use Disclosure.',
+      'You own the state: keep the weight and collapsed of each pane, and take both from onChange, which is called once for a release, a key, a press or a reset and never during a drag. Give no weight until onChange says one: the pane is then no higher than what is in it, and defaultWeight is its share. A double click on an edge goes back to that.',
+      'A body is not mounted while its pane is closed, and it owns its scrolling. Give a closed pane a status when something in it needs a person, and current when it holds the page on screen.',
+      'note is for a few muted words after the title, such as whose the pane is. They are part of the name of the region.',
+      'Give onMove to let a person change the order: a header is dragged, or moved with Alt and Up or Down on its title. You own the order: nothing moves until panes says so.',
+      'actions are commands of the pane, seen with the pointer or the focus and always Tab stops. end is for what always stands there. Keep both to icon buttons.',
+      'Every open body has at least 88 px. Where that is more than the height of the stack, the stack scrolls: the header of the pane in view stays at its top, the pane that takes the focus comes into view, and there are no edges to drag.',
     ],
   },
   ConfirmDialog: {

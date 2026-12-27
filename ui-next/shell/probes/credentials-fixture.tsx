@@ -113,6 +113,7 @@ function listed(): Record<string, StateRecord[]> {
 }
 
 const connections: ConnectionsApi = {
+  accept: async () => undefined,
   states: async () => listed(),
   start: async () => ({ status: 'CONNECTED' }),
   check: async () => ({ status: 'CONNECTED' }),

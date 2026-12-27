@@ -48,6 +48,13 @@ export function Cancel(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+ */
+export function ForgetPageReads(): $CancellablePromise<void> {
+    return $Call.ByID(2359478992);
+}
+
+/**
  * Get carries one admitted descriptor as JSON text, using the same catalog as List.
  */
 export function Get(pluginID: string, route: $models.CatalogRoute, typ: string, actionID: string): $CancellablePromise<string> {
@@ -94,6 +101,26 @@ export function Preview(pluginID: string, encoded: string): $CancellablePromise<
  */
 export function Run(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {
     return $Call.ByID(2100482642, pluginID, lane, encoded).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+ * the focused window. Only an authenticated window may call it, as Run.
+ */
+export function RunApproved(pluginID: string, lane: string, encoded: string, question: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(3337075821, pluginID, lane, encoded, question).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+ * is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+ */
+export function RunAsking(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(2629645401, pluginID, lane, encoded).then(($result: any) => {
         return $$createType1($result);
     });
 }

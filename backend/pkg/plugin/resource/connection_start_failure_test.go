@@ -353,7 +353,7 @@ func publicClass(t *testing.T, code string) apperror.AppError {
 	t.Helper()
 	switch code {
 	case "UNAUTHORIZED":
-		return apperror.AppError{Type: apperror.TypeResourceUnauthorized, Status: 401, Code: code, Class: apperror.ClassDenied, Title: "Authentication required", Detail: "The provider requires authentication.", Recovery: "none"}
+		return apperror.AppError{Type: apperror.TypeResourceUnauthorized, Status: 401, Code: code, Class: apperror.ClassDenied, Title: "Authentication required", Detail: "The connection needs you to sign in.", Recovery: "none"}
 	case "FORBIDDEN":
 		return apperror.AppError{Type: apperror.TypeResourceForbidden, Status: 403, Code: code, Class: apperror.ClassDenied, Title: "Access denied", Detail: "The operation is not permitted.", Recovery: "none"}
 	case "INTERNAL":
@@ -421,7 +421,7 @@ func TestAFailedStartEmitsOneFailedEventNamingTheConnectionAndCarryingThePublicE
 	assert.Equal(t, "UNAUTHORIZED", event.Error.Code)
 	assert.Equal(t, 401, event.Error.Status)
 	assert.Equal(t, "Authentication required", event.Error.Title)
-	assert.Equal(t, "The provider requires authentication.", event.Error.Detail)
+	assert.Equal(t, "The connection needs you to sign in.", event.Error.Detail)
 	assert.NotEmpty(t, event.Error.RequestID, "the error carries the host's correlation id")
 	public := *callerErr
 	public.Err = nil

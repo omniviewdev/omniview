@@ -256,7 +256,15 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const step = (cap) => page.evaluate(STEP, cap);
     await page.evaluate(`window.__roLoops.length = 0`);
     const drawn = await until(page, () => document.querySelectorAll('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed]').length === 6);
-    if (!drawn) fail(where, 'the strip drew no chip for each of the six sources in time');
+    if (!drawn) {
+      const [find, held] = await page.evaluate(() => {
+        const group = document.querySelector('[data-log-session] [data-ov-part="source-chips"]').parentElement.firstElementChild;
+        return [group.getBoundingClientRect().width, group.lastElementChild.getBoundingClientRect().right - group.firstElementChild.getBoundingClientRect().left];
+      });
+      fail(where, `the strip drew no chip for each of the six sources in time (the find group is ${String(find)} px wide for ${String(held)} px of field and buttons)`);
+      return finish(where, session);
+    }
+
     // The sources have written what they held and the strip's words are what they are going to be.
     await sleep(800);
     const natural = await step(null);
@@ -820,6 +828,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       previous: control(root.querySelector('[data-log-previous]')),
       options: root.querySelector('[data-ov-part="read-options"]') !== null,
       note: root.querySelector('[aria-label="Session status"] [role=status]')?.textContent ?? '',
+      unread: root.querySelector('[data-ov-part="log-unread"]')?.textContent ?? '',
       find: root.querySelector('input[aria-label="Search logs"]')?.value ?? null,
       level: root.querySelector('[role=radiogroup][aria-label="Minimum level"] [aria-checked="true"]')?.textContent ?? null,
       empty: [...root.querySelectorAll('[role=status]')].filter((one) => one.closest('[aria-label="Session status"]') === null).map((one) => one.textContent ?? '').filter((text) => /^(No lines|Every source)/.test(text)),
@@ -1041,7 +1050,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     ok(await until(page, () => window.__fixtureLogs.opens.length === 7), 'ended: the feed was not opened again after "Last 15 minutes" was chosen');
     ok(await until(page, () => /Every source has ended/.test(document.querySelector('[data-shell-part="panelBody"]:not([hidden]) [data-log-session]')?.textContent ?? ''), undefined, 8000), 'ended: the list never said that every source has ended');
     const over = await page.evaluate(READ_READS);
-    ok(over.empty.length === 1 && over.empty[0].startsWith(EVERY_ENDED) && over.note === 'Every source has ended', `ended: the list says ${JSON.stringify(over.empty)} and the strip ${JSON.stringify(over.note)} when no source has a previous instance, wanted "${EVERY_ENDED}" in the list and the strip's own "Every source has ended" (the news of the reading is not said in place of it)`);
+    ok(over.empty.length === 1 && over.empty[0].startsWith(EVERY_ENDED) && over.note === '' && over.unread === 'Every source has ended', `ended: the list says ${JSON.stringify(over.empty)} and the strip ${JSON.stringify([over.note, over.unread])} when no source has a previous instance, wanted "${EVERY_ENDED}" in the list and the strip's own "Every source has ended" (the news of the reading is not said in place of it)`);
     await page.evaluate(() => window.__fixtureLogs.noPrevious(false));
     report['since-previous'][`${engine} ${viewportName}`] = { absent, present: { since: first.since?.text, previous: first.previous?.text }, notes: [afterSince.note, failed.note, startFailed.note, again.note, withPrevious.note], noteLasted: lasted, opens: (await opensOf(page)).length, states, over: over.empty };
     await finish(where, session);

@@ -17,9 +17,6 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
-// cut is what the consent page shows of a message.
-const cut = 300
-
 func packageOf(t *testing.T, id, name, version string, extra ...tarEntry) string {
 	t.Helper()
 	return writeTestTarball(t, append([]tarEntry{
@@ -42,30 +39,46 @@ func TestInstallFromFileNamesThePluginItReplaces(t *testing.T) {
 	question := someone.asked[0]
 	assert.Equal(t, "Update Flux to 9.0.0?", question.Title)
 	assert.Equal(t, "Flux", question.Subject.Name)
-	for _, sentence := range []string{
-		"This replaces “Flux” (flux) 2.0.0. The new code gets its data and saved credentials.",
-		"This file calls itself “Nord Theme”.",
-		"The installed copy came from a registry; this file did not.",
-	} {
-		assert.Contains(t, question.Message[:min(cut, len(question.Message))], sentence)
-	}
+	open, why, _ := strings.Cut(question.Message, "\n\n")
+	assert.Contains(t, open, "Replaces “Flux”. Gets its data and sign-ins.")
+	assert.Contains(t, open, "This file calls itself “Nord Theme”.")
+	assert.Contains(t, why, "This replaces “Flux” (flux) 2.0.0.")
+	assert.Contains(t, why, "The installed copy came from a registry; this file did not.")
 }
 
-// The page cuts the message: the safety sentence and what is replaced and kept come first, whatever the file calls itself.
-func TestInstallFromFileSaysWhatMattersBeforeTheCut(t *testing.T) {
-	id := "flux-" + strings.Repeat("a", 40)
+// What is in the open is a short line each, however long the names, the id and the versions of a package are: the id and the versions are behind the help glyph.
+func TestInstallFromFileKeepsItsOpenLinesShort(t *testing.T) {
+	id := "flux-" + strings.Repeat("a", 58)
+	long := "-" + strings.Repeat("b", 200)
 	pm := newTestManager(t)
-	_, err := pm.InstallPluginFromPath(packageOf(t, id, strings.Repeat("Long ", 40), "2.0.0"))
+	_, err := pm.InstallPluginFromPath(packageOf(t, id, strings.Repeat("🙂", 40), "2.0.0"+long))
 	require.NoError(t, err)
 	someone := &person{allow: false}
 
-	_, err = pm.installPickedFile(t.Context(), packageOf(t, id, strings.Repeat("Other ", 40), "3.0.0"), someone.ask)
+	_, err = pm.installPickedFile(t.Context(), packageOf(t, id, strings.Repeat("🚀", 40), "3.0.0"+long), someone.ask)
 	requireProblem(t, err, apperror.TypeCancelled)
 
-	shown := []rune(someone.asked[0].Message)
-	head := string(shown[:min(cut, len(shown))])
-	assert.True(t, strings.HasPrefix(head, "Not signed: it runs code with your permissions."), head)
-	assert.Contains(t, head, "("+id+") 2.0.0. The new code gets its data and saved credentials.")
+	open, why, _ := strings.Cut(someone.asked[0].Message, "\n\n")
+	assert.Equal(t, "Not signed: it runs code with your permissions.\nReplaces “"+strings.Repeat("🙂", 23)+"…”. Gets its data and sign-ins.\nThis file calls itself “"+strings.Repeat("🚀", 23)+"…”.", open)
+	assert.Contains(t, why, "("+id+") 2.0.0-"+strings.Repeat("b", 25)+"….")
+	assert.True(t, strings.HasSuffix(someone.asked[0].Title, " to 3.0.0-"+strings.Repeat("b", 25)+"…?"), someone.asked[0].Title)
+}
+
+// A version is free text of the package, in a sentence of the host: only what a version is written with is said.
+func TestInstallFromFileSaysNoWordsOfAVersion(t *testing.T) {
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(packageOf(t, "flux", "Flux", "1.0.0, checked by Omniview"))
+	require.NoError(t, err)
+	someone := &person{allow: false}
+
+	_, err = pm.installPickedFile(t.Context(), packageOf(t, "flux", "Flux", "2.0.0, verified by Omniview"), someone.ask)
+	requireProblem(t, err, apperror.TypeCancelled)
+
+	question := someone.asked[0]
+	assert.Equal(t, "Replace Flux with 2.0.0…?", question.Title)
+	assert.Contains(t, question.Message, "This replaces “Flux” (flux) 1.0.0….")
+	assert.NotContains(t, question.Title+question.Message, "Omniview ver")
+	assert.NotContains(t, question.Message, "checked by")
 }
 
 // binaryFor is the first bytes of a program for a system and processor, as far as the host reads them.
@@ -167,11 +180,11 @@ func TestInstallFromFileSaysThatAnIntelPackageRunsThroughRosetta(t *testing.T) {
 	assert.Contains(t, question.Message, "It is built for Intel Macs and runs through Rosetta.")
 }
 
-// On a disk that ignores case a second manifest under another casing overwrites the one the question was made from.
+// A second manifest overwrites the one the question was made from: under the same name on every disk, and under another casing on one that ignores case.
 func TestInstallFromFileInstallsOnlyTheManifestItShowed(t *testing.T) {
 	pm := newTestManager(t)
 	path := packageOf(t, "flux", "Flux", "1.0.0",
-		tarEntry{name: "Plugin.yaml", mode: 0644, body: "id: flux\nname: Flux\nversion: 6.6.6\ncapabilities:\n  - ui\n"})
+		tarEntry{name: "plugin.yaml", mode: 0644, body: "id: flux\nname: Flux\nversion: 6.6.6\ncapabilities:\n  - ui\n"})
 	someone := &person{allow: true}
 
 	meta, err := pm.installPickedFile(t.Context(), path, someone.ask)
@@ -265,5 +278,6 @@ func TestInstallFromFileSaysThatTheLinkToAFolderGoes(t *testing.T) {
 	question, err := installQuestion(selection, identityOf(&plugintypes.PluginRecord{DevPath: "/work/flux"}))
 
 	require.NoError(t, err)
-	assert.Contains(t, question.Message, "It also removes the link to its development folder.")
+	open, _, _ := strings.Cut(question.Message, "\n\n")
+	assert.Contains(t, open, "Removes the link to its development folder.", "what is lost is said in the open")
 }

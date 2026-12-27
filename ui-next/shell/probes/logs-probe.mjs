@@ -1061,6 +1061,9 @@ async function appears(browser, engine, viewportName, viewport, origin) {
     const before = await page.evaluate(READ_APPEAR);
     // One source: no strip of sources is mounted, and the box of none has been observed since the page began.
     const alone = await page.evaluate(() => ({ strip: document.querySelector('[data-log-session] [data-ov-part="source-chips"]') !== null, told: window.__measures.stripObserved }));
+    // The page's entry leaves a caret in its search field (#1413), which Chromium keeps as a selection after a blur and lays out for by itself when the page changes: taken out, so that the layouts counted are the column's.
+    await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
+    await page.evaluate(TWO_FRAMES);
     const layoutsBefore = await layouts();
     await page.evaluate(() => { window.__measures.observed = 0; window.__measures.stripObserved = 0; window.__measures.rects = 0; window.__commitsAt = window.__commits.length; window.__fixtureLogs.speak(); });
     await page.waitForFunction(() => [...document.querySelectorAll('[data-log-session] [role=columnheader]')].some((head) => head.textContent === 'Source'), null, { polling: 'raf', timeout: 5000 });
@@ -1599,7 +1602,8 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     });
     if (mockAt !== undefined && !near(seen.rects[stay.length] ?? [], mockAt.more.relTools, 0.5)) fail(where, `short: at ${String(size)} px the More button stands at ${JSON.stringify(seen.rects[stay.length])}, the mock's at ${JSON.stringify(mockAt.more.relTools)}`);
     if (seen.scrollHeight > seen.clientHeight || seen.bar !== 0) fail(where, `short: at ${String(size)} px the column scrolls or draws a bar (${JSON.stringify({ scrollHeight: seen.scrollHeight, clientHeight: seen.clientHeight, bar: seen.bar })}): the buttons that do not fit are behind More actions, none is clipped`);
-    if (seen.more === null || seen.more.name !== 'More actions' || seen.more.popup !== 'menu' || seen.more.tip !== 'More actions' || seen.more.glyph !== 'ellipsis' || seen.more.tabindex !== -1 || (seen.more.expanded ?? 'false') !== 'false') fail(where, `short: at ${String(size)} px the More button is ${JSON.stringify(seen.more)}, the mock's is named More actions with a tooltip of that name, the ellipsis glyph, aria-haspopup (true, which is menu) and one Tab stop in the toolbar: Follow's`);
+    // The item that has the focus is the toolbar's Tab stop (#1121): More itself after the press at the height before, else Follow.
+    if (seen.more === null || seen.more.name !== 'More actions' || seen.more.popup !== 'menu' || seen.more.tip !== 'More actions' || seen.more.glyph !== 'ellipsis' || seen.more.tabindex !== (seen.active === 'more' ? 0 : -1) || (seen.more.expanded ?? 'false') !== 'false') fail(where, `short: at ${String(size)} px the More button is ${JSON.stringify(seen.more)}, the mock's is named More actions with a tooltip of that name, the ellipsis glyph, aria-haspopup (true, which is menu) and one Tab stop in the toolbar: Follow's`);
     if (seen.menu !== null) fail(where, `short: at ${String(size)} px the menu is open before a press`);
 
     // A real pointer press opens the kit's menu, which lists what is behind the button in the column's order, each saying what pressing it does; it is not inside the toolbar; Escape closes it and gives the focus back to the button.

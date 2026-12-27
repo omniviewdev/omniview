@@ -2,10 +2,10 @@ import { exactAt, type ActionAvailability, type ActionScalar, type ResourceRefer
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
-const ACCESS_NOT_CHECKED = 'Access to this action is unavailable until it has been checked.';
+export const ACCESS_NOT_CHECKED = 'Access to this action is unavailable until it has been checked.';
 /** What an item says while the provider is asked. A menu that shows it tells a screen reader when the answers come. */
 export const ACCESS_CHECKING = 'Checking your access to this action…';
-const ACCESS_UNKNOWN = 'Your access to this action could not be confirmed.';
+export const ACCESS_UNKNOWN = 'Your access to this action could not be confirmed.';
 // The SDK bounds a provider's reason to 200 bytes and the host cleans it; this is a second fence on what a menu draws.
 const MAX_REASON_CHARACTERS = 200;
 
@@ -73,6 +73,15 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
       return corresponding.dimension === dimension ? corresponding.value === value :
         right.scope.some((entry) => entry.dimension === dimension && entry.value === value);
     });
+}
+
+/**
+ * Whether two reads of one plugin's connection name one object, a reconnect between them included: the host names a connection's types under a new authority at
+ * every connect. An object with an identity of its own (`incarnation`) is told by it, with its provider, type, scope and name; one without, by its whole
+ * address. The caller says that plugin and connection are the same. What is written, deleted or approved is held to the exact reference (`sameReference`).
+ */
+export function sameObject(a: ResourceReference, b: ResourceReference): boolean {
+  return sameReference(a, b.incarnation === undefined ? b : { ...b, address: { ...b.address, authority: a.address.authority } });
 }
 
 const isMap = (body: unknown): boolean => typeof body === 'object' && body !== null && !Array.isArray(body);

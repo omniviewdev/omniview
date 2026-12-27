@@ -22,6 +22,12 @@ export type CollectionFooterAction = {
   readonly onSelect: () => void;
 };
 
+/** The one press that answers what the status says. */
+export type CollectionFooterStatusAction = {
+  readonly label: string;
+  readonly onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+};
+
 /** The rows the person has chosen, and what to do with them. */
 export type CollectionFooterSelection = {
   /** How many items are selected. "N selected" follows the count, with "Clear selection" after it, while it is above zero; at zero the footer draws none of it (design 13 N1). */
@@ -56,7 +62,7 @@ export type CollectionFooterProps = {
    * The ambient state of the data ("Refreshing…", "Updated just now"): one muted item at the end of the lane, after the hidden-columns note. It is not a
    * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`). Its text is also its tip, for when the lane cuts it short.
    */
-  readonly status?: { readonly text: string; readonly busy?: boolean | undefined } | undefined;
+  readonly status?: { readonly text: string; readonly busy?: boolean | undefined; readonly action?: CollectionFooterStatusAction | undefined } | undefined;
 } & DataAttributes;
 
 /** Before the lane has a size (before layout, and in a test without one) it is taken as wide. */
@@ -163,6 +169,9 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
             <span className={styles.note} data-ov-part="status" data-ov-tip={ambient.text} aria-busy={ambient.busy === true ? 'true' : undefined}>
               {ambient.text}
             </span>
+          )}
+          {ambient?.action === undefined ? null : (
+            <Button variant="ghost" size="row" onClick={ambient.action.onSelect}>{ambient.action.label}</Button>
           )}
           {actions === undefined ? null : (
             <span className={styles.actions} role="group" aria-label="Selection actions" data-ov-part="selection-actions" data-ov-selection="">

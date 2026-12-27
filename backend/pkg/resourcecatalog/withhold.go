@@ -40,15 +40,19 @@ const kindString = "string"
 
 // Sensitive lists the places of a record that schema marks sensitive: writeOnly, x-sensitive, or a password, binary or
 // byte format. The listing has the shape and the bounds of WriteOnly, and says Everything on the same grounds. It also
-// says Everything when the walk may miss a mark: the document marks something, and either a mark or a reference of a
-// schema stands where no node does (beside a reference whose siblings the dialect ignores, under a keyword the host does
-// not model), or the schema reaches a discriminator that may name a subtype the walk does not take.
+// says Everything when the walk may miss a mark (missesMarks).
 func (s *Schema) Sensitive(ctx context.Context) WriteOnly {
-	d := s.Document
-	if d.marksSensitive && (d.unplacedMark || s.reachesOpenDiscriminator()) {
+	if s.missesMarks() {
 		return WriteOnly{Everything: true, Paths: nil}
 	}
-	return s.places(ctx, d.marksSensitive, (*Node).sensitive, map[walkedAt]bool{})
+	return s.places(ctx, s.Document.marksSensitive, (*Node).sensitive, map[walkedAt]bool{}, true)
+}
+
+// missesMarks says that a walk of the schema's nodes may miss a mark: the document marks something, and either a mark or a reference of a schema stands where no node does (beside a reference whose siblings the dialect ignores,
+// under a keyword the host does not model), or the schema reaches a discriminator that may name a subtype the walk does not take.
+func (s *Schema) missesMarks() bool {
+	d := s.Document
+	return d.marksSensitive && (d.unplacedMark || s.reachesOpenDiscriminator())
 }
 
 // reachesOpenDiscriminator says that the schema reaches a node whose discriminator may name a subtype that is none of
@@ -268,6 +272,24 @@ func Withhold(value resourcev2.Value, places WriteOnly) (resourcev2.Value, bool)
 // withholder follows the paths through a value. paths is a stack: beneath the listed paths lie, for the place being
 // read and each one above it, those that lead on from it. It grows no longer than the paths times their depth.
 type withholder struct{ paths [][]WriteOnlyStep }
+
+// Under is the paths that lead on beneath a member, or an item, of the place that paths reach after depth steps, and
+// whether one of them ends there: the member is then a marked place.
+func Under(paths [][]WriteOnlyStep, depth int, name string, item bool) ([][]WriteOnlyStep, bool) {
+	var beneath [][]WriteOnlyStep
+	marked := false
+	for _, path := range paths {
+		if len(path) <= depth || !path[depth].takes(name, item) {
+			continue
+		}
+		if len(path) == depth+1 {
+			marked = true
+			continue
+		}
+		beneath = append(beneath, path)
+	}
+	return beneath, marked
+}
 
 // walk replaces the marked values beneath a place that the paths from start to end lead to, each depth steps long so far.
 func (w *withholder) walk(value resourcev2.Value, start, end, depth int) (resourcev2.Value, bool) {

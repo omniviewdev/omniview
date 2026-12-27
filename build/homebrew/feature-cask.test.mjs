@@ -48,7 +48,7 @@ function fixture({ entries = [entry], envelope = signed(), dmg = image, current,
     if (url === `${root}/channels/index.json`) return Response.json({
       schema: 'omniview-channel-index/v1', channels: typeof entries === 'function' ? entries() : entries,
     });
-    if (url === `${root}/channels/${channel}.json`) return Response.json(envelope);
+    if (url === `${root}/channels/${channel}.json?fresh`) return Response.json(envelope);
     assert.equal(url, installer.url);
     downloads++;
     return typeof dmg === 'function' ? dmg() : new Response(dmg);

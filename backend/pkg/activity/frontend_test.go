@@ -164,7 +164,7 @@ func TestFrontendCapabilityNeverEntersPersistedOwner(t *testing.T) {
 	if _, err := frontend.BeginTask(caller, session.ID, encodeActivitySpec(t, taskSpec("work"))); err != nil {
 		t.Fatal(err)
 	}
-	data, err := root.ReadFile("activities.json")
+	data, err := root.ReadFile("activity-history.json")
 	if err != nil {
 		t.Fatal(err)
 	}

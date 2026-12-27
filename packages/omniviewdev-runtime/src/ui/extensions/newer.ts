@@ -92,14 +92,16 @@ type Binding = ExtensionManifest['bindings'][number];
  */
 function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<ExtensionOffer | Binding, string> {
   const over = new Map<ExtensionOffer | Binding, string>();
-  const taken = new Map<string, Linked>();
-  const take = (part: ExtensionOffer | Binding, reads: readonly Linked[]): void => {
+  // What each part asks, as the offer the bounds are asked of: a selection of a view, or a column, which counts for its type alone.
+  const taken = new Map<string, unknown>();
+  const take = (part: ExtensionOffer | Binding, reads: readonly Linked[], column?: string): void => {
     const more = new Map(taken);
     // The same types in another order are the selection already taken, as the bounds count it.
-    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true]), read);
+    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true, read.of]), { kind: 'view', linked: read });
+    if (column !== undefined) more.set(JSON.stringify(column), { kind: 'cell', value: { linked: { kind: column } } });
     if (more.size === taken.size) return;
     try {
-      linkedBounds({ offers: [...more.values()].map(linked => ({ kind: 'view', linked })), bindings: [] } as unknown as ExtensionManifest);
+      linkedBounds({ offers: [...more.values()], bindings: [] } as unknown as ExtensionManifest);
       for (const [key, read] of more) taken.set(key, read);
     } catch (error) {
       over.set(part, (error as Error).message.replace('Extension manifest ', ''));
@@ -110,14 +112,15 @@ function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<Extens
   const left = new Set<string>();
   for (const offer of offers) {
     const linked = links.get(offer.id);
-    if (!linked) continue;
-    take(offer, [linked]);
+    if (offer.kind === 'cell' && offer.value.linked) take(offer, [], offer.value.linked.kind);
+    else if (linked) take(offer, [linked]);
+    else continue;
     if (over.has(offer)) left.add(offer.id);
   }
   for (const binding of bindings) {
     if (left.has(binding.offer)) continue;
     const includeWeak = links.get(binding.offer)?.includeWeak;
-    take(binding, (binding.when ?? []).flatMap(test => (test.linked === undefined ? [] : [{ kinds: [test.linked], includeWeak }])));
+    take(binding, (binding.when ?? []).flatMap(test => (test.linked === undefined ? [] : [{ kinds: [test.linked], includeWeak, ...(test.of === undefined ? {} : { of: test.of }) }])));
   }
 
   return over;
@@ -241,7 +244,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   if (over.size) {
     for (const [part, bound] of over) {
       if ('offer' in part) leave('bindings', part, 'when', bound);
-      else leave('offers', part, 'linked', bound);
+      else leave('offers', part, part.kind === 'cell' ? 'value' : 'linked', bound);
     }
     trim();
     read();

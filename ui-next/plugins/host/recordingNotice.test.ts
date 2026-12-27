@@ -6,8 +6,8 @@ import type { HostCommit, HostSnapshot } from '../../shell/settings/model/types'
 import { wordsOf } from '@omniviewdev/runtime/ui/testing';
 import { RECORDING_NOTICE, watchRecordingNotice, type RecordingNoticeSource } from './recordingNotice';
 
-// A profile whose history records every connection is told once, in a notice of two words with one command, that recording began, and the host remembers that it was told. A person who chose their connections before there was a mode, one who
-// chose a mode, and a history that is off are not told anything: for them recording did not begin. The notice says no sentence. Invented names (Acme, east).
+// A profile whose history records every connection is told once, in a notice with one sentence and one command, that recording began, and the host remembers that it was told. A person who chose their connections before there was a mode, one who
+// chose a mode, and a history that is off are not told anything: for them recording did not begin. The sentence says what is kept and where. Invented names (Acme, east).
 
 /** What a window's store of the setting is, as the notice reads it: the test changes the state and says what was remembered. */
 function source(initial: RecordedState, fails = false) {
@@ -61,14 +61,14 @@ describe('the notice that recording began', () => {
     expect(opened, 'the command opens the page that says what recording is').toEqual(['/settings?category=graphHistory']);
   });
 
-  it('is two words and one command and no sentence', () => {
+  it('says in one sentence what is kept and where', () => {
     const notices = makeNotices();
     watchRecordingNotice(source(DUE).store, notices.store, () => undefined);
 
     const [record] = notices.store.getSnapshot().recent;
     expect(wordsOf(record?.title ?? '')).toHaveLength(2);
     expect(record?.title).toBe(RECORDING_NOTICE.title);
-    expect(record?.text, 'nothing beyond the title').toBe('');
+    expect(record?.text).toBe('Changes to the resources of your connections are saved on this computer.');
     expect(record?.details).toBe('');
     expect(record?.actions).toHaveLength(1);
   });

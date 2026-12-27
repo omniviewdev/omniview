@@ -6,6 +6,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { heldDrafts } from '../../../shell/core/drafts';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import ProblemsTool from '../problems/ProblemsTool';
@@ -243,6 +244,21 @@ describe('each button sends exactly its action\'s input', () => {
     await user.click(button('Suppress')!);
 
     expect(findings.runs).toEqual([{ action: 'omniview/checks.suppress.v1', input: { ...where, scope: 'check-in', finding: 'f-1', dimension: 'area', reason: 'handled-elsewhere', note: 'Ticket 4', expires: '2026-12-17T00:00:00.000Z' } }]);
+  });
+
+  it('holds a note that was typed as a draft of the window, and no choice alone', async () => {
+    const { user } = mount();
+    const sheet = await openSheet(user);
+    const held = () => heldDrafts().map((draft) => draft.title);
+    await user.click(button('Suppress')!);
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Reason' }), 'Handled elsewhere');
+    expect(held()).toEqual([]);
+    await user.type(within(sheet).getByRole('textbox', { name: 'Note' }), 'Ticket 4');
+    expect(held()).toEqual(['Suppress finding']);
+    await user.click(button('Suppress')!);
+    await waitFor(() => {
+      expect(held()).toEqual([]);
+    });
   });
 
   it('suppresses a connection with no finding named', async () => {

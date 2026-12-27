@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -213,7 +214,7 @@ func savedGrantsOfAnIDThatOnceOwnedAName(t *testing.T) *memoryStore {
 	cfg.Global.ToolOverrides["alpha_ping"] = ToolOverride{Enabled: new(true)}
 	cfg.UserPresets["Mine"] = UserPreset{Tools: []string{"a_b_list_connections", "alpha_ping"}}
 	store := &memoryStore{}
-	require.NoError(t, store.SaveMCPRelayConfig(cfg))
+	require.NoError(t, store.SaveMCPRelayConfig(cfg, cfg))
 	return store
 }
 
@@ -327,7 +328,7 @@ func TestClearQuarantineRemovesOnlyTheQuarantinedGrants(t *testing.T) {
 	_, err := store.LoadMCPRelayConfig(&cfg)
 	require.NoError(t, err)
 	cfg.Global.ToolOverrides["a_b_wipe"] = ToolOverride{Enabled: new(false), Confirm: new(false)}
-	require.NoError(t, store.SaveMCPRelayConfig(cfg))
+	require.NoError(t, store.SaveMCPRelayConfig(cfg, cfg))
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
 		o.Connections = collisionHub()
@@ -353,11 +354,11 @@ type failingStore struct {
 	fail atomic.Bool
 }
 
-func (s *failingStore) SaveMCPRelayConfig(cfg any) error {
+func (s *failingStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	if s.fail.Load() {
 		return errors.New("disk full")
 	}
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // The application may forget a refused id only once the quarantine is in the saved document. While a save fails the grants stay out of use in memory and on every later pass, the saved document still holds
@@ -443,4 +444,34 @@ func TestAGrantSavedNowIsStampedWithItsOwnerAndStaysActive(t *testing.T) {
 	require.Len(t, owners, len(cfg.UserPresets["Mine now"].Tools), "every tool of the preset has an owner")
 	require.Empty(t, cfg.Quarantine)
 	require.Contains(t, toolNames(t, h.connect(t, nil)), "a_b_list_connections")
+}
+
+// The question of an override says in the open which tool, and what of it the override takes away from the person's say.
+func TestTheOverrideQuestionSaysTheToolAndWhatChanges(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	// And which connections it reaches, which is not the same for each half: a connection keeps its confirmation only by its own confirmation choice for the tool.
+	require.Equal(t, "alpha_ping everywhere: asks → does not ask.\nalpha_ping everywhere: disabled → enabled.", open)
+}
+
+// A connection with only a preset of its own stops asking when the confirmation is waived for every connection, so the question must not say that it is left out.
+func TestTheOverrideQuestionCountsAConnectionThatHasOnlyAPreset(t *testing.T) {
+	h := newHarness(t)
+	const tool = "kubernetes_delete_resource"
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetAll))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Equal(t, tool+" on every connection without its own confirmation choice for this tool: asks → does not ask.\n"+
+		tool+" on every connection without its own preset or choice for this tool: disabled → enabled.", open)
 }

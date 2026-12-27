@@ -58,7 +58,7 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	}
 	// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
 	if graphextract.AdmitKeys(pluginID, catalog) == nil {
-		c.observeHintCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
+		c.observeHintCatalog(ctx, pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
 	}
 	if typ != "" {
 		acquisition := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: order}

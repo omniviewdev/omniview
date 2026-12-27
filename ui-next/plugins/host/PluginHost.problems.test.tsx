@@ -12,7 +12,7 @@ import type { PluginEntry } from './pluginStore';
 import { fakeProblemsService } from './problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
 import './problems/ProblemsTool';
-import './operations/OperationsTool';
+import '../../shell/panel/operations/OperationsBody';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './route';
 
@@ -84,7 +84,7 @@ function mount() {
       };
     },
   };
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const service = fakeProblemsService();
   render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} connections={api} activity={control.feed} problemsService={service.api} />);
   return {
@@ -137,7 +137,8 @@ describe('the link from an operation to its finding', () => {
       origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' },
     });
     await user.click(screen.getByRole('button', { name: 'Panel' }));
-    await user.click(screen.getByRole('tab', { name: /^Operations/ }));
+    await user.click(screen.getByRole('tab', { name: /^Activity/ }));
+    await user.click(await screen.findByRole('button', { name: /^Scale.*Fix$/ }));
 
     await user.click(await screen.findByRole('button', { name: 'Fix for a finding: Scale' }));
 
@@ -198,7 +199,7 @@ describe('an activity service that cannot be observed', () => {
 
     expect(await screen.findByText('Activity isn\'t available')).toBeInTheDocument();
     expect(screen.getByText('The activity service did not answer.')).toBeInTheDocument();
-    expect(screen.queryByText('No problems')).toBeNull();
+    expect(screen.queryByText('No problems found')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open Omniview' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -210,7 +211,7 @@ describe('an activity service that cannot be observed', () => {
 
     report();
 
-    expect(await screen.findByText('No problems')).toBeInTheDocument();
+    expect(await screen.findByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByText('Activity isn\'t available')).toBeNull();
   });
 });

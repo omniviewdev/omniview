@@ -20,7 +20,7 @@ func authorityFixture(t *testing.T) (*Authority, Config, ToolInfo, context.Conte
 	t.Helper()
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
-	cfg.Enabled = true
+	cfg.Enabled, cfg.Context.Seen = true, true // as a person's switch-on leaves it
 	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdatePolicy(cfg)
@@ -239,10 +239,13 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 		name         string
 		effect       sdkaction.Effect
 		confirmation *sdkaction.Confirmation
+		wentOn       bool
 		required     bool
 	}{
 		{name: "ordinary read", effect: sdkaction.EffectRead},
 		{name: "ordinary write", effect: sdkaction.EffectWrite},
+		{name: "ordinary read whose group question was left out", effect: sdkaction.EffectRead, wentOn: true, required: true},
+		{name: "ordinary write whose group question was left out", effect: sdkaction.EffectWrite, wentOn: true, required: true},
 		{name: "explicit read", effect: sdkaction.EffectRead, confirmation: confirmation, required: true},
 		{name: "destructive", effect: sdkaction.EffectDestructive, confirmation: confirmation, required: true},
 	} {
@@ -278,6 +281,9 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 			confirm, err := a.Confirm(bound)
 			require.NoError(t, err)
 			require.False(t, confirm, "the group may start without consent under its override")
+			if test.wentOn {
+				require.True(t, a.goOn(bound))
+			}
 			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
 				args := []byte(`{"input":{"kind":"map","value":{}}}`)
 				_, required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)
@@ -377,7 +383,9 @@ func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	})
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
-	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	request := receiveRelay(t, shown)
 	require.Equal(t, "host-test-session", request.SessionID)
 	cfg.Global.Preset = actions.PresetNone
@@ -396,7 +404,9 @@ func TestAuthorityUnrelatedCatalogChangeKeepsPendingConsent(t *testing.T) {
 	presenter := newControlledConsent()
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
-	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	shown := presenter.next(t)
 	unrelated := ToolInfo{MCPName: "other_custom", PluginID: "other", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdateCatalog([]ToolInfo{tool, unrelated})
@@ -586,7 +596,7 @@ func TestConsentRequiresReachableWindow(t *testing.T) {
 		bound, err := a.Bind(ctx, tool, "", []byte(`{}`))
 		require.NoError(t, err)
 		relay := &Relay{authority: a, broker: broker}
-		require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
+		require.ErrorIs(t, relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve), errConsentUnavailable)
 		require.Error(t, a.Dispatch(bound, func(context.Context) error {
 			t.Fatal("unavailable consent must not dispatch")
 			return nil
@@ -611,7 +621,9 @@ func TestConfirmationWirePreservesNumericMeaningAsText(t *testing.T) {
 	presenter := newControlledConsent()
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	decided := make(chan error, 1)
-	go func() { decided <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		decided <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	request := presenter.next(t)
 	request.decide <- true
 	require.NoError(t, receiveRelay(t, decided))
@@ -665,7 +677,7 @@ func TestBoundBuiltinAdoptsConsentPolicyAfterBlockedDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, confirm, "pre-discovery Confirm=false must not waive the bound requirement")
 	relay := &Relay{authority: a}
-	require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
+	require.ErrorIs(t, relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve), errConsentUnavailable)
 	providerCalls := 0
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
 		_, err := invocation.NewBoundary(a).Admit(callCtx, "resource.ListConnections", invocation.Target{Provider: tool.PluginID})

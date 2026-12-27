@@ -15,17 +15,17 @@
 //   inspector.escape     the next Escape, from inside the region, asks the owner to close it, once, and the region goes
 //   inspector.gone       the region is removed with the registration (the owner stops registering it, or Escape was answered): the page has its width again
 //   inspector.return     the focus is on the control that opened the region after it went with the focus inside it
-//   inspector.narrow     1,023 px wide: no region, and the owner is asked to close it; 1,024 px: the region, and the page keeps 360 px
+//   inspector.narrow     1,028 px wide: no region, and the owner is asked to close it; 1,029 px: the region, and the page keeps 360 px
 //   inspector.axe        axe-core: nothing serious or critical in the window with the region open, and no violation at all in the region
 //   inspector.errors     the page raised no error and no request failed
 import path from 'node:path';
 import { NATIVE_VIEWPORTS, open } from './harness.mjs';
 
-/** `--_inspector` and `--_inspector-gutter` of Shell.module.css, and the least window of useInspectorRoom.ts: the page keeps 360 px at 1,024 (1,024 - 10 of gutters - 40 rail - 244 sidebar - 5 - 365). */
+/** `--_inspector` and `--_inspector-gutter` of Shell.module.css, and the least window of useInspectorRoom.ts: the page keeps 360 px at 1,029 (1,029 - 10 of gutters - 45 rail and its gutter - 244 sidebar - 5 - 365). */
 const WIDTH = 360;
 const GUTTER = 5;
 const PAGE_MIN = 360;
-const MIN_WINDOW = 1024;
+const MIN_WINDOW = 1029;
 const REGION = '[data-shell-region="inspector"]';
 const OPENER = '[data-fixture="opener"]';
 /** Every wait for the page to change is short: a region that is not there is a failure to report, not a 30 s timeout. */

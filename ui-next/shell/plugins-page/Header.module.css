@@ -129,7 +129,7 @@
     color: var(--ov-accent);
     font: inherit;
     text-decoration: none;
-    cursor: pointer;
+    cursor: default;
   }
 
   .externalLink:hover {

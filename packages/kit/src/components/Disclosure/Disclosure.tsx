@@ -46,7 +46,7 @@ export function Disclosure({ title, count, meta, level = 3, lead, aside, childre
           </div>
         ) : null}
         <Heading className={styles.heading} data-ov-part="heading">
-          <button type="button" id={triggerId} className={styles.trigger} aria-expanded={open} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
+          <button type="button" tabIndex={0} id={triggerId} className={styles.trigger} aria-expanded={open} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
             <Icon name="chevron-right" />
             <span className={styles.title}>{title}</span>
             {count === undefined ? null : <Count value={count} />}

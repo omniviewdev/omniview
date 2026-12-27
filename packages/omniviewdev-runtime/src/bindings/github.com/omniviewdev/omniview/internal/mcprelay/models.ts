@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
 /**
  * ConfigView is the server part of the settings page. It carries no
  * credential: the bearer token never reaches the page, which shows a mask and
@@ -17,6 +21,13 @@ export class ConfigView {
     "endpoint": string;
     "blockConnectionsByDefault": boolean;
     "globalPreset": string;
+
+    /**
+     * DefaultReach is what agents may do on a connection with no choice of its own, and DefaultChangingTools how many tools may
+     * change something there where it is reading.
+     */
+    "defaultReach": Reach;
+    "defaultChangingTools": number;
     "userPresets": string[];
 
     /**
@@ -24,6 +35,12 @@ export class ConfigView {
      */
     "contextSharing": ContextSharing;
     "contextSearchText": boolean;
+
+    /**
+     * ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+     * shared until they choose a level.
+     */
+    "contextSharingUnanswered": boolean;
 
     /**
      * ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
@@ -41,6 +58,11 @@ export class ConfigView {
      */
     "widerConnections": number;
     "looserToolChoices": number;
+
+    /**
+     * ResetChangesPreset says that a reset would give the global policy another preset.
+     */
+    "resetChangesPreset": boolean;
 
     /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
@@ -78,14 +100,23 @@ export class ConfigView {
         if (!("globalPreset" in $$source)) {
             this["globalPreset"] = "";
         }
+        if (!("defaultReach" in $$source)) {
+            this["defaultReach"] = Reach.$zero;
+        }
+        if (!("defaultChangingTools" in $$source)) {
+            this["defaultChangingTools"] = 0;
+        }
         if (!("userPresets" in $$source)) {
             this["userPresets"] = [];
         }
         if (!("contextSharing" in $$source)) {
-            this["contextSharing"] = ContextSharing.$zero;
+            this["contextSharing"] = agentcontext$0.Sharing.$zero;
         }
         if (!("contextSearchText" in $$source)) {
             this["contextSearchText"] = false;
+        }
+        if (!("contextSharingUnanswered" in $$source)) {
+            this["contextSharingUnanswered"] = false;
         }
         if (!("responseBytes" in $$source)) {
             this["responseBytes"] = 0;
@@ -98,6 +129,9 @@ export class ConfigView {
         }
         if (!("looserToolChoices" in $$source)) {
             this["looserToolChoices"] = 0;
+        }
+        if (!("resetChangesPreset" in $$source)) {
+            this["resetChangesPreset"] = false;
         }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
@@ -116,18 +150,18 @@ export class ConfigView {
      * Creates a new ConfigView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConfigView {
-        const $$createField6_0 = $$createType0;
-        const $$createField13_0 = $$createType0;
-        const $$createField14_0 = $$createType2;
+        const $$createField8_0 = $$createType0;
+        const $$createField17_0 = $$createType0;
+        const $$createField18_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
-            $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
+            $$parsedSource["userPresets"] = $$createField8_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField13_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField17_0($$parsedSource["agentContentOff"]);
         }
         if ("quarantined" in $$parsedSource) {
-            $$parsedSource["quarantined"] = $$createField14_0($$parsedSource["quarantined"]);
+            $$parsedSource["quarantined"] = $$createField18_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
@@ -148,6 +182,14 @@ export class ConnectionPolicyView {
     "effectiveAccess": boolean;
     "preset": string;
     "effectivePreset": string;
+
+    /**
+     * Reach is what agents may do on the connection now, whatever saved rule or choice says so, and ChangingTools how many tools
+     * may change something where it is reading. Tools are those that run on it, for the person's window alone.
+     */
+    "reach": Reach;
+    "changingTools": number;
+    "tools": ReachTool[];
 
     /**
      * InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
@@ -193,6 +235,12 @@ export class ConnectionPolicyView {
      */
     "serverOff": boolean;
     "pluginOff": boolean;
+
+    /**
+     * TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+     * restricted something.
+     */
+    "takenFromEarlier": boolean;
 
     /**
      * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
@@ -245,6 +293,15 @@ export class ConnectionPolicyView {
         if (!("effectivePreset" in $$source)) {
             this["effectivePreset"] = "";
         }
+        if (!("reach" in $$source)) {
+            this["reach"] = Reach.$zero;
+        }
+        if (!("changingTools" in $$source)) {
+            this["changingTools"] = 0;
+        }
+        if (!("tools" in $$source)) {
+            this["tools"] = [];
+        }
         if (!("inheritedFrom" in $$source)) {
             this["inheritedFrom"] = [];
         }
@@ -281,6 +338,9 @@ export class ConnectionPolicyView {
         if (!("pluginOff" in $$source)) {
             this["pluginOff"] = false;
         }
+        if (!("takenFromEarlier" in $$source)) {
+            this["takenFromEarlier"] = false;
+        }
         if (!("inheritedBlockedBy" in $$source)) {
             this["inheritedBlockedBy"] = [];
         }
@@ -304,52 +364,44 @@ export class ConnectionPolicyView {
      * Creates a new ConnectionPolicyView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionPolicyView {
-        const $$createField10_0 = $$createType0;
-        const $$createField12_0 = $$createType0;
-        const $$createField22_0 = $$createType0;
-        const $$createField23_0 = $$createType0;
-        const $$createField24_0 = $$createType0;
-        const $$createField25_0 = $$createType0;
+        const $$createField12_0 = $$createType4;
+        const $$createField13_0 = $$createType0;
+        const $$createField15_0 = $$createType0;
+        const $$createField26_0 = $$createType0;
+        const $$createField27_0 = $$createType0;
+        const $$createField28_0 = $$createType0;
+        const $$createField29_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tools" in $$parsedSource) {
+            $$parsedSource["tools"] = $$createField12_0($$parsedSource["tools"]);
+        }
         if ("inheritedFrom" in $$parsedSource) {
-            $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
+            $$parsedSource["inheritedFrom"] = $$createField13_0($$parsedSource["inheritedFrom"]);
         }
         if ("blockAlsoBlocks" in $$parsedSource) {
-            $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
+            $$parsedSource["blockAlsoBlocks"] = $$createField15_0($$parsedSource["blockAlsoBlocks"]);
         }
         if ("inheritedBlockedBy" in $$parsedSource) {
-            $$parsedSource["inheritedBlockedBy"] = $$createField22_0($$parsedSource["inheritedBlockedBy"]);
+            $$parsedSource["inheritedBlockedBy"] = $$createField26_0($$parsedSource["inheritedBlockedBy"]);
         }
         if ("inheritedUnmatched" in $$parsedSource) {
-            $$parsedSource["inheritedUnmatched"] = $$createField23_0($$parsedSource["inheritedUnmatched"]);
+            $$parsedSource["inheritedUnmatched"] = $$createField27_0($$parsedSource["inheritedUnmatched"]);
         }
         if ("blockSavedFor" in $$parsedSource) {
-            $$parsedSource["blockSavedFor"] = $$createField24_0($$parsedSource["blockSavedFor"]);
+            $$parsedSource["blockSavedFor"] = $$createField28_0($$parsedSource["blockSavedFor"]);
         }
         if ("noneSavedFor" in $$parsedSource) {
-            $$parsedSource["noneSavedFor"] = $$createField25_0($$parsedSource["noneSavedFor"]);
+            $$parsedSource["noneSavedFor"] = $$createField29_0($$parsedSource["noneSavedFor"]);
         }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
 
 /**
- * ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
- * selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+ * the provider of that content answers by it ([BoundRead.Sharing]).
  */
-export enum ContextSharing {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The levels of [ContextSharing], from the least that an agent is shown to the most.
-     */
-    SharingOff = "off",
-    SharingPage = "page",
-    SharingSelection = "selection",
-};
+export type ContextSharing = agentcontext$0.Sharing;
 
 /**
  * PresetView is one selectable preset.
@@ -416,6 +468,65 @@ export class QuarantinedGrantView {
     static createFrom($$source: any = {}): QuarantinedGrantView {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new QuarantinedGrantView($$parsedSource as Partial<QuarantinedGrantView>);
+    }
+}
+
+/**
+ * Reach is how much agents may do.
+ */
+export enum Reach {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ReachNever = "never",
+    ReachRead = "read",
+    ReachChange = "change",
+
+    /**
+     * ReachDefault takes the connection's own choice away. It is chosen and never told.
+     */
+    ReachDefault = "default",
+};
+
+/**
+ * ReachTool is one tool on a connection, and what agents may do with it there.
+ */
+export class ReachTool {
+    "name": string;
+    "title": string;
+    "reach": Reach;
+
+    /**
+     * Asks says that the person is asked before each call.
+     */
+    "asks": boolean;
+
+    /** Creates a new ReachTool instance. */
+    constructor($$source: Partial<ReachTool> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("reach" in $$source)) {
+            this["reach"] = Reach.$zero;
+        }
+        if (!("asks" in $$source)) {
+            this["asks"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReachTool instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReachTool {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ReachTool($$parsedSource as Partial<ReachTool>);
     }
 }
 
@@ -630,3 +741,5 @@ export class ToolView {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = QuarantinedGrantView.createFrom;
 const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = ReachTool.createFrom;
+const $$createType4 = $Create.Array($$createType3);

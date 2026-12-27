@@ -10,7 +10,7 @@ const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay Benchm
 // Logs rows allow no regression at all, not +10%: logs v2 is deleted only when signals is no slower on any of them
 // (docs/signals/budgets.md). A logs row fails when its samples are slower than the baseline's at the level benchstat
 // calls significant (its Mann-Whitney U test at alpha 0.05), however small the difference, besides the +10% every
-// row is held to. No row is listed under these names until the pinned baseline of the nightly run has them.
+// row is held to. A row the baseline does not have yet (main as it was a day before) is new and not compared.
 const LOGS_PACKAGES = [
   'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2',
   'github.com/omniviewdev/plugin-sdk/pkg/v2/logs',
@@ -50,7 +50,8 @@ function exactDecimal(text) {
     : { text, numerator: coefficient * 10n ** BigInt(scale), denominator: 1n };
 }
 
-function readMedians(file, required) {
+// With `mayLack`, a required benchmark without a single sample is left out: a row that the baseline does not have yet.
+function readMedians(file, required, mayLack = false) {
   const samples = new Map();
   const packages = new Set();
   let platform;
@@ -149,6 +150,7 @@ function readMedians(file, required) {
   const numbers = new Map();
   for (const key of required) {
     const values = samples.get(key)?.values;
+    if (values === undefined && mayLack) continue;
     if (values?.length !== SAMPLE_COUNT) {
       throw new Error(`${file}: ${key}: expected ${SAMPLE_COUNT} samples, found ${values?.length ?? 0}`);
     }
@@ -233,9 +235,9 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
   const [baselineFile, candidateFile, requiredFile] = argv;
   try {
     const required = readRequired(requiredFile);
-    const baseline = readMedians(baselineFile, required);
+    const baseline = readMedians(baselineFile, required, true);
     const candidate = readMedians(candidateFile, required);
-    if (baseline.platform !== candidate.platform) {
+    if (baseline.platform !== undefined && baseline.platform !== candidate.platform) {
       throw new Error(`GOOS/GOARCH mismatch: baseline ${baseline.platform}, candidate ${candidate.platform}`);
     }
     if (baseline.cpu !== undefined && candidate.cpu !== undefined && baseline.cpu !== candidate.cpu) {
@@ -258,6 +260,10 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
 
     let failed = false;
     for (const [key, median] of candidate.medians) {
+      if (!baseline.medians.has(key)) {
+        console.log(`Action benchmark budget: ${key}: new, no baseline to compare with`);
+        continue;
+      }
       const issue = checkRelative(key, baseline.medians.get(key), median);
       if (issue) {
         console.error(`Action benchmark budget: ${issue}`);

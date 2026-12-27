@@ -1,4 +1,5 @@
 import type {
+  BarChartSeries,
   Cell,
   DataTableAlign,
   FindingCell,
@@ -15,6 +16,7 @@ import type {
   PageOperation,
   StackBarPart,
   StatusCell,
+  MeterStripItem,
   StatItem,
   TagItem,
 } from '@omniviewdev/kit';
@@ -101,6 +103,8 @@ export type DetailSectionBase = {
   readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
   /** The order in its column, lowest first; sections of one priority keep the order they were given in. Default 50. */
   readonly priority?: number | undefined;
+  /** Ids of the checks whose findings of this object the section already says ("acme/widget.stopped"): the page's Findings section leaves them out while this section is on screen. Only checks of the page's own plugin count. */
+  readonly covers?: readonly string[] | undefined;
 };
 
 /**
@@ -195,6 +199,11 @@ export type DetailListRow = {
   readonly to?: LinkTarget | undefined;
   /** The plain-text tooltip of the whole row. */
   readonly tip?: string | undefined;
+  /**
+   * The long words behind the row (a condition's message, what a failure said), at most 32768 units of plain text, their line breaks kept. The row stays its lines: choosing it opens a card beside it with the row's state, title and time and these words
+   * whole, to select or to copy. A row with a destination (`to`) goes there and has no card. A host that does not know the member draws the row without it.
+   */
+  readonly note?: string | undefined;
   /** The thing the row names is gone: its title is struck and dimmed. */
   readonly removed?: boolean | undefined;
 };
@@ -202,6 +211,8 @@ export type DetailListRow = {
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
 export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
+  /** A short muted fragment after the heading's count ("2 not OK"): what a person must not miss among many rows. At most 128 units. */
+  readonly meta?: string | undefined;
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly DetailListRow[];
 };
@@ -219,8 +230,19 @@ export type DetailStatsSection = DetailSectionBase & {
 };
 
 /**
+ * How much of what is bounded is in use, for the object (CPU against its limit, a quota against what is left), drawn with the kit's `MeterStrip`, whose `label` is the section's title. A value that has not been read is absent, never a zero,
+ * and the item keeps its shape while it is read, when there is none and when it is old, so nothing under it moves.
+ */
+export type DetailMetersSection = DetailSectionBase & {
+  readonly kind: 'meters';
+  readonly placement?: DetailPlacement | undefined;
+  readonly items: readonly MeterStripItem[];
+};
+
+/**
  * Values over time, with their key (the mock's `H.line`): egress, utilization against an alarm, desired against in service. Drawn with the kit's `LineChart`, an image named by `label` and each series' latest, lowest and highest
- * value, with a tip over each instant. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
+ * value. The page adds the switch to the same readings as a table, and one inspected time that every chart of the Overview shares. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
+ * The page draws the first 24 series and the latest 10,000 points of each, and says what it left out; the charts of one view share 250,000 points, and one with none left says that it is not drawn.
  */
 export type DetailChartSection = DetailSectionBase & {
   readonly kind: 'chart';
@@ -237,6 +259,45 @@ export type DetailChartSection = DetailSectionBase & {
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   /** Dashed lines across the plot, with their words: an alarm, a budget, an objective. */
+  readonly thresholds?: readonly LineChartThreshold[] | undefined;
+  /** Of the plot: 120, 160 (the default) or 200 px. */
+  readonly height?: LineChartHeight | undefined;
+  /**
+   * The chart has nothing to draw because of a source of this kind: the connection has none to read its history from, or the one it has refused or did not answer. Say it only once the answer is in: not while reading, and not of a failure
+   * that is not the source's. Give the chart with the series, the thresholds and the height it has when drawn, with no points. While it has no reading the host draws over it, at its height, the way to add a source, or the state of the source that fails; where no installed plugin can fill it, or a
+   * source reads well, the chart is as given. A host that does not know the member draws the chart as given.
+   */
+  readonly needsSource?: 'metrics' | undefined;
+  /**
+   * The chart's readings are on their way. Give it with the series, the thresholds and the height it has when drawn, with no points: the host shows its loading placeholder in the plot's place, at that height. A host that does not know the
+   * member draws the chart as given.
+   */
+  readonly loading?: boolean | undefined;
+};
+
+/**
+ * Amounts per bucket of time, with their key: restarts each 15 minutes, failed requests by class, deployments each day. Drawn with the kit's `BarChart`, as a `chart` section is with its `LineChart`: the same switch to a table, and the same
+ * inspected time, at which it shows the bucket that holds the moment. The buckets come made: the page adds nothing up over time. Use `chart` for a level or a rate that is sampled.
+ */
+export type DetailBucketsSection = DetailSectionBase & {
+  readonly kind: 'buckets';
+  readonly placement?: DetailPlacement | undefined;
+  /** What the chart counts over which span ("Restarts, last 3 hours"): the start of its accessible name. Default: the section's title. */
+  readonly label?: string | undefined;
+  /** How long a bucket is, in milliseconds: more than zero, and the same for all of them. */
+  readonly bucketMs: number;
+  /**
+   * One series, or the parts of one amount, stacked in this order from the bottom. A point's `timeMs` is the start of its bucket and its `value` the amount, zero or more; `null` is a bucket that was not recorded, drawn as such and never as a zero.
+   * At most 24: a stack without some of its parts would say less than the amount, so one with more is not drawn and its card says why. The points are bounded as those of a `chart` section, and every part is cut at the same time.
+   */
+  readonly series: readonly BarChartSeries[];
+  /** The span of the time axis in epoch milliseconds: the window the page asked for, so that buckets missing at its ends show as missing. Default: the first bucket to the end of the last. */
+  readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+  /** An amount in words with its unit ("3 restarts"). Default: the number, grouped. */
+  readonly format?: ((value: number) => string) | undefined;
+  /** The top of the value axis, which starts at zero. Default: a round number at or above the tallest stack. */
+  readonly max?: number | undefined;
+  /** Dashed lines across the plot, with their words: a budget, a target. */
   readonly thresholds?: readonly LineChartThreshold[] | undefined;
   /** Of the plot: 120, 160 (the default) or 200 px. */
   readonly height?: LineChartHeight | undefined;
@@ -281,7 +342,24 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+
+/**
+ * Something that happened to the object, at a moment or over a span: a release, a container that ended, a maintenance window. Each chart of the Overview draws the ones in its time, as a dashed line or a band with its words under the plot, so a
+ * reading can be seen beside what came before it. It says when, and never why.
+ */
+export type DetailEvent = {
+  /** Tells it apart, and keeps it chosen through a refresh: unique among the events of the Overview. */
+  readonly id: string;
+  /** What happened, short and without its time, which the chart puts first ("Release orders:42"). At most 128 characters are shown. */
+  readonly label: string;
+  /** When it happened, or began, in epoch milliseconds. */
+  readonly startMs: number;
+  /** When a span ended, at or after its start. Left out, not `null`: a moment. */
+  readonly endMs?: number | undefined;
+  /** Default: `info`. */
+  readonly tone?: 'info' | 'warning' | 'error' | undefined;
+};
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
@@ -295,6 +373,12 @@ export type DetailTabContent =
     readonly kind: 'overview';
     /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
     readonly sections: readonly DetailSection[];
+    /**
+     * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time, by when they ended, and says when it left some out. One with no id, no label or no valid time is left out, as is a
+     * second one of an id, and the others are drawn. The page reads the first 10,000. Give the list with the sections, since its labels take a line under each chart; keep it between renders while it is the same, and give a new one when it changes. A host that does not know the member draws the charts without them,
+     * so say nothing here alone.
+     */
+    readonly events?: readonly DetailEvent[] | undefined;
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */
     readonly outlets?: readonly DetailOutlet[] | undefined;
   }
@@ -347,6 +431,11 @@ export type DetailSource = {
   readonly state: DetailState;
   /** The object: present once `state` is `ready`, and kept while a refresh runs and after a failure that follows it. */
   readonly view: DetailView | undefined;
+  /**
+   * When what is drawn was read, in epoch milliseconds, where nothing keeps it current: the oldest such read of the page. The header says how long ago, and the page asks `refresh` again when a person comes back to it and that is more than
+   * a minute. Left out while everything drawn is kept current.
+   */
+  readonly readAt?: number | undefined;
   /** A refresh runs on a view that stays on screen, whoever asked for it. */
   readonly refreshing: boolean;
   /**

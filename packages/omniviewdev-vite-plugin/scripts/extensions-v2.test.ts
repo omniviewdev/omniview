@@ -302,10 +302,16 @@ test('a view and a feature may import the curated runtime entry, and no other pa
 
   // Owner-page capabilities are refused by name before contribution code can run.
   for (const [file, text] of [[body, views], [featureFile, features]] as const) {
-    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData']] as const) {
+    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['openResource', 'OpenedResource'], ['pluginData', 'PluginData'], ['runAction', 'ActionOutcome'], ['telemetry', 'PluginTelemetry']] as const) {
       for (const statement of [`import { ${name} } from '${RUNTIME}'; void ${name};`, `import { ${name} as root } from '${RUNTIME}'; void root;`, `export { ${name} } from '${RUNTIME}';`]) {
         write(file, `${text}\n${statement}`);
         await assert.rejects(compile(root), new RegExp(`gives a contribution no ${name}:`), `${path.basename(file)}: ${statement}`);
+      }
+
+      // A contribution that would open a resource is told what to write in its place.
+      if (name === 'openResource') {
+        write(file, `${text}\nimport { openResource } from '${RUNTIME}'; void openResource;`);
+        await assert.rejects(compile(root), /gives a contribution no openResource: .*`Link` with `to=\{\{ linked: handle \}\}`/);
       }
 
       write(file, `${text}\nimport type { ${type} } from '${RUNTIME}'; export type Held = ${type};`);
@@ -396,6 +402,39 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
   await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
   write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: string } | undefined) => void) => { emit(undefined); };`);
   await compile(root);
+});
+
+test('a column is data alone: it is lowered with no role module, and a type of another plugin that it names is one that requires asks get for', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), yaml = path.join(root, '../plugin.yaml');
+  const type = `{type:{provider:'${OWNER}',type:'widgets:/cogs'}}`;
+  const column = (value: string, more = '') => `defineCellOffer(hostPoints.listColumn,{label:'Pool',value:${value},when:[${type}]${more}})`;
+  const items = (...offers: string[]) => `import {definePlugin, defineCellOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ ${offers.join(', ')} }});`;
+  const asks = (operations: string, types: string) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: ${OWNER}, operations: [${operations}], resource_types: ['${types}']}\n`;
+  const offers = [`pool: ${column("{label:'acme.io/pool'}", ",width:'wide',align:'end',order:5")}`, `claim: ${column(`{linked:{of:'${OWNER}',kind:'widgets:acme.io/claims'}}`)}`,
+    `own: ${column("{linked:{kind:'pools'}}")}`];
+  write(path.join(src, 'features.ts'), 'export {};');
+  write(path.join(src, 'views.tsx'), 'export {};');
+  write(yaml, asks('get', 'widgets:acme.io/*'));
+  write(descriptor, items(...offers));
+  await compile(root);
+  assert.deepEqual(files(root), ['extensions.v2.json']);
+  const written = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
+  assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
+  assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
+  for (const [requires, change, reason] of [
+    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected a type that requires of plugin\.yaml asks get for/],
+    [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
+    [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:{kind:'pools'}}")}`), /value of offer "pool": expected one source/],
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{read:'claims',member:'age'}")}`), /value\.read|value of offer "pool"/],
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier'}").replace(type, "{label:'tier'}")}`), /conditions of offer "pool": expected a test of the type/],
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier'}", ',requests:[]')}`), /defineCellOffer: unexpected member/],
+  ] as const) {
+    write(yaml, requires);
+    write(descriptor, change);
+    await assert.rejects(compile(root), reason);
+  }
 });
 
 test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {
@@ -580,4 +619,34 @@ test('offers at the host\'s points of a resource test its type, and a menu item 
   assert.deepEqual(manifest.offers[1].action, { kind: 'openView', point: 'host/resource-tab', offer: 'tab' });
   assert.deepEqual(manifest.bindings.map((binding: { target: string }) => binding.target), ['host/resource-tab', 'host/resource-item', 'host/resource-section']);
   assert.deepEqual(manifest.bindings[0].when, [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier' }]);
+});
+
+test('the feature of a section that reads links is given what was read as its second argument, of its own types and of those the page\'s plugin lends', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), featureFile = path.join(src, 'features.ts');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints, types} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{
+      own: defineOffer(hostPoints.resourceSection,{label:'Own',requests:['name'],linked:{kinds:['widgets']}}),
+      lent: defineOffer(hostPoints.resourceSection,{label:'Lent',requests:[],linked:{of:'acme',kinds:['widgets:/cogs']},when:[{linked:'widgets:/cogs',of:'acme'}]}),
+      plain: defineOffer(hostPoints.resourceSection,{label:'Plain',requests:[]}),
+    }});`);
+  const card = (name: string, second: string) => `export const ${name} = (_input: OfferInput<Offers['${name}']>, ${second}) => ({label: 'a', value: String(${second.split(':')[0]})});`;
+  const written = (own: string, lent: string, plain: string) => `import type {LinkedV2, OfferInput} from '${SDK}';
+    import type descriptor from './extension.js';
+    type Offers = typeof descriptor.offers;
+    ${card('own', own)}
+    ${card('lent', lent)}
+    ${card('plain', plain)}`;
+  write(path.join(src, 'views.tsx'), '');
+  rmSync(path.join(src, 'views.tsx'));
+  write(featureFile, written('linked: LinkedV2', 'linked: LinkedV2', 'signal: AbortSignal'));
+  await compile(root);
+  write(featureFile, `export const own = (_input: unknown, linked: {state: string}) => ({label: 'a', value: linked.state});
+    export const lent = () => ({label: 'a', value: 'b'});
+    export const plain = () => ({label: 'a', value: 'b'});`);
+  await compile(root); // A feature may read less than it is given.
+  for (const [change, what] of [
+    [written('signal: AbortSignal', 'linked: LinkedV2', 'signal: AbortSignal'), 'a signal where what was read is given, for an own type'],
+    [written('linked: LinkedV2', 'signal: AbortSignal', 'signal: AbortSignal'), 'a signal where what was read is given, for a lent type'],
+    [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
+  ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
 });

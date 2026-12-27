@@ -8,6 +8,16 @@ export function useList(model: PluginsModel): ListState {
   return useSyncExternalStore(model.subscribe, model.getSnapshot);
 }
 
+const nothingToHear = () => () => undefined;
+
+/** The row of the plugin that another waits for, or undefined when it waits for none or the list has none by that id. A component that reads it draws again when that row comes, changes or goes. */
+export function useWaitedOn(model: PluginsModel, id: string | undefined): RowView | undefined {
+  return useSyncExternalStore(
+    id === undefined ? nothingToHear : (listener) => model.subscribeRow(id, listener),
+    () => id === undefined ? undefined : model.row(id),
+  );
+}
+
 /** One plugin's row, or undefined when the list has none by that id. The same object until what the row says changes, and a change of another plugin does not call this. */
 export function useRow(model: PluginsModel, id: string): RowView | undefined {
   return useSyncExternalStore(

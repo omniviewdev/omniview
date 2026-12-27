@@ -145,6 +145,7 @@ type readPlugin struct {
 	retry    *time.Timer
 
 	records []problems.Record
+	// cooling are those that are well again or on their way, true for the ones that are well.
 	cooling map[string]bool
 	names   map[string]string
 }
@@ -206,6 +207,9 @@ func (c *Connections) read(ctx context.Context) {
 	// A plugin with no connection listed, a stopped one among them, has no row.
 	for plugin, held := range c.plugins {
 		if len(listed[plugin]) == 0 {
+			for id := range held.names {
+				c.config.Registry.Watching(plugin, id, problems.NotConnected, now())
+			}
 			held.stop()
 			delete(c.plugins, plugin)
 		}
@@ -262,6 +266,7 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		err    error
 	}
 	answered := make(chan answer, 1)
+	asked := now()
 	go func() {
 		states, err := c.config.States(limited, plugin)
 		answered <- answer{states, err}
@@ -278,9 +283,13 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	if current {
 		if got.err != nil {
 			held.failures++
+			for _, id := range c.listed[plugin] {
+				c.config.Registry.Watching(plugin, id, problems.NotReadable, asked)
+			}
 		} else {
 			held.failures = 0
 			held.take(c.config.PluginName(plugin), plugin, got.states)
+			c.watched(plugin, got.states, asked)
 		}
 		c.publish()
 	}
@@ -311,6 +320,20 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	}
 }
 
+// watched tells the list which connections were read, before what was read of them is published. mu is held.
+func (c *Connections) watched(plugin string, states []resource.ConnectionState, asked time.Time) {
+	for i := range states {
+		missing := problems.NotConnected
+		if states[i].Readiness == types.ConnectionStatusConnected {
+			missing = problems.Watched
+		}
+		c.config.Registry.Watching(plugin, states[i].Connection.ID, missing, asked)
+	}
+}
+
+// now is the wall clock, as the list reads it: a sleep of the machine moves it.
+func now() time.Time { return time.Now().Round(0) }
+
 // take words what a plugin answered.
 func (p *readPlugin) take(pluginName, plugin string, states []resource.ConnectionState) {
 	p.records, p.cooling, p.names = nil, map[string]bool{}, map[string]string{}
@@ -326,7 +349,7 @@ func (p *readPlugin) take(pluginName, plugin string, states []resource.Connectio
 		// One that is well again or on its way cools down; one that was stopped is gone.
 		switch state.Readiness { //nolint:exhaustive // Every other word is as a connection that is not connected.
 		case types.ConnectionStatusConnected, types.ConnectionStatusPending:
-			p.cooling[key] = true
+			p.cooling[key] = state.Readiness == types.ConnectionStatusConnected
 			continue
 		case types.ConnectionStatusFailed:
 		default:
@@ -365,7 +388,10 @@ func (c *Connections) publish() {
 		}
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
-	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) bool { return cooling[key] })
+	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) (bool, bool) {
+		connected, cools := cooling[key]
+		return cools, connected
+	})
 }
 
 // unread is the row of a plugin whose connections could not be read: what is not checked is said, and never reads as

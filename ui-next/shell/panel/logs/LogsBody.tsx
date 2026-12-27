@@ -1,11 +1,15 @@
 import { Activity, useEffect, useRef, useSyncExternalStore } from 'react';
+import { normaliseRoute } from '../../core/tabs';
 import type { Session } from '../../core/panel';
 import { keyboardOfBody } from '../bodyFocus';
+import { useOptionalPanel } from '../context';
+import { PRESS } from '../linkPress';
 import { PanelEmpty } from '../PanelEmpty';
 import { LogSession } from './LogSession';
 import type { LogStreams } from './LogStreams';
 import type { SaveRoute } from './save';
-import { LOGS_GONE, LOGS_ICON } from './tool';
+import type { LogFeedHandle } from './feed';
+import { LOGS_GONE, LOGS_ICON, LOGS_RELOADED } from './tool';
 import styles from './LogsBody.module.css';
 
 type LogsBodyProps = {
@@ -30,19 +34,33 @@ type LogsBodyProps = {
  * (The panel's own slot cannot do this: it hides a body with `hidden` and no more, because a plugin's body may need its effects to run while it is out of sight. This body's stream is not in its
  * effects.) A session of the host's tool that its plugin's unload left (A21, whatever its state) keeps its body: the registry closed its stream and kept the very feed object, so this is the same view over a
  * stream that ended, with the lines it had read. A session with no stream (restored from the last run) has nothing to read and nothing to search, so it is no view: it says that the earlier lines are gone and
- * how to get logs again (`LOGS_GONE`).
+ * how to get logs again (`LOGS_GONE`). One that was open when the window loaded again offers to follow it (`LOGS_RELOADED`).
  *
  * The sources of a session that streams a set of them (LOGS-MS S4b) are read from the registry too, never from the feed: its status (`statusOf`), the selection it keeps (`recordOf`) and the call that changes it (`select`). So is how
  * the session is read (LOGS-MS 4.5): the range and the previous reading it has (`recordOf`) and the call that reads it again (`reopen`), which gives the session another feed: the body is given it, and the session stays where it is.
  */
-export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
-  const root = useRef<HTMLDivElement>(null);
+export function LogsBody(props: LogsBodyProps) {
+  const { streams, session } = props;
   const feed = useSyncExternalStore(streams.subscribeFeeds, () => streams.feedOf(session.id));
+  if (feed !== undefined) {
+    return <FollowedLog {...props} feed={feed} />;
+  }
+
+  const follow = streams.followOf(session.id);
+  return follow === undefined
+    ? <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />
+    : <PanelEmpty icon={LOGS_ICON} title={LOGS_RELOADED.title} action={{ label: LOGS_RELOADED.action, onSelect: follow }} />;
+}
+
+/** The body of a session that has a stream. It is mounted when the session gets one, so that what it reads of the registry is read then, and not kept from before. */
+function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & { readonly feed: LogFeedHandle }) {
+  const root = useRef<HTMLDivElement>(null);
   // How the session is read changes with its feed (the registry tells the two together): each is a value of its own, so that a body drawn before the change is drawn again with it.
   const since = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.since?.id);
   const previous = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.previous === true);
   const status = streams.statusOf(session.id);
   const record = streams.recordOf(session.id);
+  const panel = useOptionalPanel();
   // The keyboard: a press that opened this session, or chose it or the Logs tool, asked for its body (../bodyFocus.ts). The body is on screen now, so the keys go where the log takes them: its list, whose keys scroll, select and copy, and whose `⌘F` opens the search.
   useEffect(() => {
     const element = root.current;
@@ -50,9 +68,20 @@ export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
       keyboardOfBody(element)?.focus();
     }
   }, [streams, session.id, visible]);
-  if (feed === undefined || status === undefined || record === undefined) {
-    return <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />;
+  if (status === undefined || record === undefined) {
+    return null;
   }
+
+  const resource = record.resource;
+  const route = resource?.route === undefined ? undefined : normaliseRoute(resource.route);
+  const openResource = panel === null || route === undefined
+    ? undefined
+    : {
+      label: `Open ${resource?.kind === undefined || resource.kind === '' ? 'resource' : resource.kind}`,
+      onSelect: () => {
+        panel.linkOf(route).open(PRESS);
+      },
+    };
 
   return (
     <div ref={root} className={styles.log} data-shell-part="logsBody">
@@ -62,6 +91,7 @@ export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
           feed={feed}
           session={session.id}
           title={session.title}
+          moved={session.state === 'ended' || session.state === 'failed' ? session.moved : undefined}
           status={status}
           selection={record.selection}
           select={async (selection, limit) => streams.select(session.id, selection, limit)}
@@ -70,6 +100,7 @@ export function LogsBody({ streams, session, visible, save }: LogsBodyProps) {
           reopen={(change) => streams.reopen(session.id, change)}
           save={save}
           released={streams.releasedOf(session.id)}
+          openResource={openResource}
         />
       </Activity>
     </div>

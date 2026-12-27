@@ -66,6 +66,8 @@ export type VisualSubject = {
   readonly visual?: string | undefined;
   readonly type?: string | undefined;
   readonly fallback?: string | undefined;
+  /** The glyph stays as a mark in the corner of the resource's own picture (the kit's `ResourceGlyph`). */
+  readonly marked?: boolean | undefined;
 };
 
 /** The hues a plugin's icon is drawn in: the design's brand hues (the token scale has seven). */
@@ -119,6 +121,10 @@ export type Description = {
   readonly path?: readonly CrumbInput[] | undefined;
   /** The plugin's qualifiers, most to least preferred: from them the model builds the qualifier of a tab that would read like another (TI1). */
   readonly facets?: readonly string[] | undefined;
+  /**
+   * What the page itself said to tell it from another that reads alike, in a person's words: it comes before `facets`, whose words can be ids of the route. `''`: the page said that it has none. Absent: the page has not said yet, and a tab keeps what its page said before.
+   */
+  readonly qualifier?: string | undefined;
   /** What the plugin is called, for the tooltip and as the last facet. Absent for a host page. */
   readonly pluginName?: string | undefined;
   /** `none`: a fresh blank view, so every open is a new tab (S26). */
@@ -177,6 +183,8 @@ export type Face = {
   readonly scope?: Scope | undefined;
   readonly path: readonly Crumb[];
   readonly facets: readonly string[];
+  /** What the page said to tell it from another (`Description.qualifier`), before `facets`. */
+  readonly qualifier?: string | undefined;
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
@@ -317,6 +325,8 @@ export const LIMITS = Object.freeze({
   closed: 25,
   /** A scope label (ch16 S10). */
   scopeLabel: 24,
+  /** What a page says to tell it from another. */
+  qualifier: 80,
   /** Facets read from a description. */
   facets: 4,
   /** Titles listed for Back and Forward (ch16 S50). */
@@ -387,6 +397,11 @@ export type OpenOptions = NavigationGuard & {
   readonly source?: string | undefined;
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
+  /**
+   * Where a link was pressed: the tab and the key of the place it showed. While that is still on screen, `smart` navigates a page that is read in no scope into the destination's scope, as a browser follows a link. Where it is
+   * no longer, the person has moved on: `smart` brings nothing to the front, opening behind what is on screen, or leaving the tab that already shows the destination as it is.
+   */
+  readonly follow?: { readonly tab: TabId; readonly key: string } | undefined;
 };
 
 /** A point in a window's own pixels (the client space of its page). */

@@ -188,6 +188,7 @@ function supersedes(told: GoneCause, held: GoneCause | undefined): boolean {
 }
 
 export class PluginStore {
+  private names: ReadonlyMap<string, string> = new Map();
   private entries: ReadonlyMap<string, PluginEntry> = new Map();
   private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
@@ -204,6 +205,17 @@ export class PluginStore {
 
   /** The entries, by id. The same array until something changes. */
   getSnapshot = (): readonly PluginEntry[] => this.snapshot;
+
+  nameOf = (id: string): string | undefined => this.names.get(id);
+
+  /** What the installed plugins are called. The listeners are told when a name is another one. */
+  know(names: ReadonlyMap<string, string>): void {
+    const isSame = names.size === this.names.size && [...names].every(([id, name]) => this.names.get(id) === name);
+    if (!isSame) {
+      this.names = names;
+      this.publish(this.entries);
+    }
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

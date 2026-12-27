@@ -3,7 +3,7 @@ import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
 import type { Answered, Connected, Outlet, Served } from './outletTests.js';
 import type { Selector } from './typeselect.js';
-import type { MenuActionItemV1 } from './v2.js';
+import type { ColumnValueV1, ColumnWidthV1, MenuActionItemV1 } from './v2.js';
 
 export type { Selector } from './typeselect.js';
 
@@ -23,13 +23,15 @@ type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type Section = { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: { readonly label: 'string'; readonly value: 'string' } };
 type Menu = { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] };
 type View = { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[] };
-/** What of its own resources a view or a section offer reads through the links of the page's resource. */
-type Linked = { readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly includeWeak?: true };
+/** What a view or a section offer reads through the links of the page's resource: resources of its own, or, with `of`, of the types that the plugin of the page's connection lends it. */
+type Linked = { readonly of?: string; readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly includeWeak?: true };
 /** What the host publishes carries none of the members that define a protocol. An item is the host's alone; its points of a resource publish a section, a menu and a view too. */
 type Published = { readonly fields?: never; readonly optional?: never; readonly schema?: never };
 type Item = { readonly kind: 'item' } & Published;
+/** A column of a list: the host's alone too. */
+type Cell = { readonly kind: 'cell' } & Published;
 type Named = { readonly id: string; readonly label: string; readonly protocol: string };
-type Definition = Named & (Section | Menu | View | Item | (Published & { readonly kind: 'section' | 'menu' | 'view' }));
+type Definition = Named & (Section | Menu | View | Item | Cell | (Published & { readonly kind: 'section' | 'menu' | 'view' }));
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
 type Point = Named & { readonly contract: Locator } & (
   | (Section & { readonly placement: PlacementOf<'section'> })
@@ -47,6 +49,7 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | (Menu & { readonly action: Action; readonly order?: never })
   | (View & { readonly linked?: Linked; readonly order?: never })
   | (Item & { readonly action?: Action; readonly order?: number })
+  | (Cell & { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end'; readonly order?: number })
   | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number })
   | (Published & { readonly kind: 'menu'; readonly action: Action; readonly order?: number })
 );
@@ -56,7 +59,7 @@ type HostPoint = Named & Published & { readonly kind: PlacementKind; readonly pl
 type Comparison =
   | { readonly field: string; readonly equals: string | number; readonly linked?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
   | { readonly field: string; readonly includes: string; readonly linked?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
-  | { readonly linked: string; readonly field?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
+  | { readonly linked: string; readonly of?: string; readonly field?: never; readonly type?: never; readonly label?: never; readonly serves?: never }
   | { readonly type: readonly Selector[]; readonly field?: never; readonly linked?: never; readonly label?: never; readonly serves?: never }
   | { readonly label: string; readonly equals?: string; readonly field?: never; readonly linked?: never; readonly type?: never; readonly serves?: never }
   | { readonly serves: readonly Selector[]; readonly field?: never; readonly linked?: never; readonly type?: never; readonly label?: never };
@@ -83,6 +86,8 @@ export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefin
     case 'item':
       return 'features';
     case 'view': return 'views';
+    // The host reads what a column names: no code of the plugin is loaded for one.
+    case 'cell': return undefined;
     case 'menu': {
       const { action } = offer;
       switch (action.kind) {
@@ -310,9 +315,18 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (value.confirm !== undefined) confirmation(value.confirm, offerId);
       break;
     case 'action':
-      record(value, at, ['kind', 'id']);
+      record(value, at, ['kind', 'id', 'fill']);
       // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
+      // The facts an action's parameters are filled with: a closed list, and at most 8 parameters.
+      if (value.fill !== undefined) {
+        const member = `${at}.fill`;
+        record(value.fill, member);
+        const entries = Object.entries(value.fill);
+        // A name that could be a member of every object never gets this far: the JSON reader refuses it.
+        if (!entries.length || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName
+          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/.test(fact))) fail(member, 'facts');
+      }
       break;
     default:
       fail(`${at}.kind`, 'info, openView, openLinked, command or action');
@@ -328,12 +342,19 @@ function order(value: Obj, offerId: string): void {
 }
 
 /** What an offer reads through links: the types it names, the relationships it keeps them to, and whether it asks for the links of weak keys. */
-function linked(value: unknown, at: string): asserts value is Linked {
+/** `said` is how a refusal of a type of the host's names the offer, where the host has the same rule in words of its own. */
+function linked(value: unknown, at: string, source: string, said = `${at}.kinds`): asserts value is Linked {
   record(value, at, MEMBERS.linked);
+  if (value.of !== undefined) anotherPlugin(value.of, `${at}.of`, source, 'to be omitted');
   names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
   if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
   if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
-  if ((value.kinds as string[]).some(isHostType)) fail(`${at}.kinds`, 'a type of the plugin');
+  if ((value.kinds as string[]).some(isHostType)) fail(said, 'a type of the plugin');
+}
+
+/** `of` names the plugin whose types are lent: another one, since a plugin's own types are named with no `of`, and never the host. */
+function anotherPlugin(value: unknown, at: string, source: string, otherwise: string): void {
+  if (!isExtensionOwnerId(value) || value === source) fail(at, `the ID of another plugin, or ${otherwise}`);
 }
 
 // The host's own types are named under its own name, and no plugin reads links of them.
@@ -350,7 +371,7 @@ function names(value: unknown, at: string, most: number, longest: number): void 
   }
 }
 
-function offer(value: unknown, at: string): asserts value is Offer {
+function offer(value: unknown, at: string, source: string, outlet: OutletTests | undefined): asserts value is Offer {
   record(value, at, MEMBERS.offer);
   definition(value, at);
   const published = publishedProtocol(value.protocol) !== undefined;
@@ -358,7 +379,7 @@ function offer(value: unknown, at: string): asserts value is Offer {
   keyList(value.requests, published ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
   if (value.linked !== undefined) {
     if (value.kind !== 'view' && value.kind !== 'section') fail(`linked of offer "${value.id}"`, 'this member to be omitted: only a view or a section offer reads links');
-    linked(value.linked, `${at}.linked`);
+    linked(value.linked, `${at}.linked`, source, published ? `linked.kinds of offer "${value.id}"` : undefined);
   }
   if (published) order(value, value.id);
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
@@ -370,6 +391,12 @@ function offer(value: unknown, at: string): asserts value is Offer {
     if (value.action !== undefined) action(value.action, `${at}.action`, value.id);
   } else if (published && value.action !== undefined) fail(`action of offer "${value.id}"`, 'this member to be omitted');
   else omitted(value, at, ['action']);
+  // What only a column has is checked with its rules, which come with the manifest that writes any of it.
+  if (value.kind === 'cell' || value.value !== undefined || value.width !== undefined || value.align !== undefined) {
+    if (!outlet) fail(`offer "${value.id}"`, 'its rules');
+    const why = outlet.cellRefusal(value, source);
+    if (why) fail(...why);
+  }
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
 }
 
@@ -399,10 +426,14 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
 
 /** The rules of the tests of what an outlet is at, which come in their own chunk: a window reads them with the first manifest and not with its entry. */
 export type OutletTests = {
+  readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
+  readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+  readonly typeMatches: (selector: string, type: string) => boolean;
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
   readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
+  readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
   readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
 export type { Answered, Connected, Outlet, Served };
@@ -435,13 +466,14 @@ const every: Unit = (_member, _at, check) => {
  * resource the outlet is at (`type`) or a label of it (`label`), or of what its connection serves (`serves`). Any kind of offer, at a point that has what is tested: `target` is the point bound, and `bound` its placement where this
  * manifest or the host says it. A message names the offer and the field an author wrote.
  */
-function comparisons(value: unknown, from: Offer, target: string, bound: Placement | undefined, outlet: OutletTests | undefined): void {
+function comparisons(value: unknown, from: Offer, target: string, bound: Placement | undefined, outlet: OutletTests | undefined, source: string): void {
   list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
     record(comparison, test, MEMBERS.comparison);
+    if (comparison.of !== undefined && comparison.linked === undefined) fail(test, '`of` beside `linked` alone');
     if ((comparison.type ?? comparison.serves ?? comparison.label) !== undefined) {
       if (!outlet) fail(test, 'its rules');
       const why = outlet.refusalOf(comparison, seen, target, bound, from.kind);
@@ -449,13 +481,16 @@ function comparisons(value: unknown, from: Offer, target: string, bound: Placeme
       continue;
     }
     if (comparison.linked !== undefined) {
-      record(comparison, test, ['linked']);
-      const kind = comparison.linked;
-      if (typeof kind !== 'string' || kind.trim() === '' || kind.length > BOUNDS.comparison.linked || seen.has(`linked:${kind}`)) {
-        fail(test, `a distinct type of the contributor's plugin, at most ${BOUNDS.comparison.linked} UTF-16 units`);
+      record(comparison, test, ['linked', 'of']);
+      const { linked: kind, of } = comparison;
+      if (of !== undefined) anotherPlugin(of, test, source, '`of` to be omitted');
+      // A type of one plugin and a type of the same name of another are two tests.
+      const once = JSON.stringify(['linked', of ?? null, kind]);
+      if (typeof kind !== 'string' || kind.trim() === '' || kind.length > BOUNDS.comparison.linked || seen.has(once)) {
+        fail(test, `a distinct type, at most ${BOUNDS.comparison.linked} UTF-16 units`);
       }
       if (isHostType(kind)) fail(test, 'a type of the plugin');
-      seen.add(`linked:${kind}`);
+      seen.add(once);
       continue;
     }
     const key = comparison.field;
@@ -510,7 +545,11 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
   const placed = hostPointOf(target);
   const placement = to?.placement ?? placed?.placement;
-  if (value.when !== undefined) comparisons(value.when, offer, target, placement, outlet);
+  if (value.when !== undefined) comparisons(value.when, offer, target, placement, outlet, source);
+  if (offer.kind === 'cell') {
+    const why = outlet!.cellBindingRefusal(offer, value.when as Binding['when']);
+    if (why) fail(...why);
+  }
   // The linked conditions say which types the item opens: without one it would open nothing.
   if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
     fail(`${at}.when`, 'a linked condition');
@@ -521,8 +560,15 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (placed !== undefined && (offer.kind === 'item' || offer.kind === 'menu') && offer.action !== undefined && !placementTakes(placed.placement, offer.action.kind)) {
     fail(`action of offer "${offer.id}"`, `a kind that ${placed.placement} takes (${PLACEMENTS[placed.placement].actions.join(', ')})`);
   }
-  if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
+  // A menu of a plugin's point opens a view at a point of that plugin. A menu of the host's is no plugin's: like an item of a bar, it may open its own view in the sidebar of any.
+  if (offer.kind === 'menu' && offer.action.kind === 'openView' && placed === undefined && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
+  }
+  // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
+  const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
+  const opened = action?.kind === 'openView' ? hostPointOf(action.point) : undefined;
+  if (opened && !(offer.kind === 'menu' && placed)) {
+    fail(`target of the binding of offer "${offer.id}"`, 'host/resource-item, the menu of the resource whose tab it opens');
   }
   from.targets.add(target);
 }
@@ -558,7 +604,7 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
   for (const [i, o] of (value.offers as readonly unknown[]).entries()) {
     const at = `offers[${i}]`;
     const kept = unit('offers', i, () => {
-      offer(o, at);
+      offer(o, at, installedId, outlet);
       remember(o, at, protocols);
     });
     if (!kept) continue;
@@ -595,18 +641,20 @@ const MAX_LINKED_ASKS = 32;
 export function linkedBounds({ offers, bindings }: Manifest): void {
   const kinds = new Set<string>();
   const asks = new Set<string>();
-  const ask = (named: readonly string[], relationships: readonly string[] | undefined, weak: boolean): void => {
+  const ask = (named: readonly string[], relationships: readonly string[] | undefined, weak: boolean, of: string | undefined): void => {
     for (const kind of named) kinds.add(kind);
 
-    asks.add(JSON.stringify([[...named].sort(), relationships ? [...relationships].sort() : null, weak]));
+    asks.add(JSON.stringify([[...named].sort(), relationships ? [...relationships].sort() : null, weak, of ?? null]));
   };
 
   for (const offer of offers) {
+    // A column of what is linked is read by the host on its own, and its type counts among the types a plugin reads links of.
+    if (offer.kind === 'cell' && offer.value.linked) kinds.add(offer.value.linked.kind);
     const linked = offer.kind === 'view' || offer.kind === 'section' ? offer.linked : undefined;
-    if (linked) ask(linked.kinds, linked.relationships, linked.includeWeak === true);
+    if (linked) ask(linked.kinds, linked.relationships, linked.includeWeak === true, linked.of);
     for (const binding of bindings.filter(one => one.offer === offer.id)) {
       for (const test of binding.when ?? []) {
-        if (test.linked !== undefined) ask([test.linked], undefined, linked?.includeWeak === true);
+        if (test.linked !== undefined) ask([test.linked], undefined, linked?.includeWeak === true, test.of);
       }
     }
   }

@@ -1,7 +1,7 @@
 import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensionAuthority';
-import { connectionOf, readsNoConnection, type PluginSource } from '../contributions';
+import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { NO_WINDOWS } from '../windows';
 import type { AskDiscard } from '../useViewNavigation';
@@ -22,6 +22,12 @@ type OpenOptions = NonNullable<Parameters<TabsStore['open']>[1]>;
 
 /** What an action came to: done, or why not, in a sentence a person reads (the palette says it, the picker's row already says what the store knows). */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly cancelled?: true };
+
+/** Where an open that a plugin's page asked for says it came from, in the tab model's record of where an open came from (`Home` says `home`, the palette `palette`). */
+export const PAGE_SOURCE = 'landing';
+
+/** The opens that are links: a name on the plugin's page, and the same name in its sidebar. */
+const LINK_SOURCES: ReadonlySet<string | undefined> = new Set([PAGE_SOURCE, 'sidebar']);
 
 export type ConnectionActions = {
   /** The tab goes to another connection of its plugin. Resolves when it has, or when it could not. A later choice for the same tab supersedes this one: the earlier answers `ok` and changes nothing. */
@@ -54,8 +60,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
   const homeIn = (entry: Ready, key: string): Route => ({ plugin: entry.id, contribution: entry.contribution.home, params: { connection: key } });
 
   /**
-   * Where a tab of the plugin goes when its connection changes: the page it is on, in the new connection, when that page is a list, an overview or a custom page of a connection (the page of a scope, which the new connection has as well); the list an object's page belongs to when it is a detail
-   * page (the object is the old connection's, and the new one has no page for it); the plugin's first page when the tab is on a page the plugin no longer has, and when it is on a page that is read in no connection (the landing: there is no connection to change, and the person chose one).
+   * Where a tab of the plugin goes when its connection changes: the page it is on, in the new connection, when that page is a list, an overview or a custom page of a connection (the page of a scope, which the new connection has as well); the list an object's page belongs to when it is the page of one
+   * object, a detail page or a custom page that names it (the object is the old connection's, and the new one has no page for it); the plugin's first page when the tab is on a page the plugin no longer has, and when it is on a page that is read in no connection (the landing: there is no connection to change, and the person chose one).
    */
   const targetOf = (entry: Ready, from: Route, key: string): Route => {
     const { pages } = entry.contribution;
@@ -63,9 +69,9 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
       return homeIn(entry, key);
     }
 
-    const page = pages[from.contribution];
-    if (page?.kind === 'detail') {
-      const list = page.definition.list?.page;
+    const object = objectOf(pages[from.contribution]);
+    if (object !== undefined) {
+      const list = object.list?.page;
       return list !== undefined && Object.hasOwn(pages, list) ? { plugin: entry.id, contribution: list, params: { connection: key } } : homeIn(entry, key);
     }
 
@@ -94,12 +100,22 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     });
   };
 
+  // One that waits for a person counts: it is gone to as it is, and its page tells them.
   const connected = (plugin: string, key: string) => {
     const list = connections.getSnapshot();
-    return list.loaded && !list.failed && list.connections.some(row => row.plugin === plugin && row.key === key && row.state === 'connected' && row.busy === undefined);
+    return list.loaded && !list.failed && list.connections.some(row => row.plugin === plugin && row.key === key && (row.state === 'connected' && row.busy === undefined || row.moved !== undefined));
   };
 
   const latest = new Map<TabId, symbol>();
+
+  const onScreen = (): { readonly tab: TabId; readonly key: string } | undefined => {
+    const { active, tabs: all } = tabs.getSnapshot();
+    const key = active === null ? undefined : all[active]?.location.key;
+    return active === null || key === undefined ? undefined : { tab: active, key };
+  };
+
+  // The connection of the last link pressed: an earlier press of another one is left behind.
+  let linked: string | undefined;
 
   const switchTab: ConnectionActions['switchTab'] = async (tab, key) => {
     const from = tabs.getSnapshot().tabs[tab]?.location.route;
@@ -125,7 +141,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
         return { ok: true };
       }
 
-      if (outcome.status === 'failed') {
+      // A connection that waits for a person is gone to all the same: its page tells them.
+      if (outcome.status === 'failed' && outcome.moved !== true) {
         return { ok: false, reason: outcome.reason };
       }
 
@@ -185,8 +202,15 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
       return { ok: false, reason: NO_WINDOWS };
     }
 
+    // Where a link was pressed, read before the connection starts: a person may be elsewhere by the time it has.
+    const pressed = LINK_SOURCES.has(options.source) ? onScreen() : undefined;
+    const press = JSON.stringify([plugin, key]);
+    if (pressed !== undefined) {
+      linked = press;
+    }
+
     const outcome = await connections.connect(plugin, key);
-    if (outcome.status === 'failed') {
+    if (outcome.status === 'failed' && outcome.moved !== true) {
       return { ok: false, reason: outcome.reason };
     }
 
@@ -196,14 +220,16 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const route = homeIn(entry, key);
-    const result = tabs.open({ route }, options);
+    // Whether the person is still where they pressed, and what becomes of that page, is the model's to say. A press that a later one overtook was left, wherever it was made.
+    const link = pressed === undefined ? options : { ...options, follow: linked === press ? pressed : { tab: '', key: '' } };
+    const result = tabs.open({ route }, link);
     const origin = result.status === 'confirm' ? options.origin ?? navigationOrigin(tabs.getSnapshot()) : undefined;
     return afterDiscard(result, () => {
       if (!sameLoad(readyEntry(plugin), entry) || !connected(plugin, key)) {
         return { ok: false, reason: NOT_AVAILABLE };
       }
 
-      return answerOf(tabs.open({ route }, { ...options, origin, confirmed: true }));
+      return answerOf(tabs.open({ route }, { ...link, origin, confirmed: true }));
     });
   };
 

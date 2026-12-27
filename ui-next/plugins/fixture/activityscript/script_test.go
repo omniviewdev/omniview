@@ -56,6 +56,7 @@ type fakeReporter struct {
 	finishes  []activity.FinishTaskRequest
 	upserts   []activity.AlertRequest
 	resolves  []activity.ResolveAlertRequest
+	messages  []activity.Spec
 	signal    chan string
 }
 
@@ -109,6 +110,14 @@ func (f *fakeReporter) UpsertAlert(_ context.Context, request activity.AlertRequ
 	f.upserts = append(f.upserts, request)
 
 	return f.attempt("UpsertAlert")
+}
+
+func (f *fakeReporter) PublishMessage(_ context.Context, spec activity.Spec) (activity.Record, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messages = append(f.messages, spec)
+
+	return f.attempt("PublishMessage")
 }
 
 func (f *fakeReporter) ResolveAlert(_ context.Context, request activity.ResolveAlertRequest) (activity.Record, error) {
@@ -800,5 +809,20 @@ func TestAResultThatCannotBeLoggedIsKeptAndNeverReportedTwice(t *testing.T) {
 	wantLog(t, dir, "ok 1 alert fire k1 info Acme alpha", "ok 2 alert resolve k1")
 	if got := reporter.methods(); !reflect.DeepEqual(got, []string{"UpsertAlert", "ResolveAlert"}) {
 		t.Fatalf("calls %q, want each line reported once", got)
+	}
+}
+
+func TestAMessageIsToldWithItsDetails(t *testing.T) {
+	c, err := parse("message tell warning Feed is late | No answer in time")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.kind != kindMessageTell || c.severity != "warning" || c.title != "Feed is late" || c.message != "No answer in time" {
+		t.Fatalf("parsed %+v", c)
+	}
+	for _, line := range []string{"message tell loud Feed", "message tell error"} {
+		if _, err = parse(line); err == nil {
+			t.Errorf("%q is no command", line)
+		}
 	}
 }

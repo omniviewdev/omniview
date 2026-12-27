@@ -67,17 +67,19 @@ rebuilding or linking the plugin:
 ```bash
 node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-plugin
 
-# Reproduce a feature/ui-next channel run locally, optionally saving the interaction:
-GITHUB_REF=refs/heads/feature/ui-next node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-channel-plugin --screenshot /tmp/connections.png
+# Optionally save the interaction:
+node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-plugin --screenshot /tmp/connections.png
 ```
 
-The reusable workflow inherits the plugin caller's `GITHUB_REF`, not the host
-checkout ref. Only `refs/heads/feature/ui-next` paired with an archive version
-`X.Y.Z-feature-ui-next.N.M` selects the next shell. A mismatch fails before the
-build. Stable releases, other streams and local builds of the stable plugin
-use the current shell.
+The package chooses the shell, not its version or the caller's ref: a
+`contract.json` that uses a `host/` surface was built for the new UI, and any
+other package for the old one. From `feature/ui-next` an old-UI package fails.
 
-The directory must contain `plugin.yaml` and `assets/` from the same archive.
+The old shell of host `main` no longer exports what old-UI plugins import. When
+the caller's `host-ref` is `main`, the workflow therefore tries an old-UI package
+on `v0.36.0`. Do the same locally: run the harness of a `v0.36.0` checkout.
+
+The directory must be the whole extracted archive.
 Verify the archive's SHA-256 before extraction. Install the frozen host
 dependencies, build providers → kit → runtime → Vite plugin, and install the pinned
 Playwright Chromium first, as above. The harness removes its temporary build and

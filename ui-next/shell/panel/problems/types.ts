@@ -1,10 +1,9 @@
-import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
 // What the Problems tool lists (ch16 S74, S121): what is wrong now. The host keeps the list (its registry, which the window reads page by page through its problems service) and the tool only draws what it answered:
 // the window merges, orders and counts nothing. The tool knows no plugin and no product.
 
-/** How bad it is, in the host's scale. An open error or fatal is counted on the tab as a number; a warning is a dot (S114), and an info is never on the tab. */
+/** How bad it is, in the host's scale. Each that is open counts on the tab, whose number has the tone of the worst. */
 export type Severity = 'fatal' | 'error' | 'warning' | 'info';
 
 /** A finding of a check, by what the host names it with: what a row of one opens. */
@@ -22,16 +21,27 @@ export type Condition = {
   readonly source: { readonly id: string; readonly name: string };
   /** What it is about: a connection's name, or the plugin's own name. `undefined` when it is about nothing in particular (the Target column says so). */
   readonly target: string | undefined;
+  /** The name of the connection the row is of, while there is another to mistake it for. */
+  readonly connection?: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
   readonly subject: Subject | undefined;
-  /** Where the problem stands when it is not simply open: clearing, silenced by a rule or snoozed. */
-  readonly state?: 'resolving' | 'suppressed' | 'snoozed' | undefined;
+  /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
+  readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
   /** The finding's check declares a fix that runs: its sheet says what it offers. */
   readonly fixable?: boolean | undefined;
+  /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
+  /** A row listed under its group. */
+  readonly member?: boolean | undefined;
+  /** Of one that resolved: when, as the row says it in the place of its state; then how often, and its connection where no column says it. */
+  readonly resolved?: string | undefined;
+  readonly more?: string | undefined;
+  /** A row that is no problem: the head of what resolved, the times a connection was not read, or one of them. It fills the first column alone, and is a button where `open` says whether what is under it is listed. */
+  readonly line?: { readonly text: string; readonly open?: boolean | undefined } | undefined;
 };
 
 export type Fixes = ReadonlyArray<{
@@ -54,6 +64,8 @@ export type ProblemsSnapshot = {
   readonly total: number;
   /** The ones of `total` that the host could not evaluate or cannot confirm. */
   readonly unsureTotal: number;
+  /** How many of `total` somebody snoozed or suppressed, the ones that could not be evaluated left out: they are none of `open`. */
+  readonly putAway: number;
   /** How many problems the host left out, its list being full. */
   readonly leftOut: number;
   readonly severities: readonly FacetCount[];
@@ -68,8 +80,50 @@ export type ProblemsSnapshot = {
   readonly failed: boolean;
   /** A read has answered. */
   readonly loaded: boolean;
-  /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
-  readonly badge: ToolBadge | undefined;
+  /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
+  readonly checking: string | undefined;
+  /** How many problems are open, whatever is searched for: the number on the tool's tab. */
+  readonly open: number;
+};
+
+/** A problem that resolved: the row it was. `resolved` says when (`02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known), and `times` how often where that was more than once. */
+export type ResolvedCondition = Condition & { readonly resolved: string; readonly times?: string | undefined };
+
+/** The times one connection was not read. */
+export type GapLine = {
+  readonly key: string;
+  readonly connection: string;
+  /** `Not seen 3 times · 4 h`. */
+  readonly summary: string;
+  /** `Not seen 4 h`: the time of its gaps together. */
+  readonly unseen: string;
+  readonly spans: readonly string[];
+};
+
+export type ResolvedSnapshot = {
+  /** The latest first, at most one page. */
+  readonly rows: readonly ResolvedCondition[];
+  readonly total: number;
+  readonly gaps: readonly GapLine[];
+  /** What the list is from, as a person reads it: empty before the first answer. */
+  readonly since: string;
+  /** `Not seen 4 h`, the time in which any connection was not read; empty without one. */
+  readonly unseen: string;
+  /** The rows under the open problems: the head of the group, and where it is open what it lists. Empty while there is nothing to say. */
+  readonly listed: readonly Condition[];
+  /** The head is to be brought into view. */
+  readonly reveal: boolean;
+};
+
+/** What resolved, as the host keeps it. Each member keeps its identity while it says the same. */
+export type Resolved = {
+  readonly getSnapshot: () => ResolvedSnapshot;
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Lists what is under a line, or stops listing it. */
+  readonly toggle: (key: string) => void;
+  /** Opens the group and asks for it to be brought into view. */
+  readonly showAll: () => void;
+  readonly revealed: () => void;
 };
 
 export type Problems = {
@@ -79,6 +133,8 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Lists the members of a group under its row, or stops listing them. */
+  readonly toggle: (group: string) => void;
   /** Reads the list again. */
   readonly retry: () => void;
 };

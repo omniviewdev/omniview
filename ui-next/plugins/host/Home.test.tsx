@@ -962,9 +962,9 @@ describe('what the connections are drawn as', () => {
 });
 
 describe('the page\'s stylesheet', () => {
-  it('is one column and two from 760 px of the page\'s own width: the plugins three parts, the connections two and 280 px at the least, inside 1120 px', () => {
+  it('is one column and two from 760 px of the page\'s own width: the plugins three parts, the connections two and 280 px at the least, across the whole width', () => {
     expect(block('.home')).toContain('container-type: inline-size;');
-    expect(block('.home')).toContain('max-inline-size: 1120px;');
+    expect(block('.home')).not.toContain('max-inline-size');
     expect(block('.grid')).toContain('grid-template-columns: minmax(0, 1fr);');
 
     const query = css.indexOf('@container (min-width: 760px)');
@@ -972,22 +972,13 @@ describe('the page\'s stylesheet', () => {
     expect(block('.grid', query)).toContain('grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);');
   });
 
-  it('stacks the side column\'s sections 20 px apart, and lets both columns shrink to the grid\'s track', () => {
-    const base = css.indexOf('The side column:');
-    expect(base, 'the side column has its rule').toBeGreaterThanOrEqual(0);
-    expect(block('.side', base)).toContain('flex-direction: column;');
-    expect(block('.side', base)).toContain('gap: var(--ov-spacing-20);');
-    expect(block('.side', base)).toContain('min-inline-size: 0;');
-    expect(css).toMatch(/\.main \{\s*min-inline-size: 0;\s*\}/);
-  });
-
-  it('puts the field in the first row of the side column from two columns, and the plugins and Recent under it, so that their headings stand level (the mock\'s grid starts both columns at the same top)', () => {
+  it('puts the connections beside the plugins and Recent from two columns, with the field over the connections', () => {
     const query = css.indexOf('@container (min-width: 760px)');
     expect(block('.grid > .side', query)).toContain('display: contents;');
     expect(block('.grid > .side > .find', query)).toContain('grid-column: 2;');
-    expect(block('.grid > .side > .find', query)).toContain('grid-row: 1;');
-    expect(block('.grid > .main', query)).toContain('grid-row: 2 / span 2;');
-    expect(block('.grid:not(:has(.find)) > .main', query)).toContain('grid-row: 1 / span 2;');
+    expect(block('.grid > .main', query)).toContain('grid-column: 1;');
+    expect(block('.grid > .side > .recent', query)).toContain('grid-column: 1;');
+    expect(block('.grid > .side > .connections', query)).toContain('grid-column: 2;');
   });
 
   it('is the mock\'s row: the row height at the least, the row padding above and 12 px beside, 8 px between its parts, the control radius', () => {
@@ -1003,5 +994,36 @@ describe('the page\'s stylesheet', () => {
     expect(said).toContain('position: absolute;');
     expect(said).toContain('clip-path: inset(50%);');
     expect(said).toContain('overflow: hidden;');
+  });
+});
+
+describe('a connection whose login was refused', () => {
+  it('has a button beside its row that signs in and opens nothing', async () => {
+    const onSignIn = vi.fn();
+    const { user, onOpenConnection } = mount({ onSignIn, groups: [group('acme', 'Acme', [connection('north', 'north'), connection('south', 'south', { word: 'Needs sign-in', role: 'attention', signIn: 'Sign in' })])] });
+    const button = screen.getByRole('button', { name: 'Sign in' });
+    expect(button).toHaveAccessibleDescription('south');
+    await user.click(button);
+    expect(onSignIn).toHaveBeenCalledExactlyOnceWith('acme', 'south');
+    expect(onOpenConnection).not.toHaveBeenCalled();
+  });
+});
+
+describe('a connection whose start is under way', () => {
+  it('has a button beside its row that cancels, once the start takes long', () => {
+    vi.useFakeTimers();
+    try {
+      const onCancel = vi.fn();
+      const { onOpenConnection } = mount({ onCancel, groups: [group('acme', 'Acme', [connection('north', 'north', { word: 'Connecting…', role: 'progress', busy: true })])] });
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(2_500);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onCancel).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+      expect(onOpenConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

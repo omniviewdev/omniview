@@ -30,6 +30,10 @@ import * as config$0 from "../../../../plugin-sdk/pkg/config/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function DeleteKeptPluginFiles(id: string): $CancellablePromise<void> {
+    return $Call.ByID(747399851, id);
+}
+
 export function GetBuiltinRegistryReleaseHistory(pluginID: string, channel: string, page: number): $CancellablePromise<$models.RegistryReleaseHistory> {
     return $Call.ByID(636960759, pluginID, channel, page).then(($result: any) => {
         return $$createType0($result);
@@ -156,21 +160,30 @@ export function ListAvailablePlugins(): $CancellablePromise<registry$0.Available
     });
 }
 
+/**
+ * ListKeptPluginFiles names folders of this computer, and DeleteKeptPluginFiles deletes them: both are the person's own window's.
+ */
+export function ListKeptPluginFiles(): $CancellablePromise<types$0.KeptPluginFiles[]> {
+    return $Call.ByID(2609176766).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
 export function ListPluginMetas(): $CancellablePromise<config$0.PluginMeta[]> {
     return $Call.ByID(637134283).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType18($result);
     });
 }
 
 export function ListPluginUpdates(): $CancellablePromise<$models.PluginUpdates> {
     return $Call.ByID(1717300783).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType19($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<types$0.PluginInfo[]> {
     return $Call.ByID(550607756).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType20($result);
     });
 }
 
@@ -188,7 +201,7 @@ export function MoveRailEntry(id: string, before: string): $CancellablePromise<r
 
 export function PickNewLocalPlugin(): $CancellablePromise<$models.LocalPluginPreview | null> {
     return $Call.ByID(1199317127).then(($result: any) => {
-        return $$createType20($result);
+        return $$createType22($result);
     });
 }
 
@@ -198,6 +211,12 @@ export function ReadExtensionAsset(id: string, generation: string, role: string)
 
 export function ReloadPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1771013494, id).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+export function ResolveInterruptedInstall(id: string, restore: boolean): $CancellablePromise<types$0.PluginInfo> {
+    return $Call.ByID(3758005897, id, restore).then(($result: any) => {
         return $$createType1($result);
     });
 }
@@ -223,6 +242,15 @@ export function SetPluginEnabled(id: string, enabled: boolean): $CancellableProm
 export function SetRailEntryHidden(id: string, hidden: boolean): $CancellablePromise<rail$0.Layout> {
     return $Call.ByID(3612068844, id, hidden).then(($result: any) => {
         return $$createType12($result);
+    });
+}
+
+/**
+ * TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
+ */
+export function TakeUnreadSetups(): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(130566758).then(($result: any) => {
+        return $$createType23($result);
     });
 }
 
@@ -255,8 +283,11 @@ const $$createType12 = rail$0.Layout.createFrom;
 const $$createType13 = $Create.Nullable($$createType6);
 const $$createType14 = registry$0.AvailablePlugin.createFrom;
 const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = $Create.Array($$createType6);
-const $$createType17 = $models.PluginUpdates.createFrom;
-const $$createType18 = $Create.Array($$createType1);
-const $$createType19 = $models.LocalPluginPreview.createFrom;
-const $$createType20 = $Create.Nullable($$createType19);
+const $$createType16 = types$0.KeptPluginFiles.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = $Create.Array($$createType6);
+const $$createType19 = $models.PluginUpdates.createFrom;
+const $$createType20 = $Create.Array($$createType1);
+const $$createType21 = $models.LocalPluginPreview.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = $Create.Map($Create.Any, $Create.Any);

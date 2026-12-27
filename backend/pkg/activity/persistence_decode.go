@@ -40,8 +40,9 @@ type savedActivityPresentation struct {
 	Actions []json.RawMessage `json:"actions,omitempty"`
 }
 
-// decodePersistedState takes JSON already checked for duplicate keys and structural budgets.
-func decodePersistedState(data []byte) (diskState, error) {
+// decodePersistedState takes JSON already checked for duplicate keys and structural budgets. It also returns the
+// version the history was saved with; the state is always of the current one.
+func decodePersistedState(data []byte) (diskState, uint32, error) {
 	var version uint32
 	var revision uint64
 	var records map[string]savedActivityRecord
@@ -60,27 +61,27 @@ func decodePersistedState(data []byte) (diskState, error) {
 			return errors.New("unknown activity history field")
 		}
 	}); err != nil {
-		return diskState{}, err
+		return diskState{}, 0, err
 	}
 	legacy := version == legacyActivityDiskVersion
 	if !legacy && version != activityDiskVersion {
-		return diskState{}, fmt.Errorf("unsupported activity schema version %d", version)
+		return diskState{}, 0, fmt.Errorf("unsupported activity schema version %d", version)
 	}
 	if records == nil {
-		return diskState{}, errors.New("activity records must be an object")
+		return diskState{}, 0, errors.New("activity records must be an object")
 	}
 	state := diskState{Version: activityDiskVersion, Revision: revision, Records: make(map[string]storedRecord, len(records))}
 	for id, entry := range records {
 		record, err := entry.decode(legacy)
 		if err != nil {
-			return diskState{}, err
+			return diskState{}, 0, err
 		}
 		state.Records[id] = record
 	}
 	if err := validatePersistedState(state); err != nil {
-		return diskState{}, err
+		return diskState{}, 0, err
 	}
-	return state, nil
+	return state, version, nil
 }
 
 func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
@@ -122,9 +123,6 @@ func (entry *savedActivityRecord) decodePin(legacy bool) error {
 func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivityRecord, error) {
 	records := make(map[string]savedActivityRecord)
 	err := decodeActivityObject(decoder, "activity records", func(id string) error {
-		if len(records) == maxPersistedActivities {
-			return fmt.Errorf("persisted activity count exceeds %d", maxPersistedActivities)
-		}
 		var entry savedActivityRecord
 		err := decodeActivityObject(decoder, "stored activity", func(key string) error {
 			switch key {

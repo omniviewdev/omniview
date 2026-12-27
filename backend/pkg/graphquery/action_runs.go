@@ -17,11 +17,11 @@ type Detail int
 
 // The details of an action run.
 const (
-	// DetailTrimmed omits the session label and parameter and evidence hashes, and replaces each run identifier with a name of the hub's:
+	// DetailTrimmed omits the session label and the evidence hash, and replaces each run identifier with a name of the hub's:
 	// a keyed digest of it, which is the same for the same run in every read of the process and which nothing else of the host shows. The identifier of a run is the
 	// identifier of the record the host keeps of it in its activity list, which says who made the run: a caller that is shown the one must not be able to join it to the other.
 	DetailTrimmed Detail = iota
-	// DetailFull lists the runs as they were recorded: with their identifier, their session label and their parameter hash.
+	// DetailFull lists the runs as they were recorded: with their identifier and their session label.
 	DetailFull
 )
 
@@ -246,11 +246,11 @@ func (c *call) projectRuns(ctx context.Context, out graphhistory.ActionRunsResul
 			}
 		}
 		runs[i] = ActionRun{
-			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: origins.project(run, names),
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", Origin: origins.project(run, names),
 			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete, Links: nil,
 		}
 		if detail == DetailFull {
-			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+			runs[i].RunID, runs[i].SessionLabel = run.RunID, run.SessionLabel
 		} else {
 			runs[i].RunID = rowKeyOf(names, run.RunID)
 		}

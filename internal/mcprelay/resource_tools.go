@@ -35,11 +35,13 @@ type ResourceRoute struct {
 
 // ResourceBinding is retained host provenance, never decoded from tool arguments.
 type ResourceBinding struct {
-	PluginID          string
-	Route             resourcev2.AccessRoute
-	Type              string
-	Operation         string
-	Descriptor        resourcev2.ResourceType
+	PluginID   string
+	Route      resourcev2.AccessRoute
+	Type       string
+	Operation  string
+	Descriptor resourcev2.ResourceType
+	// SharedName says that another type of the route's catalog is shown under the name of Descriptor.
+	SharedName        bool
 	Observation       resource.Observation
 	Target            resourcev2.ReadTarget
 	Verb              string
@@ -68,9 +70,12 @@ type RouteType struct {
 
 // Host read lanes advertised beside the catalog operations.
 const (
+	opResourceCatalog   = "resource.Catalog"
 	opGet               = "resource.Get"
 	opResourceAction    = "resource.Action"
 	opGetResourceEvents = "resource.GetResourceEvents"
+	moreEvents          = "There are more events than these. Ask again with a larger limit."
+	mostEvents          = "There may be more events than these, and one read gives no more."
 	opGetHealth         = "resource.GetHealth"
 	opMetricQuery       = "metric.Query"
 	opLogsCreateSession = "logs.CreateSession"
@@ -230,6 +235,7 @@ func buildResourceCatalog(
 		}
 		dimensions := map[string]bool{}
 		routeTypes := map[string]RouteType{}
+		sharedNames := actions.SharedTypeNames(catalog.Types)
 		for _, descriptor := range catalog.Types {
 			if selection.exactType != "" && descriptor.Type != selection.exactType {
 				continue
@@ -269,7 +275,7 @@ func buildResourceCatalog(
 				}
 				seen[capability.Operation] = true
 				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
-				binding.Facts = readers.Facts
+				binding.Facts, binding.SharedName = readers.Facts, sharedNames[descriptor.Type]
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:
@@ -948,6 +954,14 @@ func (binding *ResourceBinding) invocationTarget(args resourceArguments, target 
 type resourceInvocation struct {
 	args   resourceArguments
 	target resourcev2.ReadTarget
+	// observed is the object as it was when a person was asked about its change, nil where nobody was asked or it has no identity.
+	observed *resourcev2.Record
+	// held says that the host set the revision that an update is held to.
+	held bool
+	// tool is the change as it is offered: while a person is asked, and then after their yes (settle).
+	tool ToolInfo
+	// again finds the change once more, in the catalog as it is then.
+	again func() (ToolInfo, error)
 }
 
 func (binding *ResourceBinding) runEvidence(exact *resourceInvocation) (resourcev2.ActionRequest, bool) {
@@ -976,7 +990,7 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 		return nil, actions.MCPPreflightError(err)
 	}
 	ctx = resource.WithObservation(ctx, binding.Observation)
-	return dispatchBoundResource(ctx, service, tool, &resourceInvocation{args: args, target: target})
+	return dispatchBoundResource(ctx, service, tool, &resourceInvocation{args: args, target: target, observed: nil, held: false, tool: tool, again: nil})
 }
 
 func dispatchBoundResource(ctx context.Context, service resource.Service, tool ToolInfo, exact *resourceInvocation) (any, error) {
@@ -1101,11 +1115,20 @@ func dispatchRouteLane(
 		if limit > agentout.EventsMax {
 			return nil, resourcev2.NewError(codeInvalidRequest, fmt.Sprintf("Event limit must be between 1 and %d.", agentout.EventsMax))
 		}
-		events, err := service.GetResourceEvents(ctx, binding.PluginID, request, limit)
+		// One more than is given is asked for, which alone says that there are more; at the most that a read gives, which is
+		// also the most that the SDK's client asks a plugin for, there is no one more to ask.
+		events, err := service.GetResourceEvents(ctx, binding.PluginID, request, min(limit+1, agentout.EventsMax))
 		if err != nil {
 			return nil, err
 		}
-		return ResourceEventsResult{Route: binding.Route, Reference: *args.Reference, Events: events}, nil
+		result := ResourceEventsResult{Route: binding.Route, Reference: *args.Reference, Events: events, More: "", Cut: nil}
+		switch {
+		case len(events) > int(limit):
+			result.Events, result.More = events[:limit], moreEvents
+		case len(events) == agentout.EventsMax:
+			result.More = mostEvents
+		}
+		return result, nil
 	case opGetHealth:
 		rec, err := service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: request})
 		if err != nil {

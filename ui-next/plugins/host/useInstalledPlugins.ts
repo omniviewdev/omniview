@@ -2,10 +2,10 @@ import type { PluginRoleOwner } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { observeEventsTransport } from '../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { ExtensionWindow } from './extensionWindow';
-import { describePlugins, pluginsWithoutPage, themeRoleOwners } from './inventory';
+import { describePlugins, pluginNames, pluginsWithoutPage, themeRoleOwners } from './inventory';
 import type { PluginDescriptor } from './pluginStore';
 import { isNativeWindow } from '../../shell/core/native';
 
@@ -22,6 +22,8 @@ export type Inventory = {
   /** The ids of the plugins the host says have no page of their own: the store forgets what it holds of them (`PluginStore.retract`). */
   readonly withoutPage?: readonly string[];
   readonly roleOwners: readonly PluginRoleOwner[];
+  /** What each installed plugin is called, by its id. */
+  readonly names?: ReadonlyMap<string, string>;
   readonly state: 'loading' | 'ready' | 'failed';
   readonly retry: () => void;
 };
@@ -53,9 +55,22 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
     refetchInterval: (current) => (current.state.status === 'success' ? false : POLL_UNTIL_READ_MS),
   });
 
+  // A built-in has no bundle whose load would ask for its backend: the window asks, for each that is on and not started. Until then it serves nothing, and no page lists what it serves.
+  useEffect(() => {
+    for (const { id, origin, enabled, phase } of query.data ?? []) {
+      if (origin === 'builtin' && enabled && phase === 'Installed') {
+        PluginManager.LoadPlugin(id, null).catch((error: unknown) => {
+          console.warn('[plugins] a built-in did not start', error);
+        });
+      }
+    }
+  }, [query.data]);
+
   const plugins = useMemo(() => describePlugins(query.data ?? []), [query.data]);
   const withoutPage = useMemo(() => pluginsWithoutPage(query.data ?? []), [query.data]);
   const roleOwners = useMemo(() => themeRoleOwners(query.data ?? []), [query.data]);
+
+  const names = useMemo(() => pluginNames(query.data ?? []), [query.data]);
 
   const { refetch } = query;
   const retry = () => {
@@ -63,5 +78,5 @@ export function useInstalledPlugins(window: ExtensionWindow): Inventory {
   };
 
   // A read that failed is retried by the poll; "failed" is what the page says meanwhile, with the same retry in hand.
-  return { plugins, withoutPage, roleOwners, state: query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading', retry };
+  return { plugins, withoutPage, roleOwners, names, state: query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading', retry };
 }

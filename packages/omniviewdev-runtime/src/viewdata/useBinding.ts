@@ -1,11 +1,13 @@
 import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
-import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import { isConnectionReadinessCurrent, requireConnectionReady } from '../connection/connectionReadiness';
+import { onConnectionReturned } from '../connection/returned';
 import { parseAppError } from '../errors/parseAppError';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
 import { useConnectionGeneration } from '../hooks/resource/useConnectionGeneration';
+import { useOldAnswer } from '../signals/live';
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
@@ -52,8 +54,8 @@ export interface BindingResult<Data> {
    */
   readonly publication?: string | undefined;
   /**
-   * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request and rejects when it could not; a view that went away
-   * meanwhile is no failure. A binding that is not open reads nothing.
+   * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request, and for a binding that stood refused or failed
+   * when the host has answered it (the binding itself says nothing new while it is read again); it rejects when the host could not take it, and a view that went away meanwhile is no failure. A binding that is not open reads nothing.
    */
   readonly refresh: () => Promise<void>;
 }
@@ -193,16 +195,29 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const snapshot = told ? undefined : entry?.attempt.view?.getSnapshot();
   const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
   const again = opened?.again;
+  const failed = shown?.state.phase === 'failed' || shown?.state.phase === 'unavailable';
   const refresh = React.useCallback(async () => {
     again?.();
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !source || !live || generation === undefined) return;
+    // A failed read asks first whether the connection is still there. The host may have ended it without this window hearing, and a page offers to connect again only for a connection it knows to be gone. One that is not there rejects the refresh: the host took none.
+    if (failed) {
+      await requireConnectionReady(pluginID, connectionID);
+    }
     await refreshView(registry, viewKey, live, specOf(open, source, key), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
-  }, [registry, open, source, viewKey, generation, key, again]);
+  }, [registry, open, source, viewKey, generation, key, again, failed, pluginID, connectionID]);
+  // A server that answers again keeps its sources current by itself: what is read only once is read again here.
+  const once = source === 'schema' || source === 'counts' || source === 'read' || (named as ResourcesBinding | undefined)?.updates === 'none';
+  React.useEffect(() => (once ? onConnectionReturned((plugin, connection) => {
+    if (plugin === pluginID && connection === connectionID) void refresh().catch(() => undefined);
+  }) : undefined), [once, pluginID, connectionID, refresh]);
   // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
   const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
+  // What is shown of a server that does not answer is old, and the page says since when.
+  const kept = Array.isArray(shown?.data) ? shown.data.length > 0 : shown?.data !== undefined;
+  useOldAnswer(kept && shown?.state.phase === 'unavailable' && shown.state.asOf !== undefined ? Date.parse(shown.state.asOf) : undefined);
   // A list's data is a list whatever is wrong with its binding.
   if (refused) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -31,7 +31,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shared"}, {Dimension: "zone", Value: "central"}},
 			},
 			Incarnation: new(fmt.Sprintf("uid-%d", i)),
-		}, ExpectedRevision: new("revision")}
+		}}
 	}
 	for _, size := range []int{0, 1, 3, 50, 51} {
 		batch := DeleteBatchRequest{Route: input.Route, Targets: input.Targets[:size], Token: ""}
@@ -57,7 +57,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 
 	batch.Targets = batch.Targets[:1]
-	batch.Targets[0].ExpectedRevision = nil
+	batch.Targets[0].Reference.Incarnation = nil
 	_, err = ownDeleteBatch(batch)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
@@ -65,14 +65,13 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 	const reference = `"reference":{"address":{"provider":"p","authority":"a","type":"t","scope":[],"id":"i"},"incarnation":"uid"}`
 	for _, extra := range []string{
-		`"ExpectedRevision":"revision"`,
-		`"expectedRevision":null`,
-		`"expectedRevision":"first","expectedRevision":"second"`,
-		`"expectedRevision":"revision","evidence":{"warnings":["fake warning"]}`,
-		`"expectedRevision":"revision","label":"Wrong target"`,
-		`"expectedRevision":"revision","displayName":"Wrong target"`,
-		`"expectedRevision":"revision","kind":"Wrong type"`,
-		`"expectedRevision":"revision","qualifier":"Wrong scope"`,
+		`"Reference":{}`,
+		`"expectedRevision":"revision"`,
+		`"evidence":{"warnings":["fake warning"]}`,
+		`"label":"Wrong target"`,
+		`"displayName":"Wrong target"`,
+		`"kind":"Wrong type"`,
+		`"qualifier":"Wrong scope"`,
 	} {
 		var target DeleteBatchTarget
 		require.Error(t, json.Unmarshal([]byte(`{`+reference+`,`+extra+`}`), &target))
@@ -93,8 +92,7 @@ func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	require.Equal(t, deleteRunDigest, hex.EncodeToString(sum[:]))
 
 	request := resourcev2.ActionRequest{Action: DeleteActionID}
-	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
-	require.Equal(t, deleteRunDigest, digest)
+	require.Equal(t, deleteRunDigest, descriptorDigest(&request, nil))
 
 	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
 	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))
@@ -230,7 +228,7 @@ func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 		key.token = delayed
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		require.ErrorIs(t, flights.begin(ctx, key, cancel), context.DeadlineExceeded)
+		require.ErrorIs(t, flights.begin(ctx, key, cancel, false), context.DeadlineExceeded)
 	})
 }
 
@@ -243,7 +241,7 @@ func TestAWindowHasOneDeletionQuestionPendingAtATime(t *testing.T) {
 	begin := func(flights *deleteFlights, key deleteFlightKey) error {
 		_, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
-		return flights.begin(t.Context(), key, cancel)
+		return flights.begin(t.Context(), key, cancel, false)
 	}
 	var flights deleteFlights
 	window := invocation.NewScope(invocation.KindWindow).Principal()
@@ -281,7 +279,7 @@ func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
 	token, err := parseDeleteToken(wire)
 	require.NoError(t, err)
 	key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-	err = flights.begin(ctx, key, cancel)
+	err = flights.begin(ctx, key, cancel, false)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(flights.withdraw(key)))
 }
@@ -295,9 +293,28 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		token, err := parseDeleteToken(wire)
 		require.NoError(t, err)
 		key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
-		require.NoError(t, flights.begin(ctx, key, cancel))
+		require.NoError(t, flights.begin(ctx, key, cancel, false))
 		time.Sleep(deleteTokenRetention)
 		require.NoError(t, flights.withdraw(key))
 		require.ErrorIs(t, ctx.Err(), context.Canceled)
 	})
+}
+
+// Neither what depends on a target nor what keys link to it holds a delete: both are a courtesy of the question.
+func TestADeletesYesDoesNotHangOnWhatDependsOrLinks(t *testing.T) {
+	shown, now := new(DeleteEvidence), new(DeleteEvidence)
+	shown.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
+	now.LinkedEvidence = &access.LinkedEvidence{Items: []access.LinkedResource{{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}}}
+
+	require.Empty(t, deleteChanges([]*DeleteEvidence{shown}, DeleteRecheck{Evidence: []*DeleteEvidence{now}, Lost: nil}))
+}
+
+// The reason names a few of what is new and counts the rest.
+func TestADeletesReasonNamesWhatIsNew(t *testing.T) {
+	before, after := new(DeleteEvidence), new(DeleteEvidence)
+	after.Finalizers, after.FinalizersDigest = []string{"a/one", "b/two", "c/three", "d/four", "e/five"}, Digest{Count: 5, Sum: 1}
+
+	said := deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil})
+
+	require.Equal(t, "New finalizers: a/one, b/two, c/three and 2 more.", said)
 }

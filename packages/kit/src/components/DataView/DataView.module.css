@@ -72,7 +72,9 @@
     flex: 1 1 auto;
   }
 
+  /* The search says its own width: WebKit's text field is wider by itself than Chromium's, and the toolbar's max-content width, which decides whether it fits beside the strip, followed it. */
   .toolbar :has(> input[type='search']) {
+    width: 220px;
     max-width: 280px;
   }
 

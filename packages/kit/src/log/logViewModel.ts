@@ -30,6 +30,7 @@ import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
+import { drawnText } from './structured';
 import { formatStamp, lineInstant, timeText } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
@@ -103,6 +104,8 @@ export type SearchSnapshot = {
    * held matches away and the scan goes on; the carried engine's time guard (a slow pattern) does not lift until the query or the filter changes.
    */
   readonly capped: boolean;
+  /** The written lines are searched and the drawn ones still are: the count may grow. */
+  readonly deepening: boolean;
 };
 
 /** What a list that wraps its lines draws with (D11): how high the rows are together, where the mounted rows begin, and the columns the text is drawn in. */
@@ -153,6 +156,10 @@ export type ViewSnapshot = {
   readonly minRank: number;
   /** The view has heard of more than one source (a line named it, or the feed lists it): every row draws its source. Once true it stays true, so the shape of the log never changes under a reader. */
   readonly sourceColumn: boolean;
+  /** A line of the log had a level. Once true it stays true, as `sourceColumn` does. An excerpt has no level column until then. */
+  readonly leveled: boolean;
+  /** A line of the log had a time. Once true it stays true. An excerpt has no time column until then. */
+  readonly timed: boolean;
   /**
    * The first screen is held until the sources that were started at open have caught up (LOGS-MS 4.2): how many have, of how many. Undefined once it is shown, and for a log that holds nothing for it. While
    * it is set the list has no row, and says "Loading the latest lines of N of M sources".
@@ -432,6 +439,8 @@ export class LogViewModel {
   private lastRate = 0;
   /** Lines the feed dropped before the view read them: the sum of what its batches said. */
   private unread = 0;
+  private leveled = false;
+  private timed = false;
   /** The strip has been told of lines: the first lines are told at once, the rest by the clock. */
   private toldLines = false;
   constructor(feed: LogFeed, options: ViewModelOptions) {
@@ -949,6 +958,18 @@ export class LogViewModel {
   }
 
   // ---- search ----
+
+  /** The list draws a line that is JSON as its message and fields (`formatted`), so a search looks into that too. */
+  setFormatted(formatted: boolean): void {
+    if (!this.search.readAlso(formatted ? drawnText : undefined)) {
+      return;
+    }
+
+    this.currentMatch = 0;
+    this.autoCurrent = true;
+    this.requestFrame();
+    this.publish(undefined);
+  }
 
   setSearch(options: SearchOptions): void {
     this.options = options;
@@ -1650,6 +1671,8 @@ export class LogViewModel {
     const shows = this.view.shows(entry);
     const evicted = this.buffer.push(entry);
     if (entry.kind === 'line') {
+      this.leveled ||= entry.level !== undefined;
+      this.timed ||= lineInstant(entry) !== undefined;
       this.added += 1;
       this.counters.add((entry.sourceIndex ?? -1) + 1);
       if (!this.following && shows) {
@@ -2034,6 +2057,7 @@ export class LogViewModel {
       current: this.currentMatch,
       position: this.currentMatch === 0 ? 0 : search.indexOf(this.currentMatch) + 1,
       capped: search.status === 'capped',
+      deepening: search.deepening,
     };
   }
 
@@ -2072,6 +2096,8 @@ export class LogViewModel {
       scroll: this.command,
       minRank: this.view.rank,
       sourceColumn,
+      leveled: this.leveled,
+      timed: this.timed,
       opening: this.opening.progress,
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),
@@ -2090,6 +2116,7 @@ export class LogViewModel {
     const previous = this.searchSnapshot;
     if (
       next.status !== previous.status ||
+      next.deepening !== previous.deepening ||
       next.count !== previous.count ||
       next.current !== previous.current ||
       next.position !== previous.position ||

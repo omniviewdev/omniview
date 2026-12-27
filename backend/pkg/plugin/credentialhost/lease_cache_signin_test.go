@@ -115,7 +115,11 @@ func TestASignInAsksAgainForWhatReadsARecipeThatWaitedForIt(t *testing.T) {
 	fromA := &InputError{Slot: "session", Failure: InputSignIn}
 	above := recipeOf("second-plugin", "issuer", "candidate-b")
 	rig.parkedFor(rig.who, "b", over(above, map[string]CredentialID{"session": "a"}), fromA)
-	rig.parkedFor(rig.who, "c", over(above, map[string]CredentialID{"session": "b"}), fromA)
+	// A chain long enough that one pass over the entries, in whatever order, does not reach its end.
+	chain := []CredentialID{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	for i, id := range chain[2:] {
+		rig.parkedFor(rig.who, id, over(above, map[string]CredentialID{"session": chain[i+1]}), fromA)
+	}
 	rig.parkedFor(rig.who, "of-another", over(above, map[string]CredentialID{"session": "unrelated"}), fromA)
 	rig.parkedFor(rig.who, "of-another-input", over(above, map[string]CredentialID{"key": "a", "session": "unrelated"}), fromA)
 
@@ -123,8 +127,8 @@ func TestASignInAsksAgainForWhatReadsARecipeThatWaitedForIt(t *testing.T) {
 	rig.cache.SignedIn("issuer-plugin", signedInCandidate)
 	rig.settle()
 
-	require.Equal(t, asked+3, rig.issuer.callCount())
-	for _, id := range []CredentialID{"a", "b", "c"} {
+	require.Equal(t, asked+len(chain), rig.issuer.callCount())
+	for _, id := range chain {
 		require.True(t, rig.cache.State(rig.who.Plugin, id).Served, id)
 	}
 	for _, id := range []CredentialID{"of-another", "of-another-input"} {
@@ -155,4 +159,27 @@ func TestAnAttemptOverAnInputThatBeganBeforeTheSignInIsMadeAgain(t *testing.T) {
 	held.open()
 
 	require.NoError(t, <-answer)
+}
+
+// An attempt under way while the person signed in that the issuer refuses for good is not made again: a sign-in changes no refusal.
+func TestAnAttemptThatBeganBeforeTheSignInAndIsRefusedParksRefused(t *testing.T) {
+	rig := newCacheRig(t)
+	rig.recipes.add(rig.who.Plugin, rig.id, recipeOf("issuer-plugin", "issuer", signedInCandidate))
+	held := newGate()
+	rig.issuer.script(issuerStep{hold: held, err: ErrPermanent})
+	defer held.open()
+	answer := make(chan error, 1)
+	go func() {
+		_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+		answer <- err
+	}()
+	<-held.entered
+
+	rig.cache.SignedIn("issuer-plugin", signedInCandidate)
+	held.open()
+
+	require.ErrorIs(t, <-answer, ErrSignInRequired)
+	rig.settle()
+	require.Equal(t, ParkRefused, rig.state().Parked)
+	require.Equal(t, 1, rig.issuer.callCount())
 }

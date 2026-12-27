@@ -34,7 +34,7 @@ func TestEveryAnswerOfAWatchKeepsItsShape(t *testing.T) {
 		}},
 		Keys: []KeyChange{{Kind: ChangeAdded, At: later, AtGap: earlier, Resource: resource, KeyKind: "ip", Relationship: "joins"}},
 		Runs: []RunChange{{
-			RunID: "run", ActionID: "restart", ActorKind: "agent", SessionLabel: "a1b2c3d4", ParamsHash: "digest", Started: earlier, Finished: later, Outcome: "succeeded", Incomplete: true,
+			RunID: "run", ActionID: "restart", ActorKind: "agent", SessionLabel: "a1b2c3d4", Started: earlier, Finished: later, Outcome: "succeeded", Incomplete: true,
 			Links: []RunLink{{Resource: resource, Role: "affected", Disposition: "accepted"}},
 		}},
 		Reset: &Reset{Cause: ResetReach, Connections: []WatchedConnection{{Plugin: "kubernetes", Connection: "c1"}}},

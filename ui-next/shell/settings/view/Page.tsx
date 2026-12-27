@@ -97,7 +97,7 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
               <ol>
                 {trail.map((crumb) => (
                   <li key={crumb.id}>
-                    <button type="button" className={styles.crumb} onClick={() => onSelect?.(crumb.id)}>{crumb.title}</button>
+                    <button type="button" tabIndex={0} className={styles.crumb} onClick={() => onSelect?.(crumb.id)}>{crumb.title}</button>
                     <span aria-hidden="true" className={styles.sep}>›</span>
                   </li>
                 ))}
@@ -107,7 +107,7 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
           {title}
           {aside.length === 0 ? null : <div className={styles.aside}>{aside}</div>}
           {onRevert !== undefined && changes > 0 ? (
-            <button type="button" className={styles.revert} data-settings-part="revert" onClick={onRevert}>Revert changes</button>
+            <button type="button" tabIndex={0} className={styles.revert} data-settings-part="revert" onClick={onRevert}>Revert changes</button>
           ) : null}
           {revertFailed ? <span role="alert">Couldn’t revert the changes.</span> : null}
         </div>
@@ -126,7 +126,7 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
             <ul className={styles.landing} data-settings-part="landing">
               {children.map((child) => (
                 <li key={child.id}>
-                  <button type="button" className={styles.landingItem} data-settings-landing={child.id} onClick={() => onSelect?.(child.id)}>
+                  <button type="button" tabIndex={0} className={styles.landingItem} data-settings-landing={child.id} onClick={() => onSelect?.(child.id)}>
                     <Text variant="body">{child.title}</Text>
                     {child.description === '' ? null : <Text variant="caption" tone="muted">{child.description}</Text>}
                   </button>

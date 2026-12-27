@@ -1,9 +1,10 @@
-import { MenuHost, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
+import { SignInContext } from './signIn';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 
 // The real `setTimeout`, taken at import, before any test installs a fake clock: a test that has to let REAL time go by (a slow machine) sleeps with it.
@@ -44,6 +45,21 @@ it('keeps the failed refresh trace with retained details until the next answer',
   expect(screen.getByText(traceId)).toBeVisible();
   rerender(page(source({ kind: 'ready' })));
   expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+});
+
+it('offers the sign-in beside an object that is kept, where the login of its connection is refused', () => {
+  const signIn = vi.fn();
+  render(<SignInContext value={{ label: 'Sign in', onSelect: signIn }}>{page(source({ kind: 'failed', message: 'The login was refused.', retry: () => undefined }))}</SignInContext>);
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(signIn).toHaveBeenCalledOnce();
+});
+
+it('keeps the object while the login of its connection is not done, and says so once', () => {
+  render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page(source({ kind: 'failed', message: 'The read timed out.' }))}</SignInContext>);
+  expect(screen.getByRole('heading', { name: 'lathe-4' })).toBeInTheDocument();
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.queryByText(REPORT)).toBeNull();
 });
 
 const popoverRule = document.createElement('style');
@@ -193,6 +209,39 @@ describe('the identity line\'s progress word', () => {
   });
 });
 
+describe('a page that has shown nothing', () => {
+  const failed = { kind: 'failed', message: 'The bay does not answer.', retry: () => undefined } as const;
+  const timed = (given: DetailSource) => <PageLiveProvider choice={undefined} asOf="As of 05:56">{page(given)}</PageLiveProvider>;
+  const nothing = (over: Partial<DetailSource> = {}): DetailSource => ({ ...source(failed), view: undefined, ...over });
+
+  it('shows that its Retry is working while the source reads again, and keeps saying what failed', () => {
+    const { rerender } = render(page(nothing()));
+    expect(screen.getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-busy', 'true');
+    rerender(page(nothing({ refreshing: true })));
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('The bay does not answer.');
+  });
+
+  it.each(['failed', 'denied', 'not-found'] as const)('offers no live values where the body says the object is %s, and offers them while it loads', (kind) => {
+    const choice = { label: 'Live metrics', value: 'normal', options: [{ id: 'normal', label: 'Normal', face: 'Live' }], onChange: () => undefined };
+    const chosen = (given: DetailSource) => <MenuHost><PageLiveProvider choice={choice}>{page(given)}</PageLiveProvider></MenuHost>;
+    const { rerender } = render(chosen(nothing({ state: { kind: 'loading' } })));
+    expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
+    rerender(chosen(nothing({ state: { kind } })));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+
+  it('gives no time of what it read, and gives it where it shows what was read', () => {
+    const { rerender } = render(timed(nothing()));
+    expect(screen.queryByText('As of 05:56')).toBeNull();
+    // A page still loading has shown nothing either.
+    rerender(timed(nothing({ state: { kind: 'loading' } })));
+    expect(screen.queryByText('As of 05:56')).toBeNull();
+    rerender(timed(source({ kind: 'ready' })));
+    expect(screen.getByText('As of 05:56')).toBeInTheDocument();
+  });
+});
+
 describe('a read that fails after the object was shown', () => {
   it('keeps what was shown and says so in the header\'s slot, with the plugin\'s Retry', () => {
     const retry = vi.fn();
@@ -209,6 +258,15 @@ describe('a read that fails after the object was shown', () => {
 
     expect(screen.getByText(REPORT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('turns the commands off while what is shown may be out of date, as a refresh does, and on again after it', () => {
+    const acting: DetailView = { ...view, commands: { danger: { id: 'delete', label: 'Delete', onSelect: vi.fn() } } };
+    const { rerender } = render(page(source({ kind: 'failed', message: 'The read timed out.' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+
+    rerender(page(source({ kind: 'ready' }, acting)));
+    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('says nothing while the object is read', () => {
@@ -352,5 +410,48 @@ describe('a not-found state (K2c-2): the title and the message say the one thing
 
     expect(screen.getByText('lathe-4 was not found')).toBeInTheDocument();
     expect(screen.getByText('Widget lathe-4 doesn\'t exist in north. It may have been deleted.')).toBeInTheDocument();
+  });
+});
+
+describe('a page that nothing keeps current', () => {
+  const NOW = Date.parse('2026-12-20T12:00:00Z');
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  it('says how long ago it was read, and nothing where the source gives no time', () => {
+    const { rerender } = render(page(source({ kind: 'ready' })));
+    expect(screen.queryByText(/^Read .* ago$/)).toBeNull();
+    rerender(page(source({ kind: 'ready' }, view, { readAt: NOW - 5 * 60_000 })));
+    expect(screen.getByText('Read 5m ago')).toBeVisible();
+  });
+
+  it('reads again when a person comes back to it and it is older than a minute', () => {
+    const refresh = vi.fn(async () => undefined);
+    const { rerender } = render(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + 31_000);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The same read, drawn again, is not asked for again by itself.
+    rerender(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once for one return, however many times the window says it', () => {
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    render(page(source({ kind: 'ready' }, view, { readAt: NOW - 30_000, refresh })));
+    vi.setSystemTime(NOW + 31_000);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

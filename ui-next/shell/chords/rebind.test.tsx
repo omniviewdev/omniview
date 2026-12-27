@@ -39,11 +39,14 @@ function runnerOf() {
     runAction: vi.fn<ActionRunner['runAction']>().mockResolvedValue(undefined),
     runBulk: vi.fn<ActionRunner['runBulk']>(),
     runDelete: vi.fn<ActionRunner['runDelete']>(),
+    askPage: vi.fn<ActionRunner['askPage']>(),
     subscribe: () => () => undefined,
     getSnapshot: () => null,
     getPending: () => undefined,
     pending: () => false,
     busy: () => false,
+    front: () => false,
+    raise: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }
@@ -217,7 +220,7 @@ describe('an action suggestion', () => {
     const runner = runnerOf();
     renderHook(() => {
       useWindowKeymap(bindings);
-      useActionChords({ active: () => items, current: () => true, runner });
+      useActionChords({ active: () => items, current: () => true, gone: () => false, pin: () => () => true, runner });
     });
     return { bindings, runner, press: () => fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true }) };
   }

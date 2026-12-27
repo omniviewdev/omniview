@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { block, line, sentenceCase } from './text';
+import { block, line, name, sentenceCase } from './text';
 
 // Plugin text is bounded and cleaned before it reaches a title or a sentence (S74: a title is at most 80 characters, a sentence at most 120; the host sanitises provider text). The mock's
 // `line` and `block` (shell-notify.js:72-73), and the host's text gate (docs/ui-next/status/E0-1.md: terminal escapes, control, format and private-use characters dropped, white space collapsed).
@@ -42,6 +42,21 @@ describe('line: one line of text', () => {
     expect(line({ toString: () => 'x' }, 80)).toBe('');
     expect(line(['a'], 80)).toBe('');
     expect(line(Number.NaN, 80)).toBe('');
+  });
+});
+
+describe('a text that is too long', () => {
+  it('ends after a whole word, where one is near', () => {
+    expect(line('Not ready: service checkout has 1 of 3 instances', 30)).toBe('Not ready: service checkout…');
+    expect(line(`Because ${'x'.repeat(40)}`, 20)).toBe(`Because ${'x'.repeat(11)}…`);
+  });
+
+  it('keeps both ends when it is a name, and no character in two', () => {
+    expect(name('Upgrade payments-reconciliation-worker-europe-west-4 orders-api', 40)).toBe('Upgrade payments-rec…e-west-4 orders-api');
+    const cut = name(`${'a'.repeat(38)}😀${'b'.repeat(60)}😀${'c'.repeat(37)}`, 80);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut)).toBe(false);
+    expect(cut.length).toBeLessThanOrEqual(80);
+    expect(name('Upgrade checkout', 80)).toBe('Upgrade checkout');
   });
 });
 

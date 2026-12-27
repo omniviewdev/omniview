@@ -64,14 +64,24 @@ function readTarget(target, props) {
   const style = {};
   for (const p of props) style[p] = cs[p];
 
+  // A turning icon's client rectangle depends on the angle it is read at. Read its slot instead: its own size, around
+  // the centre it turns about.
+  const slotOf = (el) => {
+    const box = el.getBoundingClientRect();
+    if (el.getAttribute('data-ov-icon-motion') !== 'spin') return box;
+    const width = parseFloat(getComputedStyle(el).width);
+    const height = parseFloat(getComputedStyle(el).height);
+    return { width, height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2 };
+  };
+
   let icon = null;
   const iconEl = target.querySelector('.ic, svg');
   if (iconEl) {
-    const ib = iconEl.getBoundingClientRect();
+    const ib = slotOf(iconEl);
     const svg = iconEl.matches('svg') ? iconEl : iconEl.querySelector('svg');
     let svgInfo = null;
     if (svg) {
-      const sb = svg.getBoundingClientRect();
+      const sb = slotOf(svg);
       svgInfo = {
         w: r2(sb.width), h: r2(sb.height),
         widthAttr: svg.getAttribute('width'), heightAttr: svg.getAttribute('height'),

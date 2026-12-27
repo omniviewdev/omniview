@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -23,12 +24,12 @@ import (
 // AgentRecorder persists admitted relay operations before consent or dispatch.
 type AgentRecorder struct {
 	service          *hostactivity.Service
-	history          *keyedRunHistory
+	history          RunHistory
 	traceStageFilter TraceStageFilter
 }
 
 func NewAgentRecorder(service *hostactivity.Service, history RunHistory) *AgentRecorder {
-	return &AgentRecorder{service: service, history: keyRunHistory(history), traceStageFilter: nil}
+	return &AgentRecorder{service: service, history: history, traceStageFilter: nil}
 }
 
 // SetTraceStageFilter configures stage tracing before the recorder serves requests.
@@ -74,7 +75,11 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
 	title := agentOperationTitle(req.MCPName)
-	if lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner); lent.owner != "" {
+	if said, _ := ctx.Value(recordedTitleKey{}).(string); validActionRecordTitle(said) {
+		title = said
+	}
+	lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner)
+	if lent.owner != "" {
 		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
 		// name a connection of the plugin that borrowed it, which may not exist or may be another. The row names the owner and the
 		// person's name for the owner's connection in its title, and the audit of the call has the owner and the connection id.
@@ -83,7 +88,10 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, notBegun(err)
+	}
+	if lent.owner != "" {
+		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)
 	}
 	var label string
 	if r.history != nil {
@@ -109,24 +117,32 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
 
-// Only the name the agent called identifies the tool. A plugin's local ID
-// can itself look like a host tool name. Never use it or consent text here.
+// agentOperationTitle is the title of an operation that says nothing of what it does. Only the name the agent called identifies the tool: a
+// plugin's local ID can itself look like a host tool name.
 func agentOperationTitle(mcpName string) string {
 	if !ident.ValidMCPName(mcpName) {
-		return "Agent operation"
+		return "Agent activity"
 	}
 	return mcpName
 }
 
+type recordedTitleKey struct{}
+
+// WithRecordedTitle says what the operation that Begin records does, in the words of the row of a window's run. The relay makes it, of text it
+// cleaned.
+func WithRecordedTitle(ctx context.Context, title string) context.Context {
+	return context.WithValue(ctx, recordedTitleKey{}, title)
+}
+
 type recordedOwnerKey struct{}
 
-type recordedOwner struct{ owner, connection string }
+type recordedOwner struct{ owner, connectionID, connection string }
 
 // WithRecordedOwner says that the operation that Begin records ran on a connection of owner, the plugin that lends it, which the person
-// calls connection. The relay sets both from what the host holds: the owner from its own catalog, the name from the host's list of the
-// owner's connections. Neither is part of the question put to the person.
-func WithRecordedOwner(ctx context.Context, owner, connection string) context.Context {
-	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connection: connection})
+// calls connection. The relay sets them from what the host holds: the owner from its own catalog, the name from the host's list of the
+// owner's connections. None is part of the question put to the person.
+func WithRecordedOwner(ctx context.Context, owner, connectionID, connection string) context.Context {
+	return context.WithValue(ctx, recordedOwnerKey{}, recordedOwner{owner: owner, connectionID: connectionID, connection: connection})
 }
 
 // maxRecordedName is the most of a person's connection name that a title says.
@@ -137,7 +153,7 @@ const maxRecordedName = 128
 // connection. The connection is the person's name for it, held as plain text: a name with a control character or past the bound is
 // left out.
 func agentOperationTitleVia(title string, lent recordedOwner) string {
-	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent operation" {
+	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent activity" {
 		return title
 	}
 	title += " via " + lent.owner
@@ -149,16 +165,19 @@ func agentOperationTitleVia(title string, lent recordedOwner) string {
 }
 
 // AgentRun is one native operation row, whether the hub or relay sees the
-// terminal outcome first. It never retains a provider presentation or result.
+// terminal outcome first. It never retains a provider presentation or result,
+// and so has no phases or items either (ActivityPresentation.Run): the page of an agent's run shows its state only.
 type AgentRun struct {
 	ownedRecording
-	history          *keyedRunHistory
+	history          RunHistory
 	sessionLabel     string
 	origin           *access.Origin
 	consent          *agentFixConsent
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
+	// why is what the activity says of a run that ends without having been done (Explain).
+	why string
 }
 
 // An Activity row proves only that the relay admitted an attempt. Only the
@@ -219,7 +238,7 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
 	evidence.Origin = r.origin
 	evidence.Dispatched = r.dispatched.Load
-	observer := history.bind(ctx, started, evidence)
+	observer := bindRun(ctx, history, started, evidence)
 	if span != nil {
 		span.SetAttributes(attribute.Bool("graph_bound", observer != nil))
 	}
@@ -247,6 +266,19 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
+		r.notePartial(&snapshot.Event)
+		if failure := snapshot.Event.Error; failure != nil {
+			switch {
+			// An end that nobody observed has no class: its row says that the outcome is unknown, and not that the host failed.
+			case failure.Code == observationLostCode:
+				r.Explain(failure.Title)
+			// What was sent and failed is said as a person's row says it.
+			case r.dispatched.Load() && snapshotOutcome(snapshot) == sdkaction.OutcomeFailed:
+				r.Say(apperror.WriteSentence("", failure.Code))
+			default:
+				r.Failed(failure.Code)
+			}
+		}
 		_ = r.Finish(snapshotOutcome(snapshot))
 	}
 }
@@ -276,7 +308,13 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 		// dropped mu to reserve it. In that case reuse its storage result.
 		if !r.finished {
 			span = r.diagnostic.terminalSpan()
-			_, r.finishErr = r.finish(r.outcome, nil)
+			var said *resourcev2.ActivityPresentation
+			if r.why != "" {
+				presentation := r.committed.Presentation
+				presentation.Details = r.why
+				said = &presentation
+			}
+			_, r.finishErr = r.finish(r.outcome, said)
 			r.finished = true
 			finish = r.takeFinishedRun()
 		}
@@ -286,4 +324,48 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	finish.publish()
 	endActionStage(span, err)
 	return err
+}
+
+// Began says that the write of the run began, and lets a person stop it: stop is called once at their yes.
+func (r *AgentRun) Began(stop func()) error {
+	return r.service.AgentWriteBegan(r.owner, r.id, func() error { stop(); return nil })
+}
+
+// Retitle says what the run does, once that is known.
+func (r *AgentRun) Retitle(title string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !validActionRecordTitle(title) || title == r.committed.Presentation.Title {
+		return nil
+	}
+	record, err := r.service.RetitleAgentTask(r.owner, r.id, title)
+	if err == nil {
+		r.committed = record
+	}
+	return err
+}
+
+// Failed keeps the class of the error that the run ends with, which its activity then says in the host's words, unless more is known.
+func (r *AgentRun) Failed(code string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = apperror.ClassTitle(code)
+	}
+}
+
+// Say is [AgentRun.Failed] in these words of the host's.
+func (r *AgentRun) Say(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = why
+	}
+}
+
+// Explain keeps why the run ends without having been done, which its activity then says.
+func (r *AgentRun) Explain(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.why = why
 }

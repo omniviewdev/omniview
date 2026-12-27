@@ -94,4 +94,30 @@ describe('update notices', () => {
     await settle();
     expect(titles().sort()).toEqual(['2 plugin updates are available', '2 plugins were updated']);
   });
+
+  it('says, once it has waited for hours, that an update is still held, and offers it; and takes that back when it no longer waits', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [{ ...gadgetUpdate, waitsForTabs: 1 }] };
+    const { updates, notices, titles } = await watched(host);
+    await updates.check();
+    await settle();
+    // The title stays short whatever it waits for: what that is, is the sentence under it.
+    const said = 'Gadget 1.2.0 is waiting';
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(titles()).not.toContain(said);
+
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(titles().filter((title) => title === said)).toHaveLength(1);
+    const record = notices.store.getSnapshot().recent.find((one) => one.name === said);
+    expect(record?.actions.map((action) => action.label)).toEqual(['Update']);
+    expect(record?.text).toBe('For unsaved changes in 1 tab.');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    expect(titles().filter((title) => title === said)).toHaveLength(1);
+
+    host.held.plugins = { available: [gadgetUpdate] };
+    await updates.check();
+    await settle();
+    expect(titles()).not.toContain(said);
+  });
 });
+

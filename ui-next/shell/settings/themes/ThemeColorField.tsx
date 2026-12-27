@@ -56,6 +56,7 @@ export function ThemeColorField({ label, value, resolved, invalid, disabledReaso
       <div className={styles.colorTools}>
         <input
           type="color"
+          tabIndex={0}
           className={styles.nativeColor}
           aria-label={`Choose ${label.toLowerCase()}`}
           aria-disabled={disabledReason ? 'true' : undefined}

@@ -92,7 +92,7 @@ func TestParityPropertiesResolveIndependentlyWithInheritanceAndTies(t *testing.T
 	expectDefault(t, h.engine.Visual(ResourceKeyPrefix+h.key("pod", "pod")+"#init/setup"))
 
 	pod, deployment := h.entity("pod", "pod"), h.entity("deployment", "deployment")
-	value := resolveEntity(pod.user, pod.pack, h.engine.releaseOf(pod), pod.parentInherited(), nil)
+	value := resolveEntity(pod.user, pod.pack, nil, h.engine.releaseOf(pod), pod.parentInherited(), nil)
 	if value.icon.rule.id != "user/a" || value.icon.origin != deployment {
 		t.Fatalf("icon winner %s from %v, want user/a inherited from the deployment", value.icon.rule.id, value.icon.origin == deployment)
 	}
@@ -246,7 +246,7 @@ func TestParityLateControllersFromIndependentSessions(t *testing.T) {
 	h.upsert(other, item{typ: "statefulset", id: "middle", facts: kind("statefulset"), links: []resourcev2.DerivedLink{controller("custom", "root", "")}})
 	expectStyle(t, h.style("pod", "leaf"), VisualStyle{Tone: visuals.ToneTeal})
 	leaf := h.entity("pod", "leaf")
-	value := resolveEntity(leaf.user, leaf.pack, nil, leaf.parentInherited(), nil)
+	value := resolveEntity(leaf.user, leaf.pack, nil, nil, leaf.parentInherited(), nil)
 	if value.toneFrom.rule.id != "user/operator-user" || value.toneFrom.origin != h.entity("custom", "root") {
 		t.Fatal("the leaf's tone is not the root's inherited user rule")
 	}

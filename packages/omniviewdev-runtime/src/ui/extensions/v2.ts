@@ -1,5 +1,6 @@
 import type { GraphCoverage } from '../../resource/v2/graph-history.js';
 import type { GraphAnchorV1, GraphHostV1, Signal } from '../graphHost.js';
+import type { CELLS, NamingPointId } from './outlets.gen.js';
 import type { Selector } from './typeselect.js';
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
@@ -17,17 +18,18 @@ type FactSchema = { readonly label: 'string'; readonly value: 'string' };
 type Versioned = `${string}/${string}@${number}`;
 
 /**
- * What of its own resources a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin: a type of another plugin matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
- * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make: a link that only a connection's declaration makes is not among them.
+ * What a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin, or, with `of`, types of the plugin of the page's connection, which lends them: the contributor's manifest requires them (`get`) and that plugin exports
+ * them. A type of another plugin than `of` or the contributor's matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
+ * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make; for types of the page's plugin (`of`, or your own on your own plugin's page) also the relationships that it declares between them and that name their target. A selector match is none.
  */
-export type OfferLinkedV2 = { readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
+export type OfferLinkedV2 = { readonly of?: string; readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
 
 // What an owner defines for the points it declares. A protocol of kind `item` is the host's alone: it is published (`PUBLISHED_PROTOCOLS`), and an owner has no `defineProtocol` of that kind.
 type OwnerDefinition =
   | { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: FactSchema }
   | { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] }
   | { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[] };
-type Definition = OwnerDefinition | { readonly kind: 'item'; readonly fields: Fields; readonly optional?: readonly string[] };
+type Definition = OwnerDefinition | { readonly kind: 'item' | 'cell'; readonly fields: Fields; readonly optional?: readonly string[] };
 
 /** A protocol the host publishes (the catalogue is its definition), or the complete definition of a private protocol. Preserve literals in named point exports. */
 export type Protocol = PublishedProtocol | (OwnerDefinition & { readonly id: string; readonly published: false });
@@ -110,8 +112,12 @@ type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readon
 type Match<F extends Fields, Requested extends Key<F>> = {
   [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
 }[Requested] | LinkedConditionV2 | ServesConditionV2;
-/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, and where the index that type comes from is not yet listed: what is not known is not absent. */
-export type LinkedConditionV2 = { readonly linked: string };
+/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, or, with `of`, of that plugin's, and where the index the type comes from is not yet listed: what is not known is not absent. A type of `of` that is not shared with the contributor does not hold. */
+export type LinkedConditionV2 = {
+  readonly linked: string;
+  /** The plugin of the page's connection, when the type is one of its, which it lends; omitted for a type of the contributor's own. */
+  readonly of?: string;
+};
 /** The types of one provider that a test is about: an exact type, `<prefix>/*` for every type that begins with the prefix and a slash, or `*`. */
 export type SelectorV2 = Selector;
 /** One selector, or a list of 1 to 16 of one provider: a test holds where one of them does. */
@@ -127,8 +133,8 @@ export type LabelConditionV2 = { readonly label: string; readonly equals?: strin
 export function types<const S extends SelectorV2>(selector: S): S {
   return selector;
 }
-/** A test of the resource an outlet is at. Only points of the host are at one, and they are the ones that have the protocols the host publishes. */
-type ResourceTest<P extends Protocol> = P extends PublishedProtocol ? TypeConditionV2 | LabelConditionV2 : never;
+/** A test of the resource an outlet is at. Only the points of the host that the catalogue says name one are at one. */
+type ResourceTest<P extends Protocol> = P extends Extract<HostPoint, { readonly id: NamingPointId }>['protocol'] ? TypeConditionV2 | LabelConditionV2 : never;
 type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
   readonly point: PointRef<P>;
   readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
@@ -138,8 +144,18 @@ type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
  * tone and starts the focus on Cancel. The words are bounded: `title` at most 120 UTF-16 units, `body` 1,024 and `verb` 32, none blank.
  */
 export type CommandConfirmV1 = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
-/** Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs. */
-export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
+/**
+ * A fact of the object a menu is on that can fill a parameter of an action: its `id` in its address, the `key` the host has for that address, its `incarnation`, or the value of one dimension of its scope
+ * (`scope.<dimension>`).
+ */
+export type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
+/**
+ * Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs.
+ *
+ * `fill` is for an action on a connection that the page's plugin lends (`connectionOwner`): by the name of a text parameter, the fact of the menu's object that the host puts there. The form does not ask for it, and the
+ * host's question says the value was taken from the object. The item is offered only where the menu is on an object that has every fact named. An older host leaves an item with `fill` out.
+ */
+export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string; readonly fill?: Readonly<Record<string, FilledFactV1>> };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
   | { readonly kind: 'openLinked' }
@@ -153,20 +169,23 @@ type Options<P extends Protocol> = {
 } & (P extends ProtocolOf<'menu'> ? { readonly action: MenuAction }
   : P extends ProtocolOf<'view'> | ProtocolOf<'section'> ? { readonly linked?: OfferLinkedV2 }
   : P extends ProtocolOf<'item'> ? { readonly order?: number; readonly action?: ItemAction<P> }
+  // A column says where its value comes from: the host reads it.
+  : P extends ProtocolOf<'cell'> ? { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end' }
   : unknown)
   // What is offered to a point of the host has a place among the offers there.
   & (P extends PublishedProtocol ? { readonly order?: number } : unknown);
 
 type CheckedPoint<T extends PointRef> = ConcretePoint<T>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
-type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked'>
+type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked' | 'of'>
   : C extends { readonly type: unknown } ? Declaration<C, 'type'>
   : C extends { readonly serves: unknown } ? Declaration<C, 'serves'>
   : C extends { readonly label: unknown } ? Declaration<C, 'label' | 'equals'>
   : C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = {
-  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
+  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string; readonly of: infer O extends string } ? `lent:${O}/${K}`
+    : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
     : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? ':type' : W[I] extends { readonly serves: unknown } ? ':serves' : never
 };
 type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
@@ -205,14 +224,14 @@ type HostOptions<P extends PublishedProtocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
   /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
   /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
   readonly order?: number;
 } & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : { readonly linked?: OfferLinkedV2 });
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type CheckHost<P extends PublishedProtocol, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
   & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
     : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type HostOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
@@ -250,7 +269,7 @@ type ItemOptions<P extends ProtocolOf<'item'>> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
   /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
   /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
   readonly order?: number;
   readonly action?: ItemAction<P>;
@@ -258,7 +277,7 @@ type ItemOptions<P extends ProtocolOf<'item'>> = {
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type CheckItem<P extends ProtocolOf<'item'>, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
   & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
     : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
@@ -276,6 +295,47 @@ export function defineItemOffer<const T extends HostPointOf<'item'>, const A ext
   options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>,
 ): ItemOffer<T, A> {
   return atHost(point, options) as ItemOffer<T, A>;
+}
+
+/** A label of the row's own resource. The host has it: no plugin is asked, the column can be sorted, and a label that may not be told is drawn as not shared. */
+export type LabelValueV1 = { readonly label: string; readonly linked?: never };
+/** The names of what the row is linked to, of a type of the contributor's own plugin, or, with `of`, of the plugin whose lists the column is on, which lends it: `requires` of `plugin.yaml` asks `get` for it. `kind` is one type, not a pattern. */
+export type LinkedValueV1 = { readonly linked: { readonly of?: string; readonly kind: string }; readonly label?: never };
+export type ColumnValueV1 = LabelValueV1 | LinkedValueV1;
+export type ColumnWidthV1 = (typeof CELLS)['host/column@1']['widths'][number];
+type CellTest = ServesConditionV2 | LabelConditionV2;
+/** The condition of a column: the types of the lists it is in, first, and up to three tests more, of a label of the row or of what the connection serves. */
+export type CellWhenV1 =
+  | readonly [TypeConditionV2] | readonly [TypeConditionV2, CellTest] | readonly [TypeConditionV2, CellTest, CellTest] | readonly [TypeConditionV2, CellTest, CellTest, CellTest];
+/** A column a plugin adds to the lists of types it need not own. It is off until a person ticks it. */
+export type ColumnOfferV1 = {
+  /** The header, 1 to 24 UTF-16 units, with no control or format character. */
+  readonly label: string;
+  readonly value: ColumnValueV1;
+  readonly when: CellWhenV1;
+  /** 88, 144 or 200 px; `normal` where there is none. A value never changes it. */
+  readonly width?: ColumnWidthV1;
+  readonly align?: 'end';
+  /** 0 to 100: the place among the columns of the plugin in the chooser. */
+  readonly order?: number;
+};
+
+type CellPoint = HostPointOf<'cell'>;
+type CellOffer<T extends CellPoint, A> = Omit<A, 'when'> & {
+  readonly protocol: T['protocol'];
+  readonly requests: readonly [];
+  readonly targets: readonly [{ readonly point: T; readonly when: A extends { readonly when: infer W } ? W : never }];
+};
+
+/**
+ * An offer of a column (`defineCellOffer(hostPoints.listColumn, …)`). It is data alone: it names where the value comes from, a label of the row or what the row is linked to, and the host reads it, so it exports nothing and no code of the plugin runs in the window for it.
+ * A value that only the plugin's own backend could work out is not offered here. The offer's id is what a person's saved columns keep: an offer under another id is another column.
+ */
+export function defineCellOffer<const T extends CellPoint, const A extends ColumnOfferV1>(
+  point: T,
+  options: A & Declaration<NoInfer<A>, keyof ColumnOfferV1>,
+): CellOffer<T, A> {
+  return atHost(point, { ...options, requests: [] }) as CellOffer<T, A>;
 }
 
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };
@@ -333,7 +393,7 @@ export type CommandContextV1 = {
 /** How a command ended. The host tells the person: `message` (else "<label> finished.") or `reason`, each at most 512 characters, as a notice in the contributor's name. */
 export type CommandResultV1 = { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly reason: string };
 
-/** One resource of the contributor's plugin that the page's resource is linked to. It carries the handle that opens it, and no address. */
+/** One resource that the page's resource is linked to: of the contributor's plugin, or of a type that the page's plugin lends it. It carries the handle that opens it, and no address. */
 export type LinkedRowV2 = {
   readonly relationship: string;
   /** Which way the relationship reads: `outgoing` from the page's resource to this one, `incoming` from this one to it. */
@@ -342,18 +402,21 @@ export type LinkedRowV2 = {
   readonly via?: { readonly kind: string; readonly rule: string; readonly strength: string; readonly value?: string };
   readonly plugin: string;
   readonly type: string;
+  /** The name of the connection of a resource of the contributor's own plugin, and empty for one of another plugin's. */
   readonly connectionLabel: string;
   readonly name: string;
   readonly displayName: string;
   readonly handle: string;
   /** Since when the link holds, and until when for one that has ended. Both are empty for a link that no history records. */
 };
-/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it. `not-recorded` says that nothing is recorded or listed of the page's resource. */
+/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it, or `historyOff`: the person records no resource history, so that links that keys make are not followed. `not-recorded` says that nothing is recorded or listed of the page's resource, or that resource history is off and nothing that is declared links it. */
 export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' } | {
   readonly state: 'ready';
   readonly rows: readonly LinkedRowV2[];
   readonly coverage: GraphCoverage;
   readonly truncated: boolean;
+  /** The types of an offer that names `of` which are not shared with the contributor. The rows are of the others. */
+  readonly notLent?: readonly string[];
 };
 type LinkedMember<O> = O extends { readonly linked: OfferLinkedV2 } ? { readonly linked: LinkedV2 } : unknown;
 /** What a mounted Body reads the graph through: `graph` is `ctx.graph` for its plugin, and on the page of a resource `anchor` names that resource as the target of `graph.linked`, which answers the plugin's own resources that a key links to it. */

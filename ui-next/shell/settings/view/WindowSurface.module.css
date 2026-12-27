@@ -38,7 +38,10 @@
   /* stylelint-enable property-disallowed-list */
 
   .title {
+    display: flex;
     flex: 1 1 auto;
+    align-items: center;
+    gap: var(--ov-spacing-6);
     min-inline-size: 0;
     margin: 0;
     color: var(--ov-fg);

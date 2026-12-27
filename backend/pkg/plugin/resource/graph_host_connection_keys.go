@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -31,12 +32,56 @@ func configuredKeysOf(connection types.Connection, policy *GraphKeyPolicy, prepa
 	return keys, withheld, len(connection.Keys) - len(keys) - withheld
 }
 
-// configuredKindsOf returns the kinds of the keys that a plugin lists with a connection from its own configuration and that the core table accepts, sorted, once each: what the rules need of the
-// connection. It reads the keys as [configuredKeysOf] does and asks nothing of the key custody, so that what the rules need of a connection does not depend on whether a value can be hashed now.
-func configuredKindsOf(connection types.Connection) []string {
+// signInKeys are the values that the ways a connection signs in name, as keys: their kinds and values. The settings of a way to sign in (a cluster, a region, a role) are no part of them, and reach nothing of
+// the history.
+func signInKeys(connection types.Connection) []link.ConnectionKey {
+	if len(connection.SignIn) == 0 {
+		return nil
+	}
+	keys := make([]link.ConnectionKey, len(connection.SignIn))
+	for i, signIn := range connection.SignIn {
+		keys[i] = link.ConnectionKey{Kind: signIn.Kind, Value: signIn.Value}
+	}
+	return keys
+}
+
+// configuredReferencesOf returns the values that a connection refers to under authenticates_with, as its plugin's own configuration says it signs in with them ([types.Connection.SignIn]), as
+// [configuredKeysOf] returns the keys it holds: each written as its kind writes it, how many the host could not store, and how many the core table refuses. A connection that signs in with a
+// profile is linked to the connections that hold the profile, and holds nothing of it itself: two connections that sign in with one profile are not one thing.
+func configuredReferencesOf(connection types.Connection, policy *GraphKeyPolicy, prepare func() graphextract.KeyHasher) ([]graphhistory.Key, int, int) {
+	listed := signInKeys(connection)
+	if len(listed) == 0 {
+		return nil, 0, 0
+	}
+	keys, withheld := connectionKeysIn(link.Core(), listed, policy, prepare)
+	refused := len(listed) - len(keys) - withheld
+	for i := range keys {
+		keys[i].Relationship = string(resourcev2.RelAuthenticatesWith)
+	}
+	return keys, withheld, refused
+}
+
+// configuredKinds are the kinds of the keys that a connection holds from its plugin's own configuration, and of the values that it refers to from it, each sorted and once each.
+type configuredKinds struct{ held, referred []string }
+
+func (k configuredKinds) none() bool { return len(k.held) == 0 && len(k.referred) == 0 }
+
+func (k configuredKinds) equal(other configuredKinds) bool {
+	return slices.Equal(k.held, other.held) && slices.Equal(k.referred, other.referred)
+}
+
+// configuredKindsOf returns the kinds of the keys and references that a plugin lists with a connection from its own configuration and that the core table accepts: what the rules need of the
+// connection. It reads them as [configuredKeysOf] and [configuredReferencesOf] do and asks nothing of the key custody, so that what the rules need of a connection does not depend on whether a value
+// can be hashed now.
+func configuredKindsOf(connection types.Connection) configuredKinds {
+	return configuredKinds{held: coreKindsOf(connection.Keys), referred: coreKindsOf(signInKeys(connection))}
+}
+
+// coreKindsOf returns the kinds of the keys that the core table accepts, sorted, once each.
+func coreKindsOf(keys []link.ConnectionKey) []string {
 	core := link.Core()
 	var kinds []string
-	for _, key := range connection.Keys {
+	for _, key := range keys {
 		if kind, known := core.Lookup(key.Kind); known {
 			if _, accepted := kind.Normalize(key.Value); accepted {
 				kinds = append(kinds, kind.Name)
@@ -47,31 +92,43 @@ func configuredKindsOf(connection types.Connection) []string {
 	return slices.Compact(kinds)
 }
 
-// configuredKeyContribution is what the configured keys of the connections of a plugin add to the rules that join keys (see [keyRulesOf]): the kinds that the connections hold, and nothing of
-// their values. configured holds the kinds of each connection, sorted and once each (see [configuredKindsOf]). A connection holds the kinds of its own keys, so that a pair of kinds is in force when one
+// configuredKeyContribution is what the configured keys of the connections of a plugin add to the rules that join keys (see [keyRulesOf]): the kinds that the connections hold and refer to, and nothing of
+// their values. configured holds the kinds of each connection (see [configuredKindsOf]). A connection holds the kinds of its own keys, so that a pair of kinds is in force when one
 // connection holds both, as it is for the resources of a catalog; connections that hold the same kinds are one holder, so that what the connections of a plugin add does not depend on how many there are.
-// None of them refers to a value: a configured key is held. It is none when no connection holds a key.
-func configuredKeyContribution(plugin string, configured [][]string) *keyContribution {
+// A kind that a connection refers to is a reference under authenticates_with, which links the connection to what holds the value. It is none when no connection holds or refers to a key.
+func configuredKeyContribution(plugin string, configured []configuredKinds) *keyContribution {
 	core := link.Core()
 	var kinds []keyKind
 	var holders []keyHolder
-	for _, held := range configured {
-		if len(held) == 0 || slices.ContainsFunc(holders, func(known keyHolder) bool { return slices.Equal(known.kinds, held) }) {
-			continue
-		}
-		holders = append(holders, keyHolder{name: plugin + "/", connection: true, kinds: held})
-		for _, name := range held {
-			if kind, known := core.Lookup(name); known && !slices.ContainsFunc(kinds, func(listed keyKind) bool { return listed.name == name }) {
-				kinds = append(kinds, keyKind{name: kind.Name, cardinality: kind.Cardinality, strength: kind.Strength})
-			}
+	var references []keyReference
+	listKind := func(name string) {
+		if kind, known := core.Lookup(name); known && !slices.ContainsFunc(kinds, func(listed keyKind) bool { return listed.name == name }) {
+			kinds = append(kinds, keyKind{name: kind.Name, cardinality: kind.Cardinality, strength: kind.Strength})
 		}
 	}
-	if len(holders) == 0 {
+	for _, connection := range configured {
+		for _, name := range connection.referred {
+			reference := keyReference{kind: name, relationship: string(resourcev2.RelAuthenticatesWith)}
+			if !slices.Contains(references, reference) {
+				references = append(references, reference)
+				listKind(name)
+			}
+		}
+		if len(connection.held) == 0 || slices.ContainsFunc(holders, func(known keyHolder) bool { return slices.Equal(known.kinds, connection.held) }) {
+			continue
+		}
+		holders = append(holders, keyHolder{name: plugin + "/", connection: true, kinds: connection.held})
+		for _, name := range connection.held {
+			listKind(name)
+		}
+	}
+	if len(holders) == 0 && len(references) == 0 {
 		return nil
 	}
 	slices.SortFunc(kinds, func(a, b keyKind) int { return cmp.Compare(a.name, b.name) })
 	slices.SortFunc(holders, func(a, b keyHolder) int { return slices.Compare(a.kinds, b.kinds) })
-	return &keyContribution{plugin: plugin, specs: nil, kinds: kinds, references: nil, holders: holders}
+	slices.SortFunc(references, func(a, b keyReference) int { return cmp.Compare(a.kind, b.kind) })
+	return &keyContribution{plugin: plugin, specs: nil, kinds: kinds, references: references, holders: holders}
 }
 
 // onceKeyHasher returns what asks the key custody for its key at most once in a call, when the first value of a sensitive kind is hashed, and not before: the connections of one listing share the answer,
@@ -88,11 +145,11 @@ func (g *GraphIngest) onceKeyHasher() func() graphextract.KeyHasher {
 	}
 }
 
-// configuredKindsHeld says, for each plugin that the topic names (all of them when it is empty) that runs and whose list the host knows, the kinds that the keys of each connection hold from their plugin's
-// own configuration: the connections that are inside the bound of a plugin, whatever order it lists them in, and none that the person does not record. A connection that holds no kind is not among them, nor
+// configuredKindsHeld says, for each plugin that the topic names (all of them when it is empty) that runs and whose list the host knows, the kinds that each connection holds and refers to from its plugin's
+// own configuration: the connections that are inside the bound of a plugin, whatever order it lists them in, and none that the person does not record. A connection with no such kind is not among them, nor
 // is a plugin that is not running. It reads the switches as they are in recording, and holds only kinds.
-func (g *GraphIngest) configuredKindsHeld(topic string, recording func(pluginID, connection string) bool) map[ingestConnectionKey][]string {
-	held := make(map[ingestConnectionKey][]string)
+func (g *GraphIngest) configuredKindsHeld(topic string, recording func(pluginID, connection string) bool) map[ingestConnectionKey]configuredKinds {
+	held := make(map[ingestConnectionKey]configuredKinds)
 	for _, pluginID := range g.listedPlugins(topic) {
 		// A plugin that is not running is not vouched for, whatever list the host still holds of it.
 		if _, err := g.ctrl.getProvider(pluginID); err != nil {
@@ -101,7 +158,7 @@ func (g *GraphIngest) configuredKindsHeld(topic string, recording func(pluginID,
 		connections := g.ctrl.getConnections(pluginID)
 		_, chosen := chooseRecorded(pluginID, connections, hostgraph.MaxPerPlugin, recording)
 		for _, i := range chosen {
-			if kinds := configuredKindsOf(connections[i]); len(kinds) != 0 {
+			if kinds := configuredKindsOf(connections[i]); !kinds.none() {
 				held[ingestConnectionKey{pluginID: pluginID, connection: connections[i].ID}] = kinds
 			}
 		}

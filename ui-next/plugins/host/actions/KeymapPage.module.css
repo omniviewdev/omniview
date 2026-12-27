@@ -82,7 +82,7 @@
     background: none;
     color: var(--ov-accent);
     font: inherit;
-    cursor: pointer;
+    cursor: default;
   }
 
   .link:hover {

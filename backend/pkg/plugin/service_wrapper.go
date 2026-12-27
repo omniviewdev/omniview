@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -20,6 +21,18 @@ type ServiceWrapper struct {
 	AuthorizeLocalInstall    func(context.Context) bool
 	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
 	ApproveInstall InstallApproval
+	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
+	AuthorizeMainWindow func(context.Context) bool
+	// PrepareEnd asks the person about the operations that the end of a plugin's process would cut off, and stops them. An error means that
+	// it must not end; the returned function follows the end. verb starts the question and do ends its command. Nil asks nothing.
+	PrepareEnd func(ctx context.Context, pluginID, verb, do string) (func(), error)
+}
+
+func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, verb, do string) (func(), error) {
+	if s.PrepareEnd == nil {
+		return func() {}, nil
+	}
+	return s.PrepareEnd(ctx, pluginID, verb, do)
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
@@ -34,6 +47,8 @@ func (s *ServiceWrapper) localAccess(ctx context.Context) bool {
 func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 	return s.localAccess(ctx) || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
 }
+
+var errPersonOnly = errors.New("Only Omniview's own window can do this.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 
 var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 // A window's page, and so a plugin's, never names a path to install from: the person picks in the host's own dialog. A path is a first-party tool's to give.
@@ -54,6 +69,13 @@ func (a inventoryAudience) info(info plugintypes.PluginInfo, err error) (plugint
 }
 
 func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, id string, enabled bool) (plugintypes.PluginInfo, error) {
+	if !enabled {
+		release, err := s.prepareEnd(ctx, id, "Disable plugin", "disable")
+		if err != nil {
+			return plugintypes.PluginInfo{}, err
+		}
+		defer release()
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.SetPluginEnabled(id, enabled))
 }
 func (s *ServiceWrapper) InstallInDevMode(ctx context.Context) (*config.PluginMeta, error) {
@@ -72,6 +94,11 @@ func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path stri
 	return s.Mgr.InstallDevPluginFromPath(path)
 }
 func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Unlink plugin", "unlink")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UnlinkDevPlugin(id))
 }
 func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.PluginMeta, error) {
@@ -91,13 +118,13 @@ func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string)
 }
 func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx))
+		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
 func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx))
+		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallRegistryRelease(pluginID, selection)
 }
@@ -120,16 +147,57 @@ func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPl
 	if opts != nil && opts.DevModePath != "" && !s.allowPath(ctx) {
 		return plugintypes.PluginInfo{}, errPathInstall
 	}
+	if opts == nil || !opts.DevMode {
+		if err := s.Mgr.WindowLoadRefusal(id); err != nil {
+			return plugintypes.PluginInfo{}, err
+		}
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }
 func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Reload plugin", "reload")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ReloadPlugin(id))
 }
 func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	// It is a reload, of a plugin that may run after all.
+	release, err := s.prepareEnd(ctx, id, "Reload plugin", "reload")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.RetryFailedPlugin(id))
 }
 func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	release, err := s.prepareEnd(ctx, id, "Uninstall plugin", "uninstall")
+	if err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
+	defer release()
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
+}
+func (s *ServiceWrapper) ResolveInterruptedInstall(ctx context.Context, id string, restore bool) (plugintypes.PluginInfo, error) {
+	if !s.localAccess(ctx) {
+		return plugintypes.PluginInfo{}, errPersonOnly
+	}
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ResolveInterruptedInstall(id, restore))
+}
+
+// ListKeptPluginFiles names folders of this computer, and DeleteKeptPluginFiles deletes them: both are the person's own window's.
+func (s *ServiceWrapper) ListKeptPluginFiles(ctx context.Context) ([]plugintypes.KeptPluginFiles, error) {
+	if !s.localAccess(ctx) {
+		return nil, errPersonOnly
+	}
+	return s.Mgr.ListKeptPluginFiles()
+}
+func (s *ServiceWrapper) DeleteKeptPluginFiles(ctx context.Context, id string) error {
+	if !s.localAccess(ctx) {
+		return errPersonOnly
+	}
+	return s.Mgr.DeleteKeptPluginFiles(id)
 }
 func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.GetPlugin(id))
@@ -188,7 +256,7 @@ func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]r
 }
 func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx))
+		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }
@@ -197,6 +265,14 @@ func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 		return pm.listPluginUpdates(ctx, s.permitsPrivateRegistry(ctx))
 	}
 	return s.Mgr.ListPluginUpdates(ctx)
+}
+
+// TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
+func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string {
+	if s.AuthorizeMainWindow == nil || !s.AuthorizeMainWindow(ctx) {
+		return map[string]string{}
+	}
+	return s.Mgr.TakeUnreadSetups()
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)

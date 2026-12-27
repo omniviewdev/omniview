@@ -234,6 +234,7 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
       <button
         key={stage.id}
         type="button"
+        tabIndex={0}
         className={styles.stage}
         aria-pressed={stage.id === selectedId}
         aria-description={sources === '' ? undefined : `Depends on: ${sources}`}

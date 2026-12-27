@@ -61,6 +61,11 @@ export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
 export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
+// What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
+// apart from "nothing found". It reads and never writes. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name and a context without the member.
+export { useFindings } from './findings';
+export type { FindingsHostV1, FindingsV1, FindingV1 } from './findings';
+
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined {
   return collectionRootOf(record);
@@ -82,6 +87,7 @@ export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 export type {
   AccessRoute,
   ActionRequest,
+  PluginActionRequest,
   Count,
   Coverage,
   Dimension,
@@ -273,11 +279,11 @@ export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
 export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
-// parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
+// parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
 // the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
 // (a tab's resource) is kept current by `useWatchedVisual`.
-export { connectionVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
-export type { VisualKey } from '../visuals/keys';
+export { connectionVisualKey, describedVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
+export type { DescribedFacts, VisualKey } from '../visuals/keys';
 export { useVisual, useWatchedVisual } from '../visuals/useVisual';
 export { visualSource } from '../visuals/host';
 export type {
@@ -313,7 +319,7 @@ export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
 // The types of the graph handle that a plugin's pages are given (`ContextV1.graph`: the typed reads of the graph of the plugin's own connections) and what its reads answer. The handle is the host's and every page has it; a plugin's tests of a view
 // make a stand-in with `createGraphDouble` (`@omniviewdev/runtime/ui/testing`).
-export type { GraphAnchorV1, GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+export type { GraphAnchorV1, GraphByHandleV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphPageActionRun, GraphPageActionRunsRequest, GraphPageActionRunsResult, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphResourceTarget, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 export type {
   GraphActionRun,
   GraphActionRunsRequest,
@@ -421,12 +427,14 @@ export type {
   LogSessionCause,
   LogSessionDimension,
   LogSessionOpenOptions,
+  LogSessionContinuation,
   LogSessionOpenRequest,
   LogSessionOption,
   LogSessionOrigin,
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,

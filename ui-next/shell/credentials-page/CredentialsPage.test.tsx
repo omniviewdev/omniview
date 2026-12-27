@@ -1,4 +1,5 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
+import { heldDrafts } from '../core/drafts';
 import { fieldLabel, typeTitle } from './core/titles';
 import { kindOf } from './core/kinds';
 import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
@@ -17,9 +18,9 @@ import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
-import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
+import type { WireCredential, WireDeclarations, WireIssuer, WireStatus, WireSuggestion } from './core/types';
 import { revocationsOf } from './core/read';
-import { stampOf } from './core/text';
+import { localOf } from './core/text';
 import { createCredentialsPage } from './CredentialsPage';
 import { ResetDialog } from './ResetDialog';
 import { warningOf } from './core/formats';
@@ -44,6 +45,12 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 } });
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+/** An instant as this machine's clock says it: `2026-11-14 12:03`. */
+const clock = (instant: string): string => {
+  const at = new Date(instant);
+  const two = (part: number): string => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
 
 beforeAll(() => {
   installPopover();
@@ -304,7 +311,12 @@ describe('the detail', () => {
       expect(detail.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toBe(value);
     }
 
-    expect(detail.getByText('Created', { selector: 'dt' }).nextElementSibling?.textContent).toBe('2026-11-20 08:00 UTC');
+    const created = detail.getByText('Created', { selector: 'dt' }).nextElementSibling;
+    // The person's own clock, with the instant in UTC in the tooltip.
+    expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
+    expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
+    // The tip shows on focus, so the time takes it.
+    expect(created?.firstElementChild).toHaveAttribute('tabindex', '0');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
     expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
     expect(detail.queryByText('Lease')).toBeNull();
@@ -316,7 +328,7 @@ describe('the detail', () => {
     const lease = within(detailOf()).getByRole('heading', { level: 3, name: 'Lease' }).closest<HTMLElement>('[data-cu-part="lease"]')!;
     const row = (label: string) => within(lease).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(row('State')).toBe('Active');
-    expect(row('Expires')).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(row('Expires')).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     expect(row('Issuer')).toBe('Delta Vault · tokens');
     expect(row('Candidate')).toBe('renewable');
     expect(row('Longest lease')).toBe('1 hour (host default)');
@@ -732,18 +744,18 @@ describe('a lease that moves', () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // A renewal installs a lease that ends later: the window is told that it moved, and nothing else.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     vi.setSystemTime(NOW + 5 * 60_000);
-    expect(expires()).toContain('2026-12-07 10:42 UTC');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     await act(async () => {
       twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
       timers.fire(COALESCE_MS);
     });
     await flush();
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
-    expect(expires()).not.toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
+    expect(expires()).not.toContain(clock('2026-12-07T10:42:00Z'));
     expect(within(rowOf('deploy token')).queryByText('in 42m')).toBeNull();
   });
 
@@ -753,7 +765,7 @@ describe('a lease that moves', () => {
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
     // What the page reads when it is shown, but the list of plugins and what they declare (asked once): the status, then each plugin.
     const shown = twin.calls.filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name)).map((call) => call.name);
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // The window was hidden, and what the host said of the renewal was never heard: the service holds the lease that ends later, and nothing told the page.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     const before = twin.calls.length;
@@ -766,7 +778,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.length).toBe(before);
-    expect(expires()).toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     visibility('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -775,7 +787,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.slice(before).map((call) => call.name)).toEqual(shown);
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
   });
 });
 
@@ -1006,7 +1018,7 @@ describe('resetting the credential store', () => {
     expect(resetCalls(twin)).toBe(1);
     expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'warning');
-    expect(panelOf()).toHaveTextContent(`Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${stampOf(NOW + 47 * 60_000)} at the latest.`);
+    expect(panelOf()).toHaveTextContent(`Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${localOf(NOW + 47 * 60_000)} at the latest.`);
   });
 
   it('keeps the dialog, busy and not dismissable, while the reset runs, and then says in the main area that the store was reset, reading everything again', async () => {
@@ -1484,6 +1496,21 @@ describe('entering a credential', () => {
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
     expect(labels()).toContain('staging login');
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  // What is typed for a credential is kept nowhere: it is asked about before the window goes.
+  it('holds what is typed for a new credential as a draft of the window, and not a kind alone', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const held = () => heldDrafts().map((draft) => draft.title);
+    typeOf(sheet, 'core.basic/v1');
+    expect(held()).toEqual([]);
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
+    expect(held()).toEqual(['New credential']);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging login' } });
+    expect(held()).toEqual(['staging login']);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(held()).toEqual([]);
   });
 
   it('starts at the gallery: no kind is chosen for the person, no plugin is asked, and Next says what to do', async () => {
@@ -2405,6 +2432,16 @@ describe('binding a credential to a slot of a connection', () => {
     expect(offered(again, /^Slot/)).toEqual(['api', 'deploy']);
   });
 
+  it('says of a binding of a built-in that it is used from now on', async () => {
+    const world = filled(NOW);
+    const { notices } = await drawn({ ...world, plugins: world.plugins.map((plugin) => (plugin.id === 'atlas' ? { ...plugin, builtin: true } : plugin)) });
+    const sheet = await openBind('ci-token');
+    choose(sheet, /^Connection/, 'Review apps');
+    choose(sheet, /^Slot/, 'deploy');
+    await confirm(sheet, 'Bind');
+    expect(told(notices)).toEqual(['success Bound: The connection uses it from now on.']);
+  });
+
   it('binds at the next start unless the person chooses otherwise: Now is off for a connection that does not run, the host is asked once with what was chosen, and a short confirmation says how it ended while the list and the detail stay', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('ci-token');
@@ -2655,7 +2692,7 @@ describe('binding a credential to a slot of a connection', () => {
     expect(within(sheet).getByRole('radio', { name: 'At next start' })).toBeChecked();
   });
 
-  it('does not cancel while the change runs: the sheet stays until the host has answered, so that the next sheet is not refused as one at a time and the end of the first does not close it', async () => {
+  it('takes its change back by Cancel while the host has not answered, as while it asks a person: nothing is bound, and the sheet goes once the call has ended', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
@@ -2663,8 +2700,29 @@ describe('binding a credential to a slot of a connection', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
     await flush();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    expect(sheetOf('Bind credential')).toBe(sheet);
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
     twin.release('bind');
+    await flush();
+    expect(told(notices)).toEqual([]);
+  });
+
+  it('says that it was bound when the yes came before the Cancel did', async () => {
+    const { twin, notices } = await drawn();
+    const bind = twin.client.bind;
+    vi.spyOn(twin.client, 'bind').mockImplementation(async (plugin, connection, slot, credential, apply, signal) => {
+      await bind(plugin, connection, slot, credential, apply);
+      return new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new Error('cancelled'));
+        });
+      });
+    });
+    const sheet = await openBind('dev-login');
+    choose(sheet, /^Connection/, 'Staging');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+    await flush();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     await flush();
     expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
     expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
@@ -2780,6 +2838,275 @@ describe('the slots of each connection', () => {
     await flush();
     return view;
   };
+
+  describe('a slot that nothing is bound to and the host suggests for', () => {
+    // The role and the region hold what a view cleans and a call must not: a mark that turns the text around.
+    const ROLE = 'urn:acme:iam::123456789012:role/deploy/a-role-with-a-name-long-enough-that-a-row-would-cut-it';
+    const REGION = 'eu\u202Ewest-1';
+    const way = (over: Partial<WireSuggestion> = {}): WireSuggestion => ({
+      action: 'create', reason: 'sign-in', credential: '', issuerPlugin: 'delta-vault', issuer: 'cluster', candidate: 'prod-profile',
+      parameters: { cluster: 'payments', region: REGION, role: ROLE }, holderPlugin: 'delta-vault', holderConnection: 'prod-profile', ...over,
+    });
+    /** A way whose settings the host takes: the twin refuses what is not printable, as the host does. */
+    const CLEAN = way({ parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE } });
+    const BIND_WAY = way({ action: 'bind', reason: 'audience', credential: 'cr-ci-token', parameters: {}, holderPlugin: '', holderConnection: '' });
+    const suggesting = (ways: readonly WireSuggestion[] = [way()], leftOut = 0): World => ({
+      ...filled(NOW),
+      issuers: [{ plugin: 'delta-vault', issuer: 'cluster', produces: 'core.bearer/v1', serving: true, reason: '', title: 'Cluster token', parameters: [{ name: 'cluster', required: true, format: '', label: 'Cluster' }, { name: 'region', required: true, format: '', label: 'Region' }, { name: 'role', required: false, format: '', label: 'Role' }], inputs: [] }],
+      candidates: { 'delta-vault/cluster': [{ key: 'prod-profile', type: 'core.bearer/v1', identityLabel: 'prod-profile', provenance: '', privilegeTier: null, targetClaims: [] }] },
+      suggestions: { 'atlas/review': [{ slot: 'deploy', ways, leftOut }] },
+    });
+    const WITH_HOLDER = [...FILLED_CONNECTIONS, connection('delta-vault', 'prod-profile', 'Payments account')];
+    const changes = (twin: Twin) => twin.calls.filter((call) => call.name === 'bind' || call.name === 'unbind' || call.name === 'createIssued');
+    /** The part of the page that shows a suggestion is loaded when it is first needed. */
+    const loaded = async (): Promise<void> => {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await flush();
+    };
+
+    /** The button of the way of a title. */
+    const reviewOf = (title: string | RegExp) => within(within(slotDetail()).getByRole('group', { name: title })).getByRole('button', { name: 'Review\u2026' });
+    const through = () => reviewOf(/^Sign in through .+ Payments account$/);
+
+    const openSuggested = async (world: World = suggesting()): Promise<Drawn> => {
+      const view = await openSlots(world, WITH_HOLDER);
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      return view;
+    };
+
+    it('says each way with the plugin\'s id, the connection, what it signs in as and every setting in full, and changes nothing until a person chooses', async () => {
+      const { twin } = await openSuggested(suggesting([way(), BIND_WAY], 3));
+      through();
+      const detail = slotDetail();
+      expect(reviewOf('Use ci-token')).toHaveAccessibleDescription('Use ci-token');
+      for (const said of [/delta-vault/, 'Payments account', 'prod-profile', 'payments', ROLE, 'euwest-1']) {
+        expect(within(detail).getAllByText(said).length).toBeGreaterThan(0);
+      }
+
+      expect(within(detail).getByText('3 more ways are not shown.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it('says that the plugins state a shared sign-in and that nobody checked it, the issuing plugin\'s id on every way, and calls no way the best', async () => {
+      await openSuggested(suggesting([CLEAN, BIND_WAY]));
+      const detail = slotDetail();
+      expect(within(detail).getByText('The plugins say that the two connections sign in alike. Omniview has not checked this.')).toBeInTheDocument();
+      expect(within(detail).getAllByText(/\(delta-vault\)$/)).toHaveLength(2);
+      expect(detail.textContent).not.toMatch(/best|recommended|verified/i);
+    });
+
+    it('tells two credentials that differ by nothing else apart by their names, and counts a way it cannot name among those not shown', async () => {
+      await openSuggested(suggesting([BIND_WAY, { ...BIND_WAY, credential: 'cr-active' }, { ...BIND_WAY, credential: 'cr-nobody-lists' }], 1));
+      expect(reviewOf('Use ci-token')).toBeInTheDocument();
+      expect(reviewOf('Use deploy token')).toBeInTheDocument();
+      expect(within(slotDetail()).getByText('2 more ways are not shown.')).toBeInTheDocument();
+    });
+
+    it('holds the place of the suggestions while the host is asked, and says where there are none and where they cannot be read', async () => {
+      const { twin } = await openSlots(suggesting([]), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText('Reading suggestions\u2026')).toBeInTheDocument();
+      await act(async () => {
+        twin.release('suggestions');
+      });
+      await flush();
+      expect(within(slotDetail()).getByText('Nothing is suggested for this slot.')).toBeInTheDocument();
+      twin.fail('suggestions', 'atlas', new Error('no'));
+      press('Show details of Production, slot api');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText('Couldn\'t read suggestions.')).toBeInTheDocument();
+    });
+
+    it('opens nothing and chooses nothing where there is one way alone', async () => {
+      const { twin } = await openSuggested();
+      through();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it('asks the host for nothing for a slot that is bound', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.calls.filter((call) => call.name === 'suggestions')).toEqual([]);
+    });
+
+    const saysIn = (sheet: HTMLElement, text: string | RegExp) => within(sheet).getByText(text);
+    const openWay = async (title: string | RegExp): Promise<HTMLElement> => {
+      fireEvent.click(reviewOf(title));
+      await loaded();
+      return screen.getByRole('dialog');
+    };
+
+    it('fixes the credential in the sheet of a suggestion, which says it again with why, so that no other identity can be bound than the one shown', async () => {
+      const { twin } = await openSuggested(suggesting([BIND_WAY]));
+      const sheet = await openWay('Use ci-token');
+      expect(within(sheet).queryByRole('combobox')).toBeNull();
+      saysIn(sheet, 'ci-token');
+      saysIn(sheet, 'Its issuer says it is for the server of this connection.');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([{ name: 'bind', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    });
+
+    it('says in the sheet that the sign-in is what the plugins state and was not checked', async () => {
+      await openSuggested(suggesting([CLEAN]));
+      saysIn(await openWay(/^Sign in through/), 'The plugins say that the two connections sign in alike. Omniview has not checked this.');
+    });
+
+    it('names a new credential after what it signs in as, and says where no role is set', async () => {
+      await openSuggested(suggesting([CLEAN, way({ parameters: { cluster: 'payments', region: 'eu-west-1' } })]));
+      expect(within(slotDetail()).getByText('No role')).toBeInTheDocument();
+      fireEvent.click(within(within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0]).getByRole('button', { name: 'Review\u2026' }));
+      await loaded();
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveValue('prod-profile a-role-with-a-name-long-enough-that-a-row-would-cut-it eu-west-1 payments');
+    });
+
+    it('does not offer a way whose setting would draw as nothing', async () => {
+      await openSuggested(suggesting([way({ parameters: { role: 'deploy\u3164' } })]));
+      expect(within(slotDetail()).queryByRole('button', { name: 'Review\u2026' })).toBeNull();
+      expect(within(slotDetail()).getByText('1 more way is not shown.')).toBeInTheDocument();
+    });
+
+    it('binds nothing over a slot that was bound while the credential was being made, and says that one was made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      const sheet = await openWay(/^Sign in through/);
+      twin.hold('createIssued');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')] } });
+      await act(async () => {
+        twin.release('createIssued');
+      });
+      await flush();
+      saysIn(sheet, 'Changed meanwhile. Now: ci-token.');
+      saysIn(sheet, 'A credential was created. It is not bound to this slot.');
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+      await flush();
+      expect(document.activeElement).toBe(slotDetail().closest('[data-cu-part="detail"]') ?? slotDetail());
+    });
+
+    it('lets neither the name nor the longest lease be changed once the credential is made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'));
+      const sheet = await openWay(/^Sign in through/);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveAttribute('aria-disabled', 'true');
+      expect(within(sheet).getByRole('combobox', { name: /^Longest lease/ })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('asks again when a person refreshes and when a plugin starts or stops, and shows what the host says then', async () => {
+      const { twin, clock } = await openSuggested(suggesting([CLEAN]));
+      twin.set({ suggestions: {} });
+      press(/^Refresh/);
+      await flush();
+      expect(within(slotDetail()).getByText('Nothing is suggested for this slot.')).toBeInTheDocument();
+      twin.set({ suggestions: suggesting([CLEAN]).suggestions });
+      await act(async () => {
+        twin.emitInventory();
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(through()).toBeInTheDocument();
+    });
+
+    it('cancels its request when the slot is left', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      const pending = twin.pending();
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.pending()).toBe(pending - 1);
+    });
+
+    it('says that an issuer did not answer, and not that nothing is suggested', async () => {
+      await openSuggested({ ...suggesting(), suggestions: { 'atlas/review': [{ slot: 'deploy', ways: [], leftOut: 0, unanswered: true }] } });
+      expect(within(slotDetail()).getByText('An issuer did not answer. Refresh to ask again.')).toBeInTheDocument();
+      expect(within(slotDetail()).queryByText('Nothing is suggested for this slot.')).toBeNull();
+    });
+
+    it('creates and binds what was shown once a person confirms', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText(ROLE)).toBeInTheDocument();
+      expect(within(sheet).getByText('delta-vault', { exact: false })).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([
+        { name: 'createIssued', plugin: 'atlas', issuer: 'cluster', candidate: 'prod-profile', parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE } },
+        { name: 'bind', plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'issue-1', apply: 'next-start' },
+      ]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('cleans a setting for the view and sends the host the value exactly as it said it', async () => {
+      const { twin } = await openSuggested();
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText('euwest-1')).toBeInTheDocument();
+      expect(sheet.textContent).not.toContain('\u202E');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([{ name: 'createIssued', parameters: { region: REGION } }]);
+    });
+
+    it('binds nothing when the credential cannot be created, and says why', async () => {
+      const { twin } = await openSuggested();
+      twin.fail('createIssued', 'atlas', refusal('omniview:validation', 'CREDENTIAL_CANDIDATE_INVALID', 422, 'The issuer does not offer that candidate.'));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('The issuer does not offer that candidate.')).toBeInTheDocument();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+    });
+
+    it('does not create a second credential when the bind was refused and the person asks again', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('A credential was created. It is not bound to this slot.')).toBeInTheDocument();
+      twin.fail('bind', 'atlas', undefined);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued', 'bind', 'bind']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('creates nothing for a slot that was bound meanwhile', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      // The host's world changed and this window was told nothing: no event, no read.
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')] } });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('Changed meanwhile. Now: ci-token.')).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+    });
+  });
 
   const credentialBox = (sheet: HTMLElement): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
 
@@ -3321,7 +3648,7 @@ describe('the leases of the issuers that revoke', () => {
       expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['serving', 'owed', 'revoked', 'revoked']);
       expect(squash(cardOf()!.querySelector('[data-cu-part="revocation-earlier"]'))).toBe('Earlier: 2 revoked, 1 ended by itself.');
       expect(squash(blocks[0])).toContain('In use');
-      expect(squash(blocks[0])).toContain(stampOf(at(47)));
+      expect(squash(blocks[0])).toContain(localOf(at(47)));
       expect(squash(blocks[2])).toContain('Revoked');
       expect(squash(blocks[2])).not.toContain('Valid until');
     });
@@ -3333,9 +3660,9 @@ describe('the leases of the issuers that revoke', () => {
       const text = squash(owed);
       expect(owed.querySelector('[data-ov-icon-motion]')).toBeNull();
       expect(text).toContain('Revocation pending');
-      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
-      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);
-      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${stampOf(at(54))}`);
+      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${localOf(at(-6))}A newer one took over.`);
+      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${localOf(at(2))}`);
+      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${localOf(at(54))}`);
       expect(within(owed).getByText('Tries').nextElementSibling).toHaveTextContent('3 tries');
       expect(within(owed).getByText('Why').nextElementSibling).toHaveTextContent('The issuer can\'t be reached. Omniview tries again.');
     });
@@ -3346,7 +3673,7 @@ describe('the leases of the issuers that revoke', () => {
       const [unknown] = blocksOf(cardOf()!);
       expect(unknown?.dataset.cuLease).toBe('unknown');
       expect(squash(unknown)).toContain('Revocation unknown');
-      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${stampOf(at(95))}`);
+      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${localOf(at(95))}`);
       expect(squash(unknown)).toContain('The issuer can\'t end this kind of lease.');
       expect(squash(unknown)).not.toContain('Revoked');
       expect(unknown?.querySelector('[data-ov-role="healthy"]')).toBeNull();
@@ -3359,7 +3686,7 @@ describe('the leases of the issuers that revoke', () => {
       const [failed] = blocksOf(cardOf()!);
       expect(squash(failed)).toContain('Revocation failed');
       expect(squash(failed)).toContain('The issuer refused to revoke it.');
-      expect(squash(failed)).toContain(stampOf(at(30)));
+      expect(squash(failed)).toContain(localOf(at(30)));
       expect(squash(failed)).toContain('You deleted the credential.');
       show('release token');
       const [unreadable] = blocksOf(cardOf()!);
@@ -3495,9 +3822,9 @@ describe('the leases of the issuers that revoke', () => {
       await drawn(revoking(NOW));
       ask('vault login');
       expect(said()).toContain(
-        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${stampOf(at(54))} at the latest.`,
+        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${localOf(at(54))} at the latest.`,
       );
-      expect(said()).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said()).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`);
       expect(said()).not.toContain('could not be revoked');
     });
 
@@ -3538,7 +3865,7 @@ describe('the leases of the issuers that revoke', () => {
       });
       await flush();
       press('Reset store');
-      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${stampOf(at(120))} at the latest.`);
+      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${localOf(at(120))} at the latest.`);
     });
 
     it('says nothing of leases where the journal was never read, which is the store of a first reset', async () => {
@@ -3552,10 +3879,10 @@ describe('the leases of the issuers that revoke', () => {
       render(<ResetDialog revocations={view} usable pending={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
       const said = squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'));
       expect(said).toContain(
-        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${stampOf(at(120))} at the latest.`,
+        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${localOf(at(120))} at the latest.`,
       );
-      expect(said).toContain(`2 leases could not be revoked. They stay valid until ${stampOf(at(30))} at the latest.`);
-      expect(said).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said).toContain(`2 leases could not be revoked. They stay valid until ${localOf(at(30))} at the latest.`);
+      expect(said).toContain(`1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`);
     });
   });
 });

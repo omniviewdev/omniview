@@ -87,7 +87,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .card:not([aria-disabled='true']):hover {

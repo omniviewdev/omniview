@@ -190,7 +190,7 @@ function viewOf(spec: CompiledField): FieldSpecView {
     step: c.step,
     integer: c.integer,
     maxLength: c.maxLength,
-    pathKind: spec.kind === 'path' ? c.pathKind : undefined,
+    pathKind: spec.kind === 'path' || (spec.kind === 'list' && c.item === 'path') ? c.pathKind : undefined,
     extensions: c.extensions,
     item: spec.kind === 'list' ? c.item : undefined,
     display: spec.display,
@@ -1103,9 +1103,20 @@ export function createFormStore(options: FormOptions): FormStore {
       }
 
       const mapped = mapHostError(error, { has: (other) => recs.has(other), scrub, fallback: GENERIC });
+      // A switch has no draft to keep: after a no it stands as it is applied. One that the person has turned back meanwhile stands so already, and needs no reason.
+      const goesBack = rec.spec.kind === 'boolean' && (mapped.cancelled || mapped.refused) && sameValue(rec.value, value);
+      if (goesBack) {
+        rec.value = rec.applied;
+        propagate([id], []);
+      }
+
       if (mapped.cancelled) {
         rec.phase = 'idle';
         status = 'stale';
+      } else if (mapped.refused && rec.spec.kind === 'boolean') {
+        rec.phase = 'idle';
+        rec.hostIssue = goesBack ? hostIssueOf(mapped.form.text) : undefined;
+        status = 'invalid';
       } else {
         rec.phase = 'failed';
         rec.failure = mapped.form.title === 'Could not save' && mapped.form.text === GENERIC ? { text: 'Couldn’t save this change. It isn’t applied.' } : reasonOfText(mapped.form.text);
@@ -1636,6 +1647,7 @@ export function createFormStore(options: FormOptions): FormStore {
       rec.applied = read.value;
       if (follows) {
         rec.value = read.value;
+        rec.hostIssue = undefined;
       }
 
       recheck(rec);

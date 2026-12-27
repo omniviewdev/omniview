@@ -27,13 +27,13 @@
     min-width: 0;
   }
 
-  /* A chip never wraps and never takes more than the line. It gives way in a fixed order: the value is clamped first (it shrinks, the key
+  /* A chip never takes more than the line. It gives way in a fixed order: the value first (it wraps, four lines at most, and the key
      does not), and only a key wider than the whole line is cut, by its own middle ellipsis, so its end stays. */
   .tag {
     display: inline-flex;
     flex: 0 0 auto;
     box-sizing: border-box;
-    align-items: center;
+    align-items: stretch;
     min-width: 0;
     max-width: 100%;
     overflow: clip;
@@ -67,9 +67,15 @@
     color: var(--ov-fg-muted);
   }
 
+  /* A value wider than the line goes on to the next, four at most, then an ellipsis: a digest or a time is read whole, and a document takes no more than a corner. */
   .value {
+    display: -webkit-box;
     flex: 0 1 auto;
     color: var(--ov-fg);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
   }
 
   /* A tag with no value shows its key alone, in the plain colour on no fill: the key is then the whole chip. */

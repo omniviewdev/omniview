@@ -2,6 +2,7 @@ package activity
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -68,7 +69,7 @@ const (
 	// asReply is the view that answers the call of one caller: a snapshot, the end of an attachment, the record that a presentation control or a stop returns. It goes to the
 	// caller that asked and to no other, so that it may show what only that caller's own window may see.
 	asReply audience = iota
-	// asEvent is the view of a change that a subscription is sent. The application's emit delivers it to every window and every socket that listens, whichever subscription it was
+	// asEvent is the view of a change that a subscription is sent. A server host delivers it to every page and every socket that listens, whichever subscription it was
 	// built for, so that it shows nothing that only a window of the host may see: a window of the host reads that in a snapshot.
 	asEvent
 )
@@ -77,8 +78,23 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
+		Run:         s.runSummaryLocked(stored.Record.ID),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
+		Unanswered: stored.Record.Task != nil && stored.Record.Task.State == stateFailed && stored.Record.Presentation.Details == QuestionExpired &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
+			stored.Actor != nil && stored.Actor.Kind == actorYou,
+		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		Refused:    s.refusals[stored.Record.ID],
+		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
+		Turn:       s.turnLocked(stored.Record),
+		AnsweredAt: s.answered[stored.Record.ID],
+		Count:      s.repeats[stored.Record.ID].count,
+		RepeatedAt: s.repeats[stored.Record.ID].at,
+		Via:        viaOf(&stored),
+		Page:       s.pages[stored.Record.ID],
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""
@@ -91,21 +107,51 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
 		}
 	}
+	if cancel := s.cancellations[out.ID]; cancel.ofHost && active(stored.Record) && s.offeredLocked(cancel, principal) {
+		out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
+	}
 	if meta := stored.NativeAction; meta != nil {
 		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
 		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
 		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
 		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
-		if !meta.BatchChild && active(stored.Record) {
-			cancel := s.cancellations[out.ID]
-			if cancel.actionState != "" && cancel.matchesWindow(principal) {
+		cancel := s.cancellations[out.ID]
+		if (!meta.BatchChild || cancel.actionState != "") && active(stored.Record) {
+			offered := s.offeredLocked(cancel, principal)
+			if cancel.actionState != "" && offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
-			} else if meta.BatchSize != 0 && !cancel.matchesWindow(principal) {
+			} else if meta.BatchSize != 0 && !offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+			}
+			if s.leaves[out.ID] && out.Task.CancelEffect == cancelEffectStop {
+				out.Task.CancelEffect = cancelEffectDetach
 			}
 		}
 	}
 	return out
+}
+
+// bareRecords has of a message that there is one, whose, when and how bad. It says what passes and not what is left out, so that a new
+// member of a record does not pass before somebody has looked at it. The plugin that a page names is a text that the page chose.
+func bareRecords(records []Record) []Record {
+	out := slices.Clone(records)
+	for i := range out {
+		r := &out[i]
+		if r.Kind != kindMessage {
+			continue
+		}
+		bare := Record{} //nolint:exhaustruct // What is not named below does not pass.
+		bare.ID, bare.Revision, bare.Kind, bare.Severity = r.ID, r.Revision, r.Kind, r.Severity
+		bare.CreatedAt, bare.UpdatedAt, bare.RepeatedAt, bare.Count = r.CreatedAt, r.UpdatedAt, r.RepeatedAt, r.Count
+		bare.Source.PluginID, bare.Via, bare.Visibility = r.Source.PluginID, r.Via, r.Visibility
+		out[i] = bare
+	}
+	return out
+}
+
+func withoutTexts(snapshot Snapshot) Snapshot {
+	snapshot.Records = bareRecords(snapshot.Records)
+	return snapshot
 }
 
 // viewChangeLocked is the change a subscription is sent as an event, in the view of the principal that subscribed: the same for every window that hears it, but for what the
@@ -121,11 +167,8 @@ func (s *Service) viewChangeLocked(principal invocation.Principal, records []*st
 	return out
 }
 
-func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
-	return cloneProjectedPresentation(presentation, false)
-}
-
 func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
+	presentation.Run = nil // It is held apart from the records.
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress

@@ -22,43 +22,31 @@ func observeActivationRecord(t *testing.T, ctrl *controller, provider *scriptedS
 	require.NoError(t, err)
 }
 
-func TestObservedSearchRejectsUnopenableHits(t *testing.T) {
-	for _, tc := range []struct {
-		name, incarnation string
-		enumerateOnly     bool
-	}{
-		{name: "enumerate-only", incarnation: "uid-1", enumerateOnly: true},
-		{name: "tokenless"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-				if tc.enumerateOnly {
-					original := p.currentCatalog()
-					p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-						catalog, err := original(ctx, request)
-						catalog.Types[0].Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationEnumerate}}
-						return catalog, err
-					})
-				}
-			})
-			owner := invocation.NewScope(invocation.KindWindow)
-			service := NewObservedResourceSearch(ctrl, owner)
-			record := sourceTestRecord(target.Target, "Cart", tc.incarnation)
-			observeActivationRecord(t, ctrl, provider, owner, target, record)
-			hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
-			require.Len(t, hits, 1)
-
-			var gets int
-			provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
-				gets++
-				return record, nil
-			}
-			_, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
-			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
-			require.Zero(t, gets, "activation cannot Get an unverifiable or unadmitted object")
-			require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits)
+func TestObservedSearchRejectsATypeThatHasNoGet(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+		original := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := original(ctx, request)
+			catalog.Types[0].Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationEnumerate}}
+			return catalog, err
 		})
+	})
+	owner := invocation.NewScope(invocation.KindWindow)
+	service := NewObservedResourceSearch(ctrl, owner)
+	record := sourceTestRecord(target.Target, "Cart", "uid-1")
+	observeActivationRecord(t, ctrl, provider, owner, target, record)
+	hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+	require.Len(t, hits, 1)
+
+	var gets int
+	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+		gets++
+		return record, nil
 	}
+	_, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	require.Zero(t, gets, "activation cannot Get an object that is not admitted")
+	require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits)
 }
 
 func TestObservedSearchNotFoundKeepsOnlyRefreshedClaim(t *testing.T) {

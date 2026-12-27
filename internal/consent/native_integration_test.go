@@ -19,7 +19,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/window"
@@ -36,6 +35,10 @@ const (
 	nativeWarmMarker   = "document-waiting"
 	// nativeFitArgument is followed by a directory too. The child records the
 	// window's bounds there, when it is shown and after each resize.
+	nativeSystemArgument = "--test-consent-native-system"
+	// nativeLateArgument is followed by how long the page's request for its question is held back.
+	nativeLateArgument = "--test-consent-native-late="
+	nativeProofLate    = "native-late"
 	nativeFitArgument  = "--test-consent-native-fit="
 	nativeBoundsLog    = "bounds.txt"
 	nativeProofTimeout = 15 * time.Second
@@ -50,10 +53,28 @@ var nativeFixture embed.FS
 // registerNativeModes adds the children that only the test executable can
 // launch: a second webview in the child.
 func registerNativeModes(modes map[string]func(rest string) int) {
+	modes[nativeSystemArgument] = func(string) int { return runSystemChild() }
 	modes[nativeProofArgument] = func(string) int { return runNativeProof("", true) }
 	modes[nativeCloseArgument] = func(string) int { return runNativeProof("", false) }
 	modes[nativeWarmArgument] = func(dir string) int { return runNativeProof(dir, false) }
 	modes[nativeFitArgument] = func(dir string) int { return runNativeProof(dir, false) }
+	modes[nativeLateArgument] = func(held string) int {
+		late, err := time.ParseDuration(held)
+		if err != nil {
+			return exitFailure
+		}
+		return runNativeLate(late)
+	}
+}
+
+// A busy machine is late with a page, and the child must live through it: before unaskedGrace the window waits covered, and after it it is shown empty, to be
+// refused. Either way the question still comes, and can be answered.
+func TestNativeConsentWindowWaitsForALatePage(t *testing.T) {
+	for _, held := range []time.Duration{time.Second, 4 * time.Second} {
+		t.Run(held.String(), func(t *testing.T) {
+			require.True(t, checkNativeConsent(t, nativeLateArgument+held.String(), nativeProofLate))
+		})
+	}
 }
 
 func TestNativeConsentWindowProvenance(t *testing.T) {
@@ -107,16 +128,19 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, nativeBoundsLog))
 	require.NoError(t, err)
 	type bounds struct{ x, top, width, height int }
-	var shown bounds
+	var shown, area bounds
 	var settled []bounds
 	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
 		var label string
 		var b bounds
 		_, scanErr := fmt.Sscanf(line, "%s %d %d %d %d", &label, &b.x, &b.top, &b.width, &b.height)
 		require.NoError(t, scanErr, line)
-		if label == "shown" {
+		switch label {
+		case "shown":
 			shown = b
-		} else {
+		case "area":
+			area = b
+		default:
 			settled = append(settled, b)
 		}
 	}
@@ -124,12 +148,31 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	// The host window's center, less half of the window.
 	require.Equal(t, host.Y+(host.Height-420)/2, shown.top)
 	require.Len(t, settled, 3)
-	for i, height := range []int{520, windowMinHeight, windowMaxHeight} {
+	for i, asked := range []int{520, windowMinHeight, windowMaxHeight} {
+		// It grows no further than the screen goes on under its top edge, and no further up than the smallest window needs: a low screen leaves less than it asks for.
+		bottom := area.top + area.height
+		height := min(asked, area.height, max(bottom-shown.top, windowMinHeight))
 		require.Equal(t, height, settled[i].height)
-		require.Equal(t, shown.top, settled[i].top, "a resize keeps the top edge")
+		require.Equal(t, min(shown.top, bottom-height), settled[i].top, "a resize keeps the top edge, unless the screen ends before the bottom")
 		require.Equal(t, shown.x, settled[i].x)
 		require.Equal(t, shown.width, settled[i].width)
 	}
+}
+
+// The system's own dialog says that it is on screen for as long as it is, and goes with its question. Nobody answers it here.
+func TestNativeSystemDialogShowsItself(t *testing.T) {
+	skipWithoutNativeConsent(t)
+	p := newPresenter(nativeSystemArgument, nil)
+	defer p.close()
+	p.silenceLimit = 2 * time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	changes := make(chan access.EndChange, 1)
+	changes <- access.EndChange{Raise: true, Title: "Quit and stop 1 running operation?", Operations: nil}
+	_, err := p.ApproveEnd(ctx, access.Confirmation{
+		ID: "native-system", Kind: "window", Stage: "end-operations", Title: "Quit and stop 1 running operation?", Label: "Stop and quit",
+	}, changes)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "the dialog did not show itself, or did not stay")
 }
 
 func skipWithoutNativeConsent(t *testing.T) {
@@ -160,7 +203,11 @@ func checkNativeConsent(t *testing.T, argument, requestID string) bool {
 
 // runNativeProof is the consent child with a second window beside it when
 // foreign is set, and, when warmDir is, a marker left once the page waits.
-func runNativeProof(warmDir string, foreign bool) int {
+func runNativeProof(warmDir string, foreign bool) int { return runNativeChild(warmDir, foreign, 0) }
+
+func runNativeLate(late time.Duration) int { return runNativeChild("", false, late) }
+
+func runNativeChild(warmDir string, foreign bool, late time.Duration) int {
 	profile, err := childProfile()
 	if err != nil || !pipe(os.Stdin) || !pipe(os.Stdout) {
 		return exitFailure
@@ -173,14 +220,14 @@ func runNativeProof(warmDir string, foreign bool) int {
 	defer dialog.stop()
 	proof := &twoWindowProof{
 		dialog: dialog, cancel: dialog.stop, foreignVerified: make(chan struct{}, 1),
-		shown: make(chan struct{}, 1), warmDir: warmDir,
+		shown: make(chan struct{}, 1), warmDir: warmDir, late: late,
 	}
 	app, finish, ok := newWailsDialog(profile, proof.dialog, proof, os.Stdout)
 	if !ok {
 		return exitFailure
 	}
 	proof.view = openConsentWindow(app, proof.dialog)
-	proof.view.OnWindowEvent(events.Common.WindowShow, proof.windowShown)
+	go proof.whenShown()
 	if foreign {
 		other := window.NewWebviewWindow(app, application.WebviewWindowOptions{
 			Name: "test-plugin-window", Title: "Test plugin window", URL: documentPath, Hidden: true,
@@ -199,13 +246,22 @@ type twoWindowProof struct {
 	view            *application.WebviewWindow
 	shown           chan struct{}
 	warmDir         string
+	late            time.Duration
 	logMu           sync.Mutex
 }
 
 // recordBounds appends the window's bounds, as they are now, to the log the
 // test reads once the child is gone.
-func (p *twoWindowProof) recordBounds(label string) {
-	b := p.view.Bounds()
+func (p *twoWindowProof) recordBounds(label string) { p.record(label, p.view.Bounds()) }
+
+// recordArea says what of the screen the window may take: on a small screen the window is held to it.
+func (p *twoWindowProof) recordArea() {
+	var area application.Rect
+	application.InvokeSync(func() { area = workAreaAt(application.Get(), center(p.view.Bounds())) })
+	p.record("area", area)
+}
+
+func (p *twoWindowProof) record(label string, b application.Rect) {
 	p.logMu.Lock()
 	defer p.logMu.Unlock()
 	file, err := os.OpenFile(filepath.Join(p.warmDir, nativeBoundsLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -216,10 +272,19 @@ func (p *twoWindowProof) recordBounds(label string) {
 	_, _ = fmt.Fprintf(file, "%s %d %d %d %d\n", label, b.X, b.Y, b.Width, b.Height)
 }
 
-func (p *twoWindowProof) windowShown(*application.WindowEvent) {
-	if !p.view.IsVisible() {
-		return
+// whenShown waits for the window to be shown to a person. Covering puts it on the screen too, which raises the same event, so this is read from the dialog: it
+// holds the answers back from the showing on.
+func (p *twoWindowProof) whenShown() {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for !p.wasShown() {
+		select {
+		case <-tick.C:
+		case <-p.dialog.ctx.Done():
+			return
+		}
 	}
+	application.InvokeSync(func() {})
 	if p.dialog.prompt.Request.ID == nativeProofClose {
 		p.view.Close()
 		return
@@ -230,12 +295,34 @@ func (p *twoWindowProof) windowShown(*application.WindowEvent) {
 	}
 }
 
+func (p *twoWindowProof) uncoveredWrongly() bool {
+	p.dialog.mu.Lock()
+	defer p.dialog.mu.Unlock()
+	return !p.dialog.covered && !p.dialog.unasked || p.late >= unaskedGrace && p.dialog.covered
+}
+
+func (p *twoWindowProof) wasShown() bool {
+	p.dialog.mu.Lock()
+	defer p.dialog.mu.Unlock()
+	return !p.dialog.raised.IsZero()
+}
+
 func (p *twoWindowProof) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stamp := r.Header.Get(nativeWindowID)
 	if p.foreignID != "" && stamp == p.foreignID && p.serveForeign(w, r) {
 		return
 	}
-	if stamp == p.dialog.windowID && r.URL.Path == requestPath && p.view.IsVisible() {
+	if stamp == p.dialog.windowID && r.URL.Path == requestPath && p.late > 0 {
+		time.Sleep(p.late)
+		// The window the page asks from is still covered, or was given up to the person as empty: after unaskedGrace from the question, which a slow machine reaches
+		// with a hold that is shorter, since its page took so long to ask.
+		if p.dialog.isArmed() && p.uncoveredWrongly() {
+			p.cancel()
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+	} else if stamp == p.dialog.windowID && r.URL.Path == requestPath && p.view.IsVisible() && !p.dialog.isCovered() {
+		// A covered window is on the screen unseen; one that a person sees must have its prompt already.
 		p.cancel()
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -274,6 +361,7 @@ func (p *twoWindowProof) serveBounds(w http.ResponseWriter, r *http.Request) boo
 			return true
 		}
 		p.recordBounds("shown")
+		p.recordArea()
 	case "/__native-proof/settled":
 		application.InvokeSync(func() {})
 		p.recordBounds("settled")

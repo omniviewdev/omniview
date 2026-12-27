@@ -240,7 +240,7 @@ func (r *hostGraphRig) record(ctx context.Context, plugin string, run hostgrapht
 		})
 	}
 	record := graphhistory.ActionRun{
-		Environment: r.env, RunID: run.ID, PluginID: plugin, ActionID: run.ActionID, DescriptorDigest: rigDigest, ParamsHash: rigDigest, ActorKind: "person",
+		Environment: r.env, RunID: run.ID, PluginID: plugin, ActionID: run.ActionID, DescriptorDigest: rigDigest, ActorKind: "person",
 		SessionLabel: "", Origin: nil, Outcome: run.Outcome, RetryOf: "", ParentID: "", Started: stamp, Finished: stamp, Admitted: "", Recorded: "", Incomplete: false, Links: links,
 	}
 	if origin := run.Origin; origin != nil {

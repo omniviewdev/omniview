@@ -152,19 +152,23 @@ func runShutdownDeleteBatch(f bulkTestFixture, dispatches chan<- string) error {
 		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
 	}
 	for i, request := range f.input.Requests {
-		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: new("revision")}
+		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference}
 	}
 	_, err := f.hub.RunNativeDeleteBatch(f.ctx, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 		lifetime, release := context.WithCancel(f.ctx)
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceInvocation(pipelineGuardPlugin, request.Route, request.Reference)
 				target.Action = request.Operation
 				child, err := f.hub.host.Admit(ctx, "resource.Mutate", target)
 				if err != nil {
 					return resourcev2.ResourceReference{}, err
+				}
+				// The later one is still before its gate when the host is told to stop.
+				if request.Reference.Address.ID == f.input.Requests[1].Reference.Address.ID {
+					<-f.hub.consentLifetime.Done()
 				}
 				if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
 					return resourcev2.ResourceReference{}, err
@@ -207,10 +211,14 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 				Provider: "provider", Authority: "authority", Type: "pods", ID: id,
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
 			}, Incarnation: new("uid-" + id)},
-			ExpectedRevision: new("revision-" + id),
 		}
 	}
 	var batchID string
+	// A DELETE with no answer stops what has not been sent: it answers once the others are through.
+	var others sync.WaitGroup
+	others.Add(len(ids) - 1)
+	// The targets are sent at once: what the dispatches note, they note under one lock.
+	var noting sync.Mutex
 	var dispatched []string
 	childIDs := make(map[string]string, len(ids))
 	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
@@ -220,7 +228,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		lifetime, release := context.WithCancel(t.Context())
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceInvocation(plugin, request.Route, request.Reference)
 				target.Action = request.Operation
@@ -230,17 +238,25 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 				}
 				admitted, _ := invocation.FromContext(child)
 				id := request.Reference.Address.ID
+				noting.Lock()
 				childIDs[id] = admitted.ID()
+				noting.Unlock()
 				// The second child's native preflight fails before it reaches the write gate.
 				if id != ids[1] {
 					if gateErr := gate(child, func() error { return invocation.Recheck(child) }); gateErr != nil {
 						host.Finish(child, &gateErr)
 						return resourcev2.ResourceReference{}, gateErr
 					}
+					noting.Lock()
 					dispatched = append(dispatched, id)
+					noting.Unlock()
 					if id != ids[2] {
+						others.Done()
 						return request.Reference, nil
 					}
+					others.Wait()
+				} else {
+					others.Done()
 				}
 				timeoutErr := timeout
 				host.Finish(child, &timeoutErr)
@@ -249,7 +265,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		}, nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, []string{ids[0], ids[2]}, dispatched)
+	require.ElementsMatch(t, []string{ids[0], ids[2]}, dispatched)
 	require.Len(t, result.Outcomes, len(ids))
 	require.Equal(t, "accepted", result.Outcomes[0].Status)
 	require.Equal(t, "skipped", result.Outcomes[1].Status)
@@ -276,15 +292,16 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		index   int
 		skipped bool
 		state   sdkaction.Outcome
+		detail  string
 	}{
-		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled},
-		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown},
+		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled, detail: "The operation exceeded its deadline."},
+		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown, detail: uncertainDeletion},
 	} {
 		id := ids[tc.index]
 		outcome := result.Outcomes[tc.index]
 		require.NotNil(t, outcome.Error, id)
 		require.Equal(t, "TIMEOUT", outcome.Error.Code, id)
-		require.Equal(t, "The operation exceeded its deadline.", outcome.Error.Detail, id)
+		require.Equal(t, tc.detail, outcome.Error.Detail, id)
 		require.Equal(t, tc.skipped, outcome.Error.NotDispatched, id)
 		require.NotEmpty(t, childIDs[id], id)
 		require.Equal(t, childIDs[id], outcome.Error.RequestID, id)
@@ -304,4 +321,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		require.NoError(t, marshalErr)
 		require.NotContains(t, string(wire), secret, id)
 	}
+}
+
+// recheckUnchanged is the reading after a yes of a plan whose targets show what they showed before it.
+func recheckUnchanged(ctx context.Context, _ int) (DeleteRecheck, error) {
+	return DeleteRecheck{Evidence: nil, Lost: nil}, invocation.Recheck(ctx)
 }

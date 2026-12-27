@@ -288,7 +288,9 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/devtools.ServiceWrapper.Rebuild",
 		plugin + "/devtools.ServiceWrapper.Reload",
 		// Settings, ports and remote mutations.
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.BrowsePath",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.PickFolder",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.ResetConnectionSettings",
 		// A view-only remote window cannot fetch registry packages, edit themes, change native material, or write plugin logs.
@@ -313,6 +315,8 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "ListHost",
 		action + "Access",
 		action + "Run",
+		action + "RunApproved",
+		action + "RunAsking",
 		action + "Attach",
 		action + "Cancel",
 		// Metric provider credentials and persisted plugin data.
@@ -429,7 +433,7 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 
 // TestTheGraphReadsKeepTheirDecisionsForARemoteWindow pins the calls of the service that reads the graph. A remote inspection window reads what the
 // connections it may reach hold, as it read it before the reads moved to this service, and may read the runs of actions as the list without the session
-// labels and the parameter hashes: only an authenticated host window is shown those, which the service decides from the transport. The calls that watch
+// labels: only an authenticated host window is shown those, which the service decides from the transport. The calls that watch
 // are allowed as the ones that subscribe are, and the service answers a caller that is not a window of the host with a refusal. A statement is allowed:
 // its plan cost is asked first and a caller that is not the person's own window runs under the guest budget, so that a remote window runs the statements whose
 // plan fits it and no other. Refreshing links also requires the host's own window because it starts plugin reads.
@@ -464,7 +468,7 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 	}
 	for _, name := range []string{"ActionRuns", "Changes", "Diff"} {
 		runs, _ := policy.Method(queries + name)
-		require.Contains(t, runs.Reason, "without session labels and parameter hashes", name)
+		require.Contains(t, runs.Reason, "without session labels", name)
 	}
 	statement, _ := policy.Method(queries + "Statement")
 	require.Contains(t, statement.Reason, "a plan cost that is checked before it runs, by the caller's budget")
@@ -530,9 +534,9 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
 	require.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "TestDatasource",
-		"UpdateSelection", "Watch",
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth",
+		"TestDatasource", "TrySource", "UpdateSelection", "Watch",
 	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
 	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
@@ -555,6 +559,9 @@ func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
 		}
 	}
 	require.Equal(t, 4, methods)
+	history, ok := policy.Method("github.com/omniviewdev/omniview/backend/pkg/problems/history.Service.Resolved")
+	require.True(t, ok)
+	require.Equal(t, auditgate.Deny, history.Decision)
 	decision, _, matched := policy.ClassifyEvent("problems:changes")
 	require.True(t, matched)
 	require.Equal(t, auditgate.Deny, decision)

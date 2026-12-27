@@ -1,0 +1,138 @@
+package resource
+
+import (
+	"context"
+
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// A person's Disconnect holds a connection, in every window: until a window asks for it with ConnectConnection, the host starts it for no one,
+// not for a page that finds it stopped, an auto-connect or an agent. The hold is kept in memory: a new run of the app starts as it did.
+
+type heldConnection struct{ plugin, connection string }
+
+// HoldConnection holds the connection, and answers the function that takes this hold back, for a disconnect that failed.
+func (c *controller) HoldConnection(pluginID, connectionID string) func() {
+	key := heldConnection{pluginID, connectionID}
+	if _, before := c.held.LoadOrStore(key, struct{}{}); before {
+		return func() {}
+	}
+	c.emitHeld(key, true)
+	c.tellStopped(pluginID, connectionID)
+	return func() {
+		c.held.Delete(key)
+		c.emitHeld(key, false)
+	}
+}
+
+// emitHeld tells every window of a hold, at once and before what a disconnect stops: a window hides the pages of the connection before
+// anything they read ends. A release needs no word of its own: what follows it is told as a status.
+func (c *controller) emitHeld(key heldConnection, held bool) {
+	c.emitter.Emit(EventConnectionHeld, ConnectionHeldPayload{PluginID: key.plugin, ConnectionID: key.connection, Held: held})
+}
+
+// ReleaseConnection lets the connection be started again.
+func (c *controller) ReleaseConnection(pluginID, connectionID string) {
+	c.held.Delete(heldConnection{pluginID, connectionID})
+}
+
+// CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
+func (c *controller) CancelStart(pluginID, connectionID string) {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	if cancel, runs := running.(context.CancelFunc); runs {
+		cancel()
+	}
+}
+
+// StartRuns says that a start of the connection runs now.
+func (c *controller) StartRuns(pluginID, connectionID string) bool {
+	_, runs := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return runs
+}
+
+// FirstStartRuns says that a start runs of a connection that is not up.
+func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
+	return c.StartRuns(pluginID, connectionID) && !c.connectionStarted(pluginID, connectionID)
+}
+
+func (c *controller) connectionHeld(pluginID, connectionID string) bool {
+	_, held := c.held.Load(heldConnection{pluginID, connectionID})
+	return held
+}
+
+// ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
+// that is nothing. A window's question names them.
+func (s *ServiceWrapper) ConnectionAlsoEnds(_ context.Context, pluginID string, connectionID string) (string, error) {
+	if s.AlsoEnds == nil {
+		return "", nil
+	}
+	return s.AlsoEnds(pluginID, connectionID), nil
+}
+
+// DisconnectConnection is a person's Disconnect: a stop, and the hold. With inUseOnly it is as StopConnectionInUse: it disconnects only a
+// connection that operations run on, once the host has asked about them. False: nothing ran, nothing was asked and nothing was done.
+func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID string, connectionID string, inUseOnly bool) (bool, error) {
+	release, ran, err := s.prepareEnd(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if inUseOnly && !ran {
+		return false, nil
+	}
+	return true, s.holdAndStop(ctx, pluginID, connectionID)
+}
+
+// holdAndStop holds the connection before it is stopped, so that no start gets between the two.
+func (s *ServiceWrapper) holdAndStop(ctx context.Context, pluginID, connectionID string) error {
+	undo := s.Ctrl.HoldConnection(pluginID, connectionID)
+	s.Ctrl.CancelStart(pluginID, connectionID)
+	if _, err := s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
+		undo()
+		return err
+	}
+	return nil
+}
+
+// CancelConnection is a person's Cancel of a start. One that did not begin, such as while the question about it stands, is taken back and nothing else
+// ends. One that runs is ended as Disconnect ends it, and the person is asked where more than the start ends.
+func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, connectionID string) error {
+	if !s.Ctrl.StartRuns(pluginID, connectionID) {
+		took, agreed := s.signIns.takeBack(connectionKey{pluginID, connectionID})
+		if agreed {
+			return s.holdAndStop(ctx, pluginID, connectionID) // Between its stop and its start: nothing is up, and the start is refused then.
+		}
+		if !took {
+			return resource.NewError(applyConflictCode, "The start has already ended.")
+		}
+		return nil
+	}
+	if s.PrepareRestart != nil {
+		release, err := s.PrepareRestart(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	return s.holdAndStop(ctx, pluginID, connectionID)
+}
+
+// ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
+func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	s.Ctrl.ReleaseConnection(pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, false)
+}
+
+// StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
+func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	s.Ctrl.ReleaseConnection(pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, true)
+}
+
+// ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.
+type ConnectionHeldPayload struct {
+	PluginID     string `json:"pluginID"`
+	ConnectionID string `json:"connectionID"`
+	Held         bool   `json:"held"`
+}

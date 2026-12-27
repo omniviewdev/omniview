@@ -91,6 +91,8 @@ func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, ge
 	defer func() {
 		if resultErr == nil {
 			pm.loadWaiting(id)
+		} else {
+			pm.loadWaiting()
 		}
 	}()
 	lock := pm.pluginOpsLock(id)
@@ -176,6 +178,17 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 		stopped.StateMachine.ForcePhase(lifecycle.PhaseStopped, "development plugin stopped")
 	}
 	return nil
+}
+
+// processMayRun says why a process of the plugin may still run, before anything of an interrupted installation is moved or erased (PIDTracker.MayRun).
+func (pm *pluginManager) processMayRun(id string) error {
+	if _, builtin := pm.builtin(id); builtin {
+		return nil
+	}
+	if pm.pidTracker == nil {
+		return errors.New("backend process ownership tracker unavailable")
+	}
+	return pm.pidTracker.MayRun(id)
 }
 
 func (pm *pluginManager) checkBackendRecovery(id string) error {

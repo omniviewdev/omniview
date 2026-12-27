@@ -1,0 +1,7 @@
+/* The fixture's own button, in the page's colours: a browser's default face is grey on grey in a dark theme. */
+@layer ov.shell {
+  .opener {
+    color: inherit;
+    background: transparent;
+  }
+}

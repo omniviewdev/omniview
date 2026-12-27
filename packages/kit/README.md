@@ -12,7 +12,7 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/splitter` is the resize engine of a separator (one style a frame, one commit on release, Escape, the keys), which the shell and `PaneStack` use. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
 ## Extending the editor from a plugin
 
@@ -68,7 +68,7 @@ For an editable document, pass `value` and `onChange` from the same draft. Deriv
 
 `CodeEditor.preload()` returns `Promise<void>`. It loads shared code, styles and theme for this window, not a model, language worker, schema or plugin data. It does real main-thread work. Schedule it during idle time only after a readable, editor-capable view becomes likely to need it. Cancel a pending callback on departure. Do not block navigation on it or call it at plugin registration. Loading a plugin's own lazy editor component is separate.
 
-On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts.
+On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts. Check `CodeEditor?.supportsChosenSuggestions === true` before offering completions in an editor with `suggestions="chosen"`: an older host ignores the prop, and Enter then writes the first row.
 
 In the repository, `src/components/CodeEditor/CodeEditor.examples.tsx` demonstrates tokenization, completions, markers and schemas. `src/components/EditorWorkspace/EditorWorkspace.examples.tsx` demonstrates shared undo with editable review. These are source examples, not plugin imports.
 

@@ -1,9 +1,12 @@
-import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
-import type { ReactNode } from 'react';
+import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
+
+/** The card of a row is drawn only when a person opens one. */
+const RowNote = lazy(async () => ({ default: (await import('./RowNote')).RowNote }));
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
@@ -285,6 +288,9 @@ function optionalText(value: unknown, limit: number, kind: SectionKind): string 
   return clipText(value, limit);
 }
 
+/** The limit of the id of a row or a column: none. A limit bounds what is drawn, and an id is compared: two ids cut to one are one key, and the rows of an older answer then stay on the page. */
+const WHOLE_ID = Number.POSITIVE_INFINITY;
+
 /** A text the row needs: the text, or the fallback when there is none the host can draw. */
 function requiredText(value: unknown, limit: number, kind: SectionKind, fallback: string): string {
   const text = optionalText(value, limit, kind);
@@ -305,7 +311,7 @@ const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === 
 export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
   return rows.map((row) => {
     const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
-    const id = optionalText(own(row, 'id'), CELL_LIMITS.word, 'key-value');
+    const id = optionalText(own(row, 'id'), WHOLE_ID, 'key-value');
     const wide = own(row, 'wide') === true ? true : undefined;
     const shown = admitted(own(row, 'cell'), 'key-value');
     if (shown === undefined) {
@@ -314,6 +320,11 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
 
     if (shown.kind === 'text') {
       return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
+    }
+
+    // A reference is a name: its text is the list's to cut, in the middle.
+    if (shown.kind === 'ref' && shown.tip === undefined) {
+      return { id, label, value: shown.to === undefined ? shown.text : <Link to={shown.to}><MiddleEllipsis>{shown.text}</MiddleEllipsis></Link>, wide };
     }
 
     return { id, label, value: <CellView cell={shown} />, wide };
@@ -357,7 +368,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     }
 
     const cells = {
-      id: requiredText(own(row, 'id'), CELL_LIMITS.word, 'list', `row-${String(index)}`),
+      id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
       icon: state === undefined ? undefined : <CellView cell={state} />,
       title: drawn(hold(admitted(own(row, 'title'), 'list')), 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
@@ -365,7 +376,20 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
-    return to === undefined ? cells : { ...cells, to };
+    if (to !== undefined) {
+      return { ...cells, to };
+    }
+
+    const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
+    // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
+    if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
+      return cells;
+    }
+
+    const title = admitted(own(row, 'title'), 'list');
+    const label = state?.kind === 'status' ? state.label : clipText(cells.id, CELL_LIMITS.word);
+    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
   });
 }
 
@@ -401,6 +425,11 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
 
   if (cell.kind === 'quantity') {
     return formatUnit(cell.value, cell.unit);
+  }
+
+  // The first chip whole, with its edge, its glyph and the room of the `+N` that stands for the others.
+  if (cell.kind === 'tags') {
+    return cell.items.slice(0, 1).map((tag) => ({ text: tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`, extra: 14 + (tag.icon === undefined ? 0 : 16) + (cell.items.length > 1 ? 28 : 0) }));
   }
 
   return cell.kind === 'age' ? '99d' : '';
@@ -469,7 +498,7 @@ function functionOf(member: unknown): ((row: unknown) => unknown) | undefined {
  */
 export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTableColumn<unknown>> {
   return columns.map((column, index): DataTableColumn<unknown> => {
-    const id = requiredText(own(column, 'id'), CELL_LIMITS.word, 'table', `column-${String(index)}`);
+    const id = requiredText(own(column, 'id'), WHOLE_ID, 'table', `column-${String(index)}`);
     const header = requiredText(own(column, 'header'), CELL_LIMITS.word, 'table', DASH);
     const width = own(column, 'width');
     const given = own(column, 'align');

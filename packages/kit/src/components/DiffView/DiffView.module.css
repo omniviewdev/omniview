@@ -280,6 +280,7 @@
     background-color: transparent;
     color: var(--ov-fg-muted);
     font-family: inherit;
+    font-feature-settings: var(--ov-font-features);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
@@ -292,7 +293,7 @@
   }
 
   button.same {
-    cursor: pointer;
+    cursor: default;
   }
 
   button.same[aria-expanded='true'] {

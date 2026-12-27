@@ -22,6 +22,9 @@ import (
 //	session.mu         one session: its members, its views, its status, its search actors
 //	coordinator.mu     the sessions, the interests, the views and the retired owners; the owner set of every session changes only under it
 //	pluginsMu, view.mu, the search store's mu, the derived engine's mu, the demand's mu   after both, in any order none of them holds across another's callback
+//	health.mu          the checks of the connections: the last, it is held across no call but the one that arms a timer
+//
+// health.pub, which orders what the checks find, is before all of them.
 //
 // A reader of the owner set needs none of them: a set is never changed once a session has published it, so it is read with a load. The host's authorizer is never
 // asked while the session's lock or the coordinator's is held (see frameAdmission): what it says of an owner is asked of the owner's own principal, under no lock, and
@@ -175,7 +178,7 @@ func (s *sourceSession) viewOwnersLocked() []string {
 func (sc *sourceCoordinator) attachInterestLocked(interest *sourceInterest, s *sourceSession) {
 	interest.session = s
 	s.addOwnerLocked(interest)
-	s.idle.Store(0)
+	s.endIdleLocked()
 }
 
 // closeInterestLocked ends an interest, and counts it out of the owners of its session. An interest that is closed is not closed again. The caller holds the

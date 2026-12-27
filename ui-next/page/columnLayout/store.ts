@@ -1,10 +1,11 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import {
-  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, readDocument, sameEntry, writeDocument,
+  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
   type ArrangedItem, type StoredDocument, type StoredEntry, type StoredItem,
 } from './document';
 
-// The window's copy of the person's arrangements (`document.ts`): the column choices of every list, the tab and section choices of every detail page and the order of the bars' items, ONE document that the host keeps as a settings category.
+// The window's copy of the person's arrangements (`document.ts`): the column choices of every list, the tab and section choices of every detail page, the trees of every sidebar and the order of the bars' items, ONE document that the host keeps as a settings category.
+// The layout chosen for each page that offers several is in it too.
 // A store in React's sense: framework-free, read through `useSyncExternalStore`, with the host's calls injected (`LayoutBackend`), so every rule below is a test with no host.
 //
 // READ. The window subscribes once, when it starts (`activate`), before any page is drawn, so that a list finds its choices where it first looks (docs/ui-next/optimisations.md T-17: the columns of the first frame are the person's). A list that
@@ -67,6 +68,9 @@ export type ChromeArrangement = { readonly statusBar: readonly ArrangedItem[]; r
 
 export type ChromeLayoutSnapshot = ChromeArrangement & { readonly writable: boolean };
 
+/** The order and hiding of the trees of one plugin's sidebar. An id the plugin does not have now stays in it. */
+export type SidebarLayoutSnapshot = { readonly trees: readonly ArrangedItem[]; readonly writable: boolean };
+
 type Reads = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The first read is out and has not run out of time: a page that has its choices to apply holds its drawing. */
@@ -101,12 +105,33 @@ export type ChromeLayoutStore = Reads & {
   readonly writer: () => (next: ChromeArrangement) => void;
 };
 
+/** What the window reads and writes of the trees of one plugin's sidebar. */
+export type SidebarLayoutStore = Reads & {
+  readonly snapshot: () => SidebarLayoutSnapshot;
+  /** Keeps the order and hiding the person chose. It does nothing while they are not writable. */
+  readonly write: (trees: readonly ArrangedItem[]) => void;
+};
+
+/** The layout a person chose for a page; `undefined` for none. It is what is stored, which this build may not know. */
+export type PageLayoutSnapshot = { readonly layout: string | undefined; readonly writable: boolean };
+
+/** What the window reads and writes of the layouts chosen for its pages, by the page's name (`<owner>/<page>`). */
+export type PageLayoutStore = Reads & {
+  readonly snapshot: (page: string) => PageLayoutSnapshot;
+  /** Keeps the layout the person chose; `undefined` takes the choice back. It does nothing while the choice is not writable. */
+  readonly write: (page: string, layout: string | undefined) => void;
+};
+
 /** The store of the window's document, by the names an entry is filed under (`<owner>/<scope>`; the bars are one entry). */
 export type LayoutStore = ColumnLayoutStore & {
   readonly detail: (name: string) => DetailLayoutSnapshot;
   readonly detailWriter: (name: string) => (next: DetailArrangement) => void;
+  readonly sidebar: (plugin: string) => SidebarLayoutSnapshot;
+  readonly writeSidebar: (plugin: string, trees: readonly ArrangedItem[]) => void;
   readonly chrome: () => ChromeLayoutSnapshot;
   readonly chromeWriter: () => (next: ChromeArrangement) => void;
+  readonly page: (name: string) => PageLayoutSnapshot;
+  readonly writePage: (name: string, layout: string | undefined) => void;
 };
 
 export type ColumnLayoutStoreOptions = {
@@ -429,6 +454,14 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     subscribe,
     snapshot: (name) => project(listKey(name), (entry, writable): ColumnLayoutSnapshot => ({ layout: layoutOf(entry), writable })),
     detail: (name) => project(detailKey(name), (entry, writable): DetailLayoutSnapshot => ({ tabs: entry?.tabs ?? NO_ITEMS, sections: entry?.sections ?? NO_ITEMS, writable })),
+    sidebar: (plugin) => project(sidebarKey(plugin), (entry, writable): SidebarLayoutSnapshot => ({ trees: entry?.trees ?? NO_ITEMS, writable })),
+    writeSidebar: (plugin, trees) => {
+      write(sidebarKey(plugin), plugin, entryFrom({ trees }));
+    },
+    page: (name) => project(pageKey(name), (entry, writable): PageLayoutSnapshot => ({ layout: entry?.layout?.[0]?.id, writable })),
+    writePage: (name, layout) => {
+      write(pageKey(name), name, entryFrom({ layout: layout === undefined ? [] : [{ id: layout }] }));
+    },
     chrome: () => project(CHROME_KEY, (entry, writable): ChromeLayoutSnapshot => ({ statusBar: entry?.statusBar ?? NO_ITEMS, topBar: entry?.topBar ?? NO_ITEMS, writable })),
     waiting: () => waits,
     unreadable: () => (loaded ? stored().document.foreign : stored().snapshot.phase === 'error'),
@@ -510,8 +543,12 @@ export type ColumnLayouts = {
   readonly of: (owner: string) => ColumnLayoutStore;
   /** The view of one owner's detail pages, filed in the same way. */
   readonly detailsOf: (owner: string) => DetailLayoutStore;
+  /** The view of the trees of one plugin's sidebar. */
+  readonly sidebarOf: (plugin: string) => SidebarLayoutStore;
   /** The bars' items. */
   readonly chrome: ChromeLayoutStore;
+  /** The layouts chosen for pages. */
+  readonly pages: PageLayoutStore;
   /** The window starts the store: it reads the document and follows it. Idempotent. */
   readonly activate: () => void;
   /** The window is going: the store writes what it owes and lets go. */
@@ -524,6 +561,7 @@ export function createColumnLayouts(options: ColumnLayoutsOptions): ColumnLayout
   const store = createColumnLayoutStore(options);
   const lists = new Map<string, ColumnLayoutStore>();
   const details = new Map<string, DetailLayoutStore>();
+  const sidebars = new Map<string, SidebarLayoutStore>();
   const isOwner = (owner: string): boolean => owner !== '' && !owner.includes('/');
   const reads: Reads = { subscribe: store.subscribe, waiting: store.waiting, unreadable: store.unreadable };
 
@@ -548,7 +586,19 @@ export function createColumnLayouts(options: ColumnLayoutsOptions): ColumnLayout
 
       return view;
     },
+    sidebarOf: (plugin) => {
+      let view = sidebars.get(plugin);
+      if (view === undefined) {
+        view = { ...reads, snapshot: () => store.sidebar(plugin), write: (trees) => {
+          store.writeSidebar(plugin, trees);
+        } };
+        sidebars.set(plugin, view);
+      }
+
+      return view;
+    },
     chrome: { ...reads, snapshot: store.chrome, writer: store.chromeWriter },
+    pages: { ...reads, snapshot: store.page, write: store.writePage },
     activate: store.activate,
     dispose: store.dispose,
   };

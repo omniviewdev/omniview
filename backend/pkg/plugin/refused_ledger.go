@@ -166,11 +166,7 @@ func (pm *pluginManager) syncLedgerDirectory() error {
 	if pm.syncLedgerDir != nil {
 		return pm.syncLedgerDir()
 	}
-	dir, err := pm.stateRoot.OpenFile(".", os.O_RDONLY, 0)
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
+	return syncUninstallDirectory(pm.stateRoot, ".")
 }
 
 // noteRefusedIDLocked adds id to the refused IDs in memory; the caller holds recordsMu. An installed plugin's ID needs no record: its directory is found again at every start, and its uninstall records it first

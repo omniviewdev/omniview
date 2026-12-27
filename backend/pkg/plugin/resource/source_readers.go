@@ -666,30 +666,41 @@ func (s *sourceSession) retireRefusedLocked(owners []string) ([]*sourceView, boo
 // target, which the reader was never admitted for. The caller asks the host again in the second case. Every owner of the session is asked before the refresh sends the
 // snapshot the session holds again.
 func (s *sourceSession) refreshView(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget) error {
-	return s.refreshViewFor(ctx, v, admitted, false)
+	_, err := s.refreshViewFor(ctx, v, admitted, false)
+	return err
 }
 
-// refreshViewFor reads the session again for a reader that asks, or, when the read is shared, lets a read that began a moment ago serve it (readsForReaderLocked).
-func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget, shared bool) error {
+// refreshViewFor reads the session again for a reader that asks, or, when the read is shared, lets a read that began a moment ago serve it (readsForReaderLocked). It answers the
+// reader's mark: what the view tells of a verdict from then on carries it (statusNowLocked), and nothing that it told of the read before does.
+func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget, shared bool) (uint64, error) {
 	if !s.lockAdmitted(true, false) {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	defer s.unlockAdmitted()
 	if s.views[v.id] != v {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	if !reflect.DeepEqual(s.target, admitted) {
-		return errSourceViewRebound
+		return 0, errSourceViewRebound
 	}
 	if shared && s.readsForReaderLocked() {
-		return ctx.Err()
+		// The read that serves this reader may be over: its verdict is told again, with the mark.
+		v.refreshes++
+		v.statusLocked()
+		return v.refreshes, ctx.Err()
 	}
 	if s.recordedLocked() || v.part != nil && v.part.object != nil && s.status.State == sourceStateFollowing {
+		v.refreshes++
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
-		return ctx.Err()
+		return v.refreshes, ctx.Err()
 	}
-	return s.refreshBoundLocked(ctx)
+	// The read tells the readers what the session holds before it begins (refreshLocked), which answers nothing: the mark is counted once it has begun.
+	if err := s.refreshBoundLocked(ctx); err != nil {
+		return 0, err
+	}
+	v.refreshes++
+	return v.refreshes, nil
 }
 
 // recordedLocked says that the host itself follows the session now, as graph ingest does, and records each change that its source tells. No window's page breaks that stream: a change

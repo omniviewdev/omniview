@@ -1,4 +1,5 @@
 import type { LogFeed, LogFeedDimension, LogFeedSnapshot, LogFeedSource } from '@omniviewdev/kit';
+import type { LogSessionContinuation } from '@omniviewdev/runtime/ui/v2';
 import type { RouteInput, TabContext } from '../../core/tabs';
 import type { ResourceIdentity } from '../resourceSubject';
 import type { LogSourceCatalog, LogSourceSelection } from './catalog';
@@ -58,9 +59,16 @@ export type LogStalled = {
   readonly message: string;
 };
 
+/** Why nothing streams while the feed goes on trying: every source it follows is opened again after a failure that may pass. */
+export type LogRetrying = {
+  readonly failureClass?: string | undefined;
+  /** One sentence to show: the class of the failure in words. */
+  readonly message: string;
+};
+
 /**
  * The status of a feed as the host reads it: the kit's (the state, the pause, the cause, the sources it lists and the dimensions they vary by) and what only a feed of a set of sources says: the counts (`summary`), what its
- * resource supports (`options`), why nothing streams (`stalled`) and how the session ended (`endMessage`). The same object until something in it changes.
+ * resource supports (`options`), why nothing streams (`stalled`, or `retrying` while it goes on trying) and how the session ended (`endMessage`). The same object until something in it changes.
  */
 export type LogFeedStatus = Omit<LogFeedSnapshot, 'sources' | 'dimensions'> & {
   readonly sources?: readonly LogSourceListing[] | undefined;
@@ -68,6 +76,7 @@ export type LogFeedStatus = Omit<LogFeedSnapshot, 'sources' | 'dimensions'> & {
   readonly summary?: LogSummary | undefined;
   readonly options?: LogSupportedOptions | undefined;
   readonly stalled?: LogStalled | undefined;
+  readonly retrying?: LogRetrying | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
   readonly endMessage?: string | undefined;
 };
@@ -82,6 +91,8 @@ export type LogFeedHandle = Omit<LogFeed, 'getSnapshot'> & {
   readonly getSnapshot: () => LogFeedStatus;
   readonly close: () => Promise<void> | void;
   readonly sources?: LogSourceCatalog | undefined;
+  /** How the log is read on, as plain data; absent, or none, for a stream that cannot be read on. */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 };
 
 /**

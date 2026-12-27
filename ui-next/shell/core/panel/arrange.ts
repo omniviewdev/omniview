@@ -1,7 +1,8 @@
 import { limitsOf, MIN_HEIGHT } from './height';
 import { SIDEBAR_MIN, sidebarLimits } from './sidebar';
 import { DEFAULT_SIDEBAR, effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, visibleSessions, type Step } from './state';
-import type { PanelResult, PanelState, Resize, SessionId, SidebarLayout, ToolId } from './types';
+import { paneKey } from './sidebarPanes';
+import { LIMITS, type PanelResult, type PanelState, type Resize, type SessionId, type SidebarLayout, type SidebarPaneDefault, type SidebarPaneLayout, type ToolId } from './types';
 
 // What the user does to the panel itself: show and hide it, size it, choose a tool, choose a session. Each is a function from a state to a state; one that changes nothing returns the
 // same state.
@@ -66,12 +67,13 @@ export function fitHeight(state: PanelState, viewport: number): Step<PanelResult
   return fitted === state.height ? unchanged(state) : { state: patch(state, { height: fitted }), result: DONE };
 }
 
-function withSidebar(state: PanelState, sidebar: SidebarLayout): Step<PanelResult> {
-  if (sidebar.width === state.sidebar.width && sidebar.collapsed === state.sidebar.collapsed) {
+function withSidebar(state: PanelState, change: Partial<SidebarLayout>): Step<PanelResult> {
+  const { width, collapsed, panes } = { ...state.sidebar, ...change };
+  if (width === state.sidebar.width && collapsed === state.sidebar.collapsed && panes === state.sidebar.panes) {
     return unchanged(state);
   }
 
-  const next = sidebar.width === null && !sidebar.collapsed ? DEFAULT_SIDEBAR : Object.freeze({ ...sidebar });
+  const next = width === null && !collapsed && panes === undefined ? DEFAULT_SIDEBAR : Object.freeze({ width, collapsed, ...(panes === undefined ? {} : { panes }) });
   return { state: patch(state, { sidebar: next }), result: DONE };
 }
 
@@ -81,7 +83,7 @@ function withSidebar(state: PanelState, sidebar: SidebarLayout): Step<PanelResul
  */
 export function resizeSidebar(state: PanelState, change: Resize): Step<PanelResult> {
   if ('collapse' in change) {
-    return withSidebar(state, { width: state.sidebar.width, collapsed: true });
+    return withSidebar(state, { collapsed: true });
   }
 
   if (!Number.isFinite(change.size)) {
@@ -93,12 +95,34 @@ export function resizeSidebar(state: PanelState, change: Resize): Step<PanelResu
 
 /** Collapses an expanded sidebar, or expands a collapsed one at the width it had (the toggle, its chord and its command). */
 export function toggleSidebar(state: PanelState): Step<PanelResult> {
-  return withSidebar(state, { width: state.sidebar.width, collapsed: !state.sidebar.collapsed });
+  return withSidebar(state, { collapsed: !state.sidebar.collapsed });
 }
 
 /** The default width, expanded (a double click on the separator, Enter on it, the palette's reset). */
 export function resetSidebar(state: PanelState): Step<PanelResult> {
-  return withSidebar(state, DEFAULT_SIDEBAR);
+  return withSidebar(state, { width: null, collapsed: false });
+}
+
+/** What a stack of panes says after a release, a key, a press or a reset: each pane's share and whether it is closed. One that is not sized and is closed or open as it starts is not kept, and the window keeps the ones that were changed last. */
+export function setPanes(state: PanelState, owner: string, defaults: readonly SidebarPaneDefault[], next: Readonly<Record<string, SidebarPaneLayout>>): Step<PanelResult> {
+  const kept = new Map(Object.entries(state.sidebar.panes ?? {}));
+  let changed = false;
+  for (const { id, collapsed } of defaults) {
+    const pane = own(next, id);
+    const key = paneKey(owner, id);
+    const before = kept.get(key) ?? { collapsed: collapsed === true };
+    if (pane === undefined || (pane.weight === before.weight && pane.collapsed === before.collapsed)) {
+      continue;
+    }
+
+    changed = true;
+    kept.delete(key);
+    if (pane.weight !== undefined || pane.collapsed !== (collapsed === true)) {
+      kept.set(key, Object.freeze({ ...(pane.weight === undefined ? {} : { weight: pane.weight }), collapsed: pane.collapsed }));
+    }
+  }
+
+  return changed ? withSidebar(state, { panes: kept.size === 0 ? undefined : Object.freeze(Object.fromEntries([...kept].slice(-LIMITS.sidebarPanes))) }) : unchanged(state);
 }
 
 /** The window changed width, or the sidebar was read in one: a remembered width that does not fit it is brought within its limits and kept so, as `fitHeight` does for the panel. */
@@ -109,7 +133,7 @@ export function fitSidebar(state: PanelState, viewport: number): Step<PanelResul
   }
 
   const { min, max } = sidebarLimits(viewport);
-  return withSidebar(state, { ...state.sidebar, width: Math.min(max, Math.max(min, width)) });
+  return withSidebar(state, { width: Math.min(max, Math.max(min, width)) });
 }
 
 /** Puts a tool on its tab as the one the user chose. It does not open the panel. */

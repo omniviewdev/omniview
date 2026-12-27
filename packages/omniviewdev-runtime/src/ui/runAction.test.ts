@@ -4,19 +4,21 @@ import { resetConnectionReadinessForTests } from '../connection/connectionReadin
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
 import type { ActionRequest, Value } from '../resource/v2/domain';
-import { runAction, type ActionOutcome } from './runAction';
+import { runAction, runFrontAction, type ActionOutcome } from './runAction';
 import * as entry from './v2';
 
 const transport = vi.hoisted(() => ({
-  call: vi.fn<(method: string, plugin: string, lane: string, payload: string) => unknown>(),
+  events: new Map<string, (event: unknown) => void>(),
+  call: vi.fn<(method: string, plugin: string, lane: string, payload: string, question?: string) => unknown>(),
   check: vi.fn(),
   link: 'unknown' as EventsLink,
 }));
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async () => ({
+  ...await import('@wailsio/runtime/cancellable'),
   Call: { ByName: transport.call },
   System: { IsDesktop: () => true },
   Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
-  Events: { Emit: vi.fn(), On: () => () => undefined },
+  Events: { Emit: vi.fn(), On: (name: string, listener: (event: unknown) => void) => { transport.events.set(name, listener); return () => undefined; } },
 }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: transport.check,
@@ -80,13 +82,51 @@ describe('runAction', () => {
     expect(JSON.parse(transport.call.mock.calls[0]?.[3] ?? '')).toEqual(request);
   });
 
+  it('answers a run that goes on with the id of its record, and an abort after that stops nothing', async () => {
+    transport.call.mockResolvedValueOnce({ value: { kind: 'null' }, activityId: 'activity-1' });
+    const stop = new AbortController();
+
+    const outcome = await runAction({ pluginID, request, signal: stop.signal });
+    stop.abort();
+
+    expect(outcome).toEqual({ status: 'ok', value: { kind: 'null' }, activityId: 'activity-1' });
+    expect(transport.call).toHaveBeenCalledOnce();
+  });
+
+  it('tells a run that goes on with its id though the connection changed while it was asked, so that nobody starts it again', async () => {
+    const reply = Promise.withResolvers<unknown>();
+    const sent = Promise.withResolvers<void>();
+    transport.call.mockImplementation(() => {
+      sent.resolve();
+      return reply.promise;
+    });
+    const change = () => transport.events.get('connection/status')?.({ data: { pluginID, connectionID: 'east/β', status: 'DISCONNECTED' } });
+
+    const pending = runAction({ pluginID, request });
+    await sent.promise;
+    change();
+    reply.resolve({ value: { kind: 'null' }, activityId: 'activity-1' });
+    expect(await pending).toEqual({ status: 'ok', value: { kind: 'null' }, activityId: 'activity-1' });
+  });
+
   describe('denied', () => {
     it.each([
       ['the person declined the confirmation', problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499 })],
-      ['the host refused permission before dispatch', problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 })],
       ['the host found no authority before dispatch', problem('UNAUTHORIZED', 'The provider requires authentication.', { notDispatched: true, status: 401 })],
     ])('when %s', async (_name, error) => {
       expect(await outcomeOf(error)).toEqual({ status: 'denied' });
+    });
+
+    it('says when nobody was asked because permission was refused', async () => {
+      expect(await outcomeOf(problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 }))).toEqual({ status: 'denied', code: 'FORBIDDEN' });
+    });
+
+    it('says for how long the host asks nobody, and takes no other word for it', async () => {
+      const declined = (retryAfterSeconds: unknown) => problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499, notDispatched: true, retryAfterSeconds });
+      expect(await outcomeOf(declined(24))).toEqual({ status: 'denied', code: 'PAUSED', retryAfterSeconds: 24 });
+      for (const wrong of [0, -1, 1.5, '24', null]) {
+        expect(await outcomeOf(declined(wrong))).toEqual({ status: 'denied' });
+      }
     });
 
     it('when the target is not a resource, without asking the host', async () => {
@@ -94,7 +134,8 @@ describe('runAction', () => {
       // Untyped plugin code can send what the types do not allow.
       const targetless = common as unknown as ActionRequest;
 
-      expect(await runAction({ pluginID, request: targetless })).toEqual({ status: 'denied' });
+      expect(await runAction({ pluginID, request: targetless })).toEqual({ status: 'denied', code: 'FORBIDDEN' });
+      expect(await runAction({ pluginID, request: { ...request, route: { connection: '' } } })).toEqual({ status: 'denied', code: 'FORBIDDEN' });
       expect(transport.call).not.toHaveBeenCalled();
     });
 
@@ -114,7 +155,7 @@ describe('runAction', () => {
 
       const outcome = await runAction({ pluginID, request });
 
-      expect(outcome).toEqual({ status: 'denied' });
+      expect(outcome).toEqual({ status: 'denied', code: 'FORBIDDEN' });
       expect(transport.call).not.toHaveBeenCalled();
     });
   });
@@ -222,5 +263,38 @@ describe('runAction', () => {
     transport.call.mockRejectedValueOnce(new Error('boom'));
 
     await expect(entry.runAction({ pluginID, request })).resolves.toMatchObject({ status: 'error' });
+  });
+});
+
+describe('runFrontAction: the run of the page in front', () => {
+  const question = { id: 'q-1', title: 'Upgrade web?', label: 'Upgrade' };
+  // A streaming change is answered when its plugin accepted it: no value, and the record that says how it ends.
+  const accepted = { value: { kind: 'null' } as const, activityId: 'activity-7' };
+  const sent = () => transport.call.mock.calls.map(([method, , lane, , id]) => [method.slice(method.lastIndexOf('.') + 1), lane, id]);
+
+  it('takes the press of a review sheet\'s own button for the yes, of a streaming run as of any', async () => {
+    transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve(accepted); }));
+    const ask = vi.fn(async () => true);
+    await expect(runFrontAction({ pluginID, request }, { ask, reviewed: true })).resolves.toEqual({ status: 'ok', ...accepted });
+    expect(sent()).toEqual([['RunApproved', 'front', '']]);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('asks where the host does, and sends the yes on the same lane', async () => {
+    for (const held of [{ question }, accepted]) {
+      transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve(held); }));
+    }
+
+    const ask = vi.fn(async () => true);
+    await expect(runFrontAction({ pluginID, request }, { ask })).resolves.toEqual({ status: 'ok', ...accepted });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(question);
+    expect(sent()).toEqual([['RunAsking', 'front', undefined], ['RunApproved', 'front', 'q-1']]);
+    expect(transport.call.mock.calls[1]?.[3]).toBe(transport.call.mock.calls[0]?.[3]);
+  });
+
+  it('reads a no as the outcome of a declined question', async () => {
+    transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve({ question }); }));
+    await expect(runFrontAction({ pluginID, request }, { ask: async () => false })).resolves.toEqual({ status: 'denied' });
+    expect(transport.call).toHaveBeenCalledOnce();
   });
 });

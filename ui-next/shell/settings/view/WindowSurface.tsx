@@ -1,4 +1,4 @@
-import { IconButton, Notice } from '@omniviewdev/kit';
+import { Icon, IconButton, Notice } from '@omniviewdev/kit';
 import { useContext } from 'react';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
 import { SettingsWindowShown } from '../context';
@@ -13,7 +13,7 @@ export type WindowSurfaceProps = {
   readonly page: PageMemory;
   /** Hides the window: Close, Escape and the close chord. The window is kept, not destroyed (`HideSettings`). */
   readonly onClose: () => void;
-  /** Counts up each time the host asks for a page: the body starts again on the page the memory names. */
+  /** Counts up each time the host asks for a page: the body goes to the page the memory names. */
   readonly request: number;
   /** False while the host has the window hidden: nothing is laid out or painted. */
   readonly visible: boolean;
@@ -33,14 +33,14 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
       {/* One row of the window: the caption, and under it what the window has to tell. */}
       <div>
         <header className={styles.caption} data-settings-part="caption">
-          <h1 className={styles.title}>Settings</h1>
+          <h1 className={styles.title}><Icon name="settings" />Settings</h1>
           <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
         </header>
         {unsavedTextSize === 0 ? null : <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />}
       </div>
       <div className={styles.body}>
         <SettingsWindowShown value={visible}>
-          <Body key={request} session={session} page={page} headingLevel="h2" />
+          <Body request={request} session={session} page={page} headingLevel="h2" />
         </SettingsWindowShown>
       </div>
     </div>

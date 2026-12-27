@@ -111,8 +111,8 @@ func (s *PluginGraphService) anchoredLinked(ctx context.Context, caller PluginGr
 	return answer.Linked(request.PerRoot)
 }
 
-// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources alone, each with
-// the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
+// Contribution is what the resource of a page is linked to, of the plugin that contributes to the page ([PluginGraphCaller.Subject]): an answer to each ask of its own resources, or of the types
+// that the page's plugin lends it, each row with the handle that opens it and what joined it. The links are followed as the person's own window follows them, so no other window is answered: an answer with no links would say that there are
 // none.
 func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGraphCaller, request graphquery.ContributionRequest) (graphquery.Contribution, error) {
 	var result graphquery.Contribution
@@ -129,6 +129,8 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 		return result, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
 	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
+	// Before the read: what changes while it is made is told to this window too.
+	s.queries.ingest.readsLinks(ctx, window)
 	// An answer is joined once more when what it rests on changed before it could go out; a subject whose links keep changing says nothing.
 	for range 2 {
 		var admission graphquery.LinkedRequest
@@ -175,11 +177,14 @@ func (s *PluginGraphService) Open(ctx context.Context, caller PluginGraphCaller,
 	if !s.queries.ownsWindow(ctx, window) {
 		return none, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
-	admitted, err := s.queries.boundary.Admit(ctx, graphquery.OperationLinked, noTarget())
-	if err != nil {
-		return none, err
-	}
-	return s.queries.hub.OpenPageHandle(admitted, window, invocation.ForPluginUI(caller.Plugin, window).Principal(), handle)
+	var named, unnamed graphquery.Target
+	// The hub answers from the handle alone: the call reads nothing, and takes no place among the reads.
+	err := s.queries.serveFree(ctx, graphquery.OperationLinked, unnamed, func(ctx context.Context, _ *graphHistoryCall) error {
+		var openErr error
+		named, openErr = s.queries.hub.OpenPageHandle(ctx, window, invocation.ForPluginUI(caller.Plugin, window).Principal(), handle)
+		return openErr
+	})
+	return named, err
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.
@@ -267,7 +272,7 @@ func (s *PluginGraphService) Catalog(ctx context.Context, caller PluginGraphCall
 	return result, err
 }
 
-// ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels and parameter hashes, and by the hub's names.
+// ActionRuns is [GraphQueryService.ActionRuns] of one resource of the plugin, as a browser page is told them: without session labels, and by the hub's names.
 func (s *PluginGraphService) ActionRuns(ctx context.Context, caller PluginGraphCaller, request graphquery.ActionRunsRequest) (graphquery.ActionRunsResult, error) {
 	if err := s.admitPage(ctx, caller, request.Target); err != nil {
 		return graphquery.ActionRunsResult{}, err

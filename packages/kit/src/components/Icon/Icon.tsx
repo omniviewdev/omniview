@@ -68,7 +68,7 @@ export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
       viewBox={`0 0 ${glyph.box} ${glyph.box}`}
       aria-hidden="true"
     >
-      {motion === 'pulse' ? <Pulse>{paths}</Pulse> : motion === 'spin' && paths.length > 1 ? <g>{paths}</g> : paths}
+      {motion === 'pulse' ? <Pulse>{paths}</Pulse> : paths}
     </svg>
   );
 }

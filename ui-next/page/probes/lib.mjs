@@ -6,7 +6,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sharedBuild } from '../../../packages/kit/probes/build-cache.mjs';
-import { resolveNode } from '../../../packages/kit/probes/mock-detail-measure.mjs';
 import { expandEntry } from '../../../packages/kit/probes/mock-page-measure.mjs';
 import { normalizeFont, settle } from '../../../packages/kit/probes/probe-lib.mjs';
 
@@ -14,10 +13,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const round2 = (value) => Math.round(value * 100) / 100;
-
-/** The design mock's detail page (packages/kit/probes/mock-detail.json, made by mock-detail-measure.mjs): `node(section, engine, viewport, name)` is `{ r: [x, y, w, h], x? }` or null. */
-const DETAIL = JSON.parse(readFileSync(path.join(repo, 'packages/kit/probes/mock-detail.json'), 'utf8'));
-export const MOCK_DETAIL = { node: (section, engine, viewport, name) => resolveNode(DETAIL, section, engine, viewport, name) };
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* The mock's reference.                                                                                                            */
@@ -71,10 +66,12 @@ export async function openCase(browser, origin, name, viewport, { ready, extra =
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text().slice(0, 200)}`);
+    // A request that failed is reported below, with its address.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(`console: ${message.text().slice(0, 200)}`);
   });
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(`${response.status()} ${response.url()}`);
+    // The Go host serves /wails/custom.js, which the Wails runtime asks for when it loads; this static server does not.
+    if (response.status() >= 400 && !/\/(?:favicon\.ico|wails\/custom\.js)$/.test(response.url())) errors.push(`${response.status()} ${response.url()}`);
   });
   await page.goto(`${origin}/page/probes/fixture.html?case=${name}${extra}`, { waitUntil: 'load' });
   await page.waitForSelector('[data-shell-part="window"]');
@@ -152,6 +149,16 @@ export function readInPage(specs) {
 }
 
 export const readRects = (page, specs) => page.evaluate(readInPage, specs);
+
+/** Page side. What the frame takes that the mock does not: `rail`, the px the rail's track is wider than the mock's rail, and `lane`, the px a scrollbar of the page's table takes (0 where the engine overlays it). */
+export function frameAdditions(mockRail) {
+  const rail = parseFloat(getComputedStyle(document.querySelector('[data-shell-part="rail"]').parentElement).gridTemplateColumns) - mockRail;
+  const table = document.querySelector('[data-shell-part="page"] table');
+  let region = table?.parentElement;
+  while (region && !/auto|scroll/.test(getComputedStyle(region).overflowY)) region = region.parentElement;
+  const header = document.querySelector('[data-shell-part="page"] [data-ov-part="header"]');
+  return { rail, lane: region ? region.offsetWidth - region.clientWidth : 0, gap: header === null ? 0 : parseFloat(getComputedStyle(header).columnGap) };
+}
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* Comparing rectangles.                                                                                                            */

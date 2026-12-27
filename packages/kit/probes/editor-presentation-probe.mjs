@@ -109,6 +109,9 @@ async function exerciseHighContrastSelection(page, editor) {
   return paint;
 }
 
+// Monaco binds undo by what the browser says it is, and Playwright's WebKit says it is a Mac on every system, so the key is chosen by the page and not by the host.
+const undo = async (page) => page.keyboard.press(await page.evaluate(() => navigator.userAgent.includes('Macintosh')) ? 'Meta+z' : 'Control+z');
+
 async function exerciseActivity(page, editor) {
   const text = () => page.evaluate(() => window.presentationProbe.value);
   const field = editor.locator('.inputarea');
@@ -129,9 +132,9 @@ async function exerciseActivity(page, editor) {
   await page.waitForFunction((value) => window.presentationProbe.value !== value, edited);
   assert.equal(await text(), `x${original.replace(/^api/, 'new')}`, 'Typing replaces the selection that existed before Activity hid the tab');
 
-  await page.keyboard.press('ControlOrMeta+z');
+  await undo(page);
   await page.waitForFunction((value) => window.presentationProbe.value === value, edited);
-  await page.keyboard.press('ControlOrMeta+z');
+  await undo(page);
   await page.waitForFunction((value) => window.presentationProbe.value === value, original);
 
   await page.keyboard.insertText('# discarded draft\n');
@@ -142,7 +145,7 @@ async function exerciseActivity(page, editor) {
   await page.locator('[data-source]').waitFor({ state: 'detached' });
   await page.evaluate(() => window.presentationProbe.reopenSource());
   await field.focus();
-  await page.keyboard.press('ControlOrMeta+z');
+  await undo(page);
   await frames(page);
   assert.equal(await text(), original, 'Closing an already hidden editor discards its undo history');
 }
@@ -333,7 +336,7 @@ try {
         await page.keyboard.press('x');
         await page.waitForFunction((pristine) => window.presentationProbe.value !== pristine, pristine);
         assert.match(await page.evaluate(() => window.presentationProbe.value), /find-me-in-the-fold/);
-        await page.keyboard.press('ControlOrMeta+z');
+        await undo(page);
         await page.waitForFunction((pristine) => window.presentationProbe.value === pristine, pristine);
         await page.evaluate(() => window.presentationProbe.refresh());
         await line(editor, /#\s+refresh\s+1/).waitFor();
@@ -387,7 +390,7 @@ try {
         await marks.first().waitFor();
         assert.equal(await fold.count(), 0, 'Review does not reset fold state');
         await editor.locator('.inputarea').focus();
-        await page.keyboard.press('ControlOrMeta+z');
+        await undo(page);
         await page.waitForFunction((opening) => window.presentationProbe.value === opening, opening);
 
         const onFrames = await inputFrames(page, line(editor, /name:\s+editor-probe/));

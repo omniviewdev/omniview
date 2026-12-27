@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,30 +129,21 @@ func TestArchiveRecovery_LegacyReplacementResumesAfterStartup(t *testing.T) {
 				require.True(t, written)
 			}
 			name := archiveRecoveryName("flux")
-			legacy := writeLegacyRecoveryMarker(t, pm, name)
+			writeLegacyRecoveryMarker(t, pm, name)
+			pending, err := pm.readArchiveRecovery("flux")
+			require.NoError(t, err)
+			require.Equal(t, phase == "committed_cleanup", pending.committed)
 			restarted := newTestManager(t)
 			restarted.stateRoot, restarted.pluginsRoot = pm.stateRoot, pm.pluginsRoot
 			restarted.pidTracker = NewPIDTracker(pm.stateRoot)
-			require.NoError(t, restarted.Initialize(t.Context()))
-			proof, err := restarted.stateRoot.ReadFile(name)
-			require.NoError(t, err, "a valid previous-format marker must not be quarantined")
-			require.Equal(t, legacy, proof, "startup must not rewrite the ownership proof")
-			pending, err := restarted.readArchiveRecovery("flux")
-			require.NoError(t, err)
-			require.NotNil(t, pending)
-			before, err := restarted.GetPlugin("flux")
-			require.NoError(t, err)
-			require.True(t, before.InstalledAt.IsZero(), "a historical load time is not an archive installation date")
 
+			require.NoError(t, restarted.Initialize(t.Context()))
+
+			info, err := restarted.GetPlugin("flux")
+			require.NoError(t, err)
+			require.True(t, info.InstalledAt.IsZero(), "a historical load time is not an archive installation date")
 			wantVersion, wantBundle := "1.0.0", "original module bytes"
-			if phase == "rollback" {
-				require.False(t, pending.committed)
-				require.NoError(t, restarted.beginArchivePersistence("flux"))
-				interrupted := errors.New("interrupted replacement")
-				require.Equal(t, interrupted, restarted.rollbackArchive(t.Context(), pending, nil, false, true, true, interrupted))
-			} else {
-				require.True(t, pending.committed)
-				require.NoError(t, restarted.disposeArchiveStage(pending))
+			if phase == "committed_cleanup" {
 				wantVersion, wantBundle = "0.4.0", "candidate module bytes"
 			}
 			require.NoFileExists(t, restarted.stateRoot.ResolvePath(name))

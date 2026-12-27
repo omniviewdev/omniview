@@ -46,7 +46,7 @@
     border-radius: var(--ov-radius-control);
     color: inherit;
     text-decoration: none;
-    cursor: pointer;
+    cursor: default;
   }
 
   .row > [data-ov-action]:hover {

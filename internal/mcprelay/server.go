@@ -8,6 +8,7 @@ package mcprelay
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -51,22 +54,35 @@ const (
 	shutdownTimeout   = 5 * time.Second
 	listenHost        = "127.0.0.1"
 	mcpPath           = "/mcp"
-	keepAliveInterval = 30 * time.Second
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
 	discoveryTimeout  = 10 * time.Second
 )
 
+// sessionIdle is how long the relay keeps a session that nothing is open of: it serves no request of it, and its client
+// listens to no stream. The Python and Ruby SDKs of the protocol take as long; the Go and TypeScript ones set no end.
+const sessionIdle = 30 * time.Minute
+
+// maxSessions is how many sessions of clients the relay keeps. When one more begins, the one that has been idle longest ends;
+// one that serves a request or is listened to is never ended for it.
+const maxSessions = 1024
+
+// methodPing is the request by which a client looks whether the relay is there.
+const methodPing = "ping"
+
 // ConfigStore persists the relay document.
 type ConfigStore interface {
-	SaveMCPRelayConfig(cfg any) error
+	SaveMCPRelayConfig(cfg, earlier any) error
 	LoadMCPRelayConfig(out any) (bool, error)
+	LoadEarlierMCPRelayConfig(out, written any) (bool, error)
 }
 
 var _ ConfigStore = (*settingsstore.Store)(nil)
 
 // Options are the relay dependencies.
 type Options struct {
+	// sessionIdle is the time of the same name, which a test shortens.
+	sessionIdle time.Duration
 	Log         logging.Logger
 	Store       ConfigStore
 	Connections resource.Service
@@ -103,6 +119,10 @@ type Options struct {
 	Prompts   []PromptProvider
 	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
 	Access *access.Policy
+	// ContextWants is told how much of what the person has open may be shared now: the person's level, and off while the
+	// relay is off. The relay calls it when it reads its document and at each change of the policy, under its own lock, so
+	// it must not block and must not call the relay. nil: nobody is told.
+	ContextWants func(agentcontext.Sharing)
 	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
 	Clock Clock
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
@@ -118,10 +138,14 @@ const errWindowsAddressInUse = syscall.Errno(10048)
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
 type Relay struct {
+	// progressEvery is progressInterval, which a test shortens.
+	progressEvery time.Duration
 	// after runs a function once a duration has passed, and answers what calls it off.
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
 	stopCopied, removeCopied func()
+	// copied is the last credential that was put on the clipboard.
+	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
 	unsaved              bool
 	log                  logging.Logger
@@ -133,6 +157,7 @@ type Relay struct {
 	notifier             Notifier
 	authority            *Authority
 	broker               *actions.Broker
+	requests             requests
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -147,6 +172,7 @@ type Relay struct {
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
 	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
+	contextWants         func(agentcontext.Sharing) // see Options.ContextWants
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
 	unsubscribeProviders []func()
@@ -175,12 +201,16 @@ type Relay struct {
 	// the relay projects each of its generations (project).
 	builder *toolcatalog.Builder
 
-	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
-	cfg                   Config
-	loaded                bool
-	catalog               []ToolInfo
-	configRevision        uint64
-	projected             uint64 // the last generation of the builder that was projected
+	mu             sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
+	cfg            Config
+	loaded         bool
+	catalog        []ToolInfo
+	configRevision uint64
+	projected      uint64 // the last generation of the builder that was projected
+	// projectedHostRead is the read of the host families that was projected last (project).
+	projectedHostRead uint64
+	// releaseHold ends the hold of the resource entries; nil while none is held (reconcileHoldLocked).
+	releaseHold           func()
 	projectedReads        uint64 // the builds of the builder whose read of the connections was taken
 	settingsCtx           context.Context
 	settingsCancel        context.CancelFunc
@@ -218,11 +248,13 @@ func New(o Options) *Relay {
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
+		progressEvery:    progressInterval,
 		after: func(wait time.Duration, run func()) func() {
 			timer := time.AfterFunc(wait, run)
 			return func() { timer.Stop() }
 		},
 	}
+	r.gens.idleFor = cmp.Or(o.sessionIdle, sessionIdle)
 	r.notifier = o.Notifier
 	if r.notifier == nil {
 		r.notifier = headless{}
@@ -244,6 +276,7 @@ func New(o Options) *Relay {
 	r.refusedPluginIDs = o.RefusedPluginIDs
 	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
+	r.contextWants = o.ContextWants
 	r.resourceProviders = o.Resources
 	r.promptProviders = o.Prompts
 	clock := o.Clock
@@ -317,6 +350,7 @@ func (r *Relay) ServiceShutdown() error {
 	r.mu.Lock()
 	r.stopped = true
 	r.authority.Retire()
+	r.reconcileHoldLocked()
 	stopCopied, removeCopied := r.stopCopied, r.removeCopied
 	r.mu.Unlock()
 	if removeCopied != nil {
@@ -370,22 +404,55 @@ func (r *Relay) loadConfig() error {
 		}
 	}
 	cfg.normalize()
+	earlierSaved := r.store != nil && r.takeEarlier(&cfg)
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("mcp relay: stored config is invalid: %w", err)
+	}
+	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
+	if earlierSaved {
+		if err := r.save(cfg); err != nil {
+			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 	r.mu.Lock()
 	r.cfg = cfg
 	r.loaded = true
 	r.authority.UpdatePolicy(cfg)
+	r.tellContextWantsLocked()
 	r.mu.Unlock()
 	return nil
+}
+
+// takeEarlier narrows cfg to what a person restricted in v0.36.0 since this build last saved, and says whether that build
+// saved anything. A document of it that cannot be read or does not hold turns the server off and leaves the policy as it is.
+func (r *Relay) takeEarlier(cfg *Config) bool {
+	earlier, written := configBase(), configBase()
+	saved, err := r.store.LoadEarlierMCPRelayConfig(&earlier, &written)
+	if err == nil && !saved {
+		return false
+	}
+	if err == nil {
+		earlier.normalize()
+		written.normalize()
+		err = earlier.Validate()
+	}
+	before := cfg.clone()
+	if err != nil {
+		// Class only: the decoder error can describe file content.
+		r.log.Warnw(context.Background(), "mcp relay: the document of an earlier version cannot be read", "errorClass", telemetryutil.ErrorClass(err))
+		cfg.Enabled, cfg.fromEarlier = false, true
+		return true
+	}
+	cfg.takeRestrictions(&earlier, &written)
+	cfg.fromEarlier = !reflect.DeepEqual(before, cfg.clone())
+	return true
 }
 
 func (r *Relay) save(cfg Config) error {
 	if r.store == nil {
 		return nil
 	}
-	if err := r.store.SaveMCPRelayConfig(cfg); err != nil {
+	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	return nil
@@ -447,6 +514,7 @@ func (r *Relay) startListenerLocked() {
 			listenerCancel()
 			r.listenerCancel = nil
 			r.authority.Retire()
+			r.reconcileHoldLocked()
 			status := r.statusLocked()
 			r.mu.Unlock()
 			r.emit(EventStatus, status)
@@ -461,6 +529,22 @@ func (r *Relay) stopListener() {
 	r.transitionMu.Lock()
 	defer r.transitionMu.Unlock()
 	r.stopListenerOwned()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reconcileHoldLocked()
+}
+
+// reconcileHoldLocked holds the resource entries of the catalog exactly while the relay listens and is not stopped, so
+// that a relay that is off reads no resource type. It is called once a change of the listener is complete, never between
+// the two halves of a restart, which keeps what was read. Caller holds mu; the builder's release is safe under it.
+func (r *Relay) reconcileHoldLocked() {
+	switch listens := r.listener != nil && !r.stopped; {
+	case listens && r.releaseHold == nil:
+		r.releaseHold = r.builder.HoldResources()
+	case !listens && r.releaseHold != nil:
+		r.releaseHold()
+		r.releaseHold = nil
+	}
 }
 
 func (r *Relay) stopListenerOwned() {
@@ -476,6 +560,10 @@ func (r *Relay) stopListenerOwned() {
 	r.unlisten = nil
 	status := r.statusLocked()
 	r.authority.Retire()
+	// A relay that does not listen again holds nothing while the last requests drain.
+	if !r.cfg.Enabled || r.stopped {
+		r.reconcileHoldLocked()
+	}
 	r.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -530,6 +618,7 @@ func (r *Relay) restartListener() {
 	} else {
 		r.listenErr = ""
 	}
+	r.reconcileHoldLocked()
 	status := r.statusLocked()
 	r.mu.Unlock()
 	r.emit(EventStatus, status)
@@ -791,6 +880,7 @@ func (r *Relay) project() {
 	refused, refusedErr := r.refusedIDs()
 	catalog := slices.Concat(hosted, r.resourceGroupCatalog(snapshot.Inventory.Configured), r.agentActionCatalog(snapshot.Actions))
 	catalog = withListConnections(catalog)
+	unlistable := refuseUnlistable(catalog)
 	finalizeCatalog(catalog)
 	refuseHostCalls(catalog, hostCalls)
 
@@ -799,7 +889,7 @@ func (r *Relay) project() {
 	if !r.wantsLocked(snapshot) {
 		return
 	}
-	r.projected = snapshot.Generation
+	r.projected, r.projectedHostRead = snapshot.Generation, snapshot.HostRead
 	r.quarantineLocked(refused, refusedErr)
 	read := snapshot.Reads > r.projectedReads
 	if read {
@@ -809,6 +899,9 @@ func (r *Relay) project() {
 	r.catalog = catalog
 	r.hostCalls = hostCalls
 	if catalogChanged {
+		for _, name := range slices.Sorted(maps.Keys(unlistable)) {
+			r.log.Warnw(r.lifecycleCtx, "mcp relay: a tool is not offered", "tool", name, "reason", unlistable[name])
+		}
 		r.authority.UpdateCatalog(catalog)
 	}
 	if read {
@@ -818,10 +911,12 @@ func (r *Relay) project() {
 	r.projectPolicyLocked(r.configRevision, catalogChanged)
 }
 
-// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it and nothing as
-// new is published. Caller holds mu.
+// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it, nothing as
+// new is published and it has a read of the source or of the families that was not projected. A generation that only
+// changed resource entries has neither: no tool of the relay is made of them. Caller holds mu.
 func (r *Relay) wantsLocked(snapshot toolcatalog.Snapshot) bool {
-	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected
+	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected &&
+		(snapshot.Reads != r.projectedReads || snapshot.HostRead != r.projectedHostRead)
 }
 
 // takeInventoryLocked takes the connections and loans that a build read, and how long they are trusted. Caller holds mu.
@@ -900,6 +995,13 @@ func (r *Relay) ownerOfLocked(mcpName string) string {
 	return ""
 }
 
+// runsOnNoConnectionLocked says that the tool named mcpName in the catalog now is a plugin's own: it takes no connection, so no connection's choice reaches it.
+func (r *Relay) runsOnNoConnectionLocked(mcpName string) bool {
+	return slices.ContainsFunc(r.catalog, func(tool ToolInfo) bool {
+		return tool.MCPName == mcpName && tool.Status == StatusOK && tool.Scope != ScopeConnection
+	})
+}
+
 // refusedIDs are the ids of the installed plugins that the host refuses for their id, as the application says now.
 func (r *Relay) refusedIDs() ([]string, error) {
 	if r.refusedPluginIDs == nil {
@@ -950,6 +1052,19 @@ func (r *Relay) adoptPolicyLocked(next Config) {
 		r.settingsCtx, r.settingsCancel = nil, nil
 	}
 	r.authority.UpdatePolicy(next)
+	r.tellContextWantsLocked()
+}
+
+// tellContextWantsLocked says how much of what the person has open may be shared under the policy in force. r.mu is held.
+func (r *Relay) tellContextWantsLocked() {
+	if r.contextWants == nil {
+		return
+	}
+	level := r.cfg.sharing()
+	if !r.cfg.Enabled {
+		level = SharingOff
+	}
+	r.contextWants(level)
 }
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host
@@ -957,12 +1072,32 @@ func (r *Relay) adoptPolicyLocked(next Config) {
 // over a plugin's own tools. It is the only code that gives a tool the conflict
 // status.
 func finalizeCatalog(catalog []ToolInfo) {
-	sort.SliceStable(catalog, func(i, j int) bool {
-		if catalog[i].MCPName != catalog[j].MCPName {
-			return catalog[i].MCPName < catalog[j].MCPName
+	// The order is found on the entries' places and the entries are moved to it once: an entry is large, and a stable sort of the entries themselves moves each of them many times. The place decides a tie, as a stable sort does.
+	order := make([]int, len(catalog))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		if c := strings.Compare(catalog[a].MCPName, catalog[b].MCPName); c != 0 {
+			return c
 		}
-		return catalog[i].PluginID < catalog[j].PluginID
+		if c := strings.Compare(catalog[a].PluginID, catalog[b].PluginID); c != 0 {
+			return c
+		}
+		return a - b
 	})
+	for i := range order {
+		if order[i] == i {
+			continue
+		}
+		// One cycle of the order: each place takes its entry from the place that the order names, and is marked as done.
+		held, to := catalog[i], i
+		for from := order[to]; from != i; from = order[to] {
+			catalog[to], order[to] = catalog[from], to
+			to = from
+		}
+		catalog[to], order[to] = held, to
+	}
 	for first := 0; first < len(catalog); {
 		end := first + 1
 		for end < len(catalog) && catalog[end].MCPName == catalog[first].MCPName {
@@ -994,7 +1129,7 @@ func finalizeToolName(entries []ToolInfo) {
 	for i := range entries {
 		tool := &entries[i]
 		if tool.Host {
-			if tool.Status == StatusOK && hostClaims > 1 {
+			if tool.Status == StatusOK && (hostClaims > 1 || isCatalogTool(tool.MCPName)) {
 				tool.Status = StatusConflict
 			}
 			continue
@@ -1113,48 +1248,108 @@ func errorResult(message string) *mcp.CallToolResult {
 
 // ---- tool calls ----
 
+// calledAs is what the refusals of a call name: what the agent called, and the tool that lists the connections it may name.
+// A call of the catalog carries it in its context, for the refusals that are made after it is bound.
+type calledAs struct {
+	name string
+	// connections is empty for the plugin's own list of connections.
+	connections string
+	// digest is that of the entry that a call of the catalog is of, and empty for a direct call.
+	digest string
+	// entry is the id of that entry, which the audit events of the call name; title is what its question and its record
+	// say it does, and is empty where the entry has no words that can be shown.
+	entry, title string
+}
+
+type calledAsKey struct{}
+
+// calledFrom is what the call of ctx was called as where it is one of the catalog, and the zero value otherwise.
+func calledFrom(ctx context.Context) calledAs {
+	as, _ := ctx.Value(calledAsKey{}).(calledAs)
+	return as
+}
+
+// said is a refusal of the call as its caller reads it: a call of the catalog is told to look the entry up again, not to
+// list tools.
+func (c calledAs) said(refusal string) string {
+	if c.digest != "" && refusal == targetChanged {
+		return entryChanged
+	}
+	return refusal
+}
+
+const sessionUnavailable = "authenticated session is unavailable"
+
+func (c calledAs) connectionsTool(tool ToolInfo) string {
+	if c.connections != "" {
+		return c.connections
+	}
+	return tool.PluginID + "_" + listConnectionsTool
+}
+
 func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		ctx, err := r.authority.Session(requestCtx, req.Session)
-		if err != nil {
-			return errorResult("authenticated session is unavailable"), nil
-		}
-		args, err := parseToolArguments(tool, req.Params.Arguments)
-		if err != nil {
-			r.authority.refuseTool(ctx, tool)
-			return nil, err
-		}
-		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
-		if refusal != "" {
-			r.authority.refuseTool(ctx, tool)
-			return r.refusalResult(refusal), nil
-		}
-		argsJSON, err := json.Marshal(args)
-		if err != nil {
-			r.authority.refuseTool(ctx, tool)
-			return nil, err
-		}
-		var pin *hubPin
-		if tool.actionPin != nil {
-			// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
-			var pinRefusal string
-			if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
-				r.authority.refuseTool(ctx, tool)
-				return r.refusalResult(pinRefusal), nil
-			}
-			ctx = context.WithValue(ctx, hubPinKey{}, pin)
-		}
-		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
-		if err != nil {
-			return toolResponse(requestCtx, nil, errAuthority)
-		}
-		if pin != nil {
-			r.authority.WatchLifetimes(ctx, pin.lifetimes...)
-		}
-
-		result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
-		return toolResponse(requestCtx, result, err)
+		return r.callTool(requestCtx, req, tool, req.Params.Arguments,
+			calledAs{name: tool.MCPName, connections: "", digest: "", entry: "", title: ""})
 	}
+}
+
+// callTool runs one call of a tool with the arguments raw, for the session of req. It is the one way to a tool: every
+// refusal, question, record and audit event of a call is made on it.
+func (r *Relay) callTool(
+	requestCtx context.Context, req *mcp.CallToolRequest, tool ToolInfo, raw json.RawMessage, as calledAs,
+) (*mcp.CallToolResult, error) {
+	defer r.tellProgress(requestCtx, req)()
+	if as.digest != "" {
+		requestCtx = context.WithValue(requestCtx, calledAsKey{}, as)
+	}
+	ctx, err := r.authority.Session(requestCtx, req.Session)
+	if err != nil {
+		return errorResult(sessionUnavailable), nil
+	}
+	args, err := parseToolArguments(tool, raw)
+	if err != nil {
+		r.authority.refuseTool(ctx, tool)
+		return nil, err
+	}
+	id, connection, refusal := r.selectToolConnection(ctx, tool, args, as)
+	if refusal != "" {
+		r.authority.refuseTool(ctx, tool)
+		return r.refusalResult(refusal), nil
+	}
+	argsJSON, err := json.Marshal(args)
+	if err != nil {
+		r.authority.refuseTool(ctx, tool)
+		return nil, err
+	}
+	var pin *hubPin
+	if tool.actionPin != nil {
+		// What the person is asked about is pinned before the question: the plugin instance, the descriptor and the owner's connection.
+		var pinRefusal string
+		if pin, pinRefusal = r.pinHubAction(ctx, tool, connection); pinRefusal != "" {
+			r.authority.refuseTool(ctx, tool)
+			return r.refusalResult(as.said(pinRefusal)), nil
+		}
+		ctx = context.WithValue(ctx, hubPinKey{}, pin)
+	}
+	listens, leave := r.gens.whileItListens(ctx, req.Extra)
+	defer leave()
+	// A write that is sent goes on without its agent, as one of a window does without its window.
+	ctx, end := actions.FollowCaller(listens)
+	defer end()
+	ctx = context.WithValue(ctx, callerKey{}, listens)
+	// A client that hears that the call goes on stays, and one that has gone ends the question.
+	ctx = context.WithValue(ctx, agentClientKey{}, agentClient{name: clientName(req.Session), stays: req.Params.GetProgressToken() != nil})
+	ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
+	if err != nil {
+		return toolResponse(requestCtx, tool, argsJSON, nil, errAuthority)
+	}
+	if pin != nil {
+		r.authority.WatchLifetimes(ctx, pin.lifetimes...)
+	}
+
+	result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
+	return toolResponse(requestCtx, tool, argsJSON, result, err)
 }
 
 func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, error) {
@@ -1181,7 +1376,7 @@ func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, err
 	return args, nil
 }
 
-func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any) (string, *sdktypes.Connection, string) {
+func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
 	r.mu.Lock()
 	cfg := r.cfg
 	var allowed []string
@@ -1193,21 +1388,21 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	if tool.Scope == ScopeConnection && tool.ConnectionOwner == "" && tool.Group == "" {
 		allowed = r.readyConnections(ctx, tool.PluginID)
 		if id != "" && !slices.Contains(allowed, id) {
-			return "", nil, unknownConnection(tool, id)
+			return "", nil, unknownConnection(ctx, tool, id)
 		}
 	}
 	if !cfg.Listed(tool, r.listedConnections(ctx, &cfg, tool, allowed)) {
-		return "", nil, disabledTool(tool.MCPName)
+		return "", nil, disabledTool(as.name)
 	}
 	if tool.Scope != ScopeConnection {
 		return "", nil, ""
 	}
 	if id == "" {
-		return "", nil, fmt.Sprintf("%s is required; call %s_%s", actions.MCPConnectionID, tool.PluginID, listConnectionsTool)
+		return "", nil, fmt.Sprintf("%s is required; call %s", actions.MCPConnectionID, as.connectionsTool(tool))
 	}
 	// A connection whose id cannot be shown as it is was never offered, and is not one to call.
 	if !agentout.ShownAsIs(id, agentout.IdentifierBytes) {
-		return "", nil, unknownConnection(tool, id)
+		return "", nil, unknownConnection(ctx, tool, id)
 	}
 	if tool.ConnectionOwner != "" && !cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) {
 		// Checked before the lookup and answered as the lookup answers a connection that does not exist, so that the agent learns
@@ -1226,7 +1421,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		if cfg.connectionAllowed(Scope{PluginID: tool.PluginID, OwnerID: tool.ConnectionOwner, ConnectionID: id}) {
 			subject = echoed(tool.PluginID, fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id))
 		}
-		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
+		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", as.name, subject)
 	}
 	delete(args, actions.MCPConnectionID)
 	return id, &connection, ""
@@ -1236,7 +1431,11 @@ func disabledTool(name string) string {
 	return fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", name)
 }
 
-func unknownConnection(tool ToolInfo, id string) string {
+func unknownConnection(ctx context.Context, tool ToolInfo, id string) string {
+	if calledFrom(ctx).digest != "" {
+		// As a connection that the person blocked is answered: in one sentence that does not say the id.
+		return catalogNoConnection
+	}
 	return fmt.Sprintf("unknown connection %s for plugin %s", echoedName(id), tool.PluginID)
 }
 
@@ -1245,7 +1444,7 @@ func unknownConnection(tool ToolInfo, id string) string {
 func (r *Relay) recheckToolConnection(ctx context.Context, tool ToolInfo, attempt *agentAttempt) string {
 	id := attempt.connection.ID
 	if tool.Group == "" && tool.ConnectionOwner == "" && !slices.Contains(r.readyConnections(ctx, tool.PluginID), id) {
-		return unknownConnection(tool, id)
+		return unknownConnection(ctx, tool, id)
 	}
 	connection, refusal := r.lookupToolConnection(invocation.HostContext(ctx), tool, id)
 	if refusal == "" {
@@ -1258,7 +1457,7 @@ func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id stri
 	if tool.ConnectionOwner == "" {
 		connection, err := r.connections.GetConnection(ctx, tool.PluginID, id)
 		if err != nil {
-			return sdktypes.Connection{}, unknownConnection(tool, id)
+			return sdktypes.Connection{}, unknownConnection(ctx, tool, id)
 		}
 		return connection, ""
 	}
@@ -1283,8 +1482,8 @@ type writeOnlyMarks interface {
 }
 
 func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, toolCallTimeout, errToolCallTimedOut)
-	defer cancel()
+	ctx, end := attempt.limited(ctx)
+	defer end()
 	var result *mcp.CallToolResult
 	err := r.authority.Dispatch(ctx, func(callCtx context.Context) error {
 		var dispatchErr error
@@ -1298,6 +1497,9 @@ func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentA
 
 func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
 	switch {
+	case ctx.Value(askOnlyKey{}) != nil:
+		// The call was made to ask its question (catalog_describe.go): the person said yes, and nothing is dispatched.
+		return new(mcp.CallToolResult), nil
 	case tool.Group != "":
 		return checkedToolResult(r.dispatchResourceGroup(ctx, tool, attempt.connection, args))
 	case tool.BuiltIn:
@@ -1309,6 +1511,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 	case tool.Host:
 		// The family cuts its answer to the room that is left of the size when the frame of the reply is taken out.
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
+		ctx = agentcontext.WithGate(ctx, r.authority.callGate(ctx, r.access))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, reply.Reply, err)
@@ -1341,7 +1544,7 @@ func (r *Relay) preflightProviderAccess(ctx context.Context, tool ToolInfo, exac
 
 // dispatchResolvedResource passes the exact, separately approved binding to
 // native admission, where the retained observation and descriptor are checked.
-func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
+func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte, again func() (ToolInfo, error)) (*mcp.CallToolResult, error) {
 	exact, confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
 	if err != nil {
 		return nil, err
@@ -1364,6 +1567,17 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if err = r.preflightProviderAccess(ctx, tool, exact); err != nil {
 		return nil, err
 	}
+	if confirm {
+		if err = r.observeTarget(ctx, tool, &exact); err != nil {
+			attempt.title = saidTitle(ctx, tool, &exact)
+			if attempt.run == nil {
+				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
+			}
+			return nil, r.explained(ctx, attempt, err)
+		}
+	}
+	exact.tool, exact.again = tool, again
+	attempt.title = saidTitle(ctx, tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err
@@ -1372,11 +1586,12 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, err
 	}
 
-	value, err := dispatchBoundResource(ctx, r.connections, tool, &exact)
+	tool = exact.tool // As it is offered after the yes.
+	value, err := r.dispatchHeld(ctx, tool, &exact)
 	// Keep native admission evidence even if retirement fences the reply.
 	attempt.dispatched = err == nil || !attestedNotDispatched(err)
 	if err != nil {
-		return nil, err
+		return nil, r.explained(ctx, attempt, err)
 	}
 	return resourceReply(ctx, tool, value)
 }
@@ -1438,6 +1653,21 @@ func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.C
 		return name
 	}
 	return connection.Name
+}
+
+// askedName is what a question calls a connection, and whether its id must stand beside that ([actions.ConnectionLabel]). One that the
+// owner's list does not have, or a list that cannot be read, leaves the name it came with and the id.
+func (r *Relay) askedName(ctx context.Context, t ToolInfo, connection sdktypes.Connection) (string, bool) {
+	owner := t.PluginID
+	if t.ConnectionOwner != "" {
+		owner = t.ConnectionOwner
+	}
+	names := r.shownNames(ctx, owner)
+	if _, listed := names[connection.ID]; !listed {
+		label, _ := actions.ConnectionLabel(connection.ID, map[string]string{connection.ID: connection.Name})
+		return label, true
+	}
+	return actions.ConnectionLabel(connection.ID, names)
 }
 
 // listConnections lists the plugin's own connections and the connections it borrows, each row with its owner. A borrowed row is

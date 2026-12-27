@@ -82,7 +82,7 @@
   .viewport[data-ov-over='node'],
   .viewport[data-ov-over='dock-more'],
   .viewport[data-ov-over='pill'] {
-    cursor: pointer;
+    cursor: default;
   }
 
   .viewport[data-ov-dragging='true'] {
@@ -155,7 +155,7 @@
     font: inherit;
     text-align: start;
     overflow-wrap: anywhere;
-    cursor: pointer;
+    cursor: default;
   }
 
   .member[aria-pressed='true'],

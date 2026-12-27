@@ -93,16 +93,16 @@ describe('the SectionGrid stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('stacks the runs and the sections of a row of their own, 16 px apart, and lets the whole shrink with its place', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({ display: 'flex', 'flex-direction': 'column', gap: 'var(--ov-spacing-16)', 'min-inline-size': '0' });
+  it('stacks the runs and the sections of a row of their own, 12 px apart, and lets the whole shrink with its place', () => {
+    expect(declarationsOf(css, '.root')).toMatchObject({ display: 'flex', 'flex-direction': 'column', gap: 'var(--ov-spacing-12)', 'min-inline-size': '0' });
   });
 
-  it('shares the width of a run among its sections in as many columns of 20 rem at the least as it holds, and in one column where it holds less', () => {
+  it('shares the width of a run among its sections in two columns of 30 rem at the least, and in one where it holds less', () => {
     expect(declarationsOf(css, '.run')).toMatchObject({
       display: 'grid',
-      'grid-template-columns': 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
-      'align-items': 'start',
-      gap: 'var(--ov-spacing-16)',
+      'grid-template-columns': 'repeat(auto-fit, minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr))',
+      'align-items': 'stretch',
+      gap: 'var(--ov-spacing-12)',
       'min-inline-size': '0',
     });
   });

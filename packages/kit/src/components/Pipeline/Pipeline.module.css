@@ -71,7 +71,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-18);
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .stage[data-ov-active='true'] {

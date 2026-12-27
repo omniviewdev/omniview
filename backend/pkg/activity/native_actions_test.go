@@ -231,22 +231,22 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	require.ErrorIs(t, <-failures, ErrActionRetryUnavailable)
 	second := <-accepted
 
-	// A wall-clock correction or a presentation edit can make the first attempt
-	// newer in history order than its successor. Trimming must not revive it.
+	// A presentation edit makes the first attempt newer in history order than
+	// its successor. Trimming must not revive it.
+	finishNativeAttempt(t, s, second, stateCancelled)
+	_, err = s.SetPresentation(sdk.SetPresentationRequest{ID: first.ID, Read: new(true)})
+	require.NoError(t, err)
 	firstStored := s.state.Records[first.ID]
-	firstStored.Record.UpdatedAt = "9999-01-01T00:00:00Z"
-	s.state.Records[first.ID] = firstStored
-	for i := range historyLimit - 1 {
+	for i := range historyLimit - 2 {
 		id := fmt.Sprintf("%032x", i)
 		s.state.Revision++
-		var message sdk.Record
-		message.ID, message.Revision = id, s.state.Revision
-		message.Kind, message.Severity = kindMessage, "info"
-		message.CreatedAt, message.UpdatedAt = "9999-01-01T00:00:00Z", "9999-01-01T00:00:00Z"
-		message.Presentation = taskSpec("Retained history").Presentation
-		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: message}
+		run := firstStored.Record
+		run.ID, run.Revision, run.Task = id, s.state.Revision, &sdk.Task{State: stateSucceeded, Cancellation: cancellationUnsupported}
+		run.Action, run.Presentation = nil, taskSpec("Retained history").Presentation
+		s.state.Records[id] = storedRecord{Owner: nativeAttemptOwner, Actor: nil, NativeAction: nil, Record: run}
+		s.tally = nil
 	}
-	finishNativeAttempt(t, s, second, stateCancelled)
+	endedTask(t, s, nativeAttemptOwner, "later", stateSucceeded)
 	_, err = s.CurrentOwnedTask(nativeAttemptOwner, second.ID)
 	require.Error(t, err)
 	reopened, err := NewService(root, nil)
@@ -385,6 +385,7 @@ func TestNativeActionBatchCountsEveryActivityAgainstCapacity(t *testing.T) {
 			record.Record.ID = id
 			record.Record.Revision = s.state.Revision
 			s.state.Records[id] = record
+			s.tally = nil
 		}
 	}
 	before := s.Snapshot()
@@ -657,9 +658,9 @@ func TestNativeActionStopProjectsOnlyToItsAuthenticatedWindow(t *testing.T) {
 
 			assertNoDurableStop := func() {
 				t.Helper()
-				data, readErr := root.ReadFile("activities.json")
+				data, readErr := root.ReadFile("activity-history.json")
 				require.NoError(t, readErr)
-				disk, decodeErr := decodePersistedState(data)
+				disk, _, decodeErr := decodePersistedState(data)
 				require.NoError(t, decodeErr)
 				require.Contains(t, disk.Records, attempt.ID)
 				task := disk.Records[attempt.ID].Record.Task
@@ -1149,7 +1150,7 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 	require.NoError(t, err)
 	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
 	require.NoError(t, err)
-	data, err := root.ReadFile("activities.json")
+	data, err := root.ReadFile("activity-history.json")
 	require.NoError(t, err)
 
 	for name, spoof := range map[string]func(*diskState){
@@ -1191,13 +1192,39 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			state, decodeErr := decodePersistedState(data)
+			state, _, decodeErr := decodePersistedState(data)
 			require.NoError(t, decodeErr)
 			spoof(&state)
 			bad, marshalErr := json.Marshal(state)
 			require.NoError(t, marshalErr)
-			_, reloadErr := decodePersistedState(bad)
+			_, _, reloadErr := decodePersistedState(bad)
 			require.Error(t, reloadErr)
 		})
+	}
+}
+
+// A question that nobody answered is no failure of the work, which never began. A view says so, of a record that was saved before too.
+func TestViewSaysThatAQuestionWasNotAnswered(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	finish := func(state, details string) string {
+		record, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection), "", nil)
+		require.NoError(t, err)
+		presentation := record.Presentation
+		presentation.Details = details
+		_, err = s.FinishOwnedTask(nativeAttemptOwner, sdk.FinishTaskRequest{ID: record.ID, State: state, Presentation: &presentation, Data: nil})
+		require.NoError(t, err)
+		return record.ID
+	}
+	declined, refused := finish(stateDenied, QuestionDeclined), finish(stateDenied, "The credential does not allow it.")
+	expired, failed, done := finish(stateFailed, QuestionExpired), finish(stateFailed, "The operation exceeded its deadline."), finish(stateSucceeded, QuestionExpired)
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	for _, service := range []*Service{s, reopened} {
+		require.True(t, nativeActionView(t, service.Snapshot(), expired).Unanswered)
+		require.False(t, nativeActionView(t, service.Snapshot(), failed).Unanswered)
+		require.False(t, nativeActionView(t, service.Snapshot(), done).Unanswered)
+		require.True(t, nativeActionView(t, service.Snapshot(), declined).Declined)
+		require.False(t, nativeActionView(t, service.Snapshot(), refused).Declined)
 	}
 }

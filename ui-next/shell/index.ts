@@ -10,7 +10,9 @@ export type {
   ShellRailFooter,
   ShellRegistration,
   ShellScopePicker,
+  ShellPaneAction,
   ShellSidebar,
+  ShellSidebarPane,
 } from './registration';
 export type { PageTab } from './tabs/PageHost';
 export { useDrawnPage, usePageLocation } from './tabs/drawn';
@@ -24,10 +26,11 @@ export type { ResourceIdentity } from './panel/resourceSubject';
 export { isNativeWindow } from './core/native';
 export { activePageOf, createTabContextStore, derivePageContext, PAGE_CONTEXT_LIMITS } from './core/context';
 export type { ActivePage, PageContextV1, PageInput, PageKindV1, PanelToolV1, ScopeDimensionV1, SelectionV1, PageInstance, TabContextStore, TabParts } from './core/context';
-export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PANEL_HOST } from './core/panel';
+export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PANEL_HOST, MAIN_PANE, paneKey, PANE_WEIGHT, resetPanes, sidebarPanes } from './core/panel';
+export { focusPane, paneDefaults } from './paneRegions';
 export type { PanelStore, PanelState, PluginTools, Session as PanelSession, SessionInput as PanelSessionInput, SessionState as PanelSessionState, ToolInput as PanelToolInput } from './core/panel';
 export type { PanelBindings, PanelCard, PanelCardAction, PanelEmpty, PanelLink, PanelNewSession } from './panel/host';
-export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, summaryFact } from './panel/logs';
+export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, sessionLogKeep, summaryFact } from './panel/logs';
 export type {
   LogFeedHandle,
   LogFeedStatus,

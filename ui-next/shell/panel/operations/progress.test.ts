@@ -42,9 +42,9 @@ describe('units: the producer\'s count and its unit', () => {
   });
 });
 
-describe('steps: "<current> of <total>", whatever the step is called', () => {
-  it('says the two numbers and draws the part that is done', () => {
-    expect(progressOf(steps('2', '5', 'Compile'))).toEqual({ text: '2 of 5', fraction: 0.4 });
+describe('steps: "<current> of <total>", and what the step is called', () => {
+  it('says the two numbers, draws the part that is done and keeps the name', () => {
+    expect(progressOf(steps('2', '5', 'Compile'))).toEqual({ text: '2 of 5', fraction: 0.4, step: 'Compile' });
   });
 
   it('says the same with no label', () => {

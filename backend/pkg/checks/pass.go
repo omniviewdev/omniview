@@ -66,6 +66,8 @@ type pass struct {
 	// scan holds the checks of a scan, and join the ones of them that are in it only because they joined the type.
 	scan []*checkRun
 	join map[*checkRun]bool
+	// covered holds the checks that a pass over all the objects of the type started with.
+	covered []*checkRun
 	// budgeted says the pass has a budget of cost units for each check: allow is it. A pass that follows events has
 	// none, because a change is held to the limit of an evaluation alone.
 	budgeted bool

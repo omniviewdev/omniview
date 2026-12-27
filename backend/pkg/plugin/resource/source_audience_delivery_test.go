@@ -538,8 +538,13 @@ func TestDeliveryTablePageCell(t *testing.T) {
 		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
 		d.windows.reach(first.Principal().Owner(), page)
 		d.windows.reach(second.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
-		view := rig.open(ctx, t)
+		// The page listens once the snapshot is committed: rows that are told while it is read are a delivery of their own.
+		arm := rig.ctrl.ViewArm()
+		view, err := arm.Open(ctx, resourcesBindingOf(rig.target), viewdata.Reader{})
+		require.NoError(t, err)
 		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "private")
+		synctest.Wait()
+		require.NoError(t, arm.Sync(ctx, view.ViewID))
 		synctest.Wait()
 		require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global)
 		d.clock.advance(d.interval)

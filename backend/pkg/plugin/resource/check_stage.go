@@ -3,7 +3,10 @@ package resource
 import (
 	"context"
 	"errors"
+	"hash/maphash"
 	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -23,6 +26,8 @@ type checkRow struct {
 	subject checks.Subject
 	// held is the member whose body the subject reads, retained while the row stands. It is zero for a row without one.
 	held sourceMember
+	// since is the publication that brought the object in. The engine judges it while that publication is under way.
+	since uint64
 }
 
 // checkPass is what one read of the interest stages. It is published outside the read, so that no session is held over
@@ -214,13 +219,45 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	row.subject = checks.Subject{
 		Connection: f.connection.ID, Provider: f.connection.Provider, Type: f.typ, Key: key, Durable: durable,
 		Reference: h.reference, Version: version, Facts: facts, Sensitive: f.spec.sensitive(), Body: body, BodyRevision: "",
-		Created: made,
+		Created: made, Read: f.conn.host.clock.Now(),
+	}
+	if h.sourceRevision != nil {
+		row.subject.Revision = *h.sourceRevision
+	} else {
+		row.subject.Revision = factsMark(facts, made)
+	}
+	// The same version taken in again was not read again. After a reset the rows are gone, and Read is then the reset's
+	// time: a version that was read before a gap and never judged would count as new.
+	if known && before.subject.Revision == row.subject.Revision {
+		row.subject.Read = before.subject.Read
 	}
 	if body != nil {
 		m.retain()
 		row.held, row.subject.BodyRevision = m, h.memberRevision
 	}
 	return row, true, true
+}
+
+//nolint:gochecknoglobals // The seed of the marks of one process.
+var factsSeed = maphash.MakeSeed()
+
+// factsMark stands for the version of an object whose provider gives none: the same for the same facts, as
+// [sameCheckFacts] compares them.
+func factsMark(facts derived.CheckFacts, made time.Time) string {
+	var h maphash.Hash
+	h.SetSeed(factsSeed)
+	var incarnation string
+	if facts.Reference != nil && facts.Reference.Incarnation != nil {
+		incarnation = *facts.Reference.Incarnation
+	}
+	facts.Facts.Hash(&h)
+	for _, text := range []string{facts.Key, incarnation, facts.Name, strconv.FormatBool(facts.HasLabels), made.UTC().String()} {
+		maphash.WriteComparable(&h, text)
+	}
+	for _, name := range slices.Sorted(maps.Keys(facts.Labels)) {
+		maphash.WriteComparable(&h, [2]string{name, facts.Labels[name]})
+	}
+	return "facts:" + strconv.FormatUint(h.Sum64(), 36)
 }
 
 // madeAt is when an object was made, and zero where its source does not say.
@@ -320,8 +357,12 @@ func (f *checkFollower) publish(pass checkPass) {
 		f.bodiesStaged()
 		f.attempt, f.reason = pass.attempt, pass.reason
 	})
-	if f.conn.settled(f.typ) || badged || withheld {
+	switch {
+	case f.conn.settled(f.typ) || badged || withheld:
 		f.conn.host.findingsChanged(f.conn.key)
+	case f.entered(pass.rows):
+		// An object that the checks found nothing on is told of too: until now it was not judged.
+		f.conn.host.notify(f.conn.key)
 	}
 }
 
@@ -425,12 +466,17 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	for _, address := range gone {
 		if before, known := f.rows[address]; known {
 			delete(f.rows, address)
+			// A part that is read again whole leaves out also what it could not list, which is not removed.
+			if !pass.part || !pass.whole {
+				f.rememberLocked(address, before.subject.Reference.Incarnation)
+			}
 			release(before.subject.Key)
 			dropped = append(dropped, before.held)
 		}
 	}
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
+		f.enterLocked(address, before, known, &row)
 		if !known || before.subject.Key != row.subject.Key {
 			if known {
 				release(before.subject.Key)
@@ -451,6 +497,30 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 		}
 	}
 	return removed, dropped
+}
+
+// enterLocked marks a row that comes to an address with the publication that brought its object in. f.mu is held.
+func (f *checkFollower) enterLocked(address string, before checkRow, known bool, row *checkRow) {
+	if known && sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
+		row.since = before.since
+		return
+	}
+	// Another object under the name: the one that was held is gone.
+	if known {
+		f.rememberLocked(address, before.subject.Reference.Incarnation)
+	}
+	row.since = f.published + 1
+}
+
+// entered says whether the publication that just ended brought an object in. Only the follower's goroutine calls it,
+// which alone writes rows.
+func (f *checkFollower) entered(rows map[string]checkRow) bool {
+	for address := range rows {
+		if f.rows[address].since == f.published {
+			return true
+		}
+	}
+	return false
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.

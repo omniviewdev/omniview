@@ -37,11 +37,13 @@ func enableRelay(ctx context.Context, s *ServiceWrapper) error { return s.SetEna
 func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *testing.T) {
 	const base = "Clients with the agent server credential can use the tools and connections permitted by your policy."
 	const (
-		off       = base + " Context sharing is off: they are shown nothing of what you have open."
-		page      = base + " Context sharing is set to page: they may be shown the page you have open"
-		selection = base + " Context sharing is set to selection: they may be shown the page you have open and what you have selected on it"
+		off       = base + "\nContext sharing is off: they are shown nothing of what you have open."
+		page      = base + "\nContext sharing is set to page: they may be shown the page you have open"
+		selection = base + "\nContext sharing is set to selection: they may be shown the page you have open and what you have selected on it"
 		noText    = ", without the text you type into search fields."
 		withText  = ", with the text you type into search fields."
+		// A page says what is found and reported of the resource on it, which the question says too.
+		facts = " This includes check results, current values and recent events of the resource on that page."
 	)
 	cases := []struct {
 		name       string
@@ -51,11 +53,11 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 		sharing    string
 		searchText string
 	}{
-		{"the default of a document", "", nil, page + noText, "page", "off"},
-		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText, "page", "off"},
-		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText, "page", "on"},
-		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText, "selection", "off"},
-		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText, "selection", "on"},
+		{"the default of a document", "", nil, page + noText + facts, "page", "off"},
+		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText + facts, "page", "off"},
+		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText + facts, "page", "on"},
+		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText + facts, "selection", "off"},
+		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText + facts, "selection", "on"},
 		{"sharing off", "", []step{sharingLevel(SharingOff)}, off, "off", "off"},
 		{"sharing off with search text on", "", []step{searchTextSwitch(true), sharingLevel(SharingOff)}, off, "off", "on"},
 	}
@@ -160,7 +162,7 @@ func TestContextPolicySwitchingAPluginOnSaysWhetherItsAgentContentComesWithIt(t 
 		{"the agent content is on", true, "Enable plugin tools and agent content for MCP", "Enable tools and content",
 			"Clients may use this plugin's tools and agent content as allowed by your policy.", "on"},
 		{"the agent content is off", false, "Enable plugin tools for MCP", "Enable plugin tools",
-			"Clients may use this plugin's tools as allowed by your policy. Its agent content stays off.", "off"},
+			"Clients may use this plugin's tools as allowed by your policy.\n\nIts agent content stays off.", "off"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -311,7 +313,7 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 
 	// What was refused is not recorded: no one to ask, a person who says no, a caller that is no window of the person.
 	relay.broker = nil
-	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval unavailable")
+	require.ErrorIs(t, sharingLevel(SharingPage)(ctx, service), errQuestionUnshown)
 	person := &askedBroker{answer: false}
 	relay.broker = person.broker()
 	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval denied")
@@ -332,7 +334,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	apply(ctx, t, service, contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false))
 
 	relay.broker = nil
-	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval unavailable")
+	require.ErrorIs(t, contentSwitch(fixturePlugin, true)(ctx, service), errQuestionUnshown)
 	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff, "the denial is still there")
 
 	refusing := &askedBroker{answer: false}
@@ -347,7 +349,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	asked := approving.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy. Nothing is shown while the plugin is switched off.",
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy.\n\nNothing is shown while the plugin is switched off.",
 		asked[0].Message, "the question says that the plugin's own switch is off")
 	require.Empty(t, service.configView().AgentContentOff)
 	cfg := relaySettingsConfig(relay)
@@ -455,7 +457,7 @@ func checkMovesWithNoOneToAsk(t *testing.T, before pluginContent, order []conten
 	for _, m := range order {
 		err := m.run(ctx, service)
 		if m.raises {
-			require.ErrorContains(t, err, "approval unavailable", m.name)
+			require.ErrorIs(t, err, errQuestionUnshown, m.name)
 		} else {
 			require.NoError(t, err, m.name)
 			now = m.turn(now)

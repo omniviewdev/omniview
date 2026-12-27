@@ -149,6 +149,53 @@ describe('ResourceGlyph', () => {
     expect(glyphs(unknown.container)).toEqual(['box']);
   });
 
+  it('keeps what its glyph says as a mark in the corner of the object\'s own picture, and draws the glyph alone until there is one', () => {
+    const host = source({});
+    const badge = () => container.querySelector('[class*="badge"]');
+    const draw = (props: Partial<Parameters<typeof ResourceGlyph>[0]>) => <VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" fallback="arrow-up" marked {...props} /></VisualSourceProvider>;
+    const { container, rerender } = render(draw({}));
+    expect(glyphs(container)).toEqual(['arrow-up']);
+    expect(badge()).toBeNull();
+
+    host.set('res:a', { src: '/_visuals/a.png', mode: 'image' });
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_visuals/a.png');
+    expect(glyphs(container)).toEqual(['arrow-up']);
+    expect(badge()).not.toBeNull();
+
+    // A colour or an identity alone takes nothing's place, and neither does the default of the type.
+    host.set('res:a', { tone: 'teal', identity: 'Acme' });
+    expect(badge()).toBeNull();
+    host.set('type:t', { icon: 'package' });
+    host.set('res:a', { icon: 'package', tone: 'teal' });
+    rerender(draw({ type: 'type:t' }));
+    expect(glyphs(container)).toEqual(['package']);
+    expect(badge()).toBeNull();
+    // The default of the type is what the glyph said, so it is the mark.
+    host.set('res:a', { src: '/_visuals/a.png', mode: 'image' });
+    expect(glyphs(container)).toEqual(['package']);
+    expect(badge()).not.toBeNull();
+
+    rerender(draw({ marked: false }));
+    expect(badge()).toBeNull();
+  });
+
+  it.each([20, 24, 32] as const)('sets what the page does on a plate of its colour at %s px, with the glyph of the page and never that of the type', (size) => {
+    const host = source({ 'type:t': { icon: 'package' }, 'res:a': { src: '/_visuals/a.png', mode: 'image' } });
+    const draw = (marked: 'accent' | 'danger') => <VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" type="type:t" fallback="trash" marked={marked} size={size} /></VisualSourceProvider>;
+    const { container, rerender } = render(draw('danger'));
+    expect(container.querySelector('[data-ov-plate]')?.getAttribute('data-ov-plate')).toBe('danger');
+    expect(glyphs(container)).toEqual(['trash']);
+    rerender(draw('accent'));
+    expect(container.querySelector('[data-ov-plate]')?.getAttribute('data-ov-plate')).toBe('accent');
+  });
+
+  it.each([true, 'accent'] as const)('has no mark (%s) at 16 px', (marked) => {
+    const host = source({ 'res:a': { src: '/_visuals/a.png', mode: 'image' } });
+    const { container } = render(<VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" fallback="trash" marked={marked} size={16} /></VisualSourceProvider>);
+    expect(container.querySelector('[class*="badge"]')).toBeNull();
+    expect(glyphs(container)).toEqual([]);
+  });
+
   it('passes data-* attributes to its tile and nothing else', () => {
     const { container } = render(<ResourceGlyph fallback="box" data-testid="probe" />);
     expect(container.firstElementChild?.getAttribute('data-testid')).toBe('probe');
@@ -161,6 +208,8 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Fallback: { glyphs: ['box'], announced: '' },
   TypeDefault: { glyphs: ['layers'], announced: '' },
   Resolved: { glyphs: ['database'], announced: 'Postgres' },
+  Marked: { glyphs: ['arrow-up', 'rocket', 'arrow-up'], announced: '' },
+  MarkedWithPlate: { glyphs: [20, 24, 32].flatMap(() => ['rocket', 'arrow-up', 'rocket', 'trash']), announced: '' },
   Badged: { glyphs: ['square-terminal', 'rocket', 'square-terminal', 'layers', 'square-terminal', 'box'], announced: '' },
 };
 

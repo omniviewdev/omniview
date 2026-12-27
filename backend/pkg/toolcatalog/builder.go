@@ -92,6 +92,9 @@ type Snapshot struct {
 	// Reads counts the builds that read the source. A generation that a change of a family published has the Reads, the
 	// Inventory and the Actions of the generation before.
 	Reads uint64
+	// HostRead counts the reads of the families that the host entries are made of. A generation that only changed resource
+	// entries has both the Reads and the HostRead of the generation before.
+	HostRead uint64
 	// Inventory is what the source answered, with Connected as the build took it: the last readiness where that was kept.
 	Inventory Inventory
 	// Actions are the actions that the source answered for each running plugin, one list for each route that was read.
@@ -266,6 +269,21 @@ func (b *Builder) Wait() {
 	}
 }
 
+// WaitContext is [Builder.Wait] that ends when ctx does.
+func (b *Builder) WaitContext(ctx context.Context) {
+	stop := context.AfterFunc(ctx, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.idle.Broadcast()
+	})
+	defer stop()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.busy > 0 && ctx.Err() == nil {
+		b.idle.Wait()
+	}
+}
+
 func (b *Builder) loop() {
 	defer b.leave()
 	for b.wanted() {
@@ -402,7 +420,7 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	}
 	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
-	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
+	snapshot.Reads, snapshot.HostRead, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, applied, read.inventory, read.lists, hosted
 	selected.proofInto(&snapshot)
 	return generation{
 		read: read, plugins: plugins, resources: resources, selected: selected, host: host, hostApplied: applied, families: hosted,
@@ -636,10 +654,18 @@ func (r *runsOn) gaps() gapSet {
 			}
 		}
 	})
-	if r.left[""] {
+	// The connections of the plugin that are not connected, which its actions are asked about too.
+	if own := r.byOwner[""]; r.left[""] || own.offline != nil {
 		for _, connection := range r.offline() {
-			found[""] = true
-			mark("", connection, MissingEntries)
+			if r.left[""] {
+				found[""] = true
+				mark("", connection, MissingEntries)
+			}
+			if own.offline != nil {
+				if _, listed := slices.BinarySearch(own.offline, connection); !listed {
+					mark("", connection, MissingConnections)
+				}
+			}
 		}
 	}
 	if r.whole || len(found) < len(r.left) {
@@ -855,7 +881,7 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onl
 	number := b.snapshot.Generation + 1
 	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
-	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
+	snapshot.Reads, snapshot.HostRead, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, applied, b.inventory, b.actions, hosted
 	selected.proofInto(&snapshot)
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -75,7 +75,7 @@ const BUTTON = ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth', 
 export const STYLES = [
   { name: 'bell', props: ['color', 'backgroundColor', 'borderTopLeftRadius', ...BOX, ...SIZE, 'display'] },
   { name: 'bellGlyph', props: [...SIZE, 'display'] },
-  { name: 'bellDot', props: ['backgroundColor', ...SIZE, 'borderTopLeftRadius', 'boxShadow', 'top', 'right', 'position'] },
+  { name: 'bellDot', props: [...SIZE, 'borderTopLeftRadius', 'boxShadow', 'top', 'right', 'position'] },
   { name: 'centre', props: ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', ...SIZE, 'overflow', 'display', 'flexDirection'] },
   { name: 'centreHeader', props: [...BOX, ...EDGE, 'fontSize', 'fontWeight', 'lineHeight', 'display', 'alignItems', 'minHeight'] },
   { name: 'centreTitle', props: [...TEXT, 'fontFamily', 'marginTop', 'marginBottom'] },

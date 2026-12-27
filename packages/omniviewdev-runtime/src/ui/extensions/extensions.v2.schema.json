@@ -45,6 +45,9 @@
         "requests": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
         "action": { "$ref": "#/$defs/Action" },
         "linked": { "$ref": "#/$defs/Linked" },
+        "value": { "$ref": "#/$defs/ValueSource" },
+        "width": { "type": "string", "maxLength": 32 },
+        "align": { "type": "string", "maxLength": 32 },
         "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
       }
     },
@@ -64,6 +67,7 @@
       "required": [],
       "properties": {
         "linked": { "type": "string", "maxLength": 256 },
+        "of": { "type": "string", "maxLength": 128 },
         "field": { "type": "string", "maxLength": 128 },
         "equals": { "type": ["string", "number"], "maxLength": 256 },
         "includes": { "type": "string", "maxLength": 256 },
@@ -96,9 +100,28 @@
       "additionalProperties": false,
       "required": ["kinds"],
       "properties": {
+        "of": { "type": "string", "maxLength": 128 },
         "kinds": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 256 } },
         "relationships": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 128 } },
         "includeWeak": { "type": "boolean" }
+      }
+    },
+    "ValueSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "label": { "type": "string", "maxLength": 317 },
+        "linked": { "$ref": "#/$defs/ValueLink" }
+      }
+    },
+    "ValueLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "of": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 256 }
       }
     },
     "Schema": {
@@ -119,7 +142,8 @@
         "point": { "type": "string", "maxLength": 257 },
         "offer": { "type": "string", "maxLength": 128 },
         "id": { "type": "string" },
-        "confirm": { "$ref": "#/$defs/Confirm" }
+        "confirm": { "$ref": "#/$defs/Confirm" },
+        "fill": { "type": "object", "maxProperties": 8, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 134 } }
       }
     },
     "Confirm": {

@@ -1,5 +1,4 @@
 import type {
-  GraphActionRunsResult,
   GraphCatalogRequest,
   GraphCatalogResult,
   GraphChanges,
@@ -21,7 +20,7 @@ import type {
   GraphPath,
   GraphPathRequest,
 } from '../resource/v2/graph-history';
-import type { GraphByHandleV1, GraphLinkedByHandleV1, GraphHostV1, GraphPageActionRunsRequest, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
+import type { GraphByHandleV1, GraphLinkedByHandleV1, GraphHostV1, GraphPageActionRunsRequest, GraphPageActionRunsResult, GraphPageChangesRequest, GraphPageInfo, GraphReadOptionsV1, GraphShowRequestV1, GraphShowResultV1 } from './graphHost';
 
 // A stand-in for the graph handle (`ContextV1.graph`), for a plugin's tests of the views it draws from the graph. Every read it is asked waits for the test to answer it, so a test chooses the order of the answers, and sees what each read asked
 // and whether the view ended it. It holds nothing of a host: no history, no connection, no authority. What a view binds with `useBinding` is not the handle's: a test stands in for that hook itself.
@@ -46,7 +45,7 @@ export type GraphOperations = {
   readonly dependents: { readonly request: GraphByHandleV1<GraphDependentsRequest>; readonly answer: GraphDependents };
   readonly coverage: { readonly request: GraphCoverageRequest; readonly answer: GraphCoverageResult };
   readonly catalog: { readonly request: GraphByHandleV1<GraphCatalogRequest>; readonly answer: GraphCatalogResult };
-  readonly actionRuns: { readonly request: GraphByHandleV1<GraphPageActionRunsRequest>; readonly answer: GraphActionRunsResult };
+  readonly actionRuns: { readonly request: GraphByHandleV1<GraphPageActionRunsRequest>; readonly answer: GraphPageActionRunsResult };
 };
 
 /** The reads of the handle, by name. */

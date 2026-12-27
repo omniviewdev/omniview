@@ -167,7 +167,10 @@ export type CodeEditorProps = {
   /** One of the kit's languages, or one the caller defines (`EditorLanguageDefinition`): how the text is read, coloured and completed. Give the same definition each time: it is registered by its name. */
   readonly language: EditorLanguage | EditorLanguageDefinition;
   readonly value: string;
-  readonly onChange?: ((value: string) => void) | undefined;
+  /** A new `value` from outside is where undo begins: what could be undone before it is forgotten, and the caret, the selection, the folds and the scroll stay. For a stored text that is shown while the caller holds no edit of it. */
+  readonly undoRestarts?: boolean | undefined;
+  /** Told of each change the person makes, never of a new `value`. `history` is true when the change is the editor's Undo or Redo, not something typed or pasted. */
+  readonly onChange?: ((value: string, change: { readonly history: boolean }) => void) | undefined;
   readonly accessibleLabel: string;
   readonly readOnly?: boolean | undefined;
   /** Optional local JSON Schema. External references are not loaded. Diagnostics are editing assistance, not submission validation. */
@@ -192,6 +195,12 @@ export type CodeEditorProps = {
   readonly select?: CodeEditorSelection | undefined;
   /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */
   readonly completion?: EditorCompletion | undefined;
+  /**
+   * What Enter and Tab take from the list of completions, those of a schema included. `first` (the default): the first row is marked when the list opens. `chosen`: no row is marked until the person moves to one with an arrow
+   * key, so a line break stays a line break, and the list opens as a word is typed or when it is asked for. In YAML a name brings
+   * no default of the schema with it. For a text where a value that nobody chose does harm.
+   */
+  readonly suggestions?: 'first' | 'chosen' | undefined;
   /** Plain text about the range under the pointer, in UTF-16 offsets. Custom languages only. */
   readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & { readonly lines: readonly string[] }) | undefined) | undefined;
   /** The enclosing call and its zero-based active parameter. Custom languages only. */

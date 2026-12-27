@@ -99,6 +99,10 @@ type LinkedRequest struct {
 	Roots []resourcev2.ResourceReference `json:"roots"`
 	// omitted holds the positions the host refused at the boundary, before the call took a slot.
 	omitted uint64
+	// exact, set by the hub alone, holds the read to the relationships whose declarations name their other end (see [exactRead]).
+	exact *exactRead
+	// declarations, set by the hub alone, is what the walks of one call share where the read is live (see [LiveRequest.Declarations]).
+	declarations LiveDeclarations
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
 	// Types are the resource types of the far ends to list and to count, from one to MaxCountTypes of them.

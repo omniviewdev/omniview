@@ -18,7 +18,7 @@ type Condition = NonNullable<ExtensionEdge['when']>[number];
 // The words of a test of what an outlet is at come with its rules, which a manifest that has one was decoded with.
 const testOf = (test: Condition, rules: OutletTests | undefined): string => {
   if (test.linked !== undefined) {
-    return `linked to ${test.linked}`;
+    return `linked to ${test.linked}${test.of === undefined ? '' : ` of ${test.of}`}`;
   }
 
   if (test.field !== undefined) {
@@ -132,7 +132,7 @@ export function contributedOffers(prepared: PreparedSource): readonly Contribute
       ...(action === undefined ? {} : { action }),
       target: edge.target,
       requests: [...offer.requests].sort(),
-      ...(linkedOfferOf(offer) ? { linked: [...linkedOfferOf(offer)!.kinds].sort().map(kind => line(kind, 256)) } : {}),
+      ...(linkedOfferOf(offer) ? { linked: [...linkedOfferOf(offer)!.kinds].sort().map(kind => line(linkedOfferOf(offer)!.of === undefined ? kind : `${kind} of ${linkedOfferOf(offer)!.of!}`, 256)) } : {}),
       when,
     };
   });

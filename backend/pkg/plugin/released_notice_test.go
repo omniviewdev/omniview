@@ -17,7 +17,7 @@ func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
 	require.NoError(t, pm.pluginsRoot.MkdirAll("acme", 0o755))
 	require.NoError(t, pm.pluginsRoot.WriteFile("acme/plugin.yaml", []byte("id: acme\nversion: 1.0.0\ncapabilities: [ui]\ntheme:\n  colors:\n    primary: \"#336699\"\n"), 0o644))
 
-	_, err := pm.installedMetadataForLoad("acme")
+	_, _, err := pm.installedMetadataForLoad("acme")
 
 	require.NoError(t, err)
 	var warnings []string

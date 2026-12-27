@@ -1,10 +1,13 @@
-// The rules of the tests of what an outlet is at: the type of its resource (`type`), a label of it (`label`) and what its connection serves (`serves`). The host's Go holds a manifest to the same
-// (`backend/pkg/plugin/extplace/conditions.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
+// The rules of a manifest that the window's entry does not need: the tests of what an outlet is at (the type of its resource, `type`; a label of it, `label`; what its connection serves, `serves`), and what a column names.
+// The host's Go holds a manifest to the same (`backend/pkg/plugin/extplace/conditions.go`, `cells.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
-import { IN_CONNECTION, NAMING_POINTS } from './outlets.gen.js';
+import { CELLS, IN_CONNECTION, NAMING_POINTS } from './outlets.gen.js';
 import { HOST_OWNER, PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
 import { matches, overlaps, valid, type Selector } from './typeselect.js';
+import { isExtensionOwnerId } from './wire.js';
+
+export { matches as typeMatches } from './typeselect.js';
 
 /** What the catalog of a connection says of what it serves: the types that are there, and the selectors of those that could not be read (`Catalog.Unread`). */
 export type Served = { readonly provider: string; readonly types: readonly string[]; readonly unread: readonly string[] };
@@ -41,20 +44,52 @@ function labelOf(test: Asked, at: Outlet): string | undefined {
 
 /** What a condition needs an answer of at an outlet: the catalog of its connection (a key of two), and each label of its resource (a key of five). */
 export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string[] {
-  return (when ?? []).flatMap((test) => (test.serves !== undefined ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined) ?? []);
+  return (when ?? []).flatMap((test) => keyOf(test, at) ?? []);
+}
+
+/** The key of the answer a test needs; a `type` test needs none. */
+const keyOf = (test: Asked, at: Outlet): string | undefined => (test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined);
+
+/** What a `type`, `label` or `serves` test says at an outlet now: yes, no, or nothing where it is not known. `served` is what the window was answered, by the keys of `neededBy`. */
+function answerAt(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean | undefined {
+  const given = served.get(keyOf(test, at) ?? '')?.catalog;
+  return test.label !== undefined
+    ? typeof given === 'boolean' ? given : undefined
+    : answerOf(test, factsOf(at).resourceType, typeof given === 'object' ? given ?? undefined : undefined);
+}
+
+/**
+ * Why the `type`, `label` and `serves` tests of a condition keep an offer off an outlet: `unserved`, its connection does not serve what is asked; `away`, another of them says no; else the connection that has yet to say what it
+ * serves, as its key of `neededBy`, with a `!` in front where no answer is on its way (the read failed, or the catalog came without saying whether the type is there); else `unknown`, where a label of the resource is not known.
+ * Nothing where none says anything against the offer.
+ */
+export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>): string | undefined {
+  let waiting: string | undefined;
+  let unknown: 'unknown' | undefined;
+  for (const test of when ?? []) {
+    if ((test.type ?? test.serves ?? test.label) === undefined) continue;
+    const answer = answerAt(test, at, served);
+    if (answer === false) return test.serves ? 'unserved' : 'away';
+    // A `type` test has no key, and a `label` test none where the outlet is at no resource: neither is ever answered there.
+    const key = answer === undefined ? keyOf(test, at) : undefined;
+    if (key === undefined) continue;
+    if (test.serves) {
+      // A connection that was answered, also by a read that failed, is not on its way any more.
+      waiting ??= served.get(key)?.catalog === undefined ? key : `!${key}`;
+    } else {
+      unknown = 'unknown';
+    }
+  }
+  return waiting ?? unknown;
 }
 
 /**
  * Whether a `type`, `label` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a test that held last for the same placement: what is drawn stays until there is
- * an answer, and nothing new is drawn. `served` is what the window was answered, by the keys of `neededBy`.
+ * an answer, and nothing new is drawn.
  */
 export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object): boolean {
-  const key = test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined;
-  const connected = served.get(key ?? '');
-  const given = connected?.catalog;
-  const answer = test.label !== undefined
-    ? typeof given === 'boolean' ? given : undefined
-    : answerOf(test, factsOf(at).resourceType, typeof given === 'object' ? given ?? undefined : undefined);
+  const connected = served.get(keyOf(test, at) ?? '');
+  const answer = answerAt(test, at, served);
   if (connected && answer !== undefined) {
     const kept = connected.held.get(placement) ?? new WeakSet();
     kept[answer ? 'add' : 'delete'](test);
@@ -143,4 +178,62 @@ export function refusalOf(test: Test, seen: Set<string>, target: string, bound: 
   seen.add(once);
   const without = (bound ? [bound] : PLACEMENTS_BY_KIND[kind]).map(placement => untestable(test, target, placement));
   return without.every(Boolean) ? without[0] : undefined;
+}
+
+type Refusal = readonly [at: string, expected: string];
+
+/** The rules of the offers of each cell the host declares, by protocol: the catalogue's. */
+type CellRules = { readonly label: number; readonly sources: readonly string[]; readonly widths: readonly string[] };
+
+const SOURCES = ['label', 'linked'] as const;
+
+/** Why where the value of a cell comes from is refused: one source, of those its point takes. */
+function sourceRefusal(value: unknown, source: string, sources: readonly string[]): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'where the value comes from: a label, or linked';
+  const written = value as Test;
+  const named = SOURCES.filter((name) => written[name] !== undefined);
+  const from = named[0];
+  if (!from || named.length !== 1 || only(written, SOURCES) !== undefined) return 'one source: a label, or linked';
+  if (!sources.includes(from)) return `a source this point takes: ${sources.join(', ')}`;
+  if (from === 'label') return word(written.label, BOUNDS.valueSource.label) && !/\s/u.test(written.label) ? undefined : 'a label key, with no space';
+
+  // A type, and no pattern: what a row is linked to is named by one type.
+  const linked = written.linked as Test | null;
+  if (typeof linked !== 'object' || linked === null || only(linked, MEMBERS.valueLink) !== undefined || !word(linked.kind, BOUNDS.valueLink.kind) || linked.kind.includes('*') || linked.kind.startsWith('omniview/')) {
+    return 'a type of a plugin, as kind, and the plugin whose it is, as of';
+  }
+
+  return linked.of === undefined || (isExtensionOwnerId(linked.of) && linked.of !== source) ? undefined : 'of to be the ID of another plugin, or to be omitted';
+}
+
+/** Why a column is refused, and nothing where it is taken: its header, where its value comes from, and its width, as the catalogue lets its point. An offer of another kind has none of the members of a column. */
+export function cellRefusal(offer: Test, source: string): Refusal | undefined {
+  const named = `of offer "${String(offer.id)}"`;
+  const cell: CellRules | undefined = offer.kind === 'cell' ? CELLS[offer.protocol as keyof typeof CELLS] : undefined;
+  if (!cell) {
+    const member = ['value', 'width', 'align'].find((key) => offer[key] !== undefined);
+    return member === undefined ? undefined : [`${member} ${named}`, 'this member to be omitted'];
+  }
+
+  const { label: most, sources, widths } = cell;
+  if (String(offer.label).length > most) return [`label ${named}`, `a header of at most ${String(most)} UTF-16 units`];
+  if (!word(offer.label, most)) return [`label ${named}`, 'a header with no control or format character'];
+  const why = sourceRefusal(offer.value, source, sources);
+  if (why) return [`value ${named}`, why];
+  if (offer.width !== undefined && !widths.includes(offer.width as string)) return [`width ${named}`, `one of ${widths.join(', ')}`];
+  return offer.align === undefined || offer.align === 'end' ? undefined : [`align ${named}`, 'end, or to be omitted'];
+}
+
+/**
+ * Why the condition of a column is refused: it names the types of the lists it is in, and each of its other tests is one that a row or the connection answers (`label`, `serves`); what a row is linked to would be a read of the
+ * graph for each row before the list knew its columns. A column of the types of another plugin that lends them (`linked.of`) is on the lists of that plugin.
+ */
+export function cellBindingRefusal(offer: Test, when: readonly { readonly type?: readonly Selector[]; readonly linked?: unknown }[] | undefined): Refusal | undefined {
+  const linked = when?.findIndex((test) => test.linked !== undefined) ?? -1;
+  if (linked >= 0) return [`condition ${String(linked + 1)} of offer "${String(offer.id)}"`, 'a test of the type, of a label or of what is served'];
+  const named = `conditions of offer "${String(offer.id)}"`;
+  const types = when?.find((test) => test.type !== undefined)?.type;
+  if (!types) return [named, 'a test of the type, which names the lists it is in'];
+  const of = (offer.value as { readonly linked?: { readonly of?: string } }).linked?.of;
+  return of === undefined || types.every(({ provider }) => provider === of) ? undefined : [named, `a test of the types of ${of}, the plugin whose types linked.of lends`];
 }

@@ -54,6 +54,11 @@
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }
 
+  /* A padded panel's body has the inset already. */
+  [data-ov-pad] > .more {
+    padding-inline: 0;
+  }
+
   /* The sheets and dialogs of the page: they open in the top layer and take no room, so the box that holds them takes none either. */
   .layer {
     display: contents;

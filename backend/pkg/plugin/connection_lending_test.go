@@ -91,3 +91,47 @@ func TestWhyAnOptionalRequirementGivesNothingIsReadWithThePlugin(t *testing.T) {
 	pm.records["owner"] = owner
 	require.Empty(t, refused())
 }
+
+// What the windows' lending is given of two plugins: the grant of the manifests, while both run.
+func TestALendingIsOfTwoPluginsThatRun(t *testing.T) {
+	pm := newTestManager(t)
+	running := func(id string, meta config.PluginMeta) *plugintypes.PluginRecord {
+		record := newLoadRecord(id, meta, nil)
+		record.Phase, record.StateMachine = lifecycle.PhaseRunning, nil
+		pm.records[id] = record
+		return record
+	}
+	guest := running("guest", config.PluginMeta{ID: "guest", Capabilities: []string{"ui"}, Requires: &config.RequiresSpec{
+		Connections: []config.ConnectionRequirement{catalogOf("owner", false, "widgets")},
+	}})
+	owner := running("owner", connectionMeta("owner", []string{"widgets"}))
+
+	lending := LendingOf(pm, "guest", "owner")
+	require.True(t, lending.Running)
+	require.Equal(t, []string{"widgets"}, lending.Requirement.ResourceTypes)
+	require.True(t, lending.Grant.Allows("catalog", "widgets"))
+	require.False(t, lending.Grant.Allows("get", "widgets"))
+
+	owner.Metadata.Exports = nil
+	require.False(t, LendingOf(pm, "guest", "owner").Grant.Allows("catalog", "widgets"), "a missing grant")
+
+	owner.Phase = lifecycle.PhaseStopped
+	require.False(t, LendingOf(pm, "guest", "owner").Running)
+	owner.Phase, guest.Phase = lifecycle.PhaseRunning, lifecycle.PhaseStopped
+	require.False(t, LendingOf(pm, "guest", "owner").Running)
+	require.False(t, LendingOf(pm, "absent", "owner").Running)
+}
+
+// Two plugins that borrow from each other may both run, started by the person one after the other: each borrows, and the page says nothing of a cycle.
+func TestACycleIsSaidOnlyWhileTheOwnerDoesNotRun(t *testing.T) {
+	pm := ringOf(t, map[string]bool{"one": true, "two": true}, "one", "two")
+	meta, err := pm.ownerManifest("one")
+	require.NoError(t, err)
+	require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "two", Code: codeDependencyCycle}}, pm.refusedRequirements(meta))
+
+	owner := newLoadRecord("two", meta, nil)
+	owner.Phase, owner.StateMachine = lifecycle.PhaseRunning, nil
+	pm.records["two"] = owner
+
+	require.Empty(t, pm.refusedRequirements(meta))
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,7 +105,9 @@ func TestANewPortAndANewTokenAreAskedOfThePerson(t *testing.T) {
 	require.NoError(t, h.service.SetPort(h.settingsCtx, 9601))
 	asked := person.questions()
 	require.Len(t, asked, 1)
-	require.Contains(t, asked[0].Message, "still use the old port send their token there")
+	open, _, _ := strings.Cut(asked[0].Message, "\n\n")
+	require.Contains(t, open, "Every client is cut off.")
+	require.Contains(t, open, "still use the old port send their token there", "a credential that is handed over is said in the open")
 	require.Equal(t, strconv.Itoa(before), asked[0].Target.Scope[settingsBeforeKey])
 	require.Equal(t, "9601", asked[0].Target.Scope[settingsAfterKey])
 }
@@ -135,11 +138,22 @@ func TestWhatIsTakenAwayHoldsAlsoWhenItCannotBeSaved(t *testing.T) {
 	store := &documentStore{}
 	store.failing.Store(true)
 	h.relay.store = store
+	h.relay.mu.Lock()
+	h.relay.cfg.Context.Sharing, h.relay.cfg.Context.Seen = SharingSelection, true
+	h.relay.mu.Unlock()
 
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingPage), "could not be saved")
+	require.Equal(t, SharingPage, h.service.configView().ContextSharing)
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingOff), "could not be saved")
+	require.Equal(t, SharingOff, h.service.configView().ContextSharing)
 	require.ErrorContains(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true), "could not be saved")
 	require.True(t, h.service.configView().BlockConnectionsByDefault)
 	require.ErrorContains(t, h.service.SetPluginEnabled(h.settingsCtx, "kubernetes", false), "could not be saved")
-	require.False(t, h.relay.cfg.PluginOn("kubernetes"))
+	// The catalog reads the connections of its own accord and stores the policy again, so it is read under the lock.
+	h.relay.mu.Lock()
+	on := h.relay.cfg.PluginOn("kubernetes")
+	h.relay.mu.Unlock()
+	require.False(t, on)
 	require.ErrorContains(t, h.service.SetEnabled(h.settingsCtx, false), "could not be saved")
 	require.False(t, h.service.statusView().Running)
 
@@ -167,7 +181,9 @@ func TestACopiedCredentialLeavesTheClipboardAfterAMinute(t *testing.T) {
 
 	require.NoError(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupClaude))
 
-	require.Contains(t, person.questions()[0].Message, "after a minute")
+	open, rest, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Equal(t, "Anyone with the copied credential can use the agent server as its policy allows.", open)
+	require.Contains(t, rest, "after a minute")
 	require.Equal(t, []time.Duration{time.Minute}, waits)
 	require.Empty(t, notifier.clearedTexts())
 	due[0]()

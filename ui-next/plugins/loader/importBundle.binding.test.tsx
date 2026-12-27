@@ -110,6 +110,8 @@ describe('the runtime a loaded bundle is given', () => {
 
     expect(names).toContain('runAction');
     expect(names.filter((name) => ['applyResource', 'previewAction', 'callHostAction', 'runBulkAction'].includes(name))).toEqual([]);
+    // A page ends the runs it started by their own signal, and no run by its id.
+    expect(names.filter((name) => ['activityClient', 'stopRun', 'requestCancellation', 'useActivityActions'].includes(name))).toEqual([]);
   });
 });
 
