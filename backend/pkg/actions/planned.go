@@ -246,6 +246,10 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		case moved && another && windowOf(ctx).Err() == nil:
 			continue
 		case err != nil && wrote:
+			// The last yes came too late: without this only the record would say that it wrote nothing.
+			if moved {
+				outcome.Message = planMoreToDo
+			}
 			return outcome, nil
 		case err != nil:
 			return outcome, err
@@ -605,12 +609,11 @@ func (h *Hub) askAndWrite(
 	}
 	if err != nil {
 		now.release()
-		ended := err
-		// A question about the plan that holds now follows: the run of this one ends with nothing said against it.
 		if more && errors.Is(err, errPlanMoved) {
-			ended = context.Canceled
+			takenOver(parent, children)
+		} else {
+			finishBatchRefusal(approval.ctx, parent, children, err)
 		}
-		finishBatchRefusal(approval.ctx, parent, children, ended)
 		return record(), 0, nil, err
 	}
 	defer now.release()
@@ -665,6 +668,18 @@ func (h *Hub) plannedQuestion(
 	}
 	confirmation.ArgumentsJSON, confirmation.Stage, confirmation.Planned = string(input), stageActionPlan, planned
 	return confirmation, requests, nil
+}
+
+// takenOver ends the run of a question that another about the same press takes the place of: nothing is said against it.
+func takenOver(parent Recording, children []Recording) {
+	for _, child := range children {
+		markBatchSkipped(child)
+	}
+	presentation := parent.Current().Presentation
+	presentation.Message = "The plan changed. It was asked again."
+	event := cancelledActionEvent()
+	event.Activity = &presentation
+	recordPredispatchSnapshot(parent, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }
 
 // writePlanned writes the targets in the plan's order, each once, and records what became of each. It answers how many

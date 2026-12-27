@@ -433,10 +433,42 @@ func TestAPlanThatMovedWhileAskedIsAskedAboutAgain(t *testing.T) {
 	for _, record := range records.Snapshot().Records {
 		if record.Task != nil && record.ParentID == "" {
 			states = append(states, record.Task.State)
+			if record.Task.State == string(sdkaction.OutcomeCancelled) {
+				require.Equal(t, "The plan changed. It was asked again.", record.Presentation.Message)
+			}
 		}
 	}
 	require.ElementsMatch(t, []string{string(sdkaction.OutcomeCancelled), string(sdkaction.OutcomeSucceeded)}, states,
 		"the question that was taken over is no failure")
+}
+
+// The last yes that comes too late after something was written still says that there is more to do.
+func TestAPlanThatMovesOnAfterWritesSaysThereIsMoreToDo(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "late")
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		if len(r.store.writes()) != 0 {
+			in.Chosen = append(in.Chosen[:1:1], r.store.reference("late"))
+		}
+		return honest(call, in)
+	}
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.person.answer <- true
+	for _, moved := range []string{"soon", "later"} {
+		r.asks(t, done)
+		r.store.change("late", func(o *heldObject) {
+			o.body = mapValue(map[string]resourcev2.Value{
+				"metadata": o.body.Map["metadata"],
+				"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue(moved)}),
+			})
+		})
+		r.person.answer <- true
+	}
+	end := <-done
+	require.NoError(t, end.err)
+	require.Equal(t, planMoreToDo, end.outcome.Message)
+	require.Len(t, r.store.writes(), 1)
 }
 
 func TestAPlanThatKeepsMovingIsAskedAboutThreeTimesAndWritesNothing(t *testing.T) {

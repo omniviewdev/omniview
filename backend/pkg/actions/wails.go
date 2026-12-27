@@ -423,8 +423,8 @@ func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, ques
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
-// by Preview, a finite run of a window and a page's run, and nowhere else: they answer the person who gave the input. An action of
-// the host (the apply) answers with the host's sentence only.
+// by Preview, a finite run of a window, a page's run and a run on chosen objects, and nowhere else: they answer the person who
+// gave the input. An action of the host (the apply) answers with the host's sentence only.
 func withPluginFields(action string, err error) error {
 	if inHostNamespace(action) {
 		return err
