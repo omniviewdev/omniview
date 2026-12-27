@@ -42,3 +42,18 @@ describe('the title of a list row that is only words', () => {
     }
   });
 });
+
+describe('a list row of a kind of thing', () => {
+  const title = { kind: 'text', text: 'Instances' };
+
+  it('has its tile before the title, and a state takes its place', () => {
+    const [tiled, stated, odd] = listRows([
+      { id: 'a', title, tile: { icon: 'server', tone: 'orange' } },
+      { id: 'b', title, tile: { icon: 'server' }, lead: { kind: 'status', label: 'Ready', role: 'healthy' } },
+      { id: 'c', title, tile: { tone: 'orange' } },
+    ]);
+    expect(tiled.icon).toMatchObject({ props: { icon: 'server', tone: 'orange', size: 20 } });
+    expect(stated.icon).not.toMatchObject({ props: { icon: 'server' } });
+    expect(odd.icon).toBeUndefined();
+  });
+});

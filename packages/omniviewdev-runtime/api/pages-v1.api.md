@@ -289,6 +289,7 @@ export type DetailKvSection = DetailSectionBase & {
 // @public
 export type DetailListRow = {
     readonly id: string;
+    readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
     readonly lead?: StatusCell | FindingCell | undefined;
     readonly title: Cell;
     readonly detail?: string | undefined;
@@ -877,6 +878,11 @@ export type OpenPageTargetV1 = {
 };
 
 // @public
+export type OverviewContextV1 = ContextV1 & {
+    readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+// @public
 export type OverviewPageDefinition = {
     readonly title: string;
     readonly tile: DetailPageDefinition['tile'];
@@ -887,7 +893,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
     readonly kind: 'overview';
     readonly definition: OverviewPageDefinition;
-    readonly usePage: (context: ContextV1) => DetailPageViewV1;
+    readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 

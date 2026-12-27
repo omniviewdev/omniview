@@ -247,6 +247,18 @@ describe('the overview page of a route', () => {
     expect(selectedTab()).toHaveAccessibleName('Overview');
   });
 
+  it('gives the page\'s hook the plugin\'s connections, as a custom page has them', async () => {
+    const listed: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: KEY, name: NAMES[KEY] }, readiness: 'CONNECTED' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    mount({ link: at(KEY), connections: listed, panel: createPanelStore() });
+    await act(async () => Promise.resolve());
+    const { connections } = asked.at(-1) as OverviewContextV1;
+    const stop = connections?.subscribe(() => undefined);
+    await waitFor(() => {
+      expect(connections?.getSnapshot().connections.map((row) => row.key)).toContain(KEY);
+    });
+    stop?.();
+  });
+
   it('switches the in-page tab with the arrow keys and shows the plugin\'s own content', async () => {
     const { user } = mount({ link: at(KEY) });
     screen.getByRole('tab', { name: 'Overview' }).focus();

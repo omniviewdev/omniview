@@ -1,4 +1,4 @@
-import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, type IconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -356,6 +356,17 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
   return bare;
 }
 
+/** The tile of what a list row is, before its title: nothing where the plugin gives none or no glyph in it. */
+function tileOf(tile: unknown): ReactNode {
+  const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
+  if (icon === undefined) {
+    return undefined;
+  }
+
+  const tone = own(tile, 'tone');
+  return <KindTile icon={icon as IconName} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
+}
+
 /** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
 export function listRows(rows: readonly unknown[]): readonly ListRow[] {
   return rows.map((row, index) => {
@@ -370,7 +381,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     const heading = hold(admitted(own(row, 'title'), 'list'));
     const cells = {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
-      icon: state === undefined ? undefined : <CellView cell={state} />,
+      icon: state === undefined ? tileOf(own(row, 'tile')) : <CellView cell={state} />,
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
       title: heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
