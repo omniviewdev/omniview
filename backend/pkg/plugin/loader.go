@@ -1554,7 +1554,7 @@ const killBound = 5 * time.Second
 
 // killWithin kills a plugin's process and waits at most killBound for that to be done. Past it, the kill goes on by
 // itself, and what follows the process's end (the removal of the private copy of its program) happens when it comes.
-// Every kill of a plugin's process goes through here: go-plugin's own Kill has no bound.
+// Every go-plugin Kill of a plugin's process goes through here: it has no bound of its own.
 func (pm *pluginManager) killWithin(ctx context.Context, pluginID string, kill func()) {
 	killed := make(chan struct{})
 	go func() {

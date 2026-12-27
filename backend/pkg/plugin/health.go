@@ -150,16 +150,7 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 	started := time.Now()
 	generation := hc.pm.managedRuntimeGeneration(id, source)
 	healthy, reason, probeErr := probePlugin(id, generation, backend)
-	elapsed := time.Since(started)
-	ctx := hc.pm.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	outcome := lifecycleSuccess
-	if !healthy {
-		outcome = lifecycleFailure
-	}
-	telemetry.RecordPluginHealthProbe(ctx, id, outcome, elapsed)
+	hc.observeProbe(id, started, healthy, reason, probeErr)
 	external, isExternal := backend.(*plugintypes.ExternalBackend)
 	if healthy {
 		if isExternal {
@@ -167,19 +158,6 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		}
 		return true
 	}
-	_, span := tracer.Start(ctx, "plugin.HealthCheck",
-		trace.WithTimestamp(started),
-		trace.WithAttributes(
-			attribute.String("plugin_id", id),
-			attribute.String("outcome", outcome),
-			attribute.String("reason", reason),
-		))
-	if probeErr != nil {
-		telemetryutil.RecordError(span, probeErr)
-	}
-	span.End()
-	hc.logger.Debugw(ctx, "plugin health probe failed", "pluginID", id, "reason", reason,
-		"errorClass", telemetryutil.ErrorClass(probeErr), "durationMs", elapsed.Milliseconds())
 	if probeErr != nil {
 		// Managed verification also checks identity, protocol and serving
 		// status. Do not defer a definitive rejection.
@@ -200,6 +178,36 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		}
 	}
 	return false
+}
+
+// observeProbe counts a health probe, and says of a failed one why.
+func (hc *HealthChecker) observeProbe(id string, started time.Time, healthy bool, reason string, probeErr error) {
+	elapsed := time.Since(started)
+	ctx := hc.pm.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	outcome := lifecycleSuccess
+	if !healthy {
+		outcome = lifecycleFailure
+	}
+	telemetry.RecordPluginHealthProbe(ctx, id, outcome, elapsed)
+	if healthy {
+		return
+	}
+	_, span := tracer.Start(ctx, "plugin.HealthCheck",
+		trace.WithTimestamp(started),
+		trace.WithAttributes(
+			attribute.String("plugin_id", id),
+			attribute.String("outcome", outcome),
+			attribute.String("reason", reason),
+		))
+	if probeErr != nil {
+		telemetryutil.RecordError(span, probeErr)
+	}
+	span.End()
+	hc.logger.Debugw(ctx, "plugin health probe failed", "pluginID", id, "reason", reason,
+		"errorClass", telemetryutil.ErrorClass(probeErr), "durationMs", elapsed.Milliseconds())
 }
 
 // probeAgainSoon probes a plugin that could not be reached again after retryInterval, and again, until it answers or
@@ -233,19 +241,25 @@ func (hc *HealthChecker) probeAgainSoon(id string, record *plugintypes.PluginRec
 			if !current || hc.pm.quit.started.Load() {
 				return
 			}
-			healthy, _, err := probePlugin(id, "", backend)
+			started := time.Now()
+			healthy, reason, err := probePlugin(id, "", backend)
+			hc.observeProbe(id, started, healthy, reason, err)
 			if healthy {
 				hc.recordProbe(id, record, backend, true)
 				return
 			}
-			if status.Code(err) != codes.Unavailable {
-				return
+			// A process that has been reaped meanwhile is gone for certain: it needs no further failure.
+			if !backend.ProcessExited() {
+				if status.Code(err) != codes.Unavailable {
+					return
+				}
+				if !hc.recordProbe(id, record, backend, false) {
+					continue
+				}
 			}
-			if hc.recordProbe(id, record, backend, false) {
-				hc.logger.Warnw(hc.pm.ctx, "plugin cannot be reached, triggering recovery", "pluginID", id)
-				go hc.pm.handleProbedCrash(id, record, backend)
-				return
-			}
+			hc.logger.Warnw(hc.pm.ctx, "plugin cannot be reached, triggering recovery", "pluginID", id)
+			go hc.pm.handleProbedCrash(id, record, backend)
+			return
 		}
 	}()
 }

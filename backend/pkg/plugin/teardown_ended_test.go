@@ -71,13 +71,7 @@ func TestAPluginWhoseChildHoldsItsOutputIsTurnedOff(t *testing.T) {
 	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		if helper, readErr := os.ReadFile(fixture.heard + ".helper"); readErr == nil {
-			if pid, parseErr := strconv.Atoi(string(helper)); parseErr == nil {
-				if process, findErr := os.FindProcess(pid); findErr == nil {
-					_ = process.Kill()
-				}
-			}
-		}
+		endHelper(fixture)
 		backend.Kill()
 	})
 	gone := status.Error(codes.Unavailable, "resource transport failed")
@@ -106,4 +100,64 @@ func TestAPluginWhoseChildHoldsItsOutputIsTurnedOff(t *testing.T) {
 	case <-time.After(killBound + 10*time.Second):
 		t.Fatal("turning the plugin off waited for the child that holds the plugin's output")
 	}
+}
+
+// endHelper ends what the child of a fixture started to hold its output.
+func endHelper(fixture protocolFixture) {
+	helper, err := os.ReadFile(fixture.heard + ".helper")
+	if err != nil {
+		return
+	}
+	if pid, parseErr := strconv.Atoi(string(helper)); parseErr == nil {
+		if process, findErr := os.FindProcess(pid); findErr == nil {
+			_ = process.Kill()
+		}
+	}
+}
+
+// A plugin that ends without a word to the host, with its output held open, fails its load within the bounds: the
+// plugin's lock is not held for as long as what it started lives.
+func TestALoadThatFailsWithTheOutputHeldReturns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture starts a sleep")
+	}
+	t.Parallel()
+	pm := newTestManager(t)
+	pm.startTimeout = 2 * time.Second
+	fixture := installShutdownPlugin(t, pm, modeHoldsOutputAndLeaves)
+	t.Cleanup(func() { endHelper(fixture) })
+
+	_, _, err := createWithin(t, pm, fixture, pm.startTimeout+killBound+10*time.Second)
+
+	require.Error(t, err)
+}
+
+// A process that was reaped between two quick probes is recovered at once: its exit needs no further failure.
+func TestAReapedProcessIsRecoveredByAQuickProbe(t *testing.T) {
+	pm := newTestManager(t)
+	fixture := installShutdownPlugin(t, pm, "")
+	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(backend.Kill)
+	external, ok := backend.(*plugintypes.ExternalBackend)
+	require.True(t, ok)
+	hc := NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker = hc
+	hc.retryInterval = 5 * time.Millisecond
+	record := &plugintypes.PluginRecord{
+		ID: "acme", Phase: lifecycle.PhaseRunning, Backend: backend,
+		StateMachine: lifecycle.NewPluginStateMachine("acme", lifecycle.PhaseRunning),
+	}
+	pm.records["acme"] = record
+	pids := pidsIn(t, fixture.pids)
+	require.Len(t, pids, 1)
+	crashed, err := os.FindProcess(pids[0])
+	require.NoError(t, err)
+	require.NoError(t, crashed.Kill())
+	require.Eventually(t, external.ProcessExited, 5*time.Second, 10*time.Millisecond)
+
+	hc.probeAgainSoon("acme", record, external)
+
+	require.Eventually(t, func() bool { return hc.IsInCrashCycle("acme") }, 5*time.Second, 10*time.Millisecond)
+	hc.CancelRecovery("acme")
 }
