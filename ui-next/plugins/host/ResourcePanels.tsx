@@ -23,11 +23,12 @@ import styles from './DetailOutlets.module.css';
 const ROWS = { small: 5, medium: 10, large: 15 } as const;
 const NONE: readonly ExtensionBinding[] = Object.freeze([]);
 
-type Heading = { readonly offer: string; readonly label: string; readonly rows: number; readonly opens: string | undefined };
+export type Heading = { readonly offer: string; readonly label: string; readonly rows: number; readonly opens: string | undefined };
 
 function headingOf(binding: ExtensionBinding, all: readonly ExtensionBinding[]): Heading {
-  const declared = binding.declaration as { readonly size: keyof typeof ROWS; readonly opens?: string | undefined };
-  return { offer: binding.offer, label: bindingLabel(binding, all), rows: ROWS[declared.size], opens: declared.opens };
+  const declared: { readonly size?: keyof typeof ROWS | undefined; readonly opens?: string | undefined } = binding.declaration;
+  // A panel's offer has a size: the decoder refuses one without it.
+  return { offer: binding.offer, label: bindingLabel(binding, all), rows: ROWS[declared.size ?? 'small'], opens: declared.opens };
 }
 
 const same = (a: Heading, b: Heading): boolean => a.offer === b.offer && a.label === b.label && a.rows === b.rows && a.opens === b.opens;
@@ -47,11 +48,15 @@ function headingsAfter(kept: readonly Heading[], bindings: readonly ExtensionBin
     }
   }
 
-  return next.length === kept.length && next.every((heading, at) => same(heading, kept[at]!)) ? kept : next;
+  return next.length === kept.length && next.every((heading, at) => same(heading, kept[at])) ? kept : next;
 }
 
 /** What the panels of one object's visit hold while the Overview is not drawn (another tab is chosen): the headings it showed, and what was opened where nothing can be kept. */
-export type PanelVisit = { kept: readonly unknown[]; open: readonly ArrangedItem[] };
+export type PanelVisit = {
+  readonly held: () => PanelsHeld;
+  readonly hold: (next: PanelsHeld) => void;
+};
+export type PanelsHeld = { readonly kept: readonly Heading[]; readonly open: readonly ArrangedItem[] };
 
 export type ResourcePanelsProps = {
   readonly visit: PanelVisit;
@@ -73,17 +78,16 @@ export default function ResourcePanels({ visit, scope, context, subject, layout,
   const bindings = point?.bindings ?? NONE;
   const { arrangement, onArrangementChange } = useDetailLayout(layout);
   // Where nothing can be kept, a panel still opens, for as long as the page is here.
-  const [local, setLocal] = useState<readonly ArrangedItem[]>(() => visit.open);
+  const [local, setLocal] = useState(() => visit.held().open);
   const items = onArrangementChange ? arrangement.panels : local;
-  const [kept, setKept] = useState(() => visit.kept as readonly Heading[]);
+  const [kept, setKept] = useState(() => visit.held().kept);
   const headings = headingsAfter(kept, bindings, items);
   if (headings !== kept) {
     setKept(headings);
   }
 
   useEffect(() => {
-    visit.kept = headings;
-    visit.open = local;
+    visit.hold({ kept: headings, open: local });
   }, [visit, headings, local]);
 
   const change = (id: string, patch: Pick<ArrangedItem, 'open' | 'hidden'>) => {

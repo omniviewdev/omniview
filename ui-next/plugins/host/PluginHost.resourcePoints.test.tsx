@@ -1522,19 +1522,19 @@ describe('a backend action added as a row button', () => {
 // Panels of others on the page of a resource, at the host's point `resource-panel`: closed headings after the cards, which a person opens.
 
 /** What a panel's view does, by the offer's id. */
-const PANELS: Readonly<Record<string, string>> = {
+const PANELS = {
   shows: 'function(p){return jsx(\'p\',{children:\'Panel of \'+p.input.name});}',
   more: 'function(p){return jsx(\'p\',{children:\'More of \'+p.input.name});}',
   broken: 'function(){throw new Error(\'Not today\');}',
   stalls: 'function(){throw new Promise(function(){});}',
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
-};
+} as const;
 const panelCode = new Map<string, string>();
 
 /** A plugin of panels, each named `<Plugin> <offer>`, on the pages of items. */
-function paneled(id: string, offers: ReadonlyArray<keyof typeof PANELS & string> = ['shows'], when: ExtensionEdge['when'] = [{ type: ITEMS }]): ExtensionSource {
-  panelCode.set(id, `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){${offers.map((offer) => `ex('${offer}',${PANELS[offer]!});`).join('')}}};});`);
+function paneled(id: string, offers: ReadonlyArray<keyof typeof PANELS> = ['shows'], when: ExtensionEdge['when'] = [{ type: ITEMS }]): ExtensionSource {
+  panelCode.set(id, `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){${offers.map((offer) => `ex('${offer}',${PANELS[offer]});`).join('')}}};});`);
   return contributor(id,
     offers.map((offer) => ({ id: offer, label: `${id} ${offer}`, kind: 'view', protocol: 'host/resource-panel@1', requests: ['name'], size: 'small' })),
     offers.map((offer) => ({ target: 'host/resource-panel', offer, when })));

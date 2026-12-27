@@ -30,7 +30,7 @@ import { answered, failuresOf } from './servedNeeds';
 import type { Graphs } from './graphHost';
 import { reloadable } from './reloadable';
 import { useDetailLayout } from '../../page/columnLayout';
-import type { PanelVisit, ResourcePanelsProps } from './ResourcePanels';
+import type { PanelsHeld, PanelVisit, ResourcePanelsProps } from './ResourcePanels';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
@@ -231,7 +231,12 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const subjectText = useMemo(() => made && JSON.stringify(made.subject), [made]);
   const object = made?.scope.extensionScopeKey;
   // Another object, another memory: nothing of the last one is drawn for the next.
-  const visit = useMemo((): PanelVisit => ({ kept: [], open: [] }), [object]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visit = useMemo((): PanelVisit => {
+    let held: PanelsHeld = { kept: [], open: [] };
+    return { held: () => held, hold: next => {
+      held = next;
+    } };
+  }, [object]); // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => <>
     <ResourceCards scope={made.scope} context={made.facts} entries={entries} strip={strip} />
     {/* Of one object: nothing of the last one is drawn for the next. */}
