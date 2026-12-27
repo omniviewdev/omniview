@@ -74,49 +74,49 @@ func (h *webviewHarness) events() []webviewEvent {
 	return out
 }
 
-func TestALinuxPageProcessThatEndsIsLoadedAgainUntilItKeepsEnding(t *testing.T) {
-	h := newWebviewHarness(t)
+// endPage ends the page process of an engine and answers what was done about it, in order.
+func (h *webviewHarness) endPage(engine string) []string {
 	var did []string
 	note := func(what string) func() { return func() { did = append(did, what) } }
-	end := func() {
-		h.health.PageProcessEnded(telemetrykeys.WebviewTerminationReasonCrashed, note("ended"), note("reload"), note("ask"))
-	}
-
-	end()
-	end()
-	end()
-	assert.Equal(t, []string{"ended", "reload", "ended", "reload", "ended", "ask"}, did, "the third in ten minutes loads nothing by itself")
-	end()
-	assert.Equal(t, []string{"ended", "reload"}, did[6:], "and the count starts again")
-	assert.Empty(t, h.kinds(), "the page that ended can show no notice")
-	events := h.events()
-	require.Len(t, events, 4)
-	assert.Equal(t, telemetrykeys.WebviewEngineWebkitgtk, events[0].attrs[string(telemetrykeys.AttrWebviewEngine)])
-	assert.Equal(t, telemetrykeys.WebviewTerminationReasonCrashed, events[0].attrs[string(telemetrykeys.AttrWebviewTerminationReason)])
-
-	// What the page held is let go of by others, and the page comes back also if one of them panics.
-	did = nil
-	assert.Panics(t, func() {
-		h.health.PageProcessEnded(telemetrykeys.WebviewTerminationReasonCrashed, func() { panic("held") }, note("reload"), note("ask"))
-	})
-	assert.Equal(t, []string{"reload"}, did)
+	h.health.PageProcessEnded(engine, telemetrykeys.WebviewTerminationReasonCrashed, note("ended"), note("reload"), note("ask"))
+	return did
 }
 
-func TestMacContentProcessTerminationIsRecordedAndReloads(t *testing.T) {
+func TestAPageProcessThatEndsIsRecordedAndItsPageLoadedAgain(t *testing.T) {
 	h := newWebviewHarness(t)
-	reloads := 0
-	h.health.ContentProcessTerminated(func() { reloads++ })
 
-	assert.Equal(t, 1, reloads)
+	assert.Equal(t, []string{"ended", "reload"}, h.endPage(telemetrykeys.WebviewEngineWkwebview))
+
 	events := h.events()
 	require.Len(t, events, 1)
 	assert.Equal(t, telemetrykeys.EventWebviewProcessTerminated, events[0].name)
 	assert.Equal(t, logging.LevelError, events[0].level)
 	assert.Equal(t, map[string]string{
 		"omniview.webview.engine":             "wkwebview",
-		"omniview.webview.termination_reason": "unknown",
+		"omniview.webview.termination_reason": "crashed",
 	}, events[0].attrs)
 	assert.Empty(t, h.kinds())
+
+	// What the page held is let go of by others, and the page comes back also if one of them panics.
+	reloaded := false
+	assert.Panics(t, func() {
+		h.health.PageProcessEnded(telemetrykeys.WebviewEngineWebkitgtk, telemetrykeys.WebviewTerminationReasonCrashed,
+			func() { panic("held") }, func() { reloaded = true }, func() {})
+	})
+	assert.True(t, reloaded)
+}
+
+func TestTheThirdEndInTenMinutesAsksOutsideThePageThatEnded(t *testing.T) {
+	for _, engine := range []string{telemetrykeys.WebviewEngineWkwebview, telemetrykeys.WebviewEngineWebkitgtk} {
+		h := newWebviewHarness(t)
+		for range CrashLoopTerminations - 1 {
+			assert.Equal(t, []string{"ended", "reload"}, h.endPage(engine), engine)
+		}
+
+		assert.Equal(t, []string{"ended", "ask"}, h.endPage(engine), engine)
+		assert.Empty(t, h.kinds(), "%s: a notice to the page that ended is lost", engine)
+		assert.Equal(t, []string{"ended", "reload"}, h.endPage(engine), "%s: the count starts again", engine)
+	}
 }
 
 func TestWebView2ProcessFailureCarriesTheKindName(t *testing.T) {
@@ -148,28 +148,27 @@ func TestProcessFailedKindNamesFollowWebView2(t *testing.T) {
 func TestThreeTerminationsInTenMinutesAreOneCrashLoop(t *testing.T) {
 	h := newWebviewHarness(t)
 	for range 2 {
-		h.health.ContentProcessTerminated(nil)
+		h.endPage(telemetrykeys.WebviewEngineWkwebview)
 		h.now = h.now.Add(4 * time.Minute)
 	}
 	assert.Empty(t, h.kinds(), "two terminations are not a loop")
 	h.health.ProcessFailed(1)
-	assert.Equal(t, []string{WebviewNoticeCrashLoop}, h.kinds(), "any engine counts")
+	assert.Equal(t, []string{WebviewNoticeCrashLoop}, h.kinds(), "any engine counts, and WebView2's is told to the page")
 
-	// A loop starts the count again: the next two are not a second notice.
-	h.health.ContentProcessTerminated(nil)
-	h.health.ContentProcessTerminated(nil)
+	// A loop starts the count again: the next two are not a second one.
+	h.health.ProcessFailed(1)
+	h.health.ProcessFailed(1)
 	assert.Equal(t, []string{WebviewNoticeCrashLoop}, h.kinds())
-	h.health.ContentProcessTerminated(nil)
+	h.health.ProcessFailed(1)
 	assert.Equal(t, []string{WebviewNoticeCrashLoop, WebviewNoticeCrashLoop}, h.kinds())
 }
 
 func TestTerminationsSpreadOverMoreThanTenMinutesAreNoLoop(t *testing.T) {
 	h := newWebviewHarness(t)
 	for range 6 {
-		h.health.ContentProcessTerminated(nil)
+		assert.Equal(t, []string{"ended", "reload"}, h.endPage(telemetrykeys.WebviewEngineWkwebview))
 		h.now = h.now.Add(CrashLoopWindow/2 + time.Second)
 	}
-	assert.Empty(t, h.kinds())
 }
 
 func TestUnresponsiveIsAnEventAndANotice(t *testing.T) {
@@ -194,6 +193,6 @@ func TestNilWebviewHealthDoesNothing(t *testing.T) {
 	h.Unresponsive()
 	h.ProcessFailed(1)
 	reloaded := false
-	h.ContentProcessTerminated(func() { reloaded = true })
+	h.PageProcessEnded("wkwebview", "unknown", func() {}, func() { reloaded = true }, func() {})
 	assert.True(t, reloaded, "the window still reloads")
 }

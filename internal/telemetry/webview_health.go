@@ -12,8 +12,9 @@ import (
 
 // Webview health (plans/05 section 2.4). A webview whose content process ends, or whose page
 // stops answering the IPC heartbeat, is recorded as an error-level event (the host's event core
-// turns it into a log record in the hub), and the page is told in a notice: "Reload window" for an unresponsive page,
-// and "Omniview's window keeps crashing" for three terminations in ten minutes.
+// turns it into a log record in the hub). The page is told of an unresponsive page in a notice, "Reload window". Three
+// terminations in ten minutes are "Omniview's window keeps crashing": a native dialog where the page's process ended
+// (macOS, Linux; webview_dialog.go), and the page's notice for WebView2, which Wails recovers.
 
 // WebviewNoticeEvent is the page event that carries a [WebviewNotice] to the main window.
 const WebviewNoticeEvent = "webview/notice"
@@ -129,19 +130,6 @@ func (w *WebviewHealth) record(engine, reason, kind string) bool {
 	return w.countTermination()
 }
 
-// PageProcessEnded is the Linux handler of WebKitGTK's web-process-terminated, after which neither WebKitGTK nor Wails 3.1
-// brings the page back: the window stays as a picture of what it showed. ended lets go of what the page held, and reload
-// loads it again, even if ended panics. A termination that completes a crash loop loads nothing by itself: askReload tells
-// the person, outside the page, which can draw nothing, and loads it if they ask.
-func (w *WebviewHealth) PageProcessEnded(reason string, ended, reload, askReload func()) {
-	next := reload
-	if w.record(telemetrykeys.WebviewEngineWebkitgtk, reason, "") {
-		next = askReload
-	}
-	defer next()
-	ended()
-}
-
 // countTermination adds a termination now and reports whether it completes a loop. A loop
 // starts the count again, so the notice comes once for each three terminations.
 func (w *WebviewHealth) countTermination() bool {
@@ -163,14 +151,17 @@ func (w *WebviewHealth) countTermination() bool {
 	return true
 }
 
-// ContentProcessTerminated is the macOS handler of WebViewWebContentProcessDidTerminate: it
-// records the termination, which WKWebView gives no reason for, and calls reload, which brings
-// the page back (the page shows a blank view until then).
-func (w *WebviewHealth) ContentProcessTerminated(reload func()) {
-	w.Terminated(telemetrykeys.WebviewEngineWkwebview, telemetrykeys.WebviewTerminationReasonUnknown, "")
-	if reload != nil {
-		reload()
+// PageProcessEnded handles the end of the process that drew a window's page, on macOS (WKWebView) and Linux (WebKitGTK).
+// ended lets go of what the page held, and then reload brings the page back, even if ended panics. For a termination that
+// completes a crash loop askReload comes in place of reload: the person is told outside the page, since the page that
+// ended can draw no notice.
+func (w *WebviewHealth) PageProcessEnded(engine, reason string, ended, reload, askReload func()) {
+	next := reload
+	if w.record(engine, reason, "") {
+		next = askReload
 	}
+	defer next()
+	ended()
 }
 
 // ProcessFailed records a WebView2 process failure of the numbered ProcessFailedKind, as the
