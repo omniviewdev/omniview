@@ -930,8 +930,8 @@ describe('next consent window', () => {
     // Each part of its scope is a line of its own, so that no value of one passes for another.
     expect(factOf(prompt, 'Zone')).toHaveTextContent(/^west$/);
     expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
-    // Which object it was filled from is not which ones the action changes: that stays unknown beside it.
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    // A borrowed action has no preview, ever: a row that only says so stands in Details, not over what the plugin says of its action.
+    expect(prompt.queryByText('Changes', { selector: 'dt' })).toBeNull();
     const lines = (name: string) => parameterLines(prompt.getByRole('region', { name }));
     expect(lines('Parameters taken from the object')).toEqual([['Node', 'uid-1']]);
     // A value that says the host's words stands under the other heading.
@@ -1017,7 +1017,7 @@ describe('next consent window', () => {
     const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };
     const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     expect(factOf(prompt, 'Object')).toHaveTextContent(id);
-    expect(prompt.getAllByText('Changes', { selector: 'dt' })).toHaveLength(1);
+    expect(prompt.queryByText('Changes', { selector: 'dt' })).toBeNull();
     expect(factOf(prompt, 'Scope: changes')).toHaveTextContent(/^none$/);
     expect(factOf(prompt, 'Path')).toHaveTextContent(/^a=b$/);
     // Nothing was given beside what was taken: no heading says that something was.
@@ -1050,7 +1050,7 @@ describe('next consent window', () => {
     // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
     // which no value can break in two, and a long one is cut.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    expect(prompt.queryByText('Changes', { selector: 'dt' })).toBeNull();
     expect(parameterLines(prompt.getByRole('region', { name: 'Parameters given' })))
       .toEqual([['Node', 'ip-10-0-1-7⟦U+000A⟧force: true'], ['Labels', `["${'a'.repeat(298)}…104 more characters`]]);
     // Named as given also where the host filled nothing.
@@ -1063,11 +1063,19 @@ describe('next consent window', () => {
     const read = await findPrompt();
     expect(factOf(within(read), 'Plugin')).toHaveTextContent(`${'a'.repeat(128)} acme`);
     expect(factOf(within(read), 'Owned by')).toHaveTextContent(/^widgets$/);
-    expect(factOf(within(read), 'Reads')).toHaveTextContent(/^Unknown$/);
+    expect(within(read).queryByText('Reads', { selector: 'dt' })).toBeNull();
     expect(factOf(within(read), 'Parameters')).toHaveTextContent(/^None$/);
     expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
     fireEvent.click(within(read).getByRole('button', { name: 'Details' }));
     expect(factOf(within(read), 'Objects read')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it('keeps saying that what a destructive borrowed action changes is not known', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id: 'ip-10-0-1-7' }, given: [{ name: 'node', value: 'ip-10-0-1-7', filled: true as const }] };
+    const { prompt } = await show({ effect: 'destructive', borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    // Which object it was filled from is not which ones it deletes.
+    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(prompt, 'Changes').closest('header')).not.toBeNull();
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {

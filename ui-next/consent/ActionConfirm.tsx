@@ -602,7 +602,8 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
                 {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
               </Row>
             )}
-            <Row icon="target" label={request.effect === 'read' ? 'Reads' : 'Changes'}><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>
+            {/* A borrowed action has no preview and names no object, so which ones it reaches is never known. That is said in Details, and here only where a yes cannot be undone. */}
+            {isDestructive && <Row icon="target" label="Changes"><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>}
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
