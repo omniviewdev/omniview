@@ -70,19 +70,19 @@ func TestThePluginsLogIsInTheBundleWithoutItsCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := fixture(t, now)
 			var written bytes.Buffer
-			logger := hclog.New(&hclog.LoggerOptions{Name: "kubernetes", Output: &written, Level: hclog.Debug, JSONFormat: true,
+			logger := hclog.New(&hclog.LoggerOptions{Name: "acme", Output: &written, Level: hclog.Debug, JSONFormat: true,
 				TimeFn: func() time.Time { return now.Add(-time.Minute) }})
 			logger.Warn("field-marker request refused", "error", value)
 			logger.Warn("message-marker " + value)
 			logger.Debug("debug-marker")
-			text := now.Add(-time.Minute).Format("2006-01-02T15:04:05.000Z") + " [ERROR] kubernetes: text-marker " + value + "\n"
-			writeFile(t, filepath.Join(dir, "logs", "plugin.kubernetes.log"), written.String()+text)
+			text := now.Add(-time.Minute).Format("2006-01-02T15:04:05.000Z") + " [ERROR] acme: text-marker " + value + "\n"
+			writeFile(t, filepath.Join(dir, "logs", "plugin.acme.log"), written.String()+text)
 
-			built, err := Build(context.Background(), baseOptions(dir, now))
+			built, err := Build(context.Background(), acmeOptions(dir, now))
 			require.NoError(t, err)
 			var archive bytes.Buffer
 			require.NoError(t, built.WriteZip(&archive))
-			log := string(zipEntries(t, archive.Bytes())["logs/plugin.kubernetes.jsonl"])
+			log := string(zipEntries(t, archive.Bytes())["logs/plugin.acme.jsonl"])
 
 			for _, marker := range []string{"field-marker", "message-marker", "text-marker"} {
 				require.Contains(t, log, marker)
@@ -102,18 +102,18 @@ func TestAPluginsRecordKeepsItsTimeLevelAndFields(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	dir, _ := fixture(t, now)
 	at := now.Add(-time.Minute).Format(time.RFC3339Nano)
-	writeFile(t, filepath.Join(dir, "logs", "plugin.kubernetes.log"), strings.Join([]string{
-		`{"@level":"error","@message":"list failed","@module":"kubernetes","@timestamp":"` + at + `","resource":"widgets","count":3}`,
+	writeFile(t, filepath.Join(dir, "logs", "plugin.acme.log"), strings.Join([]string{
+		`{"@level":"error","@message":"list failed","@module":"acme","@timestamp":"` + at + `","resource":"widgets","count":3}`,
 		`{"@level":"info","@message":"old","@timestamp":"` + now.Add(-3*time.Hour).Format(time.RFC3339Nano) + `"}`,
 	}, "\n")+"\n")
 
-	built, err := Build(context.Background(), baseOptions(dir, now))
+	built, err := Build(context.Background(), acmeOptions(dir, now))
 	require.NoError(t, err)
 	var archive bytes.Buffer
 	require.NoError(t, built.WriteZip(&archive))
-	log := string(zipEntries(t, archive.Bytes())["logs/plugin.kubernetes.jsonl"])
+	log := string(zipEntries(t, archive.Bytes())["logs/plugin.acme.jsonl"])
 
-	require.JSONEq(t, `{"ts":"`+at+`","level":"error","msg":"kubernetes: list failed count=3 resource=widgets"}`, strings.TrimSpace(log))
+	require.JSONEq(t, `{"ts":"`+at+`","level":"error","msg":"acme: list failed count=3 resource=widgets"}`, strings.TrimSpace(log))
 }
 
 // Another plugin whose id begins with the selected one's has a log of its own beside it, live and rotated.
@@ -129,8 +129,7 @@ func TestAPluginsLogHoldsNoLineOfItsNeighbour(t *testing.T) {
 	writeFile(t, filepath.Join(logs, "plugin.acme-tools.log"), line("neighbour-live"))
 	writeFile(t, filepath.Join(logs, "plugin.acme-tools-"+now.Format("2006-01-02T15-04-05.000")+".log"), line("neighbour-rotated"))
 
-	opts := baseOptions(dir, now)
-	opts.Report.Plugin = "acme"
+	opts := acmeOptions(dir, now)
 	built, err := Build(context.Background(), opts)
 	require.NoError(t, err)
 	var archive bytes.Buffer
@@ -168,10 +167,17 @@ func TestABareAccountNumberIsReplaced(t *testing.T) {
 	}
 }
 
+// acmeOptions reports a problem of the made-up plugin acme.
+func acmeOptions(dir string, now time.Time) Options {
+	opts := baseOptions(dir, now)
+	opts.Report.Plugin = "acme"
+	return opts
+}
+
 // bundledLog is one file of the logs of a bundle of the state directory dir.
 func bundledLog(t *testing.T, dir string, now time.Time, name string) string {
 	t.Helper()
-	built, err := Build(context.Background(), baseOptions(dir, now))
+	built, err := Build(context.Background(), acmeOptions(dir, now))
 	require.NoError(t, err)
 	var archive bytes.Buffer
 	require.NoError(t, built.WriteZip(&archive))
@@ -187,12 +193,12 @@ func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
 	writeFile(t, filepath.Join(store, knownnames.FileName),
 		`{"version":1,"names":{"acme-live":0,"api.acme.example":0,"team-ledger":0}}`)
 	// The selected plugin has listed its connections too.
-	writeFile(t, filepath.Join(dir, "plugins", "kubernetes", "store", knownnames.FileName), `{"version":1,"names":{}}`)
+	writeFile(t, filepath.Join(dir, "plugins", "acme", "store", knownnames.FileName), `{"version":1,"names":{}}`)
 	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
 		`{"level":"warn","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
 			`,"msg":"old-marker dial api.acme.example for ACME-live in team-ledger failed; acme-liveliness stays"}`+"\n")
 
-	built, err := Build(context.Background(), baseOptions(dir, now))
+	built, err := Build(context.Background(), acmeOptions(dir, now))
 	require.NoError(t, err)
 
 	require.False(t, built.NamesMayBeLeft)
@@ -202,7 +208,7 @@ func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
 
 	// Connections were listed by a version that kept no names.
 	writeFile(t, filepath.Join(dir, "plugins", "older", "store", "resource-authorities-v1"), `[]`)
-	built, err = Build(context.Background(), baseOptions(dir, now))
+	built, err = Build(context.Background(), acmeOptions(dir, now))
 	require.NoError(t, err)
 	require.True(t, built.NamesMayBeLeft)
 	require.True(t, built.Manifest().NamesMayBeLeft)
@@ -216,7 +222,7 @@ func TestAnOrdinaryNameLeavesThePluginAndTheOtherWordsAlone(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
 		`{"level":"info","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
 			`,"msg":"old-marker demo asked the admin, yard=demo","yard":"admin","account":123456789012,"bytes":137438953472}`+"\n")
-	opts := baseOptions(dir, now)
+	opts := acmeOptions(dir, now)
 	opts.LiteralSource = func(context.Context) []string { return []string{"admin", "demo"} }
 
 	built, err := Build(context.Background(), opts)
@@ -254,7 +260,7 @@ func TestConnectionNamesDoNotLeaveInEventsOrTraces(t *testing.T) {
 			Body: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: said}}},
 	}}}}}})
 	require.NoError(t, st.Close(context.Background()))
-	opts := baseOptions(dir, now)
+	opts := acmeOptions(dir, now)
 	opts.ExtraLiterals = nil
 	opts.LiteralSource = func(context.Context) []string { return []string{"coyote-live"} }
 

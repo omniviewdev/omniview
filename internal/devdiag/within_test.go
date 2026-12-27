@@ -40,7 +40,7 @@ func TestAValueThatItsDocumentNamesIsReplaced(t *testing.T) {
 		`password for bob: not found`,
 		`connect with password authentication`,
 		`basic auth failed: try again`,
-		`the secret for this cluster of ours: see the docs`,
+		`the secret for this thing of ours: see the docs`,
 	} {
 		if got := Redact(kept); got != kept {
 			t.Errorf("Redact(%q) = %q, want it kept", kept, got)
