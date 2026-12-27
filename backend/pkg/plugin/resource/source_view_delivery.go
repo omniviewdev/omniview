@@ -31,8 +31,11 @@ func (v *sourceView) Standing() viewdata.Standing {
 // Detached says that the view was taken out of the coordinator. It takes no lock.
 func (v *sourceView) Detached() bool { return v.detached.Load() }
 
-// Admitter is the session the view reads: the host is asked about the recipient of its rows there.
+// Admitter is the session the view reads: the host is asked about the recipient of its rows there. A lent view asks its lending too.
 func (v *sourceView) Admitter() viewdata.Admitter {
+	if v.lent != nil {
+		return v.lent
+	}
 	if v.session == nil {
 		return nil
 	}

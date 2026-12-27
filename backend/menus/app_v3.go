@@ -86,13 +86,10 @@ type appCommands struct {
 }
 
 func (a appCommands) front() commandTarget {
-	// A click runs on a goroutine of its own, and which window is in front is the system's to say on the main thread.
-	return application.InvokeSyncWithResult(func() commandTarget {
-		if window := windowInFront(a.app); window != nil {
-			return window
-		}
-		return nil
-	})
+	if window := windowservice.InFront(a.app); window != nil {
+		return window
+	}
+	return nil
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
@@ -465,10 +462,7 @@ func buildAppMenu(
 ) *application.Menu {
 	menu := app.NewMenu()
 	focusedWindow := func() application.Window {
-		if current := app.Window.Current(); current != nil {
-			return current
-		}
-		return mainWindow
+		return inFrontOrMain(windowservice.InFront(app), mainWindow, runtime.GOOS)
 	}
 	bus := appCommands{emitter: app.Event, app: app}
 
@@ -513,6 +507,28 @@ func buildAppMenu(
 		addHelpMenu(menu, options.ReportProblem)
 	}
 	return menu
+}
+
+// inFrontOrMain is the window the items that act on a window act on: the one in front, and the main window where there
+// is none. On Linux none in front is a dialog up, behind which nothing is done.
+func inFrontOrMain(front, main application.Window, goos string) application.Window {
+	switch {
+	case front != nil:
+		return front
+	case goos == linux:
+		return nil
+	default:
+		return main
+	}
+}
+
+// reloadInFront is the click of Reload, and with bypassCache of Force Reload.
+func reloadInFront(focused func() application.Window, bypassCache bool) func(*application.Context) {
+	return func(_ *application.Context) {
+		if window := focused(); window != nil {
+			windowservice.Reload(window, bypassCache)
+		}
+	}
 }
 
 // addQuit ends the File menu with Quit, on the systems that have no application menu. It is a quit of the person, and asks as one. On Linux
@@ -572,14 +588,10 @@ func addViewMenu(
 	viewMenu.AddSeparator()
 
 	if reload {
-		follow.follow(viewMenu.Add("Reload").OnClick(func(_ *application.Context) {
-			focusedWindow().Reload()
-		}), "host.window.reload", runtime.GOOS)
+		follow.follow(viewMenu.Add("Reload").OnClick(reloadInFront(focusedWindow, false)), "host.window.reload", runtime.GOOS)
 	}
 
-	follow.follow(viewMenu.Add("Force Reload").OnClick(func(_ *application.Context) {
-		focusedWindow().ForceReload()
-	}), "host.window.forceReload", runtime.GOOS)
+	follow.follow(viewMenu.Add("Force Reload").OnClick(reloadInFront(focusedWindow, true)), "host.window.forceReload", runtime.GOOS)
 
 	viewMenu.AddSeparator()
 	addCommands(viewMenu, zoomCommands(), bus, runtime.GOOS, follow)

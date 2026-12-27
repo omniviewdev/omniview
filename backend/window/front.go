@@ -1,4 +1,4 @@
-package menus
+package window
 
 import "unsafe"
 
@@ -8,7 +8,7 @@ type surface struct {
 	shown, active, modal bool
 }
 
-// frontSurface is the window a menu's item or key was used in, of all the windows of the process: the active one, a
+// frontSurface is the window a person is in, of all the windows of the process: the active one, a
 // dialog's too. GTK may call none active with the keyboard in one, as under some window managers after a start; then
 // current, which Wails names, if it is on screen, or another that is. It is nil where a modal dialog is up and nothing
 // is active, and where no window is on screen.

@@ -83,14 +83,22 @@ export function failedState(code = 'INTERNAL', held?: DataState, refusal?: strin
 }
 
 /** The state of a binding whose open the host refused: the denial that the refusal is, if it is one, or the problem. */
-export const refusedState = (problem: AppError, denial?: { readonly cause: AppError }): DataState =>
-  failedState(denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
+export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean }): DataState => {
+  // What the plugin has not been lent keeps the host's code, which is also the code of a lending that the host ends.
+  const state = failedState(denial?.notLent ? 'GRANT_DENIED' : denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
+  // The host's sentence for the limit on lent reads is known by its whole text, so that no other text of an error is told.
+  const reason = denial?.notLent ? 'not_lent' : problem.code === 'OWNER_UNAVAILABLE' ? 'not_running' : problem.detail === REASONS.get('read_limit') && 'read_limit';
+  return reason ? { ...state, error: { ...state.error!, reason, message: REASONS.get(reason)! } } : state;
+};
 
 // Never interpolate a backend code, reason or message into a page.
 const REASONS: ReadonlyMap<string, string> = new Map([
   ['not_connected', 'The connection is offline. Reconnect to load this data.'],
   ['observation_timeout', 'The request timed out. Check the connection and try again.'],
   ['read_timeout', 'The request timed out. Check the connection and try again.'],
+  ['not_lent', 'This is not shared with this plugin.'],
+  ['not_running', 'The plugin that serves this is not running.'],
+  ['read_limit', 'This plugin has 16 reads open here, the most it may.'],
 ]);
 const SENTENCES: ReadonlyMap<string, string> = new Map([
   ['UNAUTHORIZED', 'Sign in again, then reconnect to load this data.'],
@@ -116,8 +124,7 @@ const CLASS_SENTENCES: Readonly<Record<FailureClass, string>> = {
 /** What a page tells the person: the sentence of the reason or of the code where one says more, and that of the class otherwise. Only `invalid` asks to change what was asked. */
 function guidance({ phase, error }: DataState): string {
   if (!error) return phase === 'denied' ? CLASS_SENTENCES.denied : UNREAD;
-  if (error.class === 'busy') return CLASS_SENTENCES.busy;
-  return REASONS.get(error.reason ?? '') ?? SENTENCES.get(error.code) ?? CLASS_SENTENCES[phase === 'denied' ? 'denied' : error.class];
+  return REASONS.get(error.reason ?? '') ?? (error.class === 'busy' ? CLASS_SENTENCES.busy : SENTENCES.get(error.code) ?? CLASS_SENTENCES[phase === 'denied' ? 'denied' : error.class]);
 }
 
 function failureDetails(state: DataState) {

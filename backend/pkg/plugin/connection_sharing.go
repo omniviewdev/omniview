@@ -359,6 +359,10 @@ func (pm *pluginManager) retireConnectionSharing(id string) {
 }
 
 func (pm *pluginManager) detachConnectionSharing(id string) callbackServer {
+	// Every end of a plugin passes here: the windows that read through it, or for it, are told no more.
+	if lent, ok := pm.controllerFor(capability.Resource).(interface{ RevokeLent(string) }); ok {
+		lent.RevokeLent(id)
+	}
 	if pm.sharing == nil {
 		return nil
 	}

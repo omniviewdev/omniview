@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 55,
+      "revision": 56,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:23c587ede631bd0f5caf9299c20ffea271b30271972bc680557e6686be9e3252",
+      "digest": "sha256:50916c1e2cc32eb1a79ee18609fe7e89064cb879868937e9b9ec297bf06f4153",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -687,6 +687,10 @@
         {
           "key": "export:HostSourceStatus",
           "since": 0
+        },
+        {
+          "key": "export:LentBinding",
+          "since": 56
         },
         {
           "key": "export:ListConnectionsOptions",
