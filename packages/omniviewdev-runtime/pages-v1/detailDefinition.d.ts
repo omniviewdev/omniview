@@ -189,9 +189,9 @@ export type DetailTagsSection = DetailSectionBase & {
  */
 export type DetailListRow = {
   readonly id: string;
-  /** A state before the title: the glyph and word of a `status`, or of a `finding`. A cell of another kind is refused. */
   /** The tile of what the row is (a kind of thing), before the title of a row that has no `lead`. A host that does not know the member draws the row without it. */
   readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
+  /** A state before the title: the glyph and word of a `status`, or of a `finding`. A cell of another kind is refused. */
   readonly lead?: StatusCell | FindingCell | undefined;
   readonly title: Cell;
   /** A second, muted line, at most 512 units of plain text. */
