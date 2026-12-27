@@ -4,7 +4,7 @@ package menus
 
 /*
 #cgo pkg-config: gtk4
-void omniviewReturnMenuFocus(void *window);
+#include "focus_linux.h"
 */
 import "C"
 

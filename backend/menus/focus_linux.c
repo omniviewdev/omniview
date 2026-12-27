@@ -2,6 +2,11 @@
 
 #include <gtk/gtk.h>
 
+#include "focus_linux.h"
+
+// Set on a window from the time a menu of its bar is shown until the focus has left the bar.
+static const char *menuWasOpen = "omniview-menu-was-open";
+
 static void look(GtkWindow *window);
 
 static gboolean later(gpointer window) {
@@ -16,24 +21,36 @@ static void lookSoon(gpointer window) {
 
 static void focusMoved(GObject *window, GParamSpec *property, gpointer unused) { lookSoon(window); }
 
-static void menuGone(GtkWidget *menu, gpointer unused) {
-    GtkRoot *window = gtk_widget_get_root(menu);
-    if (window != NULL) lookSoon(window);
+// The window of a menu of a menu bar, or NULL for any other widget.
+static GtkWidget *windowOfMenu(const GValue *emitter) {
+    GtkWidget *widget = GTK_WIDGET(g_value_get_object(emitter));
+    if (!GTK_IS_POPOVER(widget) || gtk_widget_get_ancestor(widget, GTK_TYPE_POPOVER_MENU_BAR) == NULL) return NULL;
+    return GTK_WIDGET(gtk_widget_get_root(widget));
 }
 
-// The menu of the bar that is open, or NULL.
-static GtkWidget *openMenu(GtkWidget *widget) {
-    if (GTK_IS_POPOVER(widget) && gtk_widget_get_mapped(widget)) return widget;
+// The menus of every bar are watched by hooks: GTK makes them anew when the menu changes. A menu is marked as it is
+// shown, for one may be gone again before GTK is idle, and looked at as it goes, for it may leave the focus where it is.
+static gboolean menuShown(GSignalInvocationHint *hint, guint n, const GValue *values, gpointer unused) {
+    GtkWidget *window = windowOfMenu(values);
+    if (window != NULL) g_object_set_data(G_OBJECT(window), menuWasOpen, window);
+    return TRUE;
+}
+
+static gboolean menuGone(GSignalInvocationHint *hint, guint n, const GValue *values, gpointer unused) {
+    GtkWidget *window = windowOfMenu(values);
+    if (window != NULL) lookSoon(window);
+    return TRUE;
+}
+
+// Whether a menu of the bar is shown.
+static gboolean menuOpen(GtkWidget *widget) {
+    if (GTK_IS_POPOVER(widget) && gtk_widget_get_mapped(widget)) return TRUE;
     for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
          child = gtk_widget_get_next_sibling(child)) {
-        GtkWidget *open = openMenu(child);
-        if (open != NULL) return open;
+        if (menuOpen(child)) return TRUE;
     }
-    return NULL;
+    return FALSE;
 }
-
-// Set on a window from the time a menu of its bar is open until the focus has left the bar.
-static const char *menuWasOpen = "omniview-menu-was-open";
 
 static void look(GtkWindow *window) {
     GtkWidget *focus = gtk_window_get_focus(window);
@@ -43,18 +60,8 @@ static void look(GtkWindow *window) {
         g_object_set_data(G_OBJECT(window), menuWasOpen, NULL);
         return;
     }
-    GtkWidget *menu = openMenu(bar);
-    if (menu != NULL) {
-        g_object_set_data(G_OBJECT(window), menuWasOpen, window);
-        // A menu may close with the focus where it is, which nothing but the menu tells.
-        if (g_object_get_data(G_OBJECT(menu), "omniview-watched") == NULL) {
-            g_object_set_data(G_OBJECT(menu), "omniview-watched", menu);
-            g_signal_connect(menu, "unmap", G_CALLBACK(menuGone), NULL);
-        }
-        return;
-    }
-    // The keyboard may walk onto the bar with no menu open, and stays there.
-    if (g_object_get_data(G_OBJECT(window), menuWasOpen) == NULL) return;
+    // The keyboard may walk onto the bar with no menu shown, and stays there.
+    if (menuOpen(bar) || g_object_get_data(G_OBJECT(window), menuWasOpen) == NULL) return;
     g_object_set_data(G_OBJECT(window), menuWasOpen, NULL);
     // Wails puts the bar before the web view in the window's box.
     GtkWidget *view = gtk_widget_get_next_sibling(bar);
@@ -63,6 +70,12 @@ static void look(GtkWindow *window) {
 
 void omniviewReturnMenuFocus(void *window) {
     if (!GTK_IS_WINDOW(window) || g_object_get_data(G_OBJECT(window), "omniview-watched") != NULL) return;
+    static gboolean hooked = FALSE;
+    if (!hooked) {
+        hooked = TRUE;
+        g_signal_add_emission_hook(g_signal_lookup("map", GTK_TYPE_WIDGET), 0, menuShown, NULL, NULL);
+        g_signal_add_emission_hook(g_signal_lookup("unmap", GTK_TYPE_WIDGET), 0, menuGone, NULL, NULL);
+    }
     g_object_set_data(G_OBJECT(window), "omniview-watched", window);
     g_signal_connect(window, "notify::focus-widget", G_CALLBACK(focusMoved), NULL);
 }
