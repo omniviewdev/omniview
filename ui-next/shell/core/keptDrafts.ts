@@ -2,6 +2,7 @@
 // closes loses it, and says so first (`drafts.ts`). Nothing of it is written anywhere or told to anyone; the host is told only its title, to ask before an end loses it.
 
 import { draftId, holdDraft } from './drafts';
+import type { TabRoute } from './tabs';
 
 /** The most JSON that the window keeps of all values together, in characters: beyond it a value is held and not kept. */
 export const KEPT_IN_ALL = 8_388_608;
@@ -136,32 +137,22 @@ export function dropDrafts(which: (draft: Kept) => boolean): void {
 
 export const anyKept = (which: (draft: Kept) => boolean): boolean => [...kept.values()].some(which);
 
-// A page that changes its own parameters (`setParams`: a step, a sheet, a filter) is the same place for what is typed on it: by tab and page key, the key it was gone to with.
-const places = new Map<string, Map<string, string>>();
+// A page that changes its own parameters (`setParams`: a step, a sheet, a filter) is the same place for what is typed on it. Said of the route that the move made, which is that visit's own entry in the tab's history: another visit of the same parameters has
+// another, so Back to it finds its own.
+const places = new WeakMap<TabRoute, string>();
 
-/** Where a text typed in `tab` on the page of `key` is kept. */
-export const placeIn = (tab: string, key: string): string => places.get(tab)?.get(key) ?? key;
+/** Where a text typed on the page of `route`, whose key is `key`, is kept. */
+export const placeIn = (route: TabRoute, key: string): string => places.get(route) ?? key;
 
-/** The page of `tab` moved itself from the key `from` to `to`. */
-export function samePlace(tab: string, from: string, to: string): void {
+/** The page moved itself from the route `from`, of the key `key`, to the route `to`. */
+export function samePlace(from: TabRoute, key: string, to: TabRoute): void {
   if (from !== to) {
-    let own = places.get(tab);
-    if (own === undefined) {
-      places.set(tab, own = new Map());
-    }
-
-    own.set(to, placeIn(tab, from));
+    places.set(to, placeIn(from, key));
   }
 }
 
 /** Lets go of what was kept for the tabs that are no longer open. */
 export function forgetTabs(open: readonly string[]): void {
-  for (const tab of places.keys()) {
-    if (!open.includes(tab)) {
-      places.delete(tab);
-    }
-  }
-
   dropDrafts((draft) => draft.tab !== undefined && !open.includes(draft.tab));
 }
 

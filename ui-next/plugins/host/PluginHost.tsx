@@ -1755,7 +1755,7 @@ function draftPageOf(entries: readonly PluginEntry[], tab: PageTab): string {
     }
   }
 
-  return placeIn(tab.id, key);
+  return placeIn(route, key);
 }
 
 /** A connection that another window removed is gone from the list here, read, while others of its plugin are in it. A removal in this window drops what was typed for it where it is made (`verbs.ts`), as a move does (`moves.tsx`). */
@@ -2085,16 +2085,16 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         return;
       }
 
-      const before = tabs.getSnapshot().tabs[tabId]?.location.key;
+      const before = tabs.getSnapshot().tabs[tabId]?.location;
       if (options?.history === 'push') {
         tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
       } else {
         tabs.replace(tabId, asked.route);
       }
 
-      const after = tabs.getSnapshot().tabs[tabId]?.location.key;
+      const after = tabs.getSnapshot().tabs[tabId]?.location;
       if (before !== undefined && after !== undefined) {
-        samePlace(tabId, before, after);
+        samePlace(before.route, before.key, after.route);
       }
     },
     [tabs, tabId, entry.id, pageId, standing],

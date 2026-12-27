@@ -19,11 +19,13 @@ const BUNDLE = `System.register(["react", "react/jsx-runtime", "@omniviewdev/run
     function Page(props) {
       var chart = props.context.route.params.chart || 'a';
       var name = rt.useDraft('New widget', '');
+      if (name[0] === 'oops') { throw new Error('the page cannot draw it'); }
       var shown = React.useState(true);
       return jsxs('div', { children: [
         shown[0] ? jsx('input', { 'aria-label': 'Name', value: name[0], onChange: function (event) { name[1](event.target.value); } }) : null,
         jsx('button', { type: 'button', onClick: function () { name[1]('x'.repeat(1048576)); }, children: 'Paste a book' }),
         jsx('button', { type: 'button', onClick: name[2], children: 'Clear' }),
+        jsx('button', { type: 'button', onClick: function () { props.context.openPage({ page: 'form', params: { step: '2' } }); }, children: 'Open at step 2' }),
         jsx('button', { type: 'button', onClick: function () { props.context.setParams(Object.assign({}, props.context.route.params, { step: '2' })); }, children: 'Narrow' }),
         jsx('button', { type: 'button', onClick: function () { props.context.setParams(Object.assign({}, props.context.route.params, { step: '3' }), { history: 'push' }); }, children: 'Next step' }),
         jsx('h2', { children: 'step ' + (props.context.route.params.step || '1') }),
@@ -102,6 +104,45 @@ describe('a draft that the window keeps', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('heading', { name: 'step 2' });
     expect(field()).toHaveValue('north');
+    expect(heldDrafts()).toHaveLength(1);
+  });
+
+  it('is of the visit: a later visit that moves itself to the same parameters takes nothing of an earlier one', async () => {
+    const { user } = await mount();
+    const at = async (step: string, chart: string) => {
+      await screen.findByRole('heading', { name: `step ${step}` });
+      await screen.findByRole('heading', { name: `chart ${chart}` });
+    };
+
+    await press(user, 'Open at step 2');
+    await at('2', 'a');
+    await user.type(field(), 'first');
+    await press(user, 'Other chart');
+    await at('1', 'b');
+    await press(user, 'Other chart');
+    await at('1', 'a');
+    await user.type(field(), 'second');
+    await press(user, 'Narrow');
+    await at('2', 'a');
+    expect(field()).toHaveValue('second');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await at('1', 'b');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await at('2', 'a');
+    expect(field()).toHaveValue('first');
+  });
+
+  it('offers to discard what was typed where the page that draws it fails, and only there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { user } = await mount();
+    await user.type(field(), 'north');
+    await press(user, 'Other chart');
+    await screen.findByRole('heading', { name: 'chart b' });
+    await user.type(field(), 'oops');
+    expect(await screen.findByText('This page failed to display.')).toBeInTheDocument();
+    await press(user, 'Discard what was typed');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('');
     expect(heldDrafts()).toHaveLength(1);
   });
 
