@@ -1,8 +1,9 @@
 import { PluginManager, SettingsService, WindowClient } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
-import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { isNativeWindow } from '../core/native';
+import { draftHold } from '../core/drafts';
 import { MAIN_WINDOW } from '../session/window';
 import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
@@ -90,7 +91,7 @@ export function recordedConnections(client?: RecordedClient): RecordedStore {
 
 /** The session of one opening or of the Settings window's life: over the client the host passed (a fixture's, in a probe) or the runtime's. */
 export function createSession(client: SettingsClient | undefined): SettingsSession {
-  return createSettingsSession({ client: client ?? runtimeClient(), scheduler: pageClock });
+  return createSettingsSession({ client: client ?? runtimeClient(), scheduler: pageClock, draftHold });
 }
 
 function isRequest(value: unknown): value is SettingsRequest {
@@ -109,6 +110,7 @@ export function runtimeWindowClient(): SettingsWindowClient {
         }
       }),
     hide: async () => WindowClient.HideSettings(),
+    unsaved: !isNativeWindow() ? undefined : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
     // Only a native window is held back for it; a browser's page is no window the host shows.
     rendered: !isNativeWindow() ? undefined : async (requestId) => WindowClient.SettingsRendered(requestId),
     findMoreThemes: !isNativeWindow() ? undefined : () => {

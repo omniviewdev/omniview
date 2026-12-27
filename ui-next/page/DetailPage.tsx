@@ -208,7 +208,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
   const { action } = section;
   const actions =
     action === undefined ? undefined : (
-      <Button variant="ghost" size="compact" icon={action.icon} onClick={action.onSelect}>
+      <Button variant="ghost" size="row" icon={action.icon} onClick={action.onSelect}>
         {action.label}
       </Button>
     );

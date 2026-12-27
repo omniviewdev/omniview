@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
+import { heldDrafts } from '../core/drafts';
+import { NEW_DRAFT, typedIn } from './state';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
 import type { Datasource, Form, Health, TestResult } from './types';
@@ -39,6 +41,12 @@ function credentials(...boundTo: string[]): Twin {
   });
 }
 
+/** The titles of the drafts that were taken into hold from here on. */
+function heldSince(): () => string[] {
+  const before = new Set(heldDrafts().map((draft) => draft.id));
+  return () => heldDrafts().filter((draft) => !before.has(draft.id)).map((draft) => draft.title);
+}
+
 const EAST = connection('beta', 'b-1', 'East');
 
 async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST], limit }: { twin?: Twin; listed?: Array<ReturnType<typeof connection>>; limit?: DataSourcesPageDeps['limit'] } = {}) {
@@ -48,7 +56,7 @@ async function open(client: DataSourcesPageDeps['client'], { twin = credentials(
   const element = <page.Page {...({ connections: { store: connections.source }, tabs: window.tabs } as unknown as Parameters<typeof page.Page>[0])} />;
   const view = render(element);
   await flush();
-  return { view, twin, again: () => render(element), closeTab: window.close };
+  return { view, twin, again: () => render(element), closeTab: window.close, marked: window.marked };
 }
 
 const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen) => {
@@ -200,6 +208,63 @@ describe('the Data sources page', () => {
     await click('Sources');
     await click('Discard');
     expect(screen.queryByRole('group', { name: 'Not saved yet' })).toBeNull();
+  });
+
+  // The page keeps what was typed for the life of the window, so the window asks about it before it goes.
+  it('holds a new source that was typed for as a draft, and not a product alone or a draft that was dropped', async () => {
+    const { client } = world();
+    const { view } = await open(client);
+    const added = heldSince();
+    await click('Metrics server');
+    expect(added()).toEqual([]);
+    type(/^Address|^URL/, 'https://metrics.example');
+    expect(added()).toEqual(['Metrics server']);
+    // The tab may go: what was typed stays with the window.
+    view.unmount();
+    expect(added()).toEqual(['Metrics server']);
+  });
+
+  // Compared with what the draft started with: what was typed and removed again, or switched on and off, is nothing to ask about.
+  it('holds no draft of a new source once everything typed was removed again, tested meanwhile or not', async () => {
+    const { client } = world();
+    await open(client);
+    const added = heldSince();
+    await click('Metrics server');
+    type(/^Address|^URL/, 'https://metrics.example');
+    type(/^User name/, 'ada');
+    await click('Test');
+    await click('Back');
+    expect(added()).toEqual(['Metrics server']);
+    type(/^Address|^URL/, '');
+    type(/^User name/, '');
+    expect(added()).toEqual([]);
+    type(/^Name/, '');
+    expect(added()).toEqual([]);
+    // A switch that was turned on and off again holds what one nobody touched does.
+    expect(typedIn({ ...NEW_DRAFT, values: new Map([['allow_insecure_http', 'false']]) })).toBe(typedIn(NEW_DRAFT));
+  });
+
+  it('lets a dropped draft of a source go', async () => {
+    const { client } = world();
+    await open(client);
+    const added = heldSince();
+    await addAt();
+    await click('Sources');
+    await click('Discard');
+    expect(added()).toEqual([]);
+  });
+
+  it('holds a changed source as a draft, and not one that is only opened for a change', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')] });
+    await open(client, { twin: credentials('ds-1') });
+    const added = heldSince();
+    await click('Main');
+    await click('Edit');
+    expect(added()).toEqual([]);
+    type(/^Address/, 'https://moved.example');
+    expect(added()).toEqual(['Main']);
+    type(/^Address/, 'https://a.example');
+    expect(added()).toEqual([]);
   });
 
   it('says why a test failed, and lets it be saved all the same as not tested', async () => {
@@ -497,6 +562,33 @@ describe('the Data sources page', () => {
     answers = true;
     await click('Retry');
     expect(screen.getByRole('heading', { name: 'Connect your first source' })).toBeTruthy();
+  });
+
+  // A close of the tab forgets a typed secret, so the tab asks: the mark is what every close asks about.
+  it('marks its tab while a secret is typed, and only then', async () => {
+    const { client } = world();
+    const { marked, view } = await open(client);
+    const added = heldSince();
+    await addAt();
+    expect(marked()).toBe(false);
+    expect(added()).toEqual(['Metrics server']);
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    expect(marked()).toBe(true);
+    // The tab speaks for the draft: it is not asked about twice.
+    expect(added()).toEqual([]);
+    view.unmount();
+    expect(marked()).toBe(true);
+  });
+
+  it('takes the mark back when the secret is forgotten', async () => {
+    const { client } = world();
+    const { marked } = await open(client);
+    await addAt();
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    await click('Sources');
+    expect(marked()).toBe(false);
   });
 
   it('forgets a typed secret when the wizard is left and when the tab is closed', async () => {

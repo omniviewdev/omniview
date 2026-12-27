@@ -7,6 +7,7 @@ import { NO_SLOTS } from './core/slots';
 import type { Row } from './core/types';
 import { FORM, ISSUED } from './core/words';
 import type { CandidateAnswer, CredentialsStore } from './store';
+import { useHeldDraft } from '../useHeldDraft';
 
 // The form that makes an issued credential: a recipe of what an issuer offers, for a plugin whose connections will use it. Kit `Sheet`, in the order a person decides: the issuer (the ones the host does not serve are listed, with why, and cannot be chosen), the plugin it is
 // for (only a plugin with a slot that takes what the issuer makes), the candidate (asked of the issuer when the issuer is chosen, which may take as long as the host's deadline, fail in the host's fixed words, and be tried again), the issuer's own settings and the credentials it
@@ -96,6 +97,9 @@ export function IssuedSheet({ offering, rows, declared, declaredAll, words, stor
   const choicesFor = (input: string): readonly Row[] => choicesOf(served?.inputs.find((declared) => declared.name === input)?.accepts ?? []);
   const draft: IssuedDraft = { plugin: chosenPlugin?.id ?? '', candidate, label, lease: leaseChoice === 'custom' ? seconds : leaseChoice, parameters, inputs };
   const problems = served === undefined ? undefined : problemsOfIssued(served, draft, choicesFor, LABEL_BYTES);
+  // What was typed: the name, the lease's seconds and a setting that is not as its issuer starts it.
+  const typedInto = label !== '' || seconds !== '' || [...parameters].some(([name, value]) => value !== (served?.parameters.find((parameter) => parameter.name === name)?.initial ?? ''));
+  useHeldDraft(typedInto ? (label.trim() === '' ? ISSUED.title : label.trim()) : undefined);
   const issuerName = (id: string): string => offering.find((entry) => entry.id === id)?.name ?? id;
 
   const blocked =

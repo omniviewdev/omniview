@@ -62,6 +62,8 @@ export type SessionOptions = {
   readonly client: SettingsClient;
   /** The clock the session and its form run on: the page's in a page (`clock.ts`), a manual one in a test. The session waits before it asks the host again when a question was lost, and the form debounces and times its checks. */
   readonly scheduler: Scheduler;
+  /** Makes what holds one form's draft in the window (`core/drafts.ts`): a value typed and not applied is asked about before the window goes. Absent: nothing is held, as where no window can go. */
+  readonly draftHold?: (() => (title: string | undefined) => void) | undefined;
 };
 
 const LOADING: Loading = Object.freeze({ phase: 'loading' });
@@ -81,10 +83,11 @@ const RETRY_WAITS = [500, 1000, 2000, 4000, 8000] as const;
 /** Whether the form draws a setting of the host's category `id`: a page of Settings that is only a command or an editor of its own (the layout's) has none, so a commit that wrote to it tells the form nothing. */
 const draws = (model: SettingsModel, id: string): boolean => model.pages.some((page) => page.id === id && page.fields.length > 0);
 
-function createScopeSession({ client, scheduler }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
+function createScopeSession({ client, scheduler, draftHold }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
   let state: SessionState = LOADING;
   // A stale form can be hidden before its in-flight writes have finished. Keep ownership until their results settle.
   let ownedForm: FormStore | undefined;
+  const holdSettings = draftHold?.();
   let disposed = false;
   let generation = 0;
   let wantsRefresh = false;
@@ -483,6 +486,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     schemaKey = '';
     ownedForm?.dispose();
     ownedForm = undefined;
+    holdSettings?.(undefined);
 
     applied = {};
     baseline = {};
@@ -538,6 +542,9 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       },
     );
     ownedForm = form;
+    form.subscribe(() => {
+      holdSettings?.(form.getSnapshot().fields.some((field) => field.dirty || field.secret?.changed === true) ? 'Settings' : undefined);
+    });
     setState({ phase: 'ready', model, form });
     return true;
   }
@@ -691,6 +698,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       deadlines.clear();
       ownedForm?.dispose();
       ownedForm = undefined;
+      holdSettings?.(undefined);
       replacement = undefined;
 
       listeners.clear();

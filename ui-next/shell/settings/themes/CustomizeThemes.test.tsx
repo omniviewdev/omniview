@@ -1,9 +1,11 @@
 import { Sheet, ThemeCatalog } from '@omniviewdev/kit';
 import type { CompileThemeFamily } from '@omniviewdev/kit/theme';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemePreview } from '../../../appearance';
 import { installDialog } from '../../palette/testing';
+import { Activity } from 'react';
+import { heldDrafts } from '../../core/drafts';
 import { CustomizeThemes } from './CustomizeThemes';
 import type { UserTheme } from './themeDraft';
 
@@ -113,6 +115,39 @@ describe('Customize theme', () => {
       name: 'One of my themes', palette: { gleam: '#355677' },
       variants: [{ extends: `theme:${installedID}`, colors: { 'hover-row': '{palette.gleam}', 'hover-toolbar': '{palette.gleam}' } }],
     });
+  });
+
+  // A theme that is edited and not saved is asked about before its window goes.
+  it('holds an edited theme as a draft, and not one that is as it was opened', async () => {
+    const catalog = detachedCatalog();
+    catalog.replace('demo', [installed]);
+    await customize(catalog, installedID);
+    const held = () => heldDrafts().map((draft) => draft.title);
+    expect(held()).toEqual([]);
+    const opened = screen.getByRole<HTMLInputElement>('textbox', { name: 'Theme name' }).value;
+    input('Theme name', 'Evening');
+    expect(held()).toEqual(['Theme Evening']);
+    input('Theme name', opened);
+    expect(held()).toEqual([]);
+    input('Theme name', 'Evening');
+    cleanup();
+    expect(held()).toEqual([]);
+  });
+
+  // The page of the editor is hidden when another one is asked for (`Body.tsx`), and shown again with what was being edited.
+  it('keeps the edited theme while its page is hidden', async () => {
+    const catalog = detachedCatalog();
+    catalog.replace('demo', [installed]);
+    host.preview = { catalog, committed: () => installedID, preview: vi.fn(), commit: vi.fn() };
+    const page = (mode: 'visible' | 'hidden') => <Activity mode={mode}><CustomizeThemes /></Activity>;
+    const view = render(page('visible'));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    await screen.findByRole('textbox', { name: 'Theme name' });
+    input('Theme name', 'Evening');
+    view.rerender(page('hidden'));
+    view.rerender(page('visible'));
+    await act(async () => undefined);
+    expect(screen.getByRole('textbox', { name: 'Theme name' })).toHaveValue('Evening');
   });
 
   it('saves and resets a color under its current role name', async () => {

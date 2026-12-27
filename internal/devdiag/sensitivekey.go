@@ -46,6 +46,9 @@ import "strings"
 // test Redact runs on text, with the words of nameWords added), so an ordinary key
 // costs a few nanoseconds and no allocation.
 func SensitiveKey(key string) bool {
+	if misread(key) {
+		key = shownText(key, false).out.String()
+	}
 	return containsNameStart(key) && hasKeyWord(key)
 }
 

@@ -128,6 +128,8 @@ type sourceView struct {
 	snapshotMode        string
 	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
 	resync bool
+	// refreshes counts the refreshes of the view's reader that the host has taken. The session's lock guards it.
+	refreshes uint64
 	// announce says that what the budget of the view's window says of the view changed, so the worker tells the window the view's status again (announceLater).
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
@@ -395,6 +397,9 @@ func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
 	status.Unanswered = v.session.unansweredLocked()
+	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
+		status.Answers = v.refreshes
+	}
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
@@ -1081,6 +1086,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
+			Answers:    v.refreshes,
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,

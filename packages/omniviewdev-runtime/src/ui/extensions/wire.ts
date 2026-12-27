@@ -3,7 +3,7 @@ import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
 import type { Answered, Connected, Outlet, Served } from './outletTests.js';
 import type { Selector } from './typeselect.js';
-import type { MenuActionItemV1 } from './v2.js';
+import type { ColumnValueV1, ColumnWidthV1, MenuActionItemV1 } from './v2.js';
 
 export type { Selector } from './typeselect.js';
 
@@ -28,8 +28,10 @@ type Linked = { readonly of?: string; readonly kinds: readonly string[]; readonl
 /** What the host publishes carries none of the members that define a protocol. An item is the host's alone; its points of a resource publish a section, a menu and a view too. */
 type Published = { readonly fields?: never; readonly optional?: never; readonly schema?: never };
 type Item = { readonly kind: 'item' } & Published;
+/** A column of a list: the host's alone too. */
+type Cell = { readonly kind: 'cell' } & Published;
 type Named = { readonly id: string; readonly label: string; readonly protocol: string };
-type Definition = Named & (Section | Menu | View | Item | (Published & { readonly kind: 'section' | 'menu' | 'view' }));
+type Definition = Named & (Section | Menu | View | Item | Cell | (Published & { readonly kind: 'section' | 'menu' | 'view' }));
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
 type Point = Named & { readonly contract: Locator } & (
   | (Section & { readonly placement: PlacementOf<'section'> })
@@ -47,6 +49,7 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | (Menu & { readonly action: Action; readonly order?: never })
   | (View & { readonly linked?: Linked; readonly order?: never })
   | (Item & { readonly action?: Action; readonly order?: number })
+  | (Cell & { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end'; readonly order?: number })
   | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number })
   | (Published & { readonly kind: 'menu'; readonly action: Action; readonly order?: number })
 );
@@ -83,6 +86,8 @@ export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefin
     case 'item':
       return 'features';
     case 'view': return 'views';
+    // The host reads what a column names: no code of the plugin is loaded for one.
+    case 'cell': return undefined;
     case 'menu': {
       const { action } = offer;
       switch (action.kind) {
@@ -366,7 +371,7 @@ function names(value: unknown, at: string, most: number, longest: number): void 
   }
 }
 
-function offer(value: unknown, at: string, source: string): asserts value is Offer {
+function offer(value: unknown, at: string, source: string, outlet: OutletTests | undefined): asserts value is Offer {
   record(value, at, MEMBERS.offer);
   definition(value, at);
   const published = publishedProtocol(value.protocol) !== undefined;
@@ -386,6 +391,12 @@ function offer(value: unknown, at: string, source: string): asserts value is Off
     if (value.action !== undefined) action(value.action, `${at}.action`, value.id);
   } else if (published && value.action !== undefined) fail(`action of offer "${value.id}"`, 'this member to be omitted');
   else omitted(value, at, ['action']);
+  // What only a column has is checked with its rules, which come with the manifest that writes any of it.
+  if (value.kind === 'cell' || value.value !== undefined || value.width !== undefined || value.align !== undefined) {
+    if (!outlet) fail(`offer "${value.id}"`, 'its rules');
+    const why = outlet.cellRefusal(value, source);
+    if (why) fail(...why);
+  }
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
 }
 
@@ -415,6 +426,9 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
 
 /** The rules of the tests of what an outlet is at, which come in their own chunk: a window reads them with the first manifest and not with its entry. */
 export type OutletTests = {
+  readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
+  readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+  readonly typeMatches: (selector: string, type: string) => boolean;
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
@@ -532,6 +546,10 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   const placed = hostPointOf(target);
   const placement = to?.placement ?? placed?.placement;
   if (value.when !== undefined) comparisons(value.when, offer, target, placement, outlet, source);
+  if (offer.kind === 'cell') {
+    const why = outlet!.cellBindingRefusal(offer, value.when as Binding['when']);
+    if (why) fail(...why);
+  }
   // The linked conditions say which types the item opens: without one it would open nothing.
   if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
     fail(`${at}.when`, 'a linked condition');
@@ -586,7 +604,7 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
   for (const [i, o] of (value.offers as readonly unknown[]).entries()) {
     const at = `offers[${i}]`;
     const kept = unit('offers', i, () => {
-      offer(o, at, installedId);
+      offer(o, at, installedId, outlet);
       remember(o, at, protocols);
     });
     if (!kept) continue;
@@ -630,6 +648,8 @@ export function linkedBounds({ offers, bindings }: Manifest): void {
   };
 
   for (const offer of offers) {
+    // A column of what is linked is read by the host on its own, and its type counts among the types a plugin reads links of.
+    if (offer.kind === 'cell' && offer.value.linked) kinds.add(offer.value.linked.kind);
     const linked = offer.kind === 'view' || offer.kind === 'section' ? offer.linked : undefined;
     if (linked) ask(linked.kinds, linked.relationships, linked.includeWeak === true, linked.of);
     for (const binding of bindings.filter(one => one.offer === offer.id)) {

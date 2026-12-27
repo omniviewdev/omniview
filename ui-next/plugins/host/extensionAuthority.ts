@@ -255,6 +255,7 @@ function isForeground(offer: ExtensionOffer): boolean {
   switch (offer.kind) {
     case 'section':
     case 'item':
+    case 'cell':
       return false;
     case 'view':
       return true;
@@ -1983,6 +1984,9 @@ export class ExtensionAuthority {
           brief = undefined;
         } else if (sentence !== '') {
           state = 'refused';
+        } else if (declaration.kind === 'cell') {
+          state = 'waiting';
+          sentence = `${who} is waiting: Omniview does not draw it yet.`;
         } else if (!snapshot.owner) {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;

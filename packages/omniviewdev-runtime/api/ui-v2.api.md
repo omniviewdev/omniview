@@ -2162,6 +2162,7 @@ export interface HostSourcePage {
 
 // @public (undocumented)
 export interface HostSourceStatus {
+    answers?: number;
     // (undocumented)
     continuity?: SourceContinuity;
     // (undocumented)

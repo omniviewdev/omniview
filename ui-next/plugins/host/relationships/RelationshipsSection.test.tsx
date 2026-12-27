@@ -233,6 +233,31 @@ describe('the one-step relationship graph', () => {
     layouts.dispose();
   });
 
+  it('keeps no seat for a graph once nothing is related, also where something is still not read', async () => {
+    const { user, binding } = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    await user.click(showGraph());
+    expect(graph()).toBeInTheDocument();
+    act(() => {
+      binding.say(neighbourhood([alpha], [], { unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }] }));
+    });
+    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Not read' })).toBeInTheDocument();
+    // An empty box as high as the graph would stand over it.
+    expect(document.querySelector('[data-graph-seat]')).toBeNull();
+  });
+
+  it('keeps its switch over the list while the answer is paused or read again, and stands the list on its own there', async () => {
+    const answer = neighbourhood([alpha, ...gadgets(1)], uses(1));
+    const { binding } = await open(answer);
+    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+      act(() => {
+        binding.say(answer, withheld);
+      });
+      expect(showList()).toBeChecked();
+      expect(screen.getByRole('list', { name: 'Uses' }).closest('[data-graph-seat]')).toBeNull();
+    }
+  });
+
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
     const privateNode = { ...node('gadgets', 'withheld', 1), stub: { plugin: 'other', type: 'gadgets' } };
@@ -511,10 +536,12 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
       expect(rowsOf('Owns')).toHaveLength(1);
       expect(showGraph()).toBeChecked();
+      // It takes the graph's own seat, which has one size: the card neither shrinks nor grows while the graph is away.
+      expect(screen.getByRole('list', { name: 'Owns' }).closest('[data-graph-seat]')).not.toBeNull();
       act(() => {
         binding.say(answer()); 
       });
-      expect(graph()).toBeInTheDocument();
+      expect(graph().closest('[data-graph-seat]')).not.toBeNull();
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     }
 

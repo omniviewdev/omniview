@@ -80,8 +80,9 @@ import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../.
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createRunTeller, type RunTeller } from '../../shell/activity/notice/source';
 import { readTextsOnOpen } from '../../shell/activity/texts';
+import { followPresses, type PressedRuns } from '../../shell/activity/pressed';
 import { mutedOf } from '../../shell/activity/unseen';
-import { followRunNames } from '../../shell/activity/page/route';
+import { followRunNames, OPERATIONS_PAGE } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
@@ -100,7 +101,7 @@ import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
-import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { liveProblems, openable, readNodes, unconnected } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { openLogSession } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -325,6 +326,8 @@ export type PluginHostProps = {
   readonly pageGraph?: PageGraphSource | undefined;
   /** The host's word that the window's webview is unresponsive or keeps crashing (`webviewNotice.ts`): shown as notices, with Reload window for a page that stopped answering. Absent: the window hears none (a test of another part). */
   readonly webviewNotices?: WebviewNoticeSource | undefined;
+  /** The notifications of the system that a person presses. Absent: the window hears of none. */
+  readonly pressedRuns?: PressedRuns | undefined;
   /** The host's update service (`shell/updates`). Absent: the window shows nothing of updates. */
   readonly updates?: UpdateClient | undefined;
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
@@ -1031,9 +1034,9 @@ type FrameInputs = {
   /** The plugins the person took off the rail (`RailControls.hidden`): the shell lists them in the rail's overflow menu and does not draw them on the rail. */
   readonly hidden: ReadonlySet<string>;
   readonly railPlugin: string | undefined;
-  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (but for a page read in no connection: `bare`). */
+  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (on a page read in no connection, `bare`: none under a hook, and without one the entries that need no connection). */
   readonly opened: readonly SidebarNodeV1[];
-  /** The sidebar is that of a page read in no connection (KL5): what the hook answered for it is the whole sidebar, with no skeleton under it, and none is drawn while it answers none. */
+  /** The sidebar is that of a page read in no connection (KL5): it is called what `pluginScope` says, and none is drawn while it has no entry. */
   readonly bare: boolean;
   /** The other trees of that sidebar, and what a command of a pane's header does. */
   readonly panes: readonly DrawnPane[];
@@ -1106,7 +1109,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // The entry that stays selected while an object is open is the list it belongs to.
     const ordinary = route?.kind !== 'extension-view' && route?.plugin === shown.id ? route : undefined;
     const onScreen = ordinary && contribution.pages[pageOf(contribution, ordinary)];
-    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while no hook answers one.
+    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while there is no entry for one.
     if (bare && opened.length === 0 && !group && panes.length === 0) {
       return undefined;
     }
@@ -2663,7 +2666,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, onQuit, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, onQuit, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, pressedRuns, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2964,9 +2967,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const verifiedTree = sidebarLocation?.kind !== 'extension-view' || (shown?.phase === 'ready' && sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
   // Whether the trees are read in a connection, so that an object an entry names is one of it: not on a page that is read in none, nor where a route names none and the plugin has several. A plugin with none has nowhere else to look.
   const bound = !bare && (railConnection !== undefined || !knownConnections?.connections.some((row) => row.plugin === railPlugin));
-  // A page that is read in no connection (the landing) has no skeleton under its sidebar (KL5): the skeleton's entries are pages of a connection and there is none to open them in, so what the plugin's hook answers for the page is the sidebar.
+  // On a page that is read in no connection (the landing) the sidebar of a plugin with a hook is what the hook answers for the page, with no skeleton under it (KL5). A plugin with no hook has its declared entries that need no connection, as a further tree has.
   const contributed = shown?.phase === 'ready' ? shown.contribution : undefined;
-  const mainNodes = useMemo(() => (contributed === undefined ? [] : openable((verifiedTree ? published : undefined) ?? (bare ? [] : contributed.sidebar.nodes), contributed.pages, bound)), [contributed, verifiedTree, published, bare, bound]);
+  const mainNodes = useMemo(() => {
+    if (contributed === undefined) {
+      return [];
+    }
+
+    const { nodes: declared, useNodes } = contributed.sidebar;
+    const skeleton = !bare ? declared : useNodes === undefined ? unconnected(declared, contributed.pages) : [];
+    return openable((verifiedTree ? published : undefined) ?? skeleton, contributed.pages, bound);
+  }, [contributed, verifiedTree, published, bare, bound]);
   const mountedScope: FrameV1['scope'] = route?.kind === 'extension-view' && route.connection !== undefined
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
     : undefined;
@@ -3273,6 +3284,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => readTextsOnOpen(host.notices.centre, host.panel, () => {
     host.feed.readTexts?.();
   }), [host]);
+  useEffect(() => (pressedRuns === undefined ? undefined : followPresses(pressedRuns, (id) => {
+    host.tabs.open({ route: { plugin: HOST_PLUGIN, contribution: OPERATIONS_PAGE, params: id === undefined ? {} : { id } } }, { how: 'smart', source: 'notification' });
+  })), [host, pressedRuns]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);
@@ -3418,7 +3432,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold>
+                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}

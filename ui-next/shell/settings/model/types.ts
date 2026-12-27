@@ -170,4 +170,6 @@ export type SettingsWindowClient = {
    */
   readonly rendered?: ((requestId: number) => Promise<void>) | undefined;
   readonly findMoreThemes?: (() => void) | undefined;
+  /** Tells the host what the window holds unsaved (`SetUnsaved`): it asks before a quit loses it. Absent: a browser, where nothing asks. */
+  readonly unsaved?: ((drafts: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>) | undefined;
 };

@@ -122,6 +122,10 @@ type HostSourceStatus struct {
 	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
 	// binding (StateOfSession) and is not sent.
 	Unanswered time.Time `json:"-"`
+	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+	// Like Degraded, only the status a view is told carries it; the status of a session never does.
+	Answers uint64 `json:"answers,omitempty"`
 }
 
 // CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.

@@ -93,7 +93,7 @@ func (v view) canonical(spaced bool) view {
 		r, size := utf8.DecodeRuneInString(v.text[i:])
 		switch {
 		case r == esc:
-			size, r = escapeEnd(v.text, i)-i, shownAs(r, spaced)
+			size, r = devdiag.EscapeEnd(v.text, i)-i, shownAs(r, spaced)
 		case r == '\r' && strings.HasPrefix(v.text[i+size:], "\n"):
 			r = -1
 		case r == utf8.RuneError && size == 1:
