@@ -28,6 +28,9 @@ const findingOf = (row: Row): FindingV1 => Object.freeze({
   lastSeen: row.lastSeen,
 });
 
+/** Says a check is of the connection's own plugin, or a person's, and not of one that it is shared with. */
+export const ownCheck = ({ by }: Check): boolean => by === undefined || by === '';
+
 /** Of the checks of the plugin that judge the type: how many are known not to have judged the object, and whether one has not judged the type yet. */
 function judgement(coverage: CoverageAnswer, checks: readonly Check[], type: string, found: ReadonlySet<string>): { readonly missed: number; readonly pending: boolean } {
   const rows = coverage.rows.filter((row) => row.type === type && checks.some((check) => check.id === row.check));
@@ -103,13 +106,16 @@ async function readObject(api: FindingApi, object: Asked): Promise<FindingsV1> {
     throw new Error('The host did not answer.');
   }
 
-  const own = new Set(listed.checks.map((check) => check.id));
+  // A plugin's page is told of its own checks: not of those that another plugin runs on what is shared with it.
+  const mine = listed.checks.filter(ownCheck);
+  const own = new Set(mine.map((check) => check.id));
   const ofPlugin = findings.filter((row) => own.has(row.labels?.check ?? ''));
   const open = Object.freeze(ofPlugin.filter((row) => row.state === 'open').map(findingOf));
-  const checks = listed.checks.filter((check) => check.enabled && !check.refusals?.includes('provider') && judges(check.type, type));
+  const checks = mine.filter((check) => check.enabled && !check.refusals?.includes('provider') && judges(check.type, type));
   const { missed, pending } = judgement(coverage, checks, type, new Set(ofPlugin.map((row) => row.labels?.check ?? '')));
   // The words are those the host answers agents with.
-  const why = gap?.reason ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
+  // Why only another plugin's check does not look at a type is nothing to a plugin that has none of its own there.
+  const why = (gap?.reason === 'not-lent' || gap?.reason === 'not-followed' ? undefined : gap?.reason) ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
   return Object.freeze(why === undefined
     ? { state: 'ready', checked: true, couldNotJudge: missed, findings: open }
     : { state: 'ready', checked: false, why, findings: open });
