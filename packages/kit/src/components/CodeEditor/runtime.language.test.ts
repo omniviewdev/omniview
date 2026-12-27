@@ -88,6 +88,53 @@ beforeEach(() => {
   vendor.attachSurface.mockImplementation(() => vi.fn());
 });
 
+describe('the way out with the keyboard', () => {
+  /** The keys that the engine gets, of those pressed inside the editor. */
+  function pressedIn(widget: string, ...keys: ReadonlyArray<string | KeyboardEventInit>): string[] {
+    const { made, container } = surface(props());
+    container.innerHTML = `<div class="monaco-editor">${widget}<textarea></textarea></div>`;
+    const inside = container.querySelector('textarea')!;
+    const got: string[] = [];
+    inside.addEventListener('keydown', (event) => {
+      got.push(event.key);
+      expect(event.defaultPrevented).toBe(false);
+    });
+    for (const key of keys) {
+      inside.dispatchEvent(key === 'click' ? new Event('pointerdown', { bubbles: true }) : new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...(typeof key === 'string' ? { key } : key) }));
+    }
+
+    made.dispose();
+    return got;
+  }
+
+  const pressed = (...keys: ReadonlyArray<string | KeyboardEventInit>) => pressedIn('', ...keys);
+
+  it('is Escape and then Tab, forward and back: the browser gets that Tab, and not the engine', () => {
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    expect(pressed('Escape', { key: 'Shift', shiftKey: true }, { key: 'Tab', shiftKey: true })).toEqual(['Escape', 'Shift']);
+  });
+
+  it('is no Tab that anything else came before', () => {
+    expect(pressed('Tab')).toEqual(['Tab']);
+    expect(pressed('Escape', 'a', 'Tab')).toEqual(['Escape', 'a', 'Tab']);
+    expect(pressed('Escape', 'click', 'Tab')).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', { key: 'Tab', ctrlKey: true })).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', 'Tab', 'Tab')).toEqual(['Escape', 'Tab']);
+  });
+
+  it('is not the Escape that closes a list or a search of this editor', () => {
+    expect(pressedIn('<div class="suggest-widget visible"></div>', 'Escape', 'Tab')).toEqual(['Escape', 'Tab']);
+    expect(pressedIn('<div class="find-widget visible"></div>', 'Escape', 'Tab')).toEqual(['Escape', 'Tab']);
+  });
+
+  it('is not barred by the search of another editor, which this Escape does not close', () => {
+    const other = document.body.appendChild(document.createElement('div'));
+    other.innerHTML = '<div class="monaco-editor"><div class="find-widget visible"></div></div>';
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    other.remove();
+  });
+});
+
 describe('editor entry', () => {
   it('waits for explicit entry into an editable tab instead of taking focus on mount', () => {
     const node = document.createElement('div');
