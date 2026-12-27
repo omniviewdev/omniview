@@ -309,3 +309,17 @@ func TestAListedFindingNamesItsFixesAndWhereTheyStand(t *testing.T) {
 		assert.Equal(t, "verifying", detail.Finding.FixState)
 	})
 }
+
+// A plugin that answers a dry run as it answers a run may have written: the words do not say that nothing was done.
+func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.applied = fix.Applied{Record: "record-9"}
+		r.fixes.err = &apperror.AppError{Code: "ACTIVITY_OBSERVATION_LOST", Detail: "x"}
+
+		_, err := r.service.ApplyFix(context.Background(), `{`+findingText+`,"fix":"restart","offer":"abc"}`)
+
+		refused := requireCode(t, err, "ACTIVITY_OBSERVATION_LOST")
+		assert.Equal(t, "It is not known whether this was done.", refused.Detail)
+	})
+}

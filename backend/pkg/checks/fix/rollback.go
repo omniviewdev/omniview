@@ -22,8 +22,9 @@ type undo struct {
 	params json.RawMessage
 	// hash is that of the offer the fix was applied from.
 	hash string
-	// wrote holds, by path, what the preview of the fix says it wrote there. No value is held, only digests.
-	wrote map[string]seen
+	// was and wrote hold, by path, what the preview of the fix read there and what it says it wrote. No value is held,
+	// only digests.
+	was, wrote map[string]seen
 	// failed says the run of the fix failed: it may not have written.
 	failed bool
 }
@@ -31,6 +32,7 @@ type undo struct {
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
 	movedNote     = "Changed since the fix wrote it: "
+	notAsNote     = "Not as it was before the fix: "
 	unsureNote    = "It cannot be told whether this changed since the fix: "
 	failedNote    = "The fix may not have written: its run failed or was cancelled."
 	noSuchRun     = "No rollback is offered for this run."
@@ -193,16 +195,37 @@ func written(changes []sdkaction.Change) map[string]seen {
 	return wrote
 }
 
+// found is what a preview says is at each path that it would change.
+func found(changes []sdkaction.Change) map[string]seen {
+	was := make(map[string]seen, min(len(changes), sdkaction.MaxPreviewChanges))
+	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
+		was[change.Path] = see(change.Before, change.Op != sdkaction.ChangeAdd)
+	}
+	return was
+}
+
+// changesNothing says that a preview shows no value that the run would alter. A value that it does not tell may be
+// altered.
+func changesNothing(changes []sdkaction.Change) bool {
+	return !slices.ContainsFunc(changes, func(change sdkaction.Change) bool {
+		before := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		return before.unknown || before != see(change.After, change.Op != sdkaction.ChangeRemove)
+	})
+}
+
 // under says one JSON Pointer is of a value inside the value of the other.
 func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
 
 // sinceTheFix is what the question of a rollback says of the object: whether the fix may not have written, which values
 // the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,
-// and which of them cannot be compared.
+// which it would leave otherwise than the fix found it, and which of them cannot be compared.
 func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
-	var differs, unsure []string
+	var differs, other, unsure []string
 	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
-		now := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		now, then := see(change.Before, change.Op != sdkaction.ChangeAdd), see(change.After, change.Op != sdkaction.ChangeRemove)
+		if before, at := of.was[change.Path]; at && !before.unknown && !then.unknown && before != then {
+			other = append(other, change.Path)
+		}
 		was, at := of.wrote[change.Path]
 		switch {
 		case !at:
@@ -225,7 +248,7 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 	for _, said := range []struct {
 		text  string
 		paths []string
-	}{{movedNote, differs}, {unsureNote, unsure}} {
+	}{{movedNote, differs}, {notAsNote, other}, {unsureNote, unsure}} {
 		if len(said.paths) != 0 {
 			notes = append(notes, access.Note{Text: naming(said.text, said.paths), Source: access.NoteFromHost})
 		}

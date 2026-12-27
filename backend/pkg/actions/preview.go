@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -50,6 +51,14 @@ func previewObservationLost(ctx context.Context, err error) error {
 
 func lostPreviewReply(err error) bool {
 	return err != nil && OutcomeUnknown(err) && unexpectedPreviewResult(err)
+}
+
+// ObservationLost is the refusal of a run whose outcome the host can no longer see, in the host's words: what it was
+// asked to do may have been done.
+func ObservationLost() *apperror.AppError {
+	problem := actionObservationLostEvent("").Error
+	problem.Detail = uncertainAction
+	return problem
 }
 
 // Window previews have the same per-owner bound as runs but never allocate a

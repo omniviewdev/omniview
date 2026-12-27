@@ -346,3 +346,48 @@ func TestRunFixRefusesNotesOverTheirBoundsBeforeAsking(t *testing.T) {
 		require.Empty(t, r.service.Snapshot().Records, name)
 	}
 }
+
+// A fix is asked in the host's window whatever the context of its caller carries, a yes to another question with it.
+func TestRunFixAsksWhateverYesTheCallCarries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRunFixRig(t)
+		digest, err := sdkaction.DescriptorDigest(*r.request.ExpectedDescriptor)
+		require.NoError(t, err)
+		carried := context.WithValue(context.WithValue(r.window, approvedKey{}, true), approvedDigestKey{}, digest)
+
+		_, err = r.hub.RunFix(carried, pipelineGuardPlugin, r.request, r.fix(), nil)
+		synctest.Wait()
+
+		require.NoError(t, err)
+		require.Len(t, r.asked, 1)
+	})
+}
+
+func TestRunFixSaysWhenItsWriteIsHandedOver(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refused error
+		sent    int
+	}{
+		"a fence that refuses": {resourcev2.NewError("CONFLICT", "It changed while you were asked."), 0},
+		"a write":              {nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRunFixRig(t)
+				sent := 0
+				run := r.fix()
+				run.Fence = func(context.Context) error { return tc.refused }
+				run.Dispatched = func() {
+					require.Zero(t, r.plugin.writes, "before the plugin is called")
+					sent++
+				}
+
+				_, _ = r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+				synctest.Wait()
+
+				require.Equal(t, tc.sent, sent)
+				require.Equal(t, tc.sent, r.plugin.writes)
+			})
+		})
+	}
+}

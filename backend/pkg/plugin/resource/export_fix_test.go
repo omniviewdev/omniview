@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -63,7 +64,9 @@ type RepairRig struct {
 	Windows invocation.AuthenticatedWindows
 	Window  context.Context
 	History *hostactivity.Service
-	Asked   []access.Confirmation
+	// StateDir is where the activity file of the rig is written.
+	StateDir string
+	Asked    []access.Confirmation
 	// OnAsk runs while a question is open, and Refused is that the person says no.
 	OnAsk   func()
 	Refused bool
@@ -87,7 +90,9 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 	})
 	registerMockPlugin(rig.ctrl, "p1", r.provider)
 	rig.ctrl.SetChangeListConsent(true)
-	r.History = newTestActionRecorder(t, rig.ctrl)
+	state := appstate.NewTestService(t)
+	r.StateDir = state.Root()
+	r.History = installTestActionRecorder(t, rig.ctrl, state.RootDir(), nil)
 	rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(ctx context.Context, confirmation access.Confirmation) (bool, error) {
 		r.Asked = append(r.Asked, confirmation)
 		if r.OnAsk != nil {

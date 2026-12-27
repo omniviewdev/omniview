@@ -308,6 +308,10 @@ func fixError(err error) *apperror.AppError {
 			return held
 		}
 	}
+	// A dry run that was answered as a run may have written: nothing here says that nothing was done.
+	if lost := actions.ObservationLost(); code == lost.Code {
+		return lost
+	}
 	sentence := "The fix could not be done."
 	switch code {
 	case codeForbidden, "PERMISSION_DENIED":

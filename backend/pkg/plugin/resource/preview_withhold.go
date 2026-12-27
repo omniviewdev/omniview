@@ -142,22 +142,33 @@ func withholdsValue(places resourcecatalog.WriteOnly) func(path, value string) b
 		}
 		decoded, read := readDocument(value)
 		walk := readWalk{looked: 0, read: 0, own: ""}
-		return !read || walk.secretWhole(decoded, 0)
+		return !read || path == "" && holdsRootPrivate(decoded) || walk.secretWhole(decoded, 0)
 	}
 }
 
-// pointsAtASecret says the pointer goes through a member that names a secret, or leads at, beneath or above a place
-// that is marked.
+// holdsRootPrivate says that a whole object has a member that a page covers at its root (see [privateMember]).
+func holdsRootPrivate(object resourcev2.Value) bool {
+	for name := range object.Map {
+		if privateMember(name, 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// pointsAtASecret says the pointer goes through a member that names a secret or that a page covers at its depth, the
+// payload at an object's root among them, or leads at, beneath or above a place that is marked.
 func pointsAtASecret(places resourcecatalog.WriteOnly, path string) bool {
 	live := []resourcecatalog.WriteOnlyPlace{places.Root()}
 	if path != "" {
+		depth := 0
 		for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 			name := unescapeSegment(segment)
 			next, marked := stepPlaces(live, name)
-			if marked || agentout.CredentialKey(name) {
+			if marked || agentout.CredentialKey(name) || privateMember(name, depth) {
 				return true
 			}
-			live = next
+			live, depth = next, depth+1
 		}
 	}
 	return slices.ContainsFunc(live, resourcecatalog.WriteOnlyPlace.Within)
