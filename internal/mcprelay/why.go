@@ -311,6 +311,10 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, pluginID, con
 		if !slices.Contains(before.goneRules(r.isInstalled), scope) {
 			return settingsWithoutConfirmation(errRuleInUse)
 		}
+		if !r.isInstalled(pluginID) {
+			// What goes may be what kept it off: nothing that an earlier version left allowed opens with it.
+			next.forgetPlugin(pluginID, r.readTools())
+		}
 		if scope.pluginWide() {
 			delete(next.PluginReach, pluginID)
 			delete(next.PluginEnabled, pluginID)

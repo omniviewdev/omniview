@@ -281,3 +281,21 @@ func TestAnUninstallLeavesNoNeverWhereThereWasARead(t *testing.T) {
 		})
 	}
 }
+
+// A loan that was saved before an uninstall ended loans must not open at a reinstall because the person removed the rule
+// that kept the plugin off.
+func TestRemovingTheRuleOfAGonePluginEndsItsLoans(t *testing.T) {
+	h := newInstallable(t)
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "alpha", false))
+	h.uninstall(t, "alpha")
+	lent := Scope{PluginID: "gadgets", OwnerID: "alpha", ConnectionID: "main"}
+	publishPolicy(h.relay, func(c *Config) {
+		require.NoError(t, c.SetConnectionAccess(lent, actions.AccessAllowed)) // as a document from before holds it
+	})
+
+	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, "alpha", ""))
+
+	cfg := relaySettingsConfig(h.relay)
+	require.True(t, cfg.PluginOn("alpha"))
+	require.False(t, cfg.BorrowAllowed("gadgets", "alpha", "main"))
+}
