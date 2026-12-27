@@ -56,6 +56,11 @@ function viewReads(graphOf: Graphs['page'], contributor: string, subject: string
   }
 
   const { plugin, connection, reference } = JSON.parse(subject) as LinkedPage['subject'];
+  // The page of a connection is about no object: its views read the graph as on any page.
+  if (reference === undefined) {
+    return { graph: graphOf(contributor) };
+  }
+
   return { graph: graphOf(contributor, { pluginID: plugin, route: { connection }, reference }, shown), anchor: ANCHOR };
 }
 
@@ -71,6 +76,8 @@ export type Hosted = {
   /** Which object of the page's record the answer is for (`recordShown`). */
   readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
+  /** The host's points that `cards` draws, where they are not those of an object's page. */
+  readonly cardPoints?: readonly string[];
   /** The cards of the host's points in the page's Overview, and the panels under them, after everything of the page's own. */
   readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>, graphOf: Graphs['page']) => ReactElement) | undefined;
 };
@@ -84,6 +91,7 @@ export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
 const OwnerCards = reloadable(async () => (await import('./OverviewOutlets')).default, null);
 
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
+const ConnectionPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.ConnectionPlaces })));
 
 /** The host's points that a page of an object places. */
 export const PAGE_POINTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/resource-panel'] as const;
@@ -254,15 +262,23 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   }
 
   const wanted = (offered || hadPanels === route) && places !== undefined;
+  // The page of a connection has the host's point for panels, and keeps it as a page of an object keeps its own.
+  const spread = useResourceOffers('host/connection-panel');
+  const [hadSpread, setHadSpread] = useState<typeof route>();
+  if (spread && hadSpread !== route) {
+    setHadSpread(route);
+  }
+
+  const panelled = places === undefined && (spread || hadSpread === route) && entry.contribution.pages[route.contribution]?.kind === 'overview';
   const [made, publish] = useState<Hosted>();
-  const hosted = wanted ? made ?? AWAITED : undefined;
+  const hosted = wanted || panelled ? made ?? AWAITED : undefined;
   // The one read of the page's record in this draw: the host's points are made from its answer.
   const record = places?.record;
   const at = useRecordShown(record);
   // Awaited until the published answer is for the record the page shows NOW: a record that comes after the page is one render ahead of it.
   const awaited = hosted !== undefined && (hosted.pending || hosted.at !== at);
   return {
-    follower: wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind !== 'not-found' && source.state.kind !== 'denied'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
+    follower: panelled ? <Suspense fallback={null}><ConnectionPlaces host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind !== 'not-found' && source.state.kind !== 'denied'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
     renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
@@ -356,7 +372,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
   const cards = filling ? undefined : hosted?.cards;
-  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
+  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? hosted?.cardPoints ?? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {

@@ -157,6 +157,11 @@ type CardsProps = {
   readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>;
 };
 
+/** The page of a connection names no parameter and has no card of others: its panels alone. */
+const CONNECTION_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+const NO_CARDS: readonly never[] = Object.freeze([]);
+const CONNECTION_POINTS = ['host/connection-panel'] as const;
+
 /**
  * The cards and panels of other plugins in the Overview of a resource, each with the name of its plugin: the cards in the order the authority gives them (the host's, and one that comes to apply later after those on screen), each plugin's panels
  * in its card. Once a panel was offered its heading's place stays, so that the heading of a plugin that is turned off stands until the page is left.
@@ -239,37 +244,12 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const subjectText = useMemo(() => made && JSON.stringify(made.subject), [made]);
   const object = made?.scope.extensionScopeKey;
   // Another object, another memory: nothing of the last one is drawn for the next.
-  const visit = useMemo((): PanelVisit => {
-    let held: PanelsHeld = { kept: [], open: [] };
-    let crowded = '';
-    const told = new Set<() => void>();
-    return {
-      held: () => held,
-      hold: next => {
-        held = next;
-      },
-      crowded: () => crowded,
-      crowd: offers => {
-        if (offers !== crowded) {
-          crowded = offers;
-          told.forEach(notify => {
-            notify();
-          });
-        }
-      },
-      subscribe: notify => {
-        told.add(notify);
-        return () => {
-          told.delete(notify);
-        };
-      },
-    };
-  }, [object]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visit = usePanelVisit(object);
   // Of one object: nothing of the last one is drawn for the next.
   const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => (
     <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} settled={tested} />
   ) : undefined, [made, subjectText, layout, entries, visit, tested]);
-  const panels = usePanelsMenu(authority, layout, visit);
+  const panels = usePanelsMenu(authority, layout, visit, 'host/resource-panel');
   const latest = useRef(header);
   useLayoutEffect(() => {
     latest.current = header;
@@ -302,23 +282,92 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
     : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
 }
 
+/** What the panels of one visit hold, for one object or one connection: another `of`, another memory. */
+function usePanelVisit(of: string | undefined): PanelVisit {
+  return useMemo((): PanelVisit => {
+    let held: PanelsHeld = { kept: [], open: [] };
+    let crowded = '';
+    const told = new Set<() => void>();
+    return {
+      held: () => held,
+      hold: next => {
+        held = next;
+      },
+      crowded: () => crowded,
+      crowd: offers => {
+        if (offers !== crowded) {
+          crowded = offers;
+          told.forEach(notify => {
+            notify();
+          });
+        }
+      },
+      subscribe: notify => {
+        told.add(notify);
+        return () => {
+          told.delete(notify);
+        };
+      },
+    };
+  }, [of]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+type ConnectionPlacesProps = {
+  readonly host: PlaceHost;
+  readonly entries: readonly PluginEntry[];
+  readonly layout: DetailLayoutBinding | undefined;
+  readonly publish: (hosted: Hosted) => void;
+};
+
+/**
+ * The host's points of the page of a connection: its panels, and `Panels` in the page's menu. The page names no object, so a panel is told the connection alone, and its lent reads are of types in that connection. Nothing is placed before the
+ * connection is verified as connected, and nothing is started for one that is not.
+ */
+export function ConnectionPlaces({ host, entries, layout, publish }: ConnectionPlacesProps) {
+  const authority = useContext(ExtensionAuthorityContext)!;
+  const { entry, route } = host;
+  const { scope: placed, pending } = useScopeAt(host, { scopeKey: route.contribution, params: CONNECTION_PARAMS, identity: undefined, layout });
+  const made = useMemo(() => {
+    if (!placed) {
+      return undefined;
+    }
+
+    const scope: DetailScope = { ...placed, owner: HOST_OWNER, generation: HOST_GENERATION };
+    return { scope, facts: { plugin: entry.id, connection: scope.connection }, subject: JSON.stringify({ plugin: entry.id, connection: scope.connection }) };
+  }, [placed, entry.id]);
+  const visit = usePanelVisit(made?.scope.extensionScopeKey);
+  const panels = usePanelsMenu(authority, layout, visit, 'host/connection-panel');
+  const cards = useMemo(() => made && ((strip: CardsProps['strip'], graphOf: Graphs['page']) => (
+    <ResourcePanels key={made.scope.extensionScopeKey} point="host/connection-panel" visit={visit} scope={made.scope} context={made.facts} subject={made.subject} layout={layout} entries={entries} strip={strip} graphOf={graphOf} offered cards={NO_CARDS} settled />
+  )), [made, layout, entries, visit]);
+  const menu = useMemo(() => panels && ((owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
+    present: true,
+    'data-extension-slot': owner?.['data-extension-slot'],
+    items: own => joined(owner?.items(own) ?? [], panels(), appended([SEPARATOR])),
+  })), [panels]);
+  useLayoutEffect(() => {
+    publish({ scope: made?.scope, point: undefined, subject: made?.subject, pending, menu, cards, cardPoints: CONNECTION_POINTS });
+  }, [publish, made, pending, menu, cards]);
+  return null;
+}
+
 /**
  * `Panels` in the page's own menu, which is there while a panel is not on the page: one the person hid for this type of resource comes back from it, and one that the limit left out is named with the reason. What it offers is made when the menu is
  * opened, so a plugin that is gone is not named.
  */
-function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBinding | undefined, visit: PanelVisit): (() => readonly MenuItem[]) | undefined {
+function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBinding | undefined, visit: PanelVisit, point: 'host/resource-panel' | 'host/connection-panel'): (() => readonly MenuItem[]) | undefined {
   const { arrangement, onArrangementChange } = useDetailLayout(layout);
   const hidden = arrangement.panels.filter(item => item.hidden);
   const some = useSyncExternalStore(
     useMemo(() => (notify: () => void) => {
-      const stops = [authority.subscribePoint('host/resource-panel', notify), visit.subscribe(notify)];
+      const stops = [authority.subscribePoint(point, notify), visit.subscribe(notify)];
       return () => {
         stops.forEach(stop => {
           stop();
         });
       };
-    }, [authority, visit]),
-    () => visit.crowded() !== '' || hidden.some(item => authority.point('host/resource-panel').some(binding => binding.offer === item.id)),
+    }, [authority, visit, point]),
+    () => visit.crowded() !== '' || hidden.some(item => authority.point(point).some(binding => binding.offer === item.id)),
   );
   const latest = useRef({ arrangement, onArrangementChange });
   useLayoutEffect(() => {
@@ -326,7 +375,7 @@ function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBindin
   });
   return useMemo(() => (some ? (): readonly MenuItem[] => {
     const { arrangement: now, onArrangementChange: write } = latest.current;
-    const bindings = authority.point('host/resource-panel');
+    const bindings = authority.point(point);
     const items = now.panels.filter(item => item.hidden).flatMap((item): MenuItem[] => {
       const binding = bindings.find(candidate => candidate.offer === item.id);
       return binding && write ? [{ kind: 'action', id: `extension:host:panel:${item.id}`, label: bindingLabel(binding, bindings), onSelect: () => {
@@ -339,7 +388,7 @@ function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBindin
     }
 
     return items.length === 0 ? [] : [{ kind: 'submenu', id: 'extension:host:panels', label: 'Panels', items }];
-  } : undefined), [authority, some, visit]);
+  } : undefined), [authority, some, visit, point]);
 }
 
 /** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */

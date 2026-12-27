@@ -1652,6 +1652,7 @@ const PANELS = {
   stalls: 'function(){throw new Promise(function(){});}',
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
+  where: 'function(p){return jsx(\'p\',{children:\'In \'+p.input.connection});}',
   focuses: 'function(){return jsx(\'input\',{autoFocus:true,\'aria-label\':\'Search pools\'});}',
   alsoLeaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out too\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
   typed: 'function(){return jsx(\'input\',{\'aria-label\':\'Note\'});}',
@@ -2073,3 +2074,53 @@ describe('the host\'s panels on the page of a resource', () => {
   });
 });
 
+
+/** A plugin of panels on the page of a connection of the plugin whose pages these are. */
+function spread(id: string, offers: ReadonlyArray<keyof typeof PANELS> = ['where']): ExtensionSource {
+  paneled(id, offers);
+  return contributor(id,
+    offers.map((offer) => ({ id: offer, label: `${id} ${offer}`, kind: 'view' as const, protocol: 'host/connection-panel@1', requests: ['connection'], size: 'small' as const })),
+    offers.map((offer) => ({ target: 'host/connection-panel', offer, when: [{ field: 'connection', equals: 'west' }] })));
+}
+
+describe('the host\'s panels on the page of a connection', () => {
+  it('draws closed headings with no code of the plugin, and tells an opened panel its connection', async () => {
+    await mount('summary', [spread('costs')]);
+    await shownCards('costs where');
+    expect(viewsRead()).toBe(0);
+    await open('costs where', 'costs');
+    await waitFor(() => {
+      expect(bodyOf('costs where')).toHaveTextContent('In west');
+    });
+  });
+
+  it('keeps a panel open after a restart, and hides it for the page and brings it back from the page\'s menu', async () => {
+    const layouts = stored();
+    await mount('summary', [spread('costs')], { layouts });
+    await shownCards('costs where');
+    await open('costs where', 'costs');
+    cleanup();
+    await mount('summary', [spread('costs')], { layouts });
+    await waitFor(() => {
+      expect(bodyOf('costs where')).toHaveTextContent('In west');
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'More for costs where' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await waitFor(() => {
+      expect(screen.queryByText('costs where')).not.toBeInTheDocument();
+    });
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Panels' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'costs where' }));
+    await shownCards('costs where');
+  });
+
+  it('draws no heading of a panel whose condition names another connection', async () => {
+    const other = paneled('pools');
+    await mount('summary', [spread('costs'), contributor('far', [{ id: 'where', label: 'far where', kind: 'view', protocol: 'host/connection-panel@1', requests: ['connection'], size: 'small' }],
+      [{ target: 'host/connection-panel', offer: 'where', when: [{ field: 'connection', equals: 'elsewhere' }] }]), other]);
+    await shownCards('costs where');
+    expect(screen.queryByText('far where')).not.toBeInTheDocument();
+    expect(screen.queryByText('pools shows')).not.toBeInTheDocument();
+  });
+});

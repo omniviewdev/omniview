@@ -100,8 +100,12 @@ type PanelBlock = StayingPart & { readonly plugin: string; readonly offer: strin
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
 
 /** The cards of others and their panels, in the order the page draws them. Nothing is asked of panels before one is `offered`. */
-export function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf, offered, cards, settled }: ResourcePanelsProps & { readonly offered: boolean; readonly cards: readonly Card[]; readonly settled: boolean }) {
-  const requests = useMemo(() => offered ? [{ surface: 'resource-panel' as const, point: 'host/resource-panel', context }] : NO_REQUESTS, [offered, context]);
+export function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf, offered, cards, settled, point: at = 'host/resource-panel' }: ResourcePanelsProps & {
+  readonly offered: boolean; readonly cards: readonly Card[]; readonly settled: boolean;
+  /** The host's point of the panels: that of an object's page, or that of the page of a connection. */
+  readonly point?: 'host/resource-panel' | 'host/connection-panel';
+}) {
+  const requests = useMemo(() => offered ? [{ surface: at === 'host/resource-panel' ? 'resource-panel' as const : 'connection-panel' as const, point: at, context }] : NO_REQUESTS, [offered, at, context]);
   const { displayed } = useDetailPoints(scope, requests);
   const point = displayed[0];
   const bindings = point?.bindings ?? NONE;
@@ -128,7 +132,7 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     }
 
     const taken = new Set([...headings.map(heading => heading.offer), ...items.filter(item => item.hidden).map(item => item.id)]);
-    return scope.authority.point('host/resource-panel').filter(binding => !taken.has(binding.offer) && scope.authority.unshown(placement, binding.offer) === undefined).map(binding => binding.offer).join('\n');
+    return scope.authority.point(at).filter(binding => !taken.has(binding.offer) && scope.authority.unshown(placement, binding.offer) === undefined).map(binding => binding.offer).join('\n');
   });
   useEffect(() => {
     visit.crowd(crowded);
@@ -429,6 +433,6 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
       }
     }
   }}>
-    {near && <ExtensionView key={`${placement.generation}/${binding.generation}`} surface="resource-panel" placement={placement} binding={binding} reads={reads} page={subject} by={by} refreshes={refreshes} onDrawn={drawn} />}
+    {near && <ExtensionView key={`${placement.generation}/${binding.generation}`} surface={binding.placement === 'connection-panel' ? 'connection-panel' : 'resource-panel'} placement={placement} binding={binding} reads={reads} page={subject} by={by} refreshes={refreshes} onDrawn={drawn} />}
   </div>;
 }
