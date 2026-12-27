@@ -21,6 +21,8 @@ export {
     FixRun,
     FixesAnswer,
     ListAnswer,
+    Mark,
+    MarksAnswer,
     NotLoaded,
     OffersAnswer,
     PreviewAnswer,

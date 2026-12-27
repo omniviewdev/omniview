@@ -61,6 +61,8 @@ type Config struct {
 	Events *Events
 	// Fixes offers and runs the fixes of findings.
 	Fixes Fixes
+	// Health says what the checks say of the rows of a list. Without it [Service.Marks] answers nothing.
+	Health Health
 }
 
 // Service is the Wails service of checks. Each exported method is bound to the page.

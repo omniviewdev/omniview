@@ -950,12 +950,17 @@ func (c *Causes) cause(e *edge) Cause {
 }
 
 // Of is the cause that is named for a record: a sure one before a probable one, then as the list draws it.
-func (c *Causes) Of(r *Record) (Cause, bool) {
+func (c *Causes) Of(r *Record) (Cause, bool) { return c.named(r, true) }
+
+// Because is [Causes.Of] without the owners: what the record is because of, not what it is part of.
+func (c *Causes) Because(r *Record) (Cause, bool) { return c.named(r, false) }
+
+func (c *Causes) named(r *Record, owners bool) (Cause, bool) {
 	var best *edge
 	edges := c.edgesOf(r)
 	for i := range edges {
 		e := &edges[i]
-		if c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
+		if (owners || !e.part) && c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
 			best = e
 		}
 	}
