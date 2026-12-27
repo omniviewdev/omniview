@@ -481,8 +481,8 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 
 // Unjudged counts the checks of a type that are known not to have judged an object of it: the ones that are stopped or
 // refused, or that judged nothing of the type. judged says whether a check has a finding on the object, and so judged it.
-// The engine counts by type and check since the last full pass and holds nothing of an object that no check found
-// anything on: an object that a check missed among others that it judged is not known here.
+// The engine counts by type and check and names no object here: one that a check missed, or cannot decide of, among
+// others that it judged is not known.
 func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
 	count := 0
 	for i := range c.Engine.Rows {

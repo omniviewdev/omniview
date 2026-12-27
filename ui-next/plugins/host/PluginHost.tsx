@@ -987,7 +987,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     operations,
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
-    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen: leftOpenApi === undefined ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+    // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
+    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
       console.error(`[left-open] ${entry.id} was not dismissed`, error);
       notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
     } }) },
