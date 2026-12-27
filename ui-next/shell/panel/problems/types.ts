@@ -80,6 +80,8 @@ export type ProblemsSnapshot = {
   readonly loaded: boolean;
   /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
   readonly checking: string | undefined;
+  /** The connections whose checks are turned off, each as its plugin and its key with a line break between. */
+  readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
 };
@@ -96,6 +98,8 @@ export type GapLine = {
   /** `Not seen 4 h`: the time of its gaps together. */
   readonly unseen: string;
   readonly spans: readonly string[];
+  /** The latest of its gaps lasts: the host does not see the connection now. */
+  readonly lasts: boolean;
 };
 
 export type ResolvedSnapshot = {
@@ -111,6 +115,8 @@ export type ResolvedSnapshot = {
   readonly listed: readonly Condition[];
   /** The head is to be brought into view. */
   readonly reveal: boolean;
+  /** The last read failed: what is here may be old, or nothing. */
+  readonly failed: boolean;
 };
 
 /** What resolved, as the host keeps it. Each member keeps its identity while it says the same. */
@@ -122,6 +128,8 @@ export type Resolved = {
   /** Opens the group and asks for it to be brought into view. */
   readonly showAll: () => void;
   readonly revealed: () => void;
+  /** Reads again after a read that failed. */
+  readonly retry: () => void;
 };
 
 export type Problems = {
@@ -135,4 +143,19 @@ export type Problems = {
   readonly toggle: (group: string) => void;
   /** Reads the list again. */
   readonly retry: () => void;
+};
+
+/** How much of what there is to look at is looked at now: what an empty list may claim. */
+export type Coverage = {
+  /** The connections that count, and how many of them are read now. */
+  readonly total: number;
+  readonly read: number;
+  /** The ones that are not, each with what a person can do about it; with no `run` there is nothing to do now. */
+  readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
+  /** The list of connections is not known. */
+  readonly failed: boolean;
+  /** The connections were not listed yet: nothing is claimed. */
+  readonly pending: boolean;
+  /** With `pending`: what the host has of them could not be read, and this asks again. */
+  readonly retry?: (() => void) | undefined;
 };

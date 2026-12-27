@@ -5762,8 +5762,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     assert.deepEqual((await toolsSay()).map((tool) => tool.badge), ['none', 'none', 'none', 'none', 'none', 'none'], `${engine}: and no tab draws a badge`);
     assert.deepEqual(await records(), [], `${engine}: the host holds no activity record before a plugin reports anything`);
     await select('problems');
-    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems found', 10_000);
-    assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
+    // The two connections of the fixture were never started: nothing of them was looked at, so the tool claims nothing.
+    await waitUntil('the Problems tool to say that nothing is read', async () => (await emptyWords())[0] === 'Nothing is read', 10_000);
+    assert.deepEqual(await emptyWords(), ['Nothing is read'], `${engine}: with no connection read the Problems tool does not say that none was found`);
     await select('operations');
     await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No activity', 10_000);
     assert.deepEqual(await emptyWords(), ['No activity'], `${engine}: and the Operations tool has no operation`);
@@ -5985,8 +5986,13 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await page.getByRole('button', { name: 'Stop Copying ledger-sync' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click();
     await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Stopped').length === 2, 15_000);
+    // A stop that is no Disconnect is a loss, said by a line; the person's Disconnect, with its hold, takes the line away.
     await callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, NORTH_KEY);
     await select('problems');
+    // A line has no status, so it is none of the problem rows: it is read in the tool's words.
+    await waitUntil('a line for north, which was stopped and not disconnected', async () => (await emptyWords()).join('\n').includes('Not seen since'), 15_000);
+    await callBound(host.base, RESOURCE_SERVICE, 'DisconnectConnection', CONNECTIONS_ID, NORTH_KEY, false);
+    await waitUntil('the line for north to go with the Disconnect', async () => !(await emptyWords()).join('\n').includes('Not seen since'), 15_000);
     assert.deepEqual(await problemRows(), [quota], `${engine}: choosing a row of Problems does not take the row away: it is true until the plugin says it is not`);
 
     // 6. A CONNECTION THAT DOES NOT ANSWER, STARTED BY NO WINDOW. The check starts south as an operator of the host would, with a call of its own while the file says `unreachable-path` (not the window's call, and the request of no page: the allow-list of failed requests does not see it).
@@ -6299,6 +6305,14 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         },
       ],
     );
+
+    // With both connections read, and once the rows that are clearing have gone, the tool says that none was found, and no more.
+    // north was disconnected above: only a person's Connect starts it again.
+    await callBound(host.base, RESOURCE_SERVICE, 'ConnectConnection', CONNECTIONS_ID, NORTH_KEY);
+    await select('problems');
+    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords()).join('\n').includes('No problems found'), 150_000);
+    assert.equal((await emptyWords()).join('\n').includes('connections read'), false, `${engine}: with every connection read the sentence stands alone`);
+    assert.equal((await emptyWords()).join('\n').includes('Nothing is read'), false, `${engine}: and nothing says that nothing is read`);
 
     // 12. NOTHING WENT WRONG THAT THE SCENARIO DID NOT MAKE. No page error and no console error (the browser's own line for a refused request is the allow-list's business), and every process the host named is gone when the host is. The control plants an error
     // of its own, told apart by the words it carries, waits for THAT one and takes away only it: an error the page wrote before, or while the control waited, stays in `errors`, and the check that follows fails on it.
