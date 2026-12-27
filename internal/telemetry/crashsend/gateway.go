@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/buildcredential"
 )
 
 // DefaultGatewayURL is the ingest gateway's base address. A release build sets it with
@@ -98,7 +100,9 @@ func (g *gateway) post(ctx context.Context, path, token string, body []byte) ([]
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
+	if token == "" { // a registration
+		buildcredential.AddTo(req.Header)
+	} else {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := g.client.Do(req)
