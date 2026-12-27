@@ -104,7 +104,9 @@ function ReadsFrom({ snapshot, name, choices, onChoose }: { readonly snapshot: S
         {choices.map((choice) => {
           const { signal, claims, preference } = choice;
           const saved = savedKey(preference);
-          const words = nameOf(signal.display) || nameOf(signal.id);
+          // A signal that another plugin defines says whose it is: its own words could pass for the connection's plugin's.
+          const lender = signal.by === undefined ? '' : ` from ${nameOf(snapshot.providers.find((each) => each.pluginId === signal.by)?.name ?? signal.by)}`;
+          const words = `${nameOf(signal.display) || nameOf(signal.id)}${lender}`;
           return (
             <label key={signal.id} className={styles.choice}>
               <Text variant="caption" tone="muted">{words}</Text>

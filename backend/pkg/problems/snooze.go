@@ -85,7 +85,7 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 			return false
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
-		plugin, connection := ownerOf(&it.said, id.source)
+		plugin, connection := ownerOf(it.said, id.source)
 		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken}
 		held.fingerprint = held.against(it.marks)
 		r.snoozes[id] = held

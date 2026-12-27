@@ -115,7 +115,7 @@ export function setPageState(state: TabsState, id: TabId, value: unknown): Step<
 }
 
 /** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. `part`: who says it, the page or the forms in it. */
-export function setDraft(state: TabsState, id: TabId, part: 'reported' | 'holding', value: boolean): Step<boolean> {
+export function setDraft(state: TabsState, id: TabId, part: 'reported' | 'holding' | 'keeping', value: boolean): Step<boolean> {
   const tab = state.tabs[id];
   if (!tab || tab.flags[part] === value) {
     return { state, result: false };
@@ -155,7 +155,7 @@ export function reload(state: TabsState, id: TabId | null, guard: NavigationGuar
     return missing(state, id);
   }
 
-  if (tab.flags.unsaved && guard.confirmed !== true) {
+  if ((tab.flags.reported || tab.flags.holding) && guard.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'reload', tabs: [id] } };
   }
 

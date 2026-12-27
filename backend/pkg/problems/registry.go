@@ -2,6 +2,7 @@ package problems
 
 import (
 	"cmp"
+	"encoding/binary"
 	"hash/maphash"
 	"maps"
 	"slices"
@@ -281,9 +282,14 @@ func (r *Registry) show(now time.Time, changed bool) {
 			delete(r.flaps, id)
 		}
 		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
-			copied := next
-			r.retitle(id, it, &copied, now)
-			it.shown = &copied
+			// One record is held where the list shows what was said, and a second only where it does not.
+			shown := it.said
+			if next.State != shown.State || next.Flapping != shown.Flapping || next.freed != shown.freed {
+				copied := next
+				shown = &copied
+			}
+			r.retitle(id, it, shown, now)
+			it.shown = shown
 			r.changed = true
 		}
 	}
@@ -469,6 +475,12 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		_, _ = hash.WriteString(tie.Open)
 		_, _ = hash.WriteString(tie.Shown)
 	}
+	// What the source says of when and how often, which the record that is held says as the list counts it.
+	var seen [3 * 8]byte
+	binary.LittleEndian.PutUint64(seen[0:], uint64(said.FirstSeen.UnixNano()))
+	binary.LittleEndian.PutUint64(seen[8:], uint64(said.LastSeen.UnixNano()))
+	binary.LittleEndian.PutUint64(seen[16:], uint64(said.Count)) //nolint:gosec // Hashed, never read as a number.
+	_, _ = hash.Write(seen[:])
 	raw := hash.Sum64()
 	id := identity{record.Source, record.Key}
 	opens := 0
@@ -492,7 +504,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		delete(r.cooling, id)
 		opens = 1
 		it.openedAt = now
-	case it.raw == raw && same(&it.said, &record):
+	case it.raw == raw && saidAsBefore(&record, it.said):
 		it.published, it.removals = r.published, removals
 		if r.sees(id, &record) {
 			it.seenAt = now
@@ -506,10 +518,14 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	it.removals = removals
 	it.published = r.published
 	it.count = max(it.count+opens, record.Count)
-	if !record.FirstSeen.IsZero() && (it.said.Key == "" || record.FirstSeen.Before(it.first)) {
+	if !record.FirstSeen.IsZero() && (it.said == nil || record.FirstSeen.Before(it.first)) {
 		it.first = record.FirstSeen
 	}
 	record = kept(record)
+	record.FirstSeen, record.Count = it.first, it.count
+	if record.LastSeen.IsZero() {
+		record.LastSeen = now
+	}
 	record.born = it.born
 	record.Group = groupOf(&record)
 	var owner []byte
@@ -522,7 +538,9 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	}, "\n"))
 	record.Target = textfold.Fold(record.TargetName)
 	record.ClassLower = strings.ToLower(record.Class)
-	it.said, it.saidAt, it.raw, it.marks = record, now, raw, marksOf(said)
+	// A copy of its own, so that what is said as before allocates nothing.
+	stored := record
+	it.said, it.saidAt, it.raw, it.marks = &stored, now, raw, marksOf(said)
 	r.moved[id] = true
 	// A snooze that a change ends does so whether or not the record is one that shows it.
 	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != s.against(it.marks) {
@@ -530,6 +548,13 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		return true
 	}
 	return false
+}
+
+// saidAsBefore says that record, whose own times and count the hash of what was said holds, says what held does.
+func saidAsBefore(record, held *Record) bool {
+	as := *record
+	as.FirstSeen, as.LastSeen, as.Count = held.FirstSeen, held.LastSeen, held.Count
+	return same(held, &as)
 }
 
 // clear starts the cooldown of a record that its source no longer says. mu is held.

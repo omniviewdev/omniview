@@ -44,8 +44,9 @@ type FixRun struct {
 	Context access.RunContext
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
-	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func(ctx context.Context, revision string, changes []sdkaction.Change) []access.Note
+	// Notes says what the question tells beside the first preview, which it is given a copy of: its revision, its changes
+	// and its warnings.
+	Notes func(ctx context.Context, preview sdkaction.Preview) []access.Note
 	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
 	Shortened func()
 }
@@ -67,7 +68,7 @@ func OfFix(ctx context.Context) bool {
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
-	notes     func(context.Context, string, []sdkaction.Change) []access.Note
+	notes     func(context.Context, sdkaction.Preview) []access.Note
 	shortened func()
 }
 
@@ -182,6 +183,10 @@ func explanationNote(text *string, limit int) bool {
 	*text = noteText(agentout.Redact(*text), limit)
 	return len(*text) <= limit
 }
+
+// RunNoteFits says that the hub takes a note of a question with this text: it cleans the text before it holds it to
+// [MaxRunNoteBytes], and cleaning can make it longer.
+func RunNoteFits(text string) bool { return explanationNote(&text, MaxRunNoteBytes) }
 
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
@@ -320,7 +325,9 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	var notes []access.Note
 	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
-		notes = hooks.notes(ctx, fix.revision, slices.Clone(fix.changes))
+		notes = hooks.notes(ctx, sdkaction.Preview{
+			Revision: fix.revision, Changes: slices.Clone(fix.changes), Warnings: slices.Clone(fix.reason.Warnings), Blockers: nil,
+		})
 		return nil
 	}); err != nil {
 		return nil, err

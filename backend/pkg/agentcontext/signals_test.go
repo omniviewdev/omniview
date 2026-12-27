@@ -204,6 +204,42 @@ func TestTheWordsOfAPluginInSignalsNeedItsContent(t *testing.T) {
 	assert.Contains(t, body, `"severity":"warning","count":4`)
 }
 
+func TestAPluginThatIsOffForAgentsSaysNothingThroughALentSignal(t *testing.T) {
+	r := newRig(t)
+	r.publish(t, "main", detailOf("widgets", "x"))
+	facts := factsOf("canary")
+	facts.Values, facts.Events = facts.Values[:1], nil
+	facts.Values[0].By = "lender-plugin"
+	r.saying(facts)
+	gate := newGate()
+
+	on, _ := r.read(t, gate)
+	gate.off["lender-plugin"] = true
+	off, _ := r.read(t, gate)
+
+	assert.Contains(t, on, `"by":"lender-plugin"`)
+	assert.NotContains(t, off, "lender-plugin")
+	assert.NotContains(t, off, "cpu.usage")
+}
+
+func TestTheNameOfALentSignalNeedsTheContentOfThePluginThatDefinesIt(t *testing.T) {
+	r := newRig(t)
+	r.publish(t, "main", detailOf("widgets", "x"))
+	facts := factsOf("canary")
+	facts.Values, facts.Events = facts.Values[:1], nil
+	facts.Values[0].By = "lender-plugin"
+	r.saying(facts)
+	gate := newGate()
+
+	with, _ := r.read(t, gate)
+	gate.content["lender-plugin"] = true
+	without, _ := r.read(t, gate)
+
+	assert.Contains(t, with, "canary")
+	assert.NotContains(t, without, "canary")
+	assert.Contains(t, without, `"signal":"cpu.usage"`)
+}
+
 func TestTheTextsOfEventsAreRedactedAndCut(t *testing.T) {
 	blob := agentouttest.HelmRelease(strings.Repeat("password: hunter2\n", 8))
 	r := newRig(t)

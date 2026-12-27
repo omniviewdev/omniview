@@ -62,7 +62,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const opened: string[] = [];
   const asked: string[] = [];
   let offers: OffersAnswer | Error = { state: 'fires', fixes: [offerOf()] };
-  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [] };
+  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [], opens: [] };
   let applied: ApplyAnswer | Error = { record: 'run-1' };
   let fixRuns: readonly FixRun[] = [];
   /** Each call of the fix methods, by its name, with what it sent. */
@@ -109,7 +109,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     coverage: async (encoded) => {
       coverageReads.push(encoded);
-      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], notRun: [], ...coverage };
       const held = holdCoverage;
       holdCoverage = undefined;
       await held?.promise;

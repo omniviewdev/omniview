@@ -109,6 +109,8 @@ export type TabsStore = {
   readonly setUnsaved: (id: TabId, unsaved: boolean) => boolean;
   /** Whether a form in the tab's page holds typed text (`Flags.holding`). */
   readonly setHolding: (id: TabId, holding: boolean) => boolean;
+  /** Whether the window keeps typed text for the tab (`Flags.keeping`). */
+  readonly setKeeping: (id: TabId, keeping: boolean) => boolean;
   readonly markAttention: (id: TabId, attention: Attention) => boolean;
   readonly consumeReveal: (id: TabId, seq: number) => boolean;
 
@@ -241,6 +243,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     setPageState: (id, value) => run(setPageState(state, id, value)),
     setUnsaved: (id, unsaved) => run(setDraft(state, id, 'reported', unsaved)),
     setHolding: (id, holding) => run(setDraft(state, id, 'holding', holding)),
+    setKeeping: (id, keeping) => run(setDraft(state, id, 'keeping', keeping)),
     markAttention: (id, attention) => run(markAttention(state, id, attention)),
     consumeReveal: (id, seq) => run(consumeReveal(state, id, seq)),
 

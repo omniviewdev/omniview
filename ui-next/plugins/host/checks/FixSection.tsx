@@ -1,9 +1,9 @@
-import { Button, Notice } from '@omniviewdev/kit';
+import { Button, Notice, Status } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 import type { FixOffer, FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ActionPreviewResult, previewBlock } from '../actions/ActionPreview';
 import styles from './FindingDetail.module.css';
-import type { FindingSnapshot, FindingView, FixesRead, Said } from './store';
+import type { FindingSnapshot, FindingView, FixesRead, FixPreview, Said } from './store';
 import { effectWords, offerReasonWords, PREVIEW_STALE, runWords, timeWords, unprovenWords } from './words';
 
 // What may be done to mend a finding, in its sheet: each fix the host offers, with what it does and why it cannot be run; a preview of what it would change before it is run; and what became of the runs. The host asks
@@ -36,6 +36,18 @@ export function latestRun(fixes: FixesRead | undefined): string {
   return run === undefined ? '' : `${runName(run)}: ${runWords(run)}`;
 }
 
+/** What the host projects of a previewed change, under the preview: nothing where it projects nothing. */
+function Projected({ projected }: { readonly projected: NonNullable<FixPreview['projected']> }) {
+  const { outcome, opens } = projected;
+  return (
+    <>
+      {outcome === 'clears' ? <p><Status role="info">Projected to clear</Status></p> : null}
+      {outcome === 'still-fires' ? <p><Status role="attention">Projected to still fire</Status></p> : null}
+      {opens.length === 0 ? null : <p>{`Would open: ${opens.join(', ')}`}</p>}
+    </>
+  );
+}
+
 /** What a button of a change shows while this one, or another, is out. */
 const out = (running: string | undefined, key: string) => ({ busy: running === key, disabledReason: running !== undefined && running !== key ? 'Another change is being asked.' : undefined });
 
@@ -66,6 +78,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
         </div>
       )}
       {shown === undefined ? null : <ActionPreviewResult step={shown.step} pluginName={pluginName} />}
+      {shown?.projected === undefined || changed ? null : <Projected projected={shown.projected} />}
       {(seen?.reason ?? '') === '' ? null : <p role="status">{offerReasonWords(seen?.reason ?? '', seen?.detail)}</p>}
       {changed ? <p role="status">{PREVIEW_STALE}</p> : null}
       {shown?.step.status !== 'ready' || seen === undefined || (seen.reason ?? '') !== '' || changed || unrunnable ? null : (

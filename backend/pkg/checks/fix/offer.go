@@ -87,7 +87,7 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // What was previewed is not shown.
 	}
 	preview.Revision = ""
-	return Previewed{Offer: offer, Preview: preview}, nil
+	return Previewed{Offer: offer, Preview: preview, Projection: c.project(ctx, f, preview)}, nil
 }
 
 func (c *Coordinator) underWay(f Finding) bool {
@@ -387,7 +387,8 @@ func readParams(raw json.RawMessage) (json.RawMessage, map[string]any, Reason) {
 		return nil, nil, reason
 	}
 	encoded, err := json.Marshal(value)
-	if err != nil {
+	// This text is what is kept and sent, and it can be longer than the one that was bound.
+	if err != nil || len(encoded) > maxParamsBytes {
 		return nil, nil, ReasonParams
 	}
 	if agentout.Redact(string(encoded)) != string(encoded) {

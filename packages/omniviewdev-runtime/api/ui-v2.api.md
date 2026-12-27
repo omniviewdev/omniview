@@ -761,6 +761,15 @@ export interface Dimension {
 }
 
 // @public
+export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+
+// @public
+export type DraftOptions<T> = {
+    readonly of?: string;
+    readonly parse?: (kept: unknown) => T | undefined;
+};
+
+// @public
 enum Duration {
     $zero = 0,
     // (undocumented)
@@ -3804,6 +3813,7 @@ export interface SignalSeries {
 
 // @public
 export interface SignalSourceClaim {
+    readonly by?: string;
     // (undocumented)
     readonly dimensions: readonly {
         readonly key: string;
@@ -4058,6 +4068,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>): Draft<T>;
 
 // @public
 export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;

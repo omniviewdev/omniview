@@ -90,6 +90,7 @@ type options struct {
 	policy  hub.Policy
 	sources func(access.Key) []access.Key
 	others  hubtest.Providers
+	lending hub.Lending
 	// stream has the fixture's provider serve live sessions too.
 	stream *hubtest.StreamFake
 	// windows, retired and emit replace the one window of the fixture, its retirement and what is sent to it.
@@ -113,7 +114,7 @@ func newFixture(t *testing.T, o options) *fixture {
 	if o.policy == nil {
 		o.policy = hubtest.Policy(nil)
 	}
-	h, err := hub.New(hub.Config{Providers: providers, Policy: o.policy, Sources: o.sources})
+	h, err := hub.New(hub.Config{Providers: providers, Policy: o.policy, Sources: o.sources, Lending: o.lending})
 	require.NoError(t, err)
 	t.Cleanup(h.Close)
 	f.hub = h
@@ -692,6 +693,37 @@ func TestACatalogSaysWhatAClaimTakes(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(encoded), `"inputs":["cluster"],"dimensions":[],"options":[]`)
 		assert.Contains(t, string(encoded), `"inputs":[],"dimensions":[{"key":"part","label":"Part"}],"options":[{"kind":"since","label":"Since"}]`)
+	})
+}
+
+// lentToGamma lends every type of Alpha to one plugin.
+type lentToGamma struct{}
+
+func (lentToGamma) Borrowers(string) []string { return []string{"gamma"} }
+
+func (lentToGamma) MayRead(context.Context, invocation.Principal, access.Key, string, string) access.Lending {
+	return access.Lending{State: access.Lent}
+}
+
+func TestACatalogSaysWhoseDefinitionASignalIs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gamma := hubtest.NewFake()
+		gamma.SetCatalog(signals.Catalog{Epoch: "1", Descriptors: []signals.Descriptor{{
+			ID: "gamma.load", Kind: signals.KindSeries, Unit: unit.None,
+			Source:  signals.Source{PluginID: "gamma", ProviderID: "recipes"},
+			Applies: signals.Applies{Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
+			Recipe:  &signals.Recipe{ID: "gamma.load", Unit: unit.None, Evaluator: "eval", Expression: "of-gamma"},
+		}}})
+		f := newFixture(t, options{lending: lentToGamma{}, others: hubtest.Providers{"gamma": gamma}})
+
+		catalog, err := f.service.Catalog(f.window(t), catalogOf(subjectOne))
+
+		require.NoError(t, err)
+		encoded, err := json.Marshal(catalog)
+		require.NoError(t, err)
+		assert.Equal(t, 1, strings.Count(string(encoded), `"by":"gamma"`), "only what the other plugin defines says so")
+		assert.Contains(t, string(encoded), `"id":"gamma.load"`)
+		assert.NotContains(t, string(encoded), "of-gamma")
 	})
 }
 

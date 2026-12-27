@@ -51,7 +51,7 @@ func (s lockedSink) End(cause hubsignals.EndCause) {
 func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, windows,
+		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
@@ -147,7 +147,7 @@ func (d *keptDocuments) SaveSignalDocument(name string, document []byte) error {
 func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	const routes = `{"version":1,"bindings":[{"about":{"plugin":"alpha","connection":"a"},"datasource":"","told":{"plugin":"beta","connection":"b"}}],"preferences":null}`
 	documents := &keptDocuments{held: map[string][]byte{"routes": []byte(routes)}, fail: nil}
-	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
+	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -162,7 +162,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 
 	// What neither write could keep is written when the host closes.
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
+	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -176,7 +176,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	assert.NotContains(t, string(documents.held["routes"]), "beta")
 
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, accesstest.NewWindows(),
+	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
@@ -201,7 +201,7 @@ func (signalDocuments) SaveSignalDocument(string, []byte) error        { return 
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), everyConnection, windows,
+		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
@@ -328,7 +328,7 @@ func (yes) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { ret
 // hostSignalsOf is the host's hub as main builds it, over connections of which these are connected.
 func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
 	t.Helper()
-	signals, err := newHostSignals(logging.NewNop(), everyKey{}, func(key access.Key) bool { return slices.Contains(connected, key) },
+	signals, err := newHostSignals(logging.NewNop(), everyKey{}, nil, func(key access.Key) bool { return slices.Contains(connected, key) },
 		accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
