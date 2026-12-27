@@ -97,7 +97,7 @@ For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/
 
 Host build:
 
-- [ ] Before promotion, allow the exact trusted feature branch in the `desktop-history` deployment policy. Remove its access when archiving it. Use the current shared desktop workflow on that branch; older branches do not inherit workflow changes from `main`. See [official desktop releases](../development-native-toolchain.md#official-desktop-releases).
+- [ ] Before promotion, allow the exact trusted feature branch in the deployment policies of `desktop-history` and `telemetry-build-credential`. Remove its access when archiving it. Use the current shared desktop workflow on that branch; older branches do not inherit workflow changes from `main`. See [official desktop releases](../development-native-toolchain.md#official-desktop-releases).
 
 - [ ] The mirror run is green and `feature/ui-next` equals `main`: `gh run list --workflow mirror-ui-next.yaml --limit 3`.
 - [ ] The channel is `active` in the index: `curl -s https://updates.omniview.dev/channels/index.json | jq '.channels[] | select(.channel=="feature-ui-next")'`.
