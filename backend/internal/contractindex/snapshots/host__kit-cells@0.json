@@ -1,13 +1,13 @@
 {
   "id": "host/kit-cells@0",
   "native": "@omniviewdev/kit/cells",
-  "revision": 0,
+  "revision": 1,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e6d56f7d7dfdc035a8ff075d03119906f6b2cfe54b8e6db42ec77c09fe683036",
+  "digest": "sha256:34b858dbc91f894409fccf57320fa777664c67f7324419834c7897e42140d798",
   "items": [
     {
       "key": "export:Aggregate",
@@ -212,6 +212,10 @@
     {
       "key": "member:LaneCellProps.onSelect",
       "since": 0
+    },
+    {
+      "key": "member:LaneCellProps.onSelectMark",
+      "since": 1
     },
     {
       "key": "member:LaneCellProps.spans",

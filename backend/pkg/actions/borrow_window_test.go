@@ -23,6 +23,7 @@ type fakeBorrowing struct {
 	check   error
 	end     context.CancelFunc
 	borrows []string
+	object  func(resourcev2.ResourceAddress) (string, error)
 }
 
 func (f *fakeBorrowing) MayBorrow(_ string, descriptor sdkaction.Descriptor) error {
@@ -47,7 +48,7 @@ func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor 
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.check
-	}}, nil
+	}, Object: f.object}, nil
 }
 
 func (f *fakeBorrowing) set(change func()) {

@@ -1,6 +1,6 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { provideResourceOpener } from '@omniviewdev/runtime/api';
-import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,9 +19,9 @@ import type { DetailScope } from './detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
-const { startResourceAction, callHostAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), readyIn: vi.fn() }));
+const { startResourceAction, callHostAction, planAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), planAction: vi.fn(), readyIn: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction,
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction, PlanAction: planAction,
   withHostActionConnectionReady: async (plugin: string, route: { connection: string }, run: () => Promise<unknown>) => {
     readyIn(plugin, route.connection);
     return run();
@@ -567,6 +567,100 @@ describe('a named backend action', () => {
       pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'map', value: {} }, expectedDescriptor: borrowed },
       chosen: { reference, fill: { node: 'id' } },
     }));
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('offers an action that accepts objects only on an object of an accepted type, and has the host plan and ask: the window asks nothing and sends no yes', async () => {
+    const borrowed: ActionDescriptor = { id: 'replace', label: 'Replace', description: '', icon: '', scope: 'connection', effect: 'destructive', streaming: false, connectionOwner: 'owner',
+      confirmation: { title: 'Replace it?', label: 'Replace' }, accepts: { types: ['nodes'], selection: 'one' } };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    planAction.mockReturnValue(Object.assign(Promise.resolve({ message: 'Nothing would change.' }), { cancel: vi.fn() }));
+    const standing = surface();
+    const on = async (type: string, { operations = ['catalog', 'get', 'update'], incarnation = 'uid-1' }: { readonly operations?: string[]; readonly incarnation?: string } = {}) => {
+      const address = { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' };
+      // A page's reference may hold more than the host reads: only its known members are sent.
+      const reference = { address, ...(incarnation === '' ? {} : { incarnation }), title: 'the page\'s own' };
+      const sent = { address, incarnation };
+      const shown = await trigger(
+        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'cogs'] }] })],
+        authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
+      );
+      await shown.show();
+      return { ...shown, sent };
+    };
+
+    // The host takes no reference without an incarnation, and lends no change where the plugin does not ask for it.
+    for (const refused of [{ incarnation: '' }, { operations: ['catalog', 'get'] }]) {
+      const none = await on('nodes', refused);
+      expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+      await none.user.keyboard('{Escape}');
+      cleanup();
+    }
+
+    const other = await on('cogs');
+    expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+    await other.user.keyboard('{Escape}');
+    cleanup();
+
+    const onNode = await on('nodes');
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Replace this']);
+    await onNode.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(runner.getSnapshot()?.kind).toBe('result');
+    });
+    expect(planAction.mock.calls).toEqual([['alpha', { route: { connection: 'west' }, action: 'replace', input: { kind: 'null' }, expectedDescriptor: borrowed, chosen: [onNode.sent] }]]);
+    expect(startResourceAction).not.toHaveBeenCalled();
+    cleanup();
+
+    // A refusal is said in the host's words, and a plugin's reasons as the plugin's.
+    const refuse = async (error: Record<string, unknown>, said: string) => {
+      const refused = Promise.reject(new Error(JSON.stringify(error)));
+      // Made before the press that awaits it.
+      refused.catch(() => undefined);
+      planAction.mockReturnValue(Object.assign(refused, { cancel: vi.fn() }));
+      const at = await on('nodes');
+      await at.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+      await waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: said });
+      });
+      act(() => {
+        runner.getSnapshot()?.dismiss();
+      });
+      cleanup();
+    };
+
+    const conflict = { type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', recovery: 'none', notDispatched: true };
+    await refuse({ ...conflict, title: 'It cannot run', detail: 'alpha says it cannot run now.', suggestions: ['Alpha says: \u201cThe pool is paused.\u201d'] },
+      'It cannot run: alpha says it cannot run now. Alpha says: \u201cThe pool is paused.\u201d');
+    await refuse({ ...conflict, title: 'It changed', detail: 'It changed while you were asked. Nothing was written.' },
+      'It changed: It changed while you were asked. Nothing was written.');
+
+    // Closing the wait withdraws the call, and with it the question the host would ask.
+    let end: (reason: unknown) => void = () => undefined;
+    const cancel = vi.fn(() => {
+      end(new Error('context canceled'));
+    });
+    planAction.mockReturnValue(Object.assign(new Promise((_, reject) => {
+      end = reject;
+    }), { cancel }));
+    const again = await on('nodes');
+    await again.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(runner.getSnapshot()?.kind).toBe('planning');
+    });
+    act(() => {
+      runner.getSnapshot()?.dismiss();
+    });
+    expect(cancel).toHaveBeenCalled();
+    // The withdrawn call rejects, and the sentence still stands.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.' });
     runner.dispose();
     store.dispose();
   });

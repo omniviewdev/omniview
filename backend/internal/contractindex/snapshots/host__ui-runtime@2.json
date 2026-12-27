@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 62,
+  "revision": 63,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:0cc95abc0051309a94eb9fb9620c35bdc51a828d27c079c6a16d18fa849872c4",
+  "digest": "sha256:629b6293375f16af21126f44aa736d3e7c5589722c7cea156aab7f94bd07a1ef",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1752,6 +1752,18 @@
     {
       "key": "member:ActionConfirmation.title",
       "since": 0
+    },
+    {
+      "key": "member:ActionDescriptor.accepts",
+      "since": 62
+    },
+    {
+      "key": "member:ActionDescriptor.accepts.selection",
+      "since": 62
+    },
+    {
+      "key": "member:ActionDescriptor.accepts.types",
+      "since": 62
     },
     {
       "key": "member:ActionDescriptor.availability",
@@ -8839,7 +8851,7 @@
     },
     {
       "key": "member:SignalClaim.by",
-      "since": 62
+      "since": 63
     },
     {
       "key": "member:SignalClaim.dimensions",
@@ -9143,7 +9155,7 @@
     },
     {
       "key": "member:SignalSourceClaim.by",
-      "since": 62
+      "since": 63
     },
     {
       "key": "member:SignalSourceClaim.dimensions",

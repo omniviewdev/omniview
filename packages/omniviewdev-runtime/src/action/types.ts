@@ -108,6 +108,8 @@ export interface ActionDescriptor {
   preview?: ActionPreviewMode;
   /** The plugin that owns the connection a connection action borrows. Connection actions only. */
   connectionOwner?: string;
+  /** The types of the owner's objects that a planned action runs on, and whether it takes one or many. The host plans it, asks and writes: it is never run. */
+  accepts?: { types: string[]; selection: 'one' | 'many' };
 }
 
 export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';

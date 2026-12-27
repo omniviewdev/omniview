@@ -2,6 +2,7 @@ import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { Away } from './serverAway';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { matches } from '../../../packages/omniviewdev-runtime/src/ui/extensions/typeselect';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
@@ -11,9 +12,11 @@ import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
+import type { ExtensionSource } from './extensionContract';
 import { commandKey, commandsOf, noticeTitle, runChosen, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { opensLinked, commandActionOf } from './extensionDeclarations';
 import { evaluateExtensionFeature } from './extensionFeature';
+import { grantsOf } from './requirement';
 import { menuDestination, tabPlacementOf, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its
@@ -40,7 +43,7 @@ export type MenuOpening = {
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
 /** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling };
+type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling; readonly planned?: ResourceReference };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -484,6 +487,11 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
+function asksUpdate(requires: ExtensionSource['requires'], owner: string | undefined, type: string): boolean {
+  const connection = requires?.connections?.find(({ plugin }) => plugin === owner);
+  return connection !== undefined && grantsOf(connection).some(({ operations, resource_types }) => operations?.includes('update') === true && resource_types?.some(pattern => matches(pattern, type)) === true);
+}
+
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
 export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
   return {
@@ -493,11 +501,25 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill, filler } = action;
+      const { pluginID, id, fill, filler, requires } = action;
       // The host fills only an action on a lent connection: its question says where each value came from.
       const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
-      return item && (fill ? filler?.(item, fill, lent, object) : { item });
+      const accepts = item?.descriptor.accepts;
+      if (item === undefined || accepts === undefined) {
+        return item && (fill ? filler?.(item, fill, lent, object) : { item });
+      }
+
+      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it: nothing is filled.
+      const reference = !fill && lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+      // The host takes no reference without an incarnation, and lends the change only of a type that the plugin asks `update` for.
+      if (!reference?.incarnation || !accepts.types.includes(reference.address.type) || !asksUpdate(requires, lent?.owner, reference.address.type)) {
+        return undefined;
+      }
+
+      // The host reads a reference strictly, and a page's may hold more: only its own members are sent.
+      const { address: { provider, authority: source, type, scope, id: name }, incarnation } = reference;
+      return { item, planned: { address: { provider, authority: source, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id: name }, incarnation } };
     },
     retained: store.current,
     // The authority too: an item that fills can be offered once its chunk has come.
@@ -508,7 +530,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         heard();
       };
     },
-    async run(binding, demand, { item, filling }) {
+    async run(binding, demand, { item, filling, planned }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -526,7 +548,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling,
+          current: allowed, signal: demand.signal, release, ...filling, planned,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

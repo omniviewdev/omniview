@@ -165,6 +165,11 @@ func (c *wailsLaneController) RunApply(ctx context.Context, pluginID string, inp
 	return c.apply(ctx, pluginID, input)
 }
 
+// RunPlanned is not on any lane of these tests; planned_test.go drives the hub's.
+func (c *wailsLaneController) RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error) {
+	return PlannedOutcome{}, resourcev2.NewError("UNSUPPORTED", "The fixture plans nothing.")
+}
+
 // PreviewApply is not on any lane of these tests; applyCountingController answers it.
 func (c *wailsLaneController) PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error) {
 	return ApplyPreview{}, resourcev2.NewError("UNSUPPORTED", "The fixture previews no apply.")

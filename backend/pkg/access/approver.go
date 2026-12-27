@@ -340,6 +340,8 @@ type Confirmation struct {
 	// Facts are the rows of a question of the host's about data sources or a credential, and Detail the whole of it in lines, for the details.
 	Facts  []Fact `json:"facts,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Planned is what a run on chosen objects would write on a borrowed connection. Only its question has it.
+	Planned *Planned `json:"planned,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.
@@ -357,6 +359,42 @@ type EndChange struct {
 	Raise      bool             `json:"raise,omitempty"`
 	Title      string           `json:"title"`
 	Operations []EndedOperation `json:"operations"`
+}
+
+// Planned is the host's own writing of a plugin's plan: each object it would write and each line of what changes there,
+// taken from the objects the host itself read. The plugin's words are only Warnings and the reasons it gave.
+type Planned struct {
+	// Dangers are what the host says first: what is removed, secret, a right of access, or a count brought to nothing.
+	Dangers []string `json:"dangers,omitempty"`
+	// Targets are the objects that are written, in this order.
+	Targets []PlannedTarget `json:"targets"`
+	// Left are the chosen objects that are not changed.
+	Left []PlannedLeft `json:"left,omitempty"`
+	// Stops says that one object that is not written stops the rest.
+	Stops bool `json:"stops,omitempty"`
+	// Warnings are the plugin's own words.
+	Warnings []string `json:"warnings,omitempty"`
+	// OwnAccess says that the plugin that acts serves connections of its own: what it does there is not in this list.
+	OwnAccess bool `json:"ownAccess,omitempty"`
+}
+
+// PlannedTarget is one object of a plan.
+type PlannedTarget struct {
+	Kind  string   `json:"kind"`
+	ID    string   `json:"id"`
+	Scope []string `json:"scope,omitempty"`
+	// Chosen says that the person chose it: one that they did not is changed as well.
+	Chosen bool `json:"chosen"`
+	// Changes are empty where the object already holds what the plan would write.
+	Changes []Change `json:"changes,omitempty"`
+}
+
+// PlannedLeft is a chosen object that a plan leaves as it is. Reason is the plugin's, empty where it said nothing of it.
+type PlannedLeft struct {
+	Kind   string   `json:"kind"`
+	ID     string   `json:"id"`
+	Scope  []string `json:"scope,omitempty"`
+	Reason string   `json:"reason,omitempty"`
 }
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.

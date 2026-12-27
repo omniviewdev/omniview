@@ -85,6 +85,10 @@ export interface ActionConfirmation {
 
 // @public (undocumented)
 export interface ActionDescriptor {
+    accepts?: {
+        types: string[];
+        selection: 'one' | 'many';
+    };
     // (undocumented)
     availability?: ActionAvailability;
     // (undocumented)
@@ -169,7 +173,7 @@ export type ActionOutcome = {
 } | {
     readonly status: 'denied';
     readonly withdrawn?: true;
-    readonly code?: 'PAUSED' | 'FORBIDDEN';
+    readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED';
     readonly retryAfterSeconds?: number;
 };
 
