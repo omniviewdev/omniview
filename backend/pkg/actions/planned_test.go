@@ -378,14 +378,6 @@ func TestNothingIsWrittenWhereTheSecondPlanSaysOtherwise(t *testing.T) {
 		"the object was replaced": func(r *plannedRig) {
 			r.store.change("a", func(o *heldObject) { o.incarnation = "uid-later" })
 		},
-		"the value changed": func(r *plannedRig) {
-			r.store.change("a", func(o *heldObject) {
-				o.body = mapValue(map[string]resourcev2.Value{
-					"metadata": o.body.Map["metadata"],
-					"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue("soon")}),
-				})
-			})
-		},
 		"a blocker": func(r *plannedRig) {
 			honest := r.planner.answer
 			r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
@@ -408,6 +400,110 @@ func TestNothingIsWrittenWhereTheSecondPlanSaysOtherwise(t *testing.T) {
 			require.Empty(t, r.store.writes())
 		})
 	}
+}
+
+// sayValue makes what /spec/unschedulable of object "a" says, which a plan's question shows as the value before.
+func (r *plannedRig) sayValue(text string) {
+	r.store.change("a", func(o *heldObject) {
+		o.body = mapValue(map[string]resourcev2.Value{
+			"metadata": o.body.Map["metadata"],
+			"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue(text)}),
+		})
+	})
+}
+
+// A plan that moved between the question and the yes is asked about again, and the yes counts for what was shown last.
+func TestAPlanThatMovedWhileAskedIsAskedAboutAgain(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	records := newRecorderTestService(t)
+	r.hub.SetRecorder(NewRecorder(records, nil, nil))
+	done := r.choose(t, "a")
+	first := r.asks(t, done)
+	require.False(t, first.Planned.Again)
+	r.sayValue("soon")
+	r.person.answer <- true
+	second := r.asks(t, done)
+	require.True(t, second.Planned.Again, "nothing says that this is another question")
+	require.Contains(t, second.Planned.Targets[0].Changes[0].Before, "soon")
+	require.Empty(t, r.store.writes(), "written on the yes to the plan before")
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	require.Len(t, r.store.writes(), 1)
+	var states []string
+	for _, record := range records.Snapshot().Records {
+		if record.Task != nil && record.ParentID == "" {
+			states = append(states, record.Task.State)
+			if record.Task.State == string(sdkaction.OutcomeCancelled) {
+				require.Equal(t, "The plan changed. It was asked again.", record.Presentation.Message)
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{string(sdkaction.OutcomeCancelled), string(sdkaction.OutcomeSucceeded)}, states,
+		"the question that was taken over is no failure")
+}
+
+// The last yes that comes too late after something was written still says that there is more to do.
+func TestAPlanThatMovesOnAfterWritesSaysThereIsMoreToDo(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "late")
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		if len(r.store.writes()) != 0 {
+			in.Chosen = append(in.Chosen[:1:1], r.store.reference("late"))
+		}
+		return honest(call, in)
+	}
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.person.answer <- true
+	for _, moved := range []string{"soon", "later"} {
+		r.asks(t, done)
+		r.store.change("late", func(o *heldObject) {
+			o.body = mapValue(map[string]resourcev2.Value{
+				"metadata": o.body.Map["metadata"],
+				"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue(moved)}),
+			})
+		})
+		r.person.answer <- true
+	}
+	end := <-done
+	require.NoError(t, end.err)
+	require.Equal(t, planMoreToDo, end.outcome.Message)
+	require.Len(t, r.store.writes(), 1)
+}
+
+func TestAPlanThatKeepsMovingIsAskedAboutThreeTimesAndWritesNothing(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	done := r.choose(t, "a")
+	for _, moved := range []string{"soon", "later", "never"} {
+		r.asks(t, done)
+		r.sayValue(moved)
+		r.person.answer <- true
+	}
+	select {
+	case end := <-done:
+		require.ErrorContains(t, end.err, "It changed while you were asked.")
+	case <-r.person.asked:
+		t.Fatal("asked a fourth time")
+	}
+	require.Empty(t, r.store.writes())
+}
+
+func TestAPlanThatMovedToNothingSaysSo(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.store.change("a", func(o *heldObject) {
+		o.body = mapValue(map[string]resourcev2.Value{
+			"metadata": o.body.Map["metadata"],
+			"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": {Kind: "bool", Bool: true}}),
+		})
+	})
+	r.person.answer <- true
+	end := <-done
+	require.NoError(t, end.err)
+	require.Contains(t, end.outcome.Message, "Nothing was changed.")
+	require.Contains(t, end.outcome.Message, "Already closed")
+	require.Empty(t, r.store.writes())
 }
 
 func TestANewRevisionAloneAsksNothingAndIsTheOneWrittenUnder(t *testing.T) {
@@ -612,6 +708,21 @@ func TestACallThatEndsWhileWritingSendsNoMore(t *testing.T) {
 	end := <-done
 	require.NoError(t, end.err)
 	require.Len(t, r.store.writes(), 1)
+}
+
+// The person did not choose an object that the plan adds, and its name is the plugin's own.
+func TestAnAddedObjectThatIsGoneIsNotNamedAsChosen(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "b")
+	added := r.store.reference("b")
+	r.store.change("b", func(o *heldObject) { o.incarnation = "uid-later" })
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{Targets: []resourcev2.PlanTarget{{Reference: added, Revision: "2", Changes: []resourcev2.PlanChange{{
+			Path: "/spec/unschedulable", Op: resourcev2.PlanReplace, Value: &resourcev2.Value{Kind: "bool", Bool: true},
+		}}}}}, nil
+	}
+	err := (<-r.choose(t, "a")).err
+	require.ErrorContains(t, err, "An object that the plan changes is gone, or another one is in its place.")
+	require.NotContains(t, err.Error(), "Node b")
 }
 
 func TestAPlanThatOnlySkipsSaysWhy(t *testing.T) {

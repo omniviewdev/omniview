@@ -100,6 +100,7 @@ export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
       typed={dialog.draft}
       refused={dialog.refused}
       sending={dialog.sending}
+      stops={dialog.stops}
       failure={dialog.failure}
       state={dialog.state}
       keep={dialog.keep}

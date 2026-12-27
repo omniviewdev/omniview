@@ -240,6 +240,27 @@ describe('ListPage: selected rows', () => {
     expect(inspect()).not.toHaveAccessibleDescription(/not shown/);
   });
 
+  it('keeps the right one of two rows of one object where the other goes while a search hides both', () => {
+    vi.useFakeTimers();
+    const twin: Item = { key: 'd', incarnation: '1d', name: 'alpha twin', open: true };
+    const selection = { actions: [inspectAction(vi.fn())], getRowIdentity, getSelectionKey: (row: Item) => row.name.startsWith('alpha') ? 'one' : row.key };
+    const { rerender } = render(page(selection, { rows: [ALPHA, twin, GAMMA] }));
+    const find = (text: string) => {
+      fireEvent.change(search(), { target: { value: text } });
+      act(() => {
+        vi.advanceTimersByTime(SEARCH_DELAY_MS);
+      });
+    };
+
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('alpha twin'));
+    find('gamma');
+    rerender(page(selection, { rows: [twin, GAMMA] }));
+    find('');
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(checkbox('alpha twin')).toBeChecked();
+  });
+
   it('retires selection and retries on a host scope change even when all row identities are reused', () => {
     const onSelect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const selection = { actions: [inspectAction(onSelect)], getRowIdentity };
