@@ -96,6 +96,9 @@ type heldLink struct {
 	part, weak bool
 	// kept is of a link that its source says no longer and that is held while one of its ends cools down.
 	kept bool
+	// shared is of a link to a thing that two rows or more named, as when they were last all said: the thing keeps its
+	// head while what is left of them cools down.
+	shared bool
 }
 
 func compareLinks(a, b heldLink) int {
@@ -104,7 +107,7 @@ func compareLinks(a, b heldLink) int {
 
 func sameLinks(a, b heldLink) bool {
 	return a.to == b.to && sameCauses(a.from, b.from) && a.reason == b.reason && a.since == b.since && a.part == b.part &&
-		a.weak == b.weak && a.kept == b.kept
+		a.weak == b.weak && a.kept == b.kept && a.shared == b.shared
 }
 
 // sameCauses says that two ends are one, worded alike.
@@ -163,7 +166,7 @@ func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]i
 		}
 		out = append(out, heldLink{
 			to: words.identity(link.To.Source, link.To.Key), from: shared, reason: words.of(clip(oneLine(link.Reason), maxTitleBytes)),
-			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false,
+			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false, shared: false,
 		})
 	}
 	// Of the links of one pair the surest stands: strong before weak, a cause before an owner, then the first given.
@@ -335,11 +338,64 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 			i, j = i+1, j+1
 		}
 	}
+	r.share(was, merged)
 	if slices.EqualFunc(was, merged, sameLinks) && maps.Equal(counted, unread) {
 		return
 	}
 	r.hold(source, merged, unread)
 	r.relinked()
+}
+
+// share marks the links to each thing that two rows or more of the list name. While one of what names a thing cools
+// down, what was so of it stays so. mu is held.
+func (r *Registry) share(was, merged []heldLink) {
+	type rows struct {
+		first                         identity
+		group                         string
+		named, several, cools, shared bool
+	}
+	var things map[string]*rows
+	for i := range merged {
+		link := &merged[i]
+		if !link.from.isThing() {
+			continue
+		}
+		if things == nil {
+			things = map[string]*rows{}
+		}
+		of := things[link.from.thing.Key]
+		if of == nil {
+			of = &rows{} //nolint:exhaustruct // Nothing names it yet.
+			things[link.from.thing.Key] = of
+		}
+		it := r.sources[link.to.source][link.to.key]
+		if it == nil {
+			continue
+		}
+		of.cools = of.cools || !it.coolUntil.IsZero()
+		switch group := it.said.Group; {
+		case !of.named:
+			of.first, of.group, of.named = link.to, group, true
+		case link.to != of.first && (group == "" || group != of.group):
+			of.several = true
+		}
+	}
+	if things == nil {
+		return
+	}
+	for i := range was {
+		if link := &was[i]; link.shared {
+			if of := things[link.from.thing.Key]; of != nil {
+				of.shared = true
+			}
+		}
+	}
+	for i := range merged {
+		if link := &merged[i]; link.from.isThing() {
+			of := things[link.from.thing.Key]
+			link.shared = of.several || of.cools && of.shared
+		}
+	}
 }
 
 // hold takes the links of a source for what it linked. mu is held.

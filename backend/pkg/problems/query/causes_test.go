@@ -840,3 +840,61 @@ func BenchmarkSearchGrouped(b *testing.B) {
 		})
 	}
 }
+
+// A thing says what the problems under it say: once all are resolving it is there again.
+func TestAThingWhoseProblemsAllResolveIsResolving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := worker("w-a", "web"), worker("w-c", "api")
+		r := listed(t, a, b)
+		r.Link(connection(), thing(under(a, a, b)), nil)
+		require.Equal(t, problems.StateOpen, asked(t, r, all(), "", nil).Rows[0].State)
+
+		r.Publish(connection(), []problems.Record{b}, nil)
+		r.Link(connection(), thing(under(a, b)), nil)
+		assert.Equal(t, problems.StateOpen, asked(t, r, all(), "", nil).Rows[0].State, "one is still said")
+
+		r.Publish(connection(), nil, nil)
+		r.Link(connection(), nil, nil)
+		answer := asked(t, r, all(), "", nil)
+		require.Equal(t, []string{"db-password +2"}, drawn(answer))
+		assert.Equal(t, problems.StateResolving, answer.Rows[0].State)
+	})
+}
+
+// The group of a thing leaves as a whole: the head stays while the last of its rows is resolving.
+func TestAThingKeepsItsHeadWhileTheLastRowResolves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		single, first, second := worker("w-c", "api"), worker("w-a", "web"), worker("w-b", "web")
+		r := listed(t, single, first, second)
+		r.Link(connection(), thing(under(single, single, first, second)), nil)
+
+		r.Publish(connection(), []problems.Record{first, second}, nil)
+		r.Link(connection(), thing(under(single, first, second)), nil)
+		time.Sleep(30 * time.Second)
+		r.Publish(connection(), nil, nil)
+		r.Link(connection(), nil, nil)
+		time.Sleep(40 * time.Second)
+		synctest.Wait()
+
+		answer := asked(t, r, all(), "", nil)
+		require.Equal(t, []string{"db-password +2"}, drawn(answer))
+		assert.Equal(t, problems.StateResolving, answer.Rows[0].State)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.Empty(t, drawn(asked(t, r, all(), "", nil)))
+	})
+}
+
+// A row that is left open alone says the thing itself.
+func TestAThingLosesItsHeadWhereOneRowStaysOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		single, first, second := worker("w-c", "api"), worker("w-a", "web"), worker("w-b", "web")
+		r := listed(t, single, first, second)
+		r.Link(connection(), thing(under(single, single, first, second)), nil)
+		r.Publish(connection(), []problems.Record{first, second}, nil)
+		r.Link(connection(), thing(under(single, first, second)), nil)
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		assert.Equal(t, []string{"w-a x2"}, drawn(asked(t, r, all(), "", nil)))
+	})
+}
