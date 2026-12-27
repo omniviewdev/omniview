@@ -351,22 +351,34 @@ describe('CollectionFooter', () => {
         expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }));
       });
 
-      it('cannot run a command from an open menu once the command is unavailable', () => {
+      it('keeps an open menu open while its commands dim, wake and change words, and runs only what is available then', () => {
         laneWidth.current = 400;
+        const stale = vi.fn();
         const onSelect = vi.fn();
-        const actions = (disabledReason?: string) => [
-          { id: 'copy', label: 'Copy names', disabledReason, onSelect },
+        const actions = (label: string, disabledReason?: string, run = stale) => [
+          { id: 'copy', label, disabledReason, onSelect: run },
           { id: 'delete', label: 'Delete selected', onSelect: () => undefined },
         ];
-        const view = (disabledReason?: string) => <MenuHost menus={{}}>{footer({ selection: { count: 2, onClear: () => undefined, actions: actions(disabledReason) } })}</MenuHost>;
-        const { rerender } = render(view());
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
-        expect(screen.getAllByRole('menuitem')).toHaveLength(2);
-        rerender(view('Select rows again.'));
-        expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
-        expect(onSelect).not.toHaveBeenCalled();
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
-        expect(screen.getAllByRole('menuitem')[0]?.getAttribute('aria-disabled')).toBe('true');
+        const view = (next: ReturnType<typeof actions>) => <MenuHost menus={{}}>{footer({ selection: { count: 2, onClear: () => undefined, actions: next } })}</MenuHost>;
+        const { rerender } = render(view(actions('Copy names')));
+        const trigger = screen.getByRole('button', { name: 'Actions' });
+        fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+        const menu = screen.getByRole('menu');
+
+        rerender(view(actions('Copy names', 'Select rows again.')));
+        expect(screen.getByRole('menu')).toBe(menu);
+        const dimmed = screen.getByRole('menuitem', { name: 'Copy names' });
+        expect(dimmed.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(dimmed);
+        expect(stale).not.toHaveBeenCalled();
+
+        rerender(view(actions('Copy 2 names', undefined, onSelect)));
+        expect(screen.getByRole('menu')).toBe(menu);
+        expect(screen.getByRole('button', { name: 'Actions' })).toBe(trigger);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy 2 names' }));
+        expect(onSelect).toHaveBeenCalledOnce();
+        expect(stale).not.toHaveBeenCalled();
+        expect(screen.queryByRole('menu')).toBeNull();
       });
 
       it('are measured again when the commands change: three more need more room', () => {
