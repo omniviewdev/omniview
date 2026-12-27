@@ -16,7 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
@@ -38,6 +37,8 @@ const (
 	// after retry and no sooner.
 	fresh = 5 * time.Minute
 	retry = 30 * time.Second
+	// moved is retry for a read that failed because what it walks changed under it.
+	moved = 2 * time.Second
 	// readsInFlight is how many reads run at once over all connections. One connection has one.
 	readsInFlight = 2
 	// window tells the links of this source from those of other producers of checks.
@@ -50,9 +51,9 @@ type Host interface {
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
 
-// Graph is the graph, which [graphquery.Hub] is.
+// Graph reads the graph as the host. [resource.GraphCauses] is one.
 type Graph interface {
-	Linked(ctx context.Context, principal invocation.Principal, request graphquery.LinkedRequest, opts ...graphquery.Option) (graphquery.Linked, error)
+	Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error)
 }
 
 // Links is the list the links are said to.
@@ -468,7 +469,7 @@ func due(known answer, f *checks.Finding) bool {
 	if age < retry {
 		was, _ := endOf(known.of.Reference)
 		is, _ := endOf(f.Reference)
-		return was != is
+		return was != is || known.unread == unreadChanged && age >= moved
 	}
 	return known.unread != "" || changed(known.of, f)
 }

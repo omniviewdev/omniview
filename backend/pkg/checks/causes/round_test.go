@@ -17,7 +17,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/causes"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
@@ -84,9 +83,7 @@ type graph struct {
 	roots       int
 }
 
-func (g *graph) Linked(
-	ctx context.Context, _ invocation.Principal, request graphquery.LinkedRequest, _ ...graphquery.Option,
-) (graphquery.Linked, error) {
+func (g *graph) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
 	g.mu.Lock()
 	g.calls, g.running, g.lastRequest, g.roots = g.calls+1, g.running+1, request, g.roots+len(request.Roots)
 	g.most = max(g.most, g.running)
@@ -286,7 +283,7 @@ func TestProblemsAreLinkedUnderTheirCause(t *testing.T) {
 		assert.Equal(t, []string{"m1 +2"}, r.rows())
 		assert.Empty(t, r.unread())
 		assert.Equal(t, 1, r.graph.asked())
-		assert.Empty(t, r.graph.lastRequest.Links, "only strong links are followed")
+		assert.Equal(t, graphquery.LinksOff, r.graph.lastRequest.Links, "only what the objects declare is followed")
 		links := problems.CausesOf(r.list.Snapshot(), func(*problems.Record) bool { return true })
 		for _, record := range r.list.Snapshot().Records {
 			if cause, ok := links.Of(record); ok {
@@ -522,7 +519,7 @@ func TestManyChangesDuringOneReadMakeOneRoundAfterIt(t *testing.T) {
 	})
 }
 
-func TestTwoThousandProblemsAreReadFiftyAtATime(t *testing.T) {
+func TestTwoThousandProblemsAreReadInOneWalk(t *testing.T) {
 	bubble(t, func(t *testing.T, r *rig) {
 		r.down("c1", "m1")
 		for i := range 2000 {
@@ -530,10 +527,11 @@ func TestTwoThousandProblemsAreReadFiftyAtATime(t *testing.T) {
 		}
 		wait(time.Second)
 		assert.Equal(t, []string{"m1 +2000"}, r.rows())
-		assert.Equal(t, 40, r.graph.asked())
+		assert.Equal(t, 1, r.graph.asked())
+		assert.Equal(t, 2000, r.graph.roots)
 		// Nothing of what has not changed is read again.
 		wait(time.Minute)
-		assert.Equal(t, 40, r.graph.asked())
+		assert.Equal(t, 1, r.graph.asked())
 	})
 }
 
@@ -579,4 +577,20 @@ func TestABindingThatCannotBeWalkedBackSaysSo(t *testing.T) {
 		assert.Equal(t, map[string]int{"cannot be read backwards": 1}, r.unread())
 		assert.Zero(t, r.graph.asked())
 	}, check.Hop{Rel: "runs_on", Dir: check.DirectionIn, Type: ""}, check.Hop{Rel: "member_of", Dir: check.DirectionIn, Type: jobType})
+}
+
+// A live read fails where what it walks changes under it, which a cluster in trouble does: it is read again soon.
+func TestAReadThatTheClusterChangedUnderIsReadAgainSoon(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.err = graphquery.ReadPopulationChanged.Wrap(errors.New("changed"))
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		require.Equal(t, []string{"j1", "m1"}, r.rows())
+		r.graph.mu.Lock()
+		r.graph.err = nil
+		r.graph.mu.Unlock()
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
 }

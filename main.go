@@ -1196,7 +1196,7 @@ func main() {
 	// Links findings to their causes, which the source of the checks waits for a moment.
 	var checkProblems *problemsource.Source
 	checkCauses := causes.New(context.Background(), causes.Config{
-		Host: checkHost, Checks: checkHost.Engine(), Graph: graphHub, Links: problemList,
+		Host: checkHost, Checks: checkHost.Engine(), Graph: resource.NewGraphCauses(resourceBoundary, graphHub, graphReads), Links: problemList,
 		Read: func(pluginID, connection string) { checkProblems.Changed(pluginID, connection) },
 	})
 	checkProblems = problemsource.New(problemsource.Config{

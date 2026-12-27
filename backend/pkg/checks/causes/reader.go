@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,6 +22,7 @@ const (
 	unreadCut         = "cut"
 	unreadLate        = "late"
 	unreadFailed      = "not read"
+	unreadChanged     = "changed while read"
 	unreadOneWay      = "cannot be read backwards"
 )
 
@@ -102,7 +103,7 @@ type trail struct {
 	unread string
 }
 
-// read takes a walk from each finding on a connection, with as few calls as its hops and MaxLinkedRoots allow. The
+// read takes a walk from each finding on a connection, with as few calls as its hops and [batches] allow. The
 // answers are in the order of the findings.
 func (l *Linker) read(ctx context.Context, of connection, taken walk, findings []*checks.Finding) []reached {
 	trails := make([]trail, len(findings))
@@ -153,7 +154,7 @@ func (l *Linker) step(ctx context.Context, of connection, step hop, trails []tra
 func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
 	answers := make([]next, 0, len(roots))
 	late := false
-	for batch := range slices.Chunk(roots, graphquery.MaxLinkedRoots) {
+	for batch := range batches(roots) {
 		// A graph that answered one call late is not asked for the rest of the round: that would be minutes.
 		if late {
 			answers = append(answers, slices.Repeat([]next{{to: nil, unread: unreadLate}}, len(batch))...)
@@ -164,6 +165,31 @@ func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []reso
 		answers = append(answers, got...)
 	}
 	return answers
+}
+
+// maxScopes is the most scopes whose resources one read starts from: a live read lists each type in each of them.
+const maxScopes = 32
+
+// batches cuts roots into the reads that take them: all of a round in one walk of a live connection, as far as the
+// bounds of a read allow.
+func batches(roots []resourcev2.ResourceReference) iter.Seq[[]resourcev2.ResourceReference] {
+	return func(yield func([]resourcev2.ResourceReference) bool) {
+		start, scopes := 0, map[string]bool{}
+		for i := range roots {
+			scope := fmt.Sprint(roots[i].Address.Type, roots[i].Address.Scope)
+			if i-start == graphquery.MaxHostRoots || !scopes[scope] && len(scopes) == maxScopes {
+				if !yield(roots[start:i]) {
+					return
+				}
+				start = i
+				clear(scopes)
+			}
+			scopes[scope] = true
+		}
+		if start < len(roots) {
+			yield(roots[start:])
+		}
+	}
 }
 
 // follow moves a trail on by a hop: asked says which answer is of each object that it stands on.
@@ -187,11 +213,14 @@ func (t *trail) follow(asked map[end]int, answers []next) {
 // hop reads one hop from no more roots than one call takes, and answers for each.
 func (l *Linker) hop(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
 	out := make([]next, len(roots))
-	answer, err := l.call(ctx, graphquery.LinkedRequest{ //nolint:exhaustruct // Now, strong links, no attributes.
+	answer, err := l.call(ctx, graphquery.LinkedRequest{ //nolint:exhaustruct // Now, no attributes.
 		Target: graphquery.Target{ //nolint:exhaustruct // The roots name the resources.
 			PluginID: of.plugin, Route: resourcev2.AccessRoute{Connection: of.id},
 		},
 		Roots: roots, Types: step.types, Relationships: []string{step.relationship}, PerRoot: graphquery.MaxLinkedPerRoot,
+		// What explains names is a relationship that the objects declare. A read that joins keys as well can only call a
+		// live answer a lower bound, and then no cause would ever be known to be none.
+		Links: graphquery.LinksOff,
 	})
 	for i := range out {
 		switch {
@@ -214,10 +243,9 @@ func (l *Linker) call(ctx context.Context, request graphquery.LinkedRequest) (gr
 		return graphquery.Linked{}, fmt.Errorf("waiting to read: %w", ctx.Err())
 	}
 	defer func() { <-l.slots }()
-	bounded, cancel := context.WithTimeout(invocation.HostContext(ctx), readTimeout)
+	bounded, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	principal, _ := invocation.PrincipalOf(bounded)
-	answer, err := l.config.Graph.Linked(bounded, principal, request)
+	answer, err := l.config.Graph.Linked(bounded, request)
 	if err != nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
 		return answer, context.DeadlineExceeded
 	}
@@ -260,6 +288,8 @@ func why(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || reason == graphquery.ReadTimeout:
 		return unreadLate
+	case reason == graphquery.ReadPopulationChanged:
+		return unreadChanged
 	case reason == graphquery.ReadNotRecorded:
 		return unreadNotRecorded
 	case reason == graphquery.ReadNotObserved:
