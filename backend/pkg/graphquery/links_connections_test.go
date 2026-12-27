@@ -172,8 +172,8 @@ func isConnection(id string) bool {
 	return strings.HasPrefix(id, access.HostPlugin+"/"+hostgraph.ConnectionType+"/")
 }
 
-// betweenHostAndLive says that a link joins a node of the host's own environment with a resource that is live only. Neither join makes it: the history does not hold the resource, and the live key index holds no
-// key of the host's own nodes (see TestEstateProducesEveryExpectedLinkThroughBothJoins). Such a link is held to nothing here, neither made nor absent.
+// betweenHostAndLive says that a link joins a node of the host's own environment with a resource that is live only. Neither join makes it today: the history does not hold the resource, and the live key index holds
+// no key of the host's own nodes (see TestEstateProducesEveryExpectedLinkThroughBothJoins). The estate's links of that kind are asserted absent, so that the change that makes them is seen here.
 func betweenHostAndLive(world []linktest.Resource, from, to string) bool {
 	live := func(id string) bool {
 		return slices.ContainsFunc(world, func(r linktest.Resource) bool { return r.ID == id && r.Live })
@@ -181,7 +181,7 @@ func betweenHostAndLive(world []linktest.Resource, from, to string) bool {
 	return isConnection(from) && live(to) || isConnection(to) && live(from)
 }
 
-// rows are the links that the estate says the connections make, among the resources of a world, while the connection of the account is or is not connected.
+// rows are the links that the estate says the connections make and the hub joins today, among the resources of a world, while the connection of the account is or is not connected.
 func (p connectionProof) rows(world []linktest.Resource, cloudConnected bool) []graphhistorytest.EstateLink {
 	held := make(map[string]bool, len(world))
 	for i := range world {
@@ -226,7 +226,7 @@ func connectionLinks(t *testing.T, w *hubWorld) []string {
 	t.Helper()
 	result, _ := readEveryResource(t, w, w.resources, LinksStrong)
 	result.Links = slices.DeleteFunc(result.Links, func(link linktest.Link) bool {
-		return !isConnection(link.From) && !isConnection(link.To) || betweenHostAndLive(w.resources, link.From, link.To)
+		return !isConnection(link.From) && !isConnection(link.To)
 	})
 	return observedLinks(result)
 }
@@ -239,7 +239,7 @@ func relationshipsWithConnections(t *testing.T, w *hubWorld, id string, at Insta
 	result := linktest.Result{BeyondLinks: map[string][]linktest.BeyondLink{}}
 	w.collect(&result, &hood, &linktest.Case{}, make(map[string]bool))
 	result.Links = slices.DeleteFunc(result.Links, func(link linktest.Link) bool {
-		return link.From != id && link.To != id || !isConnection(link.From) && !isConnection(link.To) || betweenHostAndLive(w.resources, link.From, link.To)
+		return link.From != id && link.To != id || !isConnection(link.From) && !isConnection(link.To)
 	})
 	return observedLinks(result)
 }
@@ -266,7 +266,7 @@ func (p connectionProof) clusterOf(t *testing.T) string {
 }
 
 // The connections make the links that the estate says, and no other, with the cluster's connections connected or closed. The account is held only by a connected connection of the account, and only where that
-// connection is recorded: where it is not, a live read of the cluster counts its account reference as one that nothing holds, and only the link between the two connections is held to anything.
+// connection is recorded: where it is not, a live read of the cluster counts its account reference as one that nothing holds, and the two connections are linked to each other and to nothing else.
 func TestTheConnectionsOfTheEstateMakeTheLinksOfTheirKeys(t *testing.T) {
 	proof := loadConnectionProof(t)
 	states := map[string]connectionState{
@@ -291,7 +291,7 @@ func (p connectionProof) requireLinksIn(t *testing.T, mode graphhistorytest.Esta
 	rows := p.rows(resources, state.cloudConnected)
 	accountRecorded := slices.Contains(mode.Recorded, p.estate.CloudConnection.Plugin)
 	joined := accountRecorded && state.cloudConnected
-	// The two connections are one target and each is the cluster; the cluster is under its account where the account's connection holds it. A cluster that is live only keeps the first alone.
+	// The two connections are one target and each is the cluster; the cluster is under its account where the account's connection holds it. A cluster that is live only is joined to neither connection today.
 	want := 1
 	switch {
 	case joined:

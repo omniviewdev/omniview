@@ -36,6 +36,9 @@ const clusterTypeID = "eks::v1::Cluster"
 // profile and as no key of the connection.
 const ssoProfile = "estate-sso"
 
+// proofKubernetesKeys is the file of the capture that the Kubernetes plugin makes.
+const proofKubernetesKeys = "cluster-connection-keys.json"
+
 // capturedProfileFile stands in the capture for the configuration file of the sandbox.
 const capturedProfileFile = "/estate/.aws/config"
 
@@ -188,11 +191,11 @@ func runProof(ctx context.Context, o options, run proofRun, output, diagnostics 
 	if unmatched := run.replayed.unmatched; len(unmatched) > 0 {
 		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(unmatched), strings.Join(unmatched, "\n  "))
 	}
-	if err = describeProof(ctx, o, files); err != nil {
-		return err
-	}
 	switch {
 	case o.update:
+		if err = describeProof(ctx, o, files); err != nil {
+			return err
+		}
 		if err = os.MkdirAll(o.proofDir, 0o755); err != nil {
 			return err
 		}
@@ -204,21 +207,11 @@ func runProof(ctx context.Context, o options, run proofRun, output, diagnostics 
 		fmt.Fprintf(output, "wrote %d files of the connection proof to %s\n", len(files), o.proofDir)
 		return nil
 	default:
-		var differ []string
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			held, readErr := os.ReadFile(filepath.Join(o.proofDir, name))
-			switch {
-			case errors.Is(readErr, os.ErrNotExist):
-				differ = append(differ, name+": no file")
-			case readErr != nil:
-				return readErr
-			case !bytes.Equal(held, files[name]):
-				differ = append(differ, name+": "+firstDifference(string(held), string(files[name])))
-			}
+		if err = reportRevisions(ctx, o, output); err != nil {
+			return err
 		}
-		if len(differ) > 0 {
-			fmt.Fprintln(diagnostics, "the plugins say something other than the capture holds; run with -proof -update to rewrite it")
-			return errors.New(strings.Join(differ, "\n"))
+		if err = checkCaptures(o.proofDir, files, "-proof -update", diagnostics); err != nil {
+			return err
 		}
 		fmt.Fprintf(output, "the connection proof's %d files are what the plugins say\n", len(files))
 		return nil
@@ -331,11 +324,14 @@ func captureProof(ctx context.Context, o options, run proofRun, output io.Writer
 		return nil, err
 	}
 
+	if o.kubernetesPlugin == "" {
+		return files, nil
+	}
 	golden, err := copiedKubernetesKeys(ctx, o.fixture, o.kubernetesPlugin)
 	if err != nil {
 		return nil, err
 	}
-	files["cluster-connection-keys.json"] = golden
+	files[proofKubernetesKeys] = golden
 	return files, nil
 }
 
