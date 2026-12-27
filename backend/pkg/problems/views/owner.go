@@ -5,6 +5,8 @@ package views
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"sync"
 	"time"
 
@@ -26,6 +28,8 @@ type Config struct {
 	Registry *problems.Registry
 	// Host says what is served now, as for the window service.
 	Host desktop.Host
+	// Listed are the connections that the host lists, by plugin.
+	Listed func() map[string][]string
 	// Checks and FollowChecks are those of the window service: the connections the checks read, whether the list may lack what they first find, and a word after
 	// each rebuild of the list from the checks, one that adds no row among them.
 	Checks       func() ([]desktop.Read, bool)
@@ -96,6 +100,7 @@ func (r *reader) Read(context.Context, bool) (viewdata.ProblemsPayload, error) {
 	}
 	out := viewdata.ProblemsPayload{
 		Rows: make([]viewdata.ProblemRow, len(found.Rows)), Total: found.Total, Unsure: found.Unsure, LeftOut: found.LeftOut, Checking: checking,
+		Unread: r.unread(reads),
 	}
 	for i, record := range found.Rows {
 		out.Rows[i] = rowOf(record)
@@ -103,11 +108,43 @@ func (r *reader) Read(context.Context, bool) (viewdata.ProblemsPayload, error) {
 	return out, nil
 }
 
-// rowOf is a row of the window service without what a view is not told: the key and the labels of the source, and what folds and causes say.
+// unread counts the connections that are not read now, of the binding's plugin or of all: the listed ones that are not connected, those whose checks are off,
+// and those that the list has not seen since a time. What no row says may be wrong there.
+func (r *reader) unread(reads []desktop.Read) int {
+	found := map[problems.Connection]bool{}
+	add := func(plugin, connection string) {
+		if r.binding.Plugin == "" || plugin == r.binding.Plugin {
+			found[problems.Connection{Plugin: plugin, ID: connection}] = true
+		}
+	}
+	for plugin, connections := range r.owner.config.Listed() {
+		for _, connection := range connections {
+			if !r.owner.config.Host.Connected(plugin, connection) {
+				add(plugin, connection)
+			}
+		}
+	}
+	for _, read := range reads {
+		if read.Off {
+			add(read.Plugin, read.Connection)
+		}
+	}
+	// A plugin that stopped lists no connection any more: a gap that lasts says of one that it is not read.
+	for one, gaps := range r.owner.config.Registry.Gaps(time.Now()) {
+		if gaps[len(gaps)-1].To.IsZero() {
+			add(one.Plugin, one.ID)
+		}
+	}
+	return len(found)
+}
+
+// rowOf is a row of the window service without what a view is not told: the key and the labels of the source, and what folds and causes say. Its id is a
+// digest of the window's, which spells out the source and the key.
 func rowOf(record *problems.Record) viewdata.ProblemRow {
 	row := desktop.RowOf(record)
+	id := sha256.Sum256([]byte(row.ID))
 	return viewdata.ProblemRow{
-		ID: row.ID, Source: row.Source, Severity: record.Severity, Category: row.Category, Class: row.Class, Label: row.Label, Title: row.Title,
+		ID: base64.RawURLEncoding.EncodeToString(id[:16]), Source: row.Source, Severity: record.Severity, Category: row.Category, Class: row.Class, Label: row.Label, Title: row.Title,
 		SourceName: row.SourceName, TargetName: row.TargetName, ConnectionName: row.ConnectionName,
 		Subject: viewdata.ProblemSubject(row.Subject), State: row.State, Stale: row.Stale, Unknown: row.Unknown,
 		FirstSeen: row.FirstSeen, LastSeen: row.LastSeen, Count: row.Count,

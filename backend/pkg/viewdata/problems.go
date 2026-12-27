@@ -20,9 +20,10 @@ type ProblemsPayload struct {
 	// Total is how many confirmed problems the search matches, and Unsure how many that are not confirmed, listed or not.
 	Total  int `json:"total"`
 	Unsure int `json:"unsure"`
-	// LeftOut is how many problems the list had no room for, and Checking says that the list may lack what the checks first find of a connection. Neither
-	// reads as healthy.
+	// LeftOut is how many problems the list had no room for, Unread how many connections are not read (not connected, their checks off, or not seen since a
+	// time), and Checking says that the list may lack what the checks first find of a connection. None of them reads as healthy.
 	LeftOut  int  `json:"leftOut,omitempty"`
+	Unread   int  `json:"unread,omitempty"`
 	Checking bool `json:"checking,omitempty"`
 }
 
@@ -93,7 +94,7 @@ func findingOfProblems(answer ProblemsPayload) AnswerFinding {
 	switch {
 	case answer.Total+answer.Unsure > len(answer.Rows):
 		finding.Truncation = problemsMore
-	case answer.Unsure > 0 || answer.LeftOut > 0 || answer.Checking:
+	case answer.Unsure > 0 || answer.LeftOut > 0 || answer.Unread > 0 || answer.Checking:
 		finding.Truncation = problemsUnsure
 	}
 	return finding

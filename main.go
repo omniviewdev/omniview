@@ -1796,6 +1796,7 @@ func main() {
 	graphViews := resourceController.GraphViewArm(graphQuery)
 	problemViews := resourceController.ProblemsArm(problemviews.New(problemviews.Config{
 		Registry: problemList, Host: checkHost, Checks: problemReads, FollowChecks: checkProblems.Follow, Boundary: resourceBoundary,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 	}))
 	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews)
 

@@ -60,6 +60,7 @@ func TestTheStateOfProblemsSaysWhatItDoesNotHold(t *testing.T) {
 		"one not confirmed":     {ProblemsPayload{Rows: one, Unsure: 1}, CoveragePartial, TruncationNone},
 		"some had no room":      {ProblemsPayload{LeftOut: 1}, CoveragePartial, TruncationNone},
 		"checks not yet spoken": {ProblemsPayload{Checking: true}, CoveragePartial, TruncationNone},
+		"a connection not read": {ProblemsPayload{Unread: 1}, CoveragePartial, TruncationNone},
 	} {
 		state := StateOfProblems(key, findingOfProblems(test.answer), time.Time{}, false)
 		assert.Equal(t, PhaseReady, state.Phase, name)

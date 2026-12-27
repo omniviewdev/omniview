@@ -121,7 +121,8 @@ export interface TypeCount {
 /**
  * The first rows of a search of the Problems list, each problem a row of its own, in the order of the list. With no filter it holds every problem, those that a person snoozed or suppressed and the notes among
  * them, which the Problems tool leaves out until they are searched for: ask `-is:snoozed -is:suppressed -is:note` for what the tool lists unsearched. Under a plugin's page or document the rows are those about that plugin and no other,
- * and the runtime writes the plugin into the binding. The rows hold no evidence. The answer is told again when the list changes, at most four times a second.
+ * and the runtime writes the plugin into the binding. The rows hold no evidence. The answer is told again when the list changes, at most four times a second, and not
+ * because time passed: a `since:` or `until:` of a filter is worked out when the list changes. Where `state.coverage` is `partial`, the answer does not say all there is.
  *
  * The plugin of the binding is an attribution, not a proof, as for a graph binding.
  */
@@ -143,6 +144,8 @@ export interface ProblemsAnswer {
   readonly unsure: number;
   /** How many problems the list had no room for. */
   readonly leftOut?: number;
+  /** How many connections are not read: not connected, their checks off, or not seen since a time. Above zero, an empty list does not mean that nothing is wrong. */
+  readonly unread?: number;
   /** The checks have not yet said all they first find: an empty list does not mean that nothing is wrong. */
   readonly checking?: boolean;
 }
