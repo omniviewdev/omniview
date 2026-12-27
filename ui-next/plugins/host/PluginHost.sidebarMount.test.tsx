@@ -638,7 +638,7 @@ describe('the owner-hosted sidebar location', () => {
     }
   });
 
-  it('restores a locator without trusting its presentation; the background tab has neither a demand nor hidden peer DOM', async () => {
+  it('restores a locator without trusting its presentation; a tab behind another keeps what its view drew, out of sight, and no demand', async () => {
     const forged = { ...saved('T', [list, view()]), key: 'peer:manager', face: { title: 'Forged face', path: [], facets: [], pluginName: 'Spoof', icon: 'box', scope: undefined, singleton: true, identity: 'key' as const } };
     const { tabs, authority } = await workspace({ active: 'peer', peerPending: true, documents: [forged, saved('peer', [standalone])] });
     expect(tabs.getSnapshot().tabs.T.face.title).toBe('View unavailable');
@@ -651,15 +651,23 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
     await act(async () => authority.replaceSources([ownerSource, peerSource]));
     const body = await screen.findByText(managerBody);
+    const began = vi.spyOn(authority, 'beginDemand');
+    const ended = vi.spyOn(authority, 'endDemand');
     act(() => {
       tabs.activate('peer');
     });
-    expect(body.isConnected).toBe(false);
+    expect(ended).toHaveBeenCalled();
+    expect(began).not.toHaveBeenCalled();
+    expect(body.isConnected).toBe(true);
+    expect(body).not.toBeVisible();
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, view()]);
     act(() => {
       tabs.activate('T');
     });
-    expect(await screen.findByText(managerBody)).not.toBe(body);
+    await waitFor(() => expect(body).toBeVisible());
+    expect(screen.getByText(managerBody)).toBe(body);
+    expect(began).toHaveBeenCalledOnce();
+    expect(readRole).toHaveBeenCalledOnce();
   });
 
   it('consumes a mounted hash once, never guesses an omitted scoped connection, and never falls through a malformed hash', async () => {
@@ -720,6 +728,33 @@ describe('what a view of the sidebar reads with `of`', () => {
   it('is of nothing where the workspace has no connection', async () => {
     const unscoped = acme({ ...contribution, home: 'help', pages: { help: custom('Help', 'plugin') }, sidebar: { label: 'Guide', title: 'Guide', nodes: [], outlet: point } });
     expect(await asked(null, unscoped)).toEqual({ contributor: peer, page: undefined });
+  });
+});
+
+describe('a view of a tab that another took the place of', () => {
+  it('comes back as it was, with its owner’s facts and what its connection serves, each time, and for a plugin that did not go meanwhile', async () => {
+    const { tabs, authority } = await workspace({ capable: true, contributor: servingPeer, documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
+    const body = await screen.findByText(managerBody);
+    const show = async (tab: string) => {
+      act(() => {
+        tabs.activate(tab);
+      });
+      await act(async () => Promise.resolve());
+    };
+
+    for (const turn of [1, 2]) {
+      await show('peer');
+      expect(body, `away ${turn}`).not.toBeVisible();
+      await show('T');
+      await waitFor(() => expect(body, `back ${turn}`).toBeVisible());
+      expect(screen.getByText(managerBody)).toBe(body);
+    }
+
+    await show('peer');
+    await act(async () => authority.replaceSources([capableOwner]));
+    await show('T');
+    expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(body.isConnected).toBe(false);
   });
 });
 
