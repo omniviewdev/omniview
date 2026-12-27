@@ -362,6 +362,8 @@ func TestAPlanThatMayNotBeWrittenIsRefusedBeforeTheQuestion(t *testing.T) {
 func TestTheChosenObjectIsTheHostsOwnReadAndNoOther(t *testing.T) {
 	r := newPlannedRig(t, sdkaction.SelectOne, "a")
 	r.store.change("a", func(o *heldObject) { o.incarnation = "uid-later" })
+	// The person chose several: the sentence says which.
+	require.ErrorContains(t, (<-r.choose(t, "a")).err, "Node a is gone, or another one is in its place. Choose it again.")
 	r.refusedPlan(t, r.choose(t, "a"), "CONFLICT")
 	require.Zero(t, r.planner.calls(), "the plugin was told of an object that is gone")
 

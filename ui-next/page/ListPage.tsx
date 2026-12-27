@@ -569,6 +569,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly state: DataViewState;
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
+  /** Every row that was read, of which `rows` are those the search and the filters leave. */
+  readonly allRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
   /** Access to the rows is refused: what was selected of them ends. */
   readonly revoked?: boolean;
@@ -611,7 +613,7 @@ export function ListStatusPage<TRow>({ definition, state }: Pick<CollectionProps
 }
 
 type ListLayoutProps<TRow> = ListShellProps<TRow> &
-  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
+  Omit<CollectionProps<TRow>, 'allRows' | 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
     /** The filter catalog of a filter list: each key of its keyed fields can be a column of the table (`fieldColumns.ts`). Absent for a list with none. */
     readonly catalog?: ListFilterCatalog<TRow> | undefined;
     readonly opened: unknown;
@@ -714,6 +716,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
         : undefined}
       definition={definition}
       actionRows={actionRows}
+      allRows={source.rows}
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
@@ -747,7 +750,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 }
 
 function ListCollection<TRow>({
-  definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  definition, rows, actionRows, allRows = rows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
   state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
@@ -781,12 +784,13 @@ function ListCollection<TRow>({
   const selectionScope = useMemo(() => hasOptions ? {
     scope, hostScope, text: appliedText, filter: appliedFilter,
   } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
-  const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const selectionRows = useMemo(() => hasOptions ? { rows, all: allRows, rowsKey: Symbol() } : undefined, [hasOptions, rows, allRows]);
   const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
+  const read = useMemo(() => JSON.stringify([hostScope]), [hostScope]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view,
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view, read,
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, getSelectionKey, capture,
-  }, [selectionRows, selectionScope, options?.owner, view, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
+  }, [selectionRows, selectionScope, options?.owner, view, read, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
   const selected = useListSelection(live, verifyFilter, owner);
   // What is selected keeps its bar while the rows are read again.
   const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
