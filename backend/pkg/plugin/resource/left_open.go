@@ -135,10 +135,15 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 
 func (s *sourceSession) sighting(watch leftopen.Watch) leftopen.Sighting {
 	var seen leftopen.Sighting
-	// A source that is followed would have told of a change.
+	// A follower that misses no change would have told of one, while its server answers. A stall that the host has not
+	// noticed yet counts as following: a known limit.
 	seen.AsOf = s.confirmedAt()
-	if s.mode == resourcev2.SourceModeSnapshotAndUpdates && s.status.State == sourceStateFollowing {
+	if s.mode == resourcev2.SourceModeSnapshotAndUpdates && s.status.State == sourceStateFollowing &&
+		exactSourceState(s.status.State, s.status.Continuity) {
 		seen.AsOf = s.coordinator.now()
+		if s.quiet {
+			seen.AsOf = s.answered
+		}
 	}
 	seen.ID, seen.Source = watch.ID, s.generation+"/"+strconv.FormatInt(s.opened.UnixNano(), 36)
 	seen.Newer = !watch.Since.IsZero() && s.opened.After(watch.Since) && s.confirmed.Load() >= s.opened.UnixNano()

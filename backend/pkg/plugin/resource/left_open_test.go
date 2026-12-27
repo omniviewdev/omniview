@@ -194,8 +194,30 @@ func TestAFollowedListThatBeganSoonAfterTheRunStillCloses(t *testing.T) {
 	rig.suspend()
 	rig.session.opened = time.Now().Add(2 * time.Minute)
 	rig.session.confirmed.Store(rig.session.opened.UnixNano())
+	rig.session.status.Continuity = resourcev2.ContinuityGapFree
 	rig.ctrl.sources.now = func() time.Time { return time.Now().Add(3 * time.Minute) }
 	require.Equal(t, []string{"not_read"}, rig.states(), "soon after the run")
 	rig.ctrl.sources.now = func() time.Time { return time.Now().Add(8 * time.Hour) }
 	require.Empty(t, rig.states())
+}
+
+// A follower that may have missed a change, or whose server is silent, confirms nothing now.
+func TestAFollowerThatCannotVouchForItsRowsClosesNothing(t *testing.T) {
+	for name, silence := range map[string]func(s *sourceSession, at time.Time){
+		"best effort": func(s *sourceSession, _ time.Time) { s.status.Continuity = resourcev2.ContinuityBestEffort },
+		"quiet server": func(s *sourceSession, at time.Time) {
+			s.status.Continuity, s.quiet, s.answered = resourcev2.ContinuityGapFree, true, at
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newLeftOpenRig(t)
+			rig.upsert(false, "uid-pod")
+			rig.suspend()
+			rig.session.opened = time.Now().Add(2 * time.Minute)
+			rig.session.confirmed.Store(rig.session.opened.UnixNano())
+			silence(rig.session, rig.session.opened)
+			rig.ctrl.sources.now = func() time.Time { return time.Now().Add(8 * time.Hour) }
+			require.Equal(t, []string{"not_read"}, rig.states())
+		})
+	}
 }

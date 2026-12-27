@@ -164,6 +164,9 @@ type entry struct {
 	Verdict   time.Time `json:"verdict,omitzero"`
 	// openIn are the reads that showed the object with the opposite offered: what they say later is after that.
 	openIn map[string]bool
+	// Shown is when the newest record that showed the state was last confirmed. Verdict is when it was looked at, which says
+	// nothing of how old it is.
+	Shown time.Time `json:"shown,omitzero"`
 	// loaded says that the run was of an earlier start of the host.
 	loaded bool
 }
@@ -774,6 +777,14 @@ func (s *Store) heldLocked(e *entry) (map[string]*entry, string, bool) {
 func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[string]resourcev2.ResourceReference) (bool, bool) {
 	// A record held before the run says nothing of what the run did.
 	old := seen.Revision != "" && slices.Contains(e.Before, seen.Revision)
+	// A clock that was set back leaves times to come: they count as now. A machine that slept counts its sleep as time that
+	// passed, so a cache that slept with it is trusted earlier.
+	wall, setBack := now.Round(0), false
+	for _, at := range []*time.Time{&e.Since, &e.Shown} {
+		if at.After(wall) {
+			*at, setBack = wall, true
+		}
+	}
 	shown, closed := judge(e, seen)
 	if shown {
 		open[e.ID] = seen.Reference
@@ -792,6 +803,9 @@ func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[st
 			}
 			e.openIn[seen.Source] = true
 		}
+		if seen.AsOf.After(e.Shown) {
+			e.Shown = seen.AsOf
+		}
 		if now.Sub(e.Verdict) >= verdictGrain {
 			first := e.Verdict.IsZero()
 			e.Verdict = now
@@ -803,7 +817,7 @@ func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[st
 		delete(open, e.ID)
 		return true, false
 	}
-	return false, false
+	return false, setBack
 }
 
 // judge says what one sighting says of an entry: that it shows the state, or that the state is over. A read that did not
@@ -826,8 +840,8 @@ func judge(e *entry, seen *Sighting) (bool, bool) {
 	// Where nothing from before the run is known, a cache from around the last time the state was known to hold is in doubt.
 	// A cache of an earlier start of the host is gone.
 	held := e.Since
-	if e.Verdict.After(held) {
-		held = e.Verdict
+	if e.Shown.After(held) {
+		held = e.Shown
 	}
 	doubt := !e.Dated && (!e.loaded || len(e.openIn) != 0) && seen.AsOf.Sub(held) < cacheDoubt
 	switch Judge(e.Rule.When, body, seen.Coverage, "") {

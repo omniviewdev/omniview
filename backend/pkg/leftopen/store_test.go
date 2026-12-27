@@ -734,7 +734,9 @@ func TestALateCachedReadSoonAfterTheStateWasShownClosesNothing(t *testing.T) {
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
 	// Long after the run, the state is confirmed.
 	h.time = h.time.Add(time.Hour)
-	h.shows(h.flagged(on(), true, "first", ""))
+	shown := h.flagged(on(), true, "first", "")
+	shown.AsOf = h.time
+	h.shows(shown)
 	cached := h.flagged(off(), true, "second", "")
 	cached.AsOf = h.time.Add(2 * time.Minute)
 	h.sightings = []leftopen.Sighting{cached}
@@ -742,4 +744,45 @@ func TestALateCachedReadSoonAfterTheStateWasShownClosesNothing(t *testing.T) {
 	cached.AsOf = h.time.Add(11 * time.Minute)
 	h.sightings = []leftopen.Sighting{cached}
 	assert.Empty(t, h.states(), "a read long after it")
+}
+
+// An old list that is held goes on showing the state each time it is looked at. It confirms nothing by that: the state was
+// last shown when the list was read.
+func TestAnOldListJudgedAgainKeepsNoRowThatAFreshReadProvesOver(t *testing.T) {
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		h := newHost(t)
+		h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+		list := h.flagged(on(), false, "list", "")
+		list.AsOf = h.time.Add(time.Minute)
+		h.sightings = []leftopen.Sighting{list}
+		require.Equal(t, []string{"suspend open"}, h.states())
+
+		detail := h.flagged(off(), true, "detail", "")
+		detail.AsOf = list.AsOf.Add(5 * time.Minute)
+		both := []leftopen.Sighting{list, detail}
+		h.sightings = []leftopen.Sighting{both[order[0]], both[order[1]]}
+		require.Len(t, h.states(), 1, "%v: a read soon after the state was shown", order)
+
+		h.time = h.time.Add(72 * time.Hour)
+		detail.AsOf = h.time
+		both = []leftopen.Sighting{list, detail}
+		h.sightings = []leftopen.Sighting{both[order[0]], both[order[1]]}
+		h.states()
+		assert.Empty(t, h.states(), "%v: a read long after it", order)
+	}
+}
+
+func TestAClockSetBackHoldsNoRowForLong(t *testing.T) {
+	h := newHost(t)
+	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
+	h.time = h.time.Add(-3 * time.Hour)
+	read := h.flagged(off(), true, "new", "")
+	read.AsOf = h.time
+	h.sightings = []leftopen.Sighting{read}
+	require.Len(t, h.states(), 1)
+	h.time = h.time.Add(11 * time.Minute)
+	read.AsOf = h.time
+	h.sightings = []leftopen.Sighting{read}
+	h.states()
+	assert.Empty(t, h.states())
 }
