@@ -121,6 +121,8 @@ type Heartbeat struct {
 	// pageHidden is whether the last pong said the page was hidden; the webview throttles a
 	// hidden page, and Linux has no event that stops the heartbeat for a hidden window.
 	pageHidden bool
+	// gone is true from the end of the page's process to the next pong of a page.
+	gone bool
 }
 
 // NewHeartbeat builds a stopped heartbeat. SetVisible and SetLevel start it.
@@ -161,7 +163,7 @@ func NewHeartbeat(opts HeartbeatOptions) (*Heartbeat, error) {
 		now: now, start: now(), newTicker: newTicker, slept: slept, unresponsive: opts.OnUnresponsive, mu: sync.Mutex{}, visible: false,
 		enabled: false, closed: false, done: nil, stopTicker: nil, seq: 0,
 		pending: make(map[uint64]time.Time, maxOutstandingPings), wg: sync.WaitGroup{},
-		answered: 0, missed: 0, fired: false, pageHidden: false,
+		answered: 0, missed: 0, fired: false, pageHidden: false, gone: false,
 	}
 	meter := meterProvider.Meter(scope)
 	var err error
@@ -204,6 +206,18 @@ func (h *Heartbeat) SetVisible(visible bool) {
 	defer h.mu.Unlock()
 	h.visible = visible
 	h.updateLocked()
+}
+
+// PageGone says that the page's process ended: what goes unanswered from now on is no sign of a page that hangs, until a
+// page answers again. Nil-safe.
+func (h *Heartbeat) PageGone() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.gone = true
+	h.resetEpisodeLocked()
 }
 
 // Running reports whether the heartbeat is pinging.
@@ -271,7 +285,7 @@ func (h *Heartbeat) nextPing(done chan struct{}) (Ping, bool, bool) {
 	if h.done != done {
 		return Ping{Seq: 0, HostMonoNs: 0}, false, false
 	}
-	if h.answered < h.seq {
+	if h.answered < h.seq && !h.gone {
 		h.missed++
 	} else {
 		h.missed = 0
@@ -318,7 +332,7 @@ func (h *Heartbeat) Pong(seq uint64, pageVisible bool) {
 	delete(h.pending, seq)
 	if ok {
 		// Any answer, however late or from a hidden page, says the page is alive.
-		h.answered, h.missed, h.fired, h.pageHidden = max(h.answered, seq), 0, false, !pageVisible
+		h.answered, h.missed, h.fired, h.pageHidden, h.gone = max(h.answered, seq), 0, false, !pageVisible, false
 	}
 	on := h.enabled && !h.closed
 	h.mu.Unlock()

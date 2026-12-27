@@ -2037,6 +2037,10 @@ func main() {
 					log.Warnw(context.Background(), "cannot tell what a page lost", "error", told)
 				}
 			}
+			// The heartbeat is the main window's: a page that is gone does not hang.
+			if w.Name() == window.MainWindowName {
+				ipcHeartbeat.PageGone()
+			}
 			resourceUIRealm.EndPage(w)
 		}
 		watchPage := func(w application.Window) {
