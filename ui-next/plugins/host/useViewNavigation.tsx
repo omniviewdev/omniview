@@ -2,6 +2,7 @@ import { ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore, TabsStore } from '../../shell';
 import { keptNames } from '../../shell/core/keptDrafts';
+import { line } from '../../shell/core/notices/text';
 import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow, type Tab } from '../../shell/core/tabs';
 
 export type OpenView = (route: TabRoute, how: OpenHow, source: 'sidebar' | 'link' | 'menu',
@@ -24,8 +25,17 @@ export type TabNavigation = {
 /** The app's own question about these tabs, in its question window: whether their changes may be lost. */
 export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
 
+const NAMED = 3;
+const NAME_LENGTH = 80;
+
 /** Whether a tab is asked about only for text that the window keeps: it may show another page by now. */
 const keptAlone = (tab: Tab): boolean => !tab.flags.reported && !tab.flags.holding && keptNames(tab.id).length > 0;
+
+/** The names that the page's own question lists, each one line of a plugin's words, and the count of the rest: the host's question bounds them too. */
+function listed(tabs: readonly Tab[]): string {
+  const names = tabs.slice(0, NAMED).map((tab) => line(calledInQuestion(tab), NAME_LENGTH)).join(', ');
+  return tabs.length > NAMED ? `${names} and ${String(tabs.length - NAMED)} more` : names;
+}
 
 /** What a question about closing calls a tab: its title, or for one that may show another page by now the text and what it was typed about. */
 const calledInQuestion = (tab: Tab): string => (keptAlone(tab) ? keptNames(tab.id).join(', ') : tab.face.title);
@@ -266,7 +276,7 @@ export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, naviga
       const tab = tabs.getSnapshot().tabs[id];
       return tab ? [tab] : [];
     });
-    message = `Closing discards the changes in ${asked.some(keptAlone) ? asked.map(calledInQuestion).join(', ') : 'the selected tabs'}.`;
+    message = `Closing discards the changes in ${asked.some(keptAlone) ? listed(asked) : 'the selected tabs'}.`;
   } else if (action === 'reload') {
     message = 'Reloading this tab discards its changes.';
   }
