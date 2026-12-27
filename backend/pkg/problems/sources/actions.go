@@ -90,9 +90,10 @@ func (a *Actions) read(context.Context) {
 	for _, id := range mended {
 		well[runPrefix+id] = true
 	}
+	// The links first: they wait for their rows, so that no reader finds a linked run as a row of its own.
+	a.config.Registry.Link(source, links, nil)
 	// One that got well cools down; any other that is said no more was cleared, replaced or forgotten.
 	a.run.publish(a.config.Registry, source, records, func(key string) (bool, bool) { return well[key], true })
-	a.config.Registry.Link(source, links, nil)
 }
 
 // underFinding links the row of a run of a fix or a rollback under the row of its finding.
