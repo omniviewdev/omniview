@@ -11,19 +11,21 @@ import type { ClosedTab, History, Json, Tab, TabId, TabRoute, TabsState } from '
  */
 export function reroute(state: TabsState, ctx: Context, to: (route: TabRoute) => TabRoute | undefined, anew = false): Step<readonly TabId[]> {
   /** A tab, or a closed one, with the routes `to` answers for moved and nothing kept of their pages; the very same when that changes nothing. */
-  const moved = <T extends { readonly history: History; readonly pageState: Json; readonly location: Tab['location'] }>(held: T): T => {
+  const moved = <T extends { readonly history: History; readonly pageState: Json; readonly location: Tab['location']; readonly said?: Tab['said'] }>(held: T): T => {
     const { entries, index, states } = held.history;
     const answers = entries.map(to);
     const here = to(held.location.route);
     const goes = here !== undefined && !sameRoute(here, held.location.route);
     const redrawn = here !== undefined && (anew || goes);
     const rewritten = answers.some((route, at) => route !== undefined && !sameRoute(route, entries[at])) || states?.some((kept, at) => kept !== null && answers[at] !== undefined) === true;
-    if (!redrawn && !rewritten && (here === undefined || held.pageState === null)) {
+    if (!redrawn && !rewritten && (here === undefined || (held.pageState === null && held.said === undefined))) {
       return held;
     }
 
     return {
       ...held,
+      // What a view said of the tab named something there: it is not said again of what can no longer be reached.
+      said: here === undefined ? held.said : undefined,
       history: rewritten ? historyOf(entries.map((route, at) => answers[at] ?? route), index, states?.map((kept, at) => (answers[at] === undefined ? kept : null))) : held.history,
       pageState: here === undefined ? held.pageState : null,
       location: redrawn ? Object.freeze({ route: here, key: ctx.plugins.look(here).key, generation: held.location.generation + 1 }) : held.location,
@@ -43,7 +45,7 @@ export function reroute(state: TabsState, ctx: Context, to: (route: TabRoute) =>
 
     if (next !== tab) {
       changed = true;
-      tabs[id] = changeTab(next, next.location === tab.location ? {} : { face: ctx.plugins.look(next.location.route).face, reveal: undefined });
+      tabs[id] = changeTab(next, next.location === tab.location && next.said === tab.said ? {} : { face: ctx.plugins.look(next.location.route).face, reveal: undefined });
     }
   }
 

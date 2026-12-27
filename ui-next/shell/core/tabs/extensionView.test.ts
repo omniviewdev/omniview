@@ -3,6 +3,7 @@ import {
   checkInvariants, createTabsStore, LIMITS, navigationOrigin, normaliseExtensionView, normaliseRoute, normaliseTabRoute,
   restoreTabs, sameRoute, serialise, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type PersistedTabs, type Route, type TabsStore,
 } from './index';
+import { reroute } from './reroute';
 import { doneId } from './testing';
 
 const view: ExtensionViewRoute = { kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager', connection: 'west' };
@@ -415,6 +416,15 @@ describe('what a view said its tab shows', () => {
     expect(titled()).toBe('gateway');
     const again = restored(JSON.parse(JSON.stringify(tabs.serialise())), contributions).state;
     expect(again.tabs[id]?.face.title).toBe('gateway');
+  });
+
+  it('is gone with what it named once the tab’s route is taken off its connection (`reroute`): no refresh brings it back', () => {
+    const { tabs, id } = said();
+    tabs.setViewTitle(id, view, { name: 'gateway' });
+    tabs.apply((state, context) => reroute(state, context, (route) => (route.kind === 'extension-view' ? view : undefined), true));
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(tabs.serialise().tabs.find((saved) => saved.id === id)?.said).toBeUndefined();
   });
 
   it('is saved with its tab and said again when the session is restored, cut to a title’s length, and nothing else of what was saved is', () => {

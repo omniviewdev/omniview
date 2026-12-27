@@ -38,6 +38,7 @@ const moduleText = `System.register(['react/jsx-runtime','@omniviewdev/kit','@om
   var view=function(name){return function View(){
     var pair=runtime.useViewParams(parse),open=runtime.useOpenPage(),note=runtime.useDraft('Note',''),form=runtime.useDraft('Form','');
     runtime.useUnsaved('Reply',form[0]!=='');
+    runtime.useViewTitle({words:'Spot '+name});
     globalThis.heldView={set:pair[1],open:open};
     return jsxs('div',{children:[
       jsx('p',{children:name+' at '+(pair[0]===undefined?'nothing':pair[0])}),
@@ -166,10 +167,16 @@ describe('the parameters of a contributed view of the sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Step to two' }));
     await screen.findByText('Manager at two');
     expect(of().history.entries).toEqual([view({ at: 'first' }), view({ at: 'two' })]);
+    // The view said its title once and says nothing again: it stands over the steps.
+    await waitFor(() => {
+      expect(of().face.title).toContain('Spot Manager');
+    });
     fireEvent.click(navigation('Back'));
     await screen.findByText('Manager at first');
+    expect(of().face.title).toContain('Spot Manager');
     fireEvent.click(navigation('Forward'));
     await screen.findByText('Manager at two');
+    expect(of().face.title).toContain('Spot Manager');
     expect(kept().value).toBe('typed');
     expect(readRole).toHaveBeenCalledTimes(1);
   });
