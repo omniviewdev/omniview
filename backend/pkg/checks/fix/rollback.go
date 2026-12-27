@@ -156,8 +156,9 @@ func (c *Coordinator) same(ctx context.Context, f Finding, was bound, action str
 	case judged.State == checks.JudgeGone || read && now.incarnation != "" && now.incarnation != was.incarnation:
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
 	// What another plugin's check suggested is undone only while the type is lent to it for changes and the action that
-	// undoes it is named for it.
-	case was.lentTo != "" && (!judged.LentWrites || !slices.Contains(judged.LentActions, action)):
+	// undoes it is named for it. A judgement of no object names no loan: only a finding that is not held any more, as one
+	// that went with its loan, says so then.
+	case was.lentTo != "" && (read || judged.Reason == checks.JudgeNoFinding) && (!judged.LentWrites || !slices.Contains(judged.LentActions, action)):
 		return checks.Judgement{}, ErrNotLent
 	case !read || now.incarnation == "":
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityOf, browserUrlOf, copyWordOf, PLUGIN_STOPPED, readForward, rowOf, sameRow, STATE_WORDS, type Facts, type Forward, type PortRow } from './model';
+import { availabilityOf, browserUrlOf, copyWordOf, readForward, rowOf, sameRow, STATE_WORDS, type Facts, type Forward, type PortRow } from './model';
+import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
 
 // A forward as the host states it, and the row the window draws of it: pure, so that every rule is read whole. What the host says is the session of the SDK (`id`, `connection`, `connection_type`, `protocol`, `local_port`,
 // `remote_port`, `state`, `created_at`); what the window adds is its own and said as such: that Stop was pressed, that the plugin stopped, why a Stop could not end a forward, and the name the window knows for a connection.
@@ -265,7 +266,7 @@ describe('the row the window draws of a forward', () => {
       expect(row.stateWord).toBe('Ended');
       expect(row.reason).toBe(PLUGIN_STOPPED);
       expect(row.pluginStopped).toBe(true);
-      expect(PLUGIN_STOPPED).toBe('Its plugin stopped.');
+      expect(PLUGIN_STOPPED).toBe('The plugin stopped.');
     });
 
     it('says that its plugin stopped for a forward the host had said failed too: why it failed is not known', () => {
@@ -354,8 +355,10 @@ describe('what a person can do with a row, and why not', () => {
     expect(availabilityOf(row({}, { stopping: true }))).toEqual({ stop: 'Waiting for the stop to finish.', open: 'The forward must be running.', copy: 'The forward must be running.' });
   });
 
-  it('cannot stop a forward whose plugin stopped, which is the only one that can end it, and says so with the words of the row', () => {
-    expect(availabilityOf(row({}, { pluginStopped: true }))).toMatchObject({ stop: PLUGIN_STOPPED, open: 'The forward must be running.', copy: 'The forward must be running.' });
+  it('can remove a forward whose plugin stopped, and cannot start it again before the plugin runs', () => {
+    expect(availabilityOf(row({}, { pluginStopped: true }))).toMatchObject({ stop: undefined, again: { blocked: PLUGIN_STOPPED }, open: 'The forward must be running.', copy: 'The forward must be running.' });
+    expect(availabilityOf(row({ state: 'failed', why: 'PLUGIN_STOPPED' })).again).toEqual({ blocked: undefined });
+    expect(row({ state: 'failed', why: 'PLUGIN_STOPPED' }).reason).toBe(PLUGIN_STOPPED);
   });
 
   it('cannot open or copy a forward that has no local port yet, though it runs: there is no address', () => {

@@ -114,6 +114,9 @@ func (pm *pluginManager) readCheckPacks(id string) (*lifecycle.PluginStateMachin
 			docs.add(pack, &report)
 		}
 	}
+	for _, pack := range packs {
+		docs.addSteps(pack, &report)
+	}
 	if len(packs) != len(files) {
 		pm.warnCheckPacks(id, len(files)-len(packs), 0)
 	}

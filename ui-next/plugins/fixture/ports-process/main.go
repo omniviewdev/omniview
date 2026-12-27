@@ -31,7 +31,7 @@ const (
 	connectionID   = "harbor-9c41e07ab2"
 	connectionName = "harbor"
 
-	resourceType = "fixture::v1::Target"
+	resourceType = portforward.ResourceType
 
 	// coverageComplete is the coverage every answer of this process says.
 	coverageComplete = "complete"

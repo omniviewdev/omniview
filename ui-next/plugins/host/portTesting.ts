@@ -20,7 +20,7 @@ export type LedgerWorld = {
   /** A plugin stops running, and the window's store says so. */
   readonly stopped: (plugin: string) => void;
   /** The host says a forward ended and was not closed. */
-  readonly ended: (id: string, state: 'FAILED' | 'STOPPED') => void;
+  readonly ended: (id: string, state: 'FAILED' | 'STOPPED', reason?: string) => void;
   /** The connections that are not connected. */
   readonly away: Set<string>;
   /** The window's events came back after a gap, and what the host lists then. */
@@ -33,16 +33,16 @@ export function ledgerWorld(): LedgerWorld {
   const pluginListeners = new Set<() => void>();
   const gone = new Set<string>();
   const away = new Set<string>();
-  const endListeners = new Set<(session: { readonly id: string; readonly state: string }) => void>();
+  const endListeners = new Set<Parameters<LedgerDeps['ends']['onEnded']>[0]>();
   const reconnectListeners = new Set<() => void>();
   const list = vi.fn<EndFeed['list']>(async () => []);
   const made = { closed: 0, plugins: 0 };
   return {
     away,
     list,
-    ended: (id, state) => {
+    ended: (id, state, reason) => {
       for (const listener of [...endListeners]) {
-        listener({ id, state });
+        listener({ id, state, reason });
       }
     },
     reconnected: () => {
