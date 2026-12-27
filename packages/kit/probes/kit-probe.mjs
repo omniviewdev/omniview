@@ -560,7 +560,67 @@ async function strip(browser, url, where) {
     if (height !== fits.height || below !== fits.below) fail(named, `at ${width} wide the strip is ${height} px high and what follows starts ${below} px under it, ${fits.height} and ${fits.below} where the tabs fit`);
   }
   report.notes.push(`${where} tab strip: ${seen.map((entry) => entry.height).join(', ')} px high`);
+
+  // With no bar: the side with more fades, a plain wheel moves the strip, and pressing the face at the edge walks to the last one.
+  const list = page.locator('[data-example="Tabs/WithPanel"] [role="tablist"]');
+  const read = () =>
+    list.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const faces = [...element.querySelectorAll('[role="tab"]')].map((face) => ({ left: face.getBoundingClientRect().left - box.left, right: face.getBoundingClientRect().right - box.left }));
+      return { at: element.scrollLeft, width: element.clientWidth, faces, more: element.getAttribute('data-ov-more'), mask: getComputedStyle(element).maskImage };
+    });
+  await list.evaluate((element) => {
+    element.parentElement.style.width = '900px';
+  });
+  await page.waitForFunction(() => !document.querySelector('[data-example="Tabs/WithPanel"] [role="tablist"]').hasAttribute('data-ov-more'), undefined, { timeout: 2000 }).catch(() => fail(named, 'a strip that holds its tabs says it has more'));
+  await list.evaluate((element) => {
+    element.parentElement.style.width = '200px';
+  });
+  await page.waitForTimeout(100);
+  let now = await read();
+  if (now.more !== 'end' || now.mask === 'none') fail(named, `a strip with more after it says ${now.more}, mask ${now.mask}`);
+  for (let presses = 0; presses < 12 && now.faces.at(-1).right > now.width + 1; presses += 1) {
+    const cut = now.faces.find((face) => face.right > now.width + 1);
+    await list.click({ position: { x: Math.max(1, Math.min(cut.left + 4, now.width - 2)), y: 20 } });
+    await page.waitForTimeout(50);
+    const then = await read();
+    if (then.at <= now.at) {
+      fail(named, `pressing the face at the edge stopped at ${now.at} px, with faces still out of sight`);
+      break;
+    }
+    now = then;
+  }
+  if (now.faces.at(-1).right > now.width + 1) fail(named, 'pressing the faces at the edge did not reach the last one');
+  if (now.more !== 'start') fail(named, `at the end the strip says ${now.more}, not start`);
+  await list.hover({ position: { x: 100, y: 20 } });
+  await page.mouse.wheel(0, -2000);
+  await page.waitForTimeout(100);
+  if ((await read()).at !== 0) fail(named, 'a plain wheel did not move the strip back to its start');
   await context.close();
+
+  // A strip that opens on a face out of sight shows it.
+  const opened = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  // The box is narrow before the strip is first drawn: the style stands before the page's scripts run.
+  await opened.addInitScript(() => {
+    const narrow = () => {
+      const style = document.createElement('style');
+      style.textContent = '[data-example="Tabs/SelectedMiddleTab"] [role="tablist"] { width: 150px !important; }';
+      document.documentElement.append(style);
+    };
+    if (document.documentElement) narrow();
+    else new MutationObserver((_, watch) => document.documentElement && (watch.disconnect(), narrow())).observe(document, { childList: true });
+  });
+  const narrow = await opened.newPage();
+  await narrow.goto(`${url}&part=Tabs`, { waitUntil: 'load' });
+  await narrow.waitForSelector('[data-example="Tabs/SelectedMiddleTab"] [role="tab"][aria-selected="true"]');
+  await awaitFonts(narrow);
+  const shown = await narrow.locator('[data-example="Tabs/SelectedMiddleTab"] [role="tablist"]').evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const face = element.querySelector('[aria-selected="true"]').getBoundingClientRect();
+    return { inside: face.left >= box.left - 1 && face.right <= box.right + 1, width: box.width, at: element.scrollLeft, left: face.left - box.left, face: face.width };
+  });
+  if (shown.width > 151 || !shown.inside) fail(named, `a strip ${shown.width} px wide opens with its selected face out of sight: scrolled ${shown.at}, the face ${shown.face} px wide at ${shown.left}`);
+  await opened.close();
 }
 
 // ---- the filters in force: removing a chip by keyboard never drops the focus to the document; with no toolbar it goes to the region of the rows --------

@@ -13,7 +13,8 @@
     padding: var(--ov-spacing-6) 0;
     overflow-x: auto;
     overflow-y: hidden;
-    scroll-padding: var(--ov-spacing-6) 0;
+    /* A face that comes into view stands clear of the fade, with the next one showing beside it (`EDGE` in Tabs.tsx). */
+    scroll-padding: var(--ov-spacing-6) 40px;
     color: var(--ov-fg);
     /* A bar under the strip would take height from it, and move what is below when the tabs stop fitting. */
     scrollbar-width: none;
@@ -21,6 +22,20 @@
 
   .root::-webkit-scrollbar {
     display: none;
+  }
+
+  /* With no bar, the side that has more faces fades. Tabs.tsx says which from the scroll position; a strip that holds its tabs fades nowhere. Only the alpha of
+     the mask's colours is read. */
+  .root[data-ov-more='end'] {
+    mask-image: linear-gradient(to right, var(--ov-fg) calc(100% - 32px), transparent);
+  }
+
+  .root[data-ov-more='start'] {
+    mask-image: linear-gradient(to right, transparent, var(--ov-fg) 32px);
+  }
+
+  .root[data-ov-more='both'] {
+    mask-image: linear-gradient(to right, transparent, var(--ov-fg) 32px, var(--ov-fg) calc(100% - 32px), transparent);
   }
 
   /* A face: the control height, a 1 px transparent edge, the tab radius, 13/16 type on one line. The
