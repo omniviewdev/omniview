@@ -42,11 +42,19 @@ func (c *Config) pluginReachOf(plugin string, catalog []ToolInfo) (Reach, int) {
 	case toolPolicyForSettings(c, globalPolicyScope()).enables("", true, false):
 		return ReachChange, 0
 	}
-	changing := 0
+	reads, changing := false, 0
 	for i := range catalog {
-		if tool := catalog[i]; tool.Status == StatusOK && tool.PluginID == plugin && tool.pluginWide() && tool.canChange() && c.offered(tool) {
+		switch tool := catalog[i]; {
+		case tool.Status != StatusOK || tool.PluginID != plugin || !tool.pluginWide() || !c.offered(tool):
+		case tool.canChange():
 			changing++
+		default:
+			reads = true
 		}
+	}
+	// As for a connection (reachOf): no tool on, and a default that reads none, is Never.
+	if !reads && changing == 0 && !toolPolicyForSettings(c, globalPolicyScope()).enables("", true, true) {
+		return ReachNever, 0
 	}
 	return ReachRead, changing
 }
