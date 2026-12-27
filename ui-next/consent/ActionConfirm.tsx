@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, PlannedChanges, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
@@ -656,7 +656,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>
         {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
@@ -672,9 +672,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
         </dl>}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
+        {request.stage === 'action-plan' && <PlannedChanges planned={request.planned} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
-            <ConsentDetails request={request} />
+            <ConsentDetails request={request} plan={false} />
           </div>
         </Disclosure>
       </div>

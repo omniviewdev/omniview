@@ -67,6 +67,7 @@ type Hub struct {
 	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
 	providerCalls sync.WaitGroup
 	delegator     Delegator
+	planDelegator Delegator
 	borrowing     Borrowing
 	pluginNames   func(pluginID string) string
 	grants        liveGrants

@@ -157,8 +157,23 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly linkedEvidence?: LinkedEvidence;
 };
 
+/** One object of a plan, as the host read it. `changes` is empty where it already holds what would be written. */
+export type PlannedTarget = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly chosen: boolean; readonly changes?: readonly Change[] };
+/** A chosen object that is not changed. No reason: the plugin said nothing of it. */
+export type PlannedLeft = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly reason?: string };
+/** What a run on chosen objects would write on a borrowed connection: access.Planned. The warnings and the reasons are the plugin's words, the rest the host's. */
+export type Planned = {
+  readonly targets: readonly PlannedTarget[];
+  readonly left?: readonly PlannedLeft[];
+  readonly dangers?: readonly string[];
+  /** One object that is not written stops the rest. */
+  readonly stops?: boolean;
+  readonly warnings?: readonly string[];
+};
+
 type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
+  | { readonly stage: 'action-plan'; readonly planned: Planned }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
   /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
   | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
@@ -275,6 +290,37 @@ function isBorrowed(value: unknown): boolean {
     && (value.object === undefined || isBorrowedObject(value.object))
     && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
+}
+
+function decodeObject(value: unknown, more: readonly string[]): value is JsonObject {
+  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope', ...more]) && isText(value.kind) && isText(value.id) && value.id !== ''
+    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+}
+
+/** A plan that cannot be drawn whole is no question: nothing of it is left out. */
+function decodePlanned(value: unknown): Planned | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings']) || !Array.isArray(value.targets) || value.targets.length === 0
+    || (value.stops !== undefined && value.stops !== true)
+    || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
+    || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
+    return undefined;
+  }
+
+  const targets: PlannedTarget[] = [];
+  for (const target of value.targets as unknown[]) {
+    if (!decodeObject(target, ['chosen', 'changes']) || typeof target.chosen !== 'boolean') {
+      return undefined;
+    }
+
+    const changes = target.changes === undefined ? undefined : decodeChanges(target.changes);
+    if (target.changes !== undefined && changes === undefined) {
+      return undefined;
+    }
+
+    targets.push({ ...(target as unknown as PlannedTarget), changes });
+  }
+
+  return { ...(value as unknown as Planned), targets };
 }
 
 function decodeChanges(value: unknown): readonly Change[] | undefined {
@@ -399,6 +445,16 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
   const { challenge } = value;
+  if (stage === 'action-plan') {
+    const planned = decodePlanned(data.planned);
+    // A window's question about another plugin's connection, with what would be written there.
+    return planned !== undefined && request.kind === 'window' && request.borrowed !== undefined && (request.effect === 'write' || request.effect === 'destructive')
+      ? { challenge, request: { ...request, stage, planned } } : undefined;
+  }
+
+  if (data.planned !== undefined) {
+    return undefined;
+  }
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
   }
