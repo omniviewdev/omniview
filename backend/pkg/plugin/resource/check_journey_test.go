@@ -26,8 +26,9 @@ import (
 // composes them, on a clock that the test moves.
 type journey struct {
 	repairWindow
-	list    *problemsdesktop.Service
-	actions *actions.Service
+	list     *problemsdesktop.Service
+	registry *problems.Registry
+	actions  *actions.Service
 }
 
 func newJourney(t *testing.T) journey {
@@ -70,7 +71,7 @@ func newJourney(t *testing.T) journey {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
-	j := journey{repairWindow: repairWindow{RepairRig: rig, service: service, of: ""}, list: list, actions: rig.HostActions(catalog)}
+	j := journey{repairWindow: repairWindow{RepairRig: rig, service: service, of: ""}, list: list, registry: registry, actions: rig.HostActions(catalog)}
 	j.of = rig.Find(t)
 	return j
 }
@@ -88,6 +89,12 @@ func (j journey) rows(t *testing.T, query string) []problemsdesktop.Row {
 	answer, err := j.list.Search(j.Window, `{"query":"`+query+`"}`)
 	require.NoError(t, err)
 	return answer.Rows
+}
+
+// resolved is how many problems the list has said are resolved.
+func (j journey) resolved() int {
+	resolved, _ := j.registry.Resolved(time.Time{})
+	return len(resolved)
 }
 
 // ask runs a host action, of which the person is asked once.
@@ -165,6 +172,8 @@ func TestAFindingFromItsFirstSightToTheStopOfItsConnection(t *testing.T) {
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Len(t, j.Asked, 3)
+		require.EqualValues(t, 3, j.Writes(), "a rollback is one write")
+		require.EqualValues(t, 7, j.DryRuns(), "and two dry runs")
 		j.Holding("uid-2", "broken")
 		assert.Equal(t, string(fix.StateRolledBack), j.run(t).State)
 		back := j.rows(t, "is:open")
@@ -177,14 +186,20 @@ func TestAFindingFromItsFirstSightToTheStopOfItsConnection(t *testing.T) {
 		j.ask(t, "omniview/checks.suppress.v1", ofConnection+`,"finding":"`+findingOf(j.of)+`","scope":"finding","reason":"accepted-risk"`)
 		assert.Len(t, j.rows(t, "is:suppressed"), 1)
 
+		// What leaves because nobody looks any more is not said to be resolved.
+		resolved := j.resolved()
 		j.ask(t, "omniview/checks.set_enabled.v1", ofConnection+`,"check":"p1/broken","enabled":false`)
 		after(10 * time.Minute)
 		assert.Empty(t, j.rows(t, ""))
+		assert.Equal(t, resolved, j.resolved())
 
 		j.ask(t, "omniview/checks.set_enabled.v1", ofConnection+`,"check":"p1/broken","enabled":true`)
+		j.Lists(t, "uid-2", "broken")
+		require.Len(t, j.rows(t, "is:suppressed"), 1, "the check is on again, and its finding still suppressed")
 		j.Stop()
 		after(10 * time.Minute)
-		assert.Empty(t, j.rows(t, "is:open"))
+		assert.Empty(t, j.rows(t, ""))
+		assert.Equal(t, resolved, j.resolved(), "nothing of a stopped connection reads as fixed")
 		offers, err := j.service.Offers(j.Window, "{"+j.of+"}")
 		require.NoError(t, err)
 		assert.Equal(t, string(checks.JudgeUnproven), offers.State)

@@ -243,6 +243,14 @@ func (r *RepairRig) Previews(changes ...sdkaction.Change) { r.provider.changes =
 // CheckBodyOf is the body of the rig's object with this mode.
 func CheckBodyOf(mode string) map[string]resourcev2.Value { return checkBody(mode) }
 
+// Lists answers the source that is opened anew, as after a check was turned on again.
+func (r *RepairRig) Lists(t *testing.T, incarnation, mode string) {
+	t.Helper()
+	r.open = r.rig.open(t, "pods")
+	ingestSnapshot(r.open, resourcev2.EnumerationExhausted, ingestObservation(r.open, "one", incarnation, checkBody(mode), nil))
+	r.rig.judge()
+}
+
 // Stop disconnects the connection.
 func (r *RepairRig) Stop() {
 	r.Host.connectionStopped("p1", checkRigConnection)

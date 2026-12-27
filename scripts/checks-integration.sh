@@ -22,7 +22,7 @@ set -euo pipefail
 context=${1:-}
 verb=${2:-}
 namespace=omniview-checks-proof
-here=$(git rev-parse --show-toplevel)/test/integration/checks
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/../test/integration/checks" && pwd)
 
 usage() {
   sed -n '2,/^set -euo/{/^set -euo/!s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}" >&2
@@ -31,6 +31,12 @@ usage() {
 
 [[ $context == kind-* ]] || usage
 k() { kubectl --context "$context" "$@"; }
+# Anybody can give another cluster such a name: the server it points at has to be on this machine, as kind's is.
+server=$(kubectl config view --minify --context "$context" -o jsonpath='{.clusters[0].cluster.server}')
+[[ $server =~ ^https://(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$ ]] || {
+  echo "The server of $context is not on this machine: $server" >&2
+  exit 2
+}
 
 case $verb in
   up)
@@ -42,6 +48,9 @@ case $verb in
     k -n "$namespace" rollout pause deployment/held
     ;;
   flap)
+    # Three resumes need a paused Deployment to start from, which it is not where step 4 was left out.
+    k -n "$namespace" patch deployment held --type=merge -p '{"spec":{"paused":true}}'
+    sleep 15
     for _ in 1 2 3; do
       k -n "$namespace" rollout resume deployment/held
       sleep 15
