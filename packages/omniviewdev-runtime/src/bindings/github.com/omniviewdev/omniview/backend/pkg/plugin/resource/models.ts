@@ -441,7 +441,7 @@ export class ConnectionState {
     "readiness": types$0.ConnectionStatusCode;
 
     /**
-     * Held: a person disconnected it, and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+     * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
      */
     "held"?: boolean;
 

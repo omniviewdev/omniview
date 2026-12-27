@@ -318,7 +318,7 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		got.err, late = limited.Err(), true
 	}
 	off := got.err == nil && slices.ContainsFunc(got.states, func(state resource.ConnectionState) bool {
-		return state.Readiness != types.ConnectionStatusConnected && !state.Held
+		return state.Readiness != types.ConnectionStatusConnected && !leftOff(state)
 	}) && c.turnedOff(plugin)
 	c.mu.Lock()
 	current := c.plugins[plugin] == held
@@ -388,6 +388,12 @@ func (c *Connections) turnedOff(plugin string) bool {
 	return off
 }
 
+// leftOff says that a person disconnected the connection, which is no loss. The host holds one so too where its plugin keeps stopping, and says
+// that it failed: a disconnect leaves no failure.
+func leftOff(state resource.ConnectionState) bool {
+	return state.Held && state.Readiness != types.ConnectionStatusFailed
+}
+
 // watched tells the list which connections were read, before what was read of them is published. mu is held.
 func (c *Connections) watched(plugin string, states []resource.ConnectionState, off bool, asked time.Time) {
 	for i := range states {
@@ -395,8 +401,7 @@ func (c *Connections) watched(plugin string, states []resource.ConnectionState, 
 		switch {
 		case states[i].Readiness == types.ConnectionStatusConnected:
 			missing = problems.Watched
-		case states[i].Held:
-			// A person disconnected it (the controller's hold): that is no loss.
+		case leftOff(states[i]):
 			missing = problems.LeftOff
 		case off:
 			missing = problems.PluginOff

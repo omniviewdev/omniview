@@ -1,10 +1,12 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import type * as WailsRuntime from '@wailsio/runtime';
 
 const transport = vi.hoisted(() => ({
   check: vi.fn(),
   start: vi.fn(),
+  connect: vi.fn(),
   stop: vi.fn(),
   listeners: new Map<string, Set<(event: { data: unknown }) => void>>(),
 }));
@@ -27,10 +29,11 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: transport.check,
   StartConnection: transport.start,
+  ConnectConnection: transport.connect,
   StopConnection: transport.stop,
 }));
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-import { getConnectionReadinessGeneration, requireConnectionReady, withConnectionReady, resetConnectionReadinessForTests } from './connectionReadiness';
+import { READINESS_FRESH_MS, getConnectionReadinessGeneration, requireConnectionReady, withConnectionReady, resetConnectionReadinessForTests } from './connectionReadiness';
 
 const options = { pluginID: 'kubernetes', connectionID: 'cluster' };
 const answer = (value: string) => ({ status: value, connection: { id: 'cluster', name: 'dead-east' }, error: '', details: '' });
@@ -270,13 +273,15 @@ describe('a start that the host tells', () => {
 
 it('starts the connection at a press of Retry, where asking again only checks it', async () => {
   transport.check.mockResolvedValue(answer('DISCONNECTED'));
-  transport.start.mockReset().mockResolvedValue(answer('CONNECTED'));
+  transport.start.mockReset();
+  transport.connect.mockReset().mockResolvedValue(answer('CONNECTED'));
   const { result } = renderHook(() => useConnectionReadiness(options));
   await waitFor(() => expect(result.current.phase).toBe('disconnected'));
   await act(() => result.current.retry());
   expect(transport.start).not.toHaveBeenCalled();
   await act(() => result.current.retryByPress!());
-  expect(transport.start).toHaveBeenCalledTimes(1);
+  expect(transport.start).not.toHaveBeenCalled();
+  expect(transport.connect).toHaveBeenCalledTimes(1);
   expect(result.current.phase).toBe('connected');
 });
 
@@ -426,5 +431,93 @@ describe('a connection that is asked again while its server does not answer', ()
     expect(transport.check).toHaveBeenCalledTimes(1);
     await advance(10_000);
     expect(transport.check).toHaveBeenCalledTimes(21);
+  });
+});
+
+describe('a failure that is shown while the connection is tried again', () => {
+  const failed = { pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED', error: unavailable };
+  /** A page of the plugin starts a connection that it finds stopped. */
+  function page() {
+    const phases: string[] = [];
+    const view = renderHook(() => {
+      const readiness = useConnectionReadiness(options);
+      const { phase, connect } = readiness;
+      if (phases.at(-1) !== phase) phases.push(phase);
+      useEffect(() => { if (phase === 'disconnected') void connect(); }, [phase, connect]);
+      return readiness;
+    });
+    return { ...view, phases };
+  }
+  async function failedPage() {
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    transport.start.mockReset().mockRejectedValue(unavailable);
+    const shown = page();
+    await waitFor(() => expect(shown.result.current.phase).toBe('error'));
+    shown.phases.splice(0, shown.phases.length, 'error');
+    transport.start.mockClear();
+    return shown;
+  }
+  const focus = () => act(async () => { window.dispatchEvent(new Event('focus')); });
+
+  it('stays when the window gets the focus, and the connection is tried all the same', async () => {
+    const { result, phases } = await failedPage();
+    // The host decides whether it is time for a try, and answers with the failure that stands where it is not.
+    for (let asked = 1; asked <= 3; asked += 1) {
+      await focus();
+      await waitFor(() => expect(transport.start).toHaveBeenCalledTimes(asked));
+      if (asked === 2) emit(failed);
+    }
+    expect(result.current.phase).toBe('error');
+    expect(phases).toEqual(['error']);
+    transport.start.mockResolvedValue(answer('CONNECTED'));
+    await focus();
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+    expect(phases).toEqual(['error', 'connected']);
+  });
+
+  it('stays when a page of it is opened again', async () => {
+    const shown = await failedPage();
+    shown.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_FRESH_MS); });
+    const again = page();
+    await waitFor(() => expect(transport.start).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(again.phases).toEqual(['error']);
+  });
+
+  it('gives way to a press at once, also beside a try', async () => {
+    const { result, phases } = await failedPage();
+    transport.start.mockReturnValue(new Promise(() => {}));
+    await focus();
+    await waitFor(() => expect(transport.start).toHaveBeenCalledTimes(1));
+    let answered!: (value: unknown) => void;
+    transport.connect.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    act(() => { void result.current.retryByPress!(); });
+    expect(result.current.phase).toBe('connecting');
+    await waitFor(() => expect(transport.connect).toHaveBeenCalledTimes(1));
+    await act(async () => { answered(answer('CONNECTED')); });
+    expect(phases).toEqual(['error', 'connecting', 'connected']);
+  });
+
+  it('is not tried again for a window that only reads the connection', async () => {
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    transport.start.mockReset().mockRejectedValue(unavailable);
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+    emit(failed);
+    await focus();
+    expect(result.current.phase).toBe('error');
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('stays where the login is refused, and nothing is started', async () => {
+    const { result, phases } = await failedPage();
+    transport.check.mockResolvedValue(answer('UNAUTHORIZED'));
+    await focus();
+    await waitFor(() => expect(result.current.phase).toBe('unauthorized'));
+    await focus();
+    await act(async () => {});
+    expect(phases).toEqual(['error', 'unauthorized']);
+    expect(transport.start).not.toHaveBeenCalled();
   });
 });

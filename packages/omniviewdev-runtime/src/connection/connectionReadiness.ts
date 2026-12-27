@@ -1,6 +1,7 @@
 import { Events, System } from '@wailsio/runtime';
 import {
   CheckConnection,
+  ConnectConnection,
   StartConnection,
   StopConnection,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
@@ -55,6 +56,7 @@ export interface ConnectionReadiness {
   /**
    * What a person's press of Retry does: it starts a connection that is not there, where `retry` only checks. A page gives it as the `retry` of
    * its source, and a read without a press as `reread`. Absent on a host that calls the Retry of a page by itself: a plugin tests for it.
+   * Call it from a press alone: it begins a login again that was refused or not finished, and the host does not check that somebody pressed.
    */
   retryByPress?: () => Promise<void>;
 }
@@ -77,6 +79,10 @@ type Entry = {
   /** When a held error last checked at a word of the host (`heal`), and the check that a word it was too soon for owes. */
   healedAt?: number;
   healLater?: ReturnType<typeof setTimeout>;
+  /** Set while a failed connection is tried again and nobody pressed anything (`tryAgain`). */
+  trying?: boolean;
+  /** A page of this window asked for the connection. One that is only read here is started by nothing here. */
+  asked?: boolean;
   /** Set while nobody observes the entry: it lingers until this timer forgets it. */
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
@@ -329,11 +335,42 @@ function probeNow() {
   for (const entry of entries.values()) probeLater(entry, true);
 }
 
+/** What stays on the page while nobody pressed anything. */
+const failures: readonly ConnectionReadinessPhase[] = ['error', 'unauthorized', 'forbidden', 'not-found'];
+
+/**
+ * Tries a connection again whose failure is shown, and nobody pressed anything. The failure stays until there is another answer: told as checking, stopped and
+ * connecting, as a check and the page's own start tell it, it would go and come back at each try. A stopped connection
+ * that a page asked for is asked for again, as the page would. Whether it is started is the host's to say: it answers with the failure that stands where not.
+ */
+function tryAgain(entry: Entry) {
+  if (entry.operation || entry.trying) return;
+  entry.trying = true;
+  const { version } = entry;
+  const startedEventsEpoch = actionEventsEpoch;
+  const take = (found: Snapshot, code: string | undefined) => {
+    if (entry.version !== version) return;
+    entry.heardAt = Date.now();
+    entry.actionEventsEpoch = startedEventsEpoch;
+    publish(entry, unanswered(found, code));
+    if (found.phase === 'connecting') awaitPending(entry);
+  };
+  void CheckConnection(entry.pluginID, entry.connectionID)
+    .then((status) => {
+      if (status.status !== 'DISCONNECTED' || entry.version !== version || !entry.users) return status;
+      return entry.asked ? StartConnection(entry.pluginID, entry.connectionID) : undefined;
+    })
+    .then((status) => { if (status) take(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status); },
+      (error: unknown) => { take(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code); })
+    .finally(() => { entry.trying = false; });
+}
+
 function recheckActive() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   for (const entry of entries.values()) {
     if (entry.users && !unavailablePlugins.has(entry.pluginID)) {
-      void run(entry, 'check', true).catch(() => {});
+      if (failures.includes(entry.snapshot.phase)) tryAgain(entry);
+      else void run(entry, 'check', true).catch(() => {});
     }
   }
 }
@@ -455,7 +492,7 @@ function retain(entry: Entry) {
  * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
  * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
  */
-function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
+function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind, start?: typeof StartConnection): Promise<ConnectionStatus> {
   if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
@@ -474,7 +511,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   const promise = Promise.resolve().then(() => {
     if (entry.version !== version) throw new Error('Connection readiness changed before the operation began.');
     return kind === 'start'
-      ? StartConnection(entry.pluginID, entry.connectionID)
+      ? (start ?? StartConnection)(entry.pluginID, entry.connectionID)
       : CheckConnection(entry.pluginID, entry.connectionID);
   })
     .then((status) => {
@@ -514,10 +551,11 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
  * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
  */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
-  const connect = async () => {
+  const connect = async (start?: typeof StartConnection) => {
     const entry = getEntry(pluginID, connectionID);
     const release = retain(entry);
-    try { await run(entry, 'start'); } catch { /* Failure is exposed through the snapshot. */ }
+    entry.asked = true;
+    try { await run(entry, 'start', false, 'start', start); } catch { /* Failure is exposed through the snapshot. */ }
     finally { release(); }
   };
   return {
@@ -531,7 +569,10 @@ export function connectionReadinessStore(pluginID: string, connectionID: string)
         && entry.heardAt !== undefined && Date.now() - entry.heardAt < READINESS_FRESH_MS;
       const release = retain(entry);
       entry.listeners.add(listener);
-      if (first && !fresh) void run(entry, 'check', lingering && 'resume').catch(() => {});
+      if (first && !fresh) {
+        if (lingering && failures.includes(entry.snapshot.phase)) tryAgain(entry);
+        else void run(entry, 'check', lingering && 'resume').catch(() => {});
+      }
       // A page that shows a silent server again does not wait for the next turn.
       else if (first) probeLater(entry, true);
       return () => {
@@ -539,8 +580,8 @@ export function connectionReadinessStore(pluginID: string, connectionID: string)
         release();
       };
     },
-    connect,
-    retryByPress: connect,
+    connect: async () => connect(),
+    retryByPress: async () => connect(ConnectConnection),
     retry: async () => {
       const entry = getEntry(pluginID, connectionID);
       const release = retain(entry);
