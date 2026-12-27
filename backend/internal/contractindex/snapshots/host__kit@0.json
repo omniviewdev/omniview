@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:d244bd3a73d10a4f032f6dbdc18cfbf25ce32314185344e193e2ae3cf5a24e68",
+  "digest": "sha256:f9adb0345612a12a7dc5bfed9d53322d86749830542baeb6a38b244b8e4e71d3",
   "items": [
     {
       "key": "export:AccessChip",
@@ -12718,8 +12718,16 @@
       "since": 7
     },
     {
+      "key": "member:PaneStackPane.mark",
+      "since": 68
+    },
+    {
       "key": "member:PaneStackPane.note",
       "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.onPress",
+      "since": 68
     },
     {
       "key": "member:PaneStackPane.status",
@@ -17292,6 +17300,10 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
+    },
+    {
+      "key": "member:TreeProps.inset",
+      "since": 68
     },
     {
       "key": "member:TreeProps.label",
