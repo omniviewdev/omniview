@@ -5,6 +5,7 @@ import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEME
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
+  type SourceMark,
 } from './extensionContract';
 import { holdsLink, wantsOf, type LinkedAnswer, type LinkedUse, type LinkedWant } from './extensionLinked';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
@@ -732,6 +733,11 @@ export class ExtensionAuthority {
   sourceInfo(id: string): SourceInfo | undefined {
     const source = this.#sources.get(id);
     return source && { name: nameOf(source), ...(source.row.version ? { version: said(source.row.version) } : {}), generation: source.row.generation, dev: source.row.dev === true };
+  }
+
+  /** What the manifest of a source says it is drawn by. */
+  sourceMark(id: string): SourceMark | undefined {
+    return this.#sources.get(id)?.row.mark;
   }
 
   /** The host started with every extension turned off by `OMNIVIEW_DISABLE_UI_EXTENSIONS`, which wins over the switches: it publishes no source at all. */

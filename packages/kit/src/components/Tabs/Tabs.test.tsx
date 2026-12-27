@@ -59,6 +59,21 @@ const tab = (text: string): HTMLElement => {
 
 const press = (element: HTMLElement, key: string, modifiers: Record<string, boolean> = {}) => fireEvent.keyDown(element, { key, ...modifiers });
 
+describe('a tab that is another owner\'s', () => {
+  it('draws its mark before the label, as decoration, in a box that is there before the image and after it fails', () => {
+    render(<Harness tabs={[{ id: 'overview', label: 'Overview' }, { id: 'theirs', label: 'Theirs', mark: { icon: 'box', image: '/assets/theirs.svg' }, note: 'From Theirs' }]} />);
+    const theirs = screen.getByRole('tab', { name: 'Theirs' });
+    const box = theirs.querySelector('[data-ov-size="16"]');
+    expect(box?.getAttribute('aria-hidden')).toBe('true');
+    expect(box?.nextSibling?.textContent).toBe('Theirs');
+    const image = box?.querySelector('img');
+    expect(image?.getAttribute('src')).toBe('/assets/theirs.svg');
+    fireEvent.error(image!);
+    expect(theirs.querySelector('[data-ov-size="16"]')?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
+    expect(screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]')).toBeNull();
+  });
+});
+
 describe('Tabs', () => {
   describe('markup', () => {
     it('is a tablist named for what the tabs are sections of, with one native button per tab', () => {
@@ -533,6 +548,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Plain: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-plain' },
   WithCounts: { names: ['Overview', 'Items 3', 'Events 12', 'Alerts 0'], selected: 'Items 3', id: 'tabs-counts' },
   WithIcons: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Overview', id: 'tabs-icons' },
+  WithMarks: { names: ['Overview', 'Capacity'], selected: 'Overview', id: 'tabs-marks' },
   SelectedMiddleTab: { names: COUNTED, selected: 'Events 12', id: 'tabs-middle' },
   ManyTabsInNarrowBox: { names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'], selected: 'Overview', id: 'tabs-narrow' },
   WithPanel: { names: COUNTED, selected: 'Overview', id: 'tabs-panel' },
