@@ -191,6 +191,48 @@ describe('settled result frames', () => {
   });
 
   it.each([
+    ['opens it', true, ['Home'], []],
+    ['says why not', false, [], ['This observed resource is no longer available.']],
+  ])('looks up a resource in memory from a retained frame, and %s though the sources are still asked', async (_name, there, opened, said) => {
+    const f: Fixture = makePalette({ openDeferred: async () => (there ? () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, { how: 'smart', source: 'search' }) : undefined) });
+    f.palette.registerProvider({ id: 'host:seen', plugin: 'host', section: 'goto', match: () => [{ id: 'home', kind: 'resource', title: 'Home', openRef: 'ref-home' }] });
+    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+    f.palette.open({ query: 'hom' });
+    await f.clock.advance(300);
+    f.palette.setQuery('home');
+
+    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'resolving' });
+    await f.clock.flush();
+
+    expect(state(f).open).toBe(!there);
+    expect(f.tabs.ids()).toHaveLength(opened.length);
+    expect(f.announced).toEqual(said);
+    expect(state(f).running).toBe('');
+  });
+
+  it('runs the command whose name was typed to its end, or none, whatever part of it the results on screen are of', async () => {
+    const names = ['Disconnect prod', 'Disconnect prod-eu-legacy', 'Toggle panel', 'Toggle maximized panel', 'Close tab', 'Close window', 'Home', 'Reload window'];
+    const wrong: string[] = [];
+    let ran = 0;
+    for (const name of names) {
+      for (let length = 1; length < name.length; length += 1) {
+        const f = makePalette();
+        f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => names.map((each) => command(each, each)) });
+        f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+        f.palette.open({ query: name.slice(0, length) });
+        await f.clock.advance(300);
+        f.palette.setQuery(name);
+        f.palette.key({ key: 'Enter' });
+        ran += f.ran.length;
+        wrong.push(...f.ran.filter(({ id }) => id !== name).map(({ id }) => `${name.slice(0, length)}|${name}: ${id}`));
+      }
+    }
+
+    expect(wrong).toEqual([]);
+    expect(ran).toBeGreaterThan(50);
+  });
+
+  it.each([
     ['of a rendering before it', { frame: -1 }],
     ['while the IME is composing', { composing: true }],
     ['on a command that has to be chosen again', { guarded: true }],

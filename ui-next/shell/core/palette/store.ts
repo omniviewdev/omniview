@@ -367,7 +367,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   /** Selection and the running action can change explicitly without computing search candidates again. */
-  const present = (frame: Frame, view: Core['view'], fallback: number, wasRunning: string): Frame => {
+  const present = (frame: Frame, view: Core['view'], wasRunning: string): Frame => {
     let { rows, sections } = frame;
     const running = view === 'results' ? core.running : '';
     if (running !== wasRunning) {
@@ -389,6 +389,16 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     let selected: Selection = view === 'results' ? core : detailChoice;
+    if (selected.active !== '' && !selected.guardedFocus && !rows.some((row) => row.id === selected.active)) {
+      // The row the person moved to is gone. The row beside it is not their choice: the first one is active again.
+      selected = selectionOf(undefined);
+      if (view === 'results') {
+        core = { ...core, ...selected };
+      } else {
+        detailChoice = selected;
+      }
+    }
+
     const target = selected.active || (view === 'results' ? core.guardedDefault : '');
     let index = target === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === target);
     if (target === '') {
@@ -396,14 +406,6 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       const row = rows[index];
       if (view === 'results' && row !== undefined && guardsCommand(row)) {
         core = { ...core, guardedDefault: row.id };
-      }
-    } else if (index < 0 && selected.active !== '' && !selected.guardedFocus) {
-      index = rows.length === 0 ? -1 : Math.min(Math.max(fallback, 0), rows.length - 1);
-      selected = selectionOf(rows[index]);
-      if (view === 'results') {
-        core = { ...core, ...selected };
-      } else {
-        detailChoice = selected;
       }
     }
 
@@ -434,7 +436,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       const total = rows.length;
       const note: Note | undefined = total > 0 ? undefined : query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: query.trim() };
-      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, previous.activeIndex, '');
+      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, '');
     }
 
     const { input, fixed } = fixedOf();
@@ -472,7 +474,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       sources: Object.freeze(sourcesOf(entries, answers, fixed.reports)),
       runs: Object.freeze(runs),
       sentence,
-    }, view, previous.activeIndex, '');
+    }, view, '');
   };
 
   /**
@@ -526,7 +528,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       if (core.view === 'results' && (resultsCurrent || still.size > 0) && (resultRunning !== core.running || results.notice !== core.notice
         || (still.size > 0 && (results.focused !== (core.active !== '') || (!results.focused && results.rows.find(canPreselect)?.id !== results.active))))) {
-        results = present(results, 'results', results.activeIndex, resultRunning);
+        results = present(results, 'results', resultRunning);
         resultRunning = core.running;
       } else if (core.view === 'sources' && details.notice !== core.notice) {
         details = { ...details, notice: core.notice };
@@ -922,12 +924,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const selection = selectionOf(row);
     if (core.view === 'results') {
       reset(selection);
-      results = present(results, 'results', results.activeIndex, resultRunning);
+      results = present(results, 'results', resultRunning);
       resultRunning = core.running;
     } else {
       detailChoice = selection;
       reset({});
-      details = present(details, 'sources', details.activeIndex, '');
+      details = present(details, 'sources', '');
     }
   };
 
@@ -1164,7 +1166,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return undefined;
       }
 
-      const target = resultsCurrent ? results.rows.find((candidate) => candidate.id === row.id) : undefined;
+      // Chosen in a retained frame, the row is what the sources in memory give for what is typed: typing on would have ended this.
+      const target = (resultsCurrent ? results.rows : fixedOf().fixed.sections.flatMap((section) => section.rows)).find((candidate) => candidate.id === row.id);
       const current = target?.action.type === 'resolve' && target.action.ref === ref && target.availability.state !== 'unavailable';
       // Native navigation may synchronously refresh or invalidate the results. Publish only after dispatch and dismissal.
       const result = current && dispatch !== undefined ? guarded(dispatch, undefined, 'open() of the tab model') : undefined;
