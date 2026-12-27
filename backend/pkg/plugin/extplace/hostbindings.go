@@ -37,6 +37,8 @@ type declared struct {
 	id    string
 	kind  string
 	point *Entry
+	// lender is the plugin whose types a column of what is linked reads, when they are another's.
+	lender string
 }
 
 // segment reports whether an id is one that the decoder takes as a segment, and so one that a sentence may print as it was written.
@@ -162,7 +164,10 @@ func knownAction(name string, action *extmanifest.Action) error {
 
 // checkOffer applies the rules of one offer of the plugin source, and answers the host point it is published for when its protocol is one of the catalogue's.
 func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error) {
-	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
+	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil, lender: ""}
+	if value := offer.Value; value != nil && value.Linked != nil && value.Linked.Of != nil {
+		found.lender = *value.Linked.Of
+	}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
@@ -181,7 +186,10 @@ func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error)
 	if err := checkLinked(source, name, offer.Kind, offer.Linked); err != nil {
 		return found, err
 	}
-	return found, knownAction(name, offer.Action)
+	if err := knownAction(name, offer.Action); err != nil {
+		return found, err
+	}
+	return found, checkCellMembers(name, offer)
 }
 
 func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry) error {
@@ -219,7 +227,10 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
-	return nil
+	if entry.Cell != nil {
+		return checkCell(source, name, offer, entry.Cell)
+	}
+	return checkCellMembers(name, offer)
 }
 
 // inOrderRange reports whether a member is a whole number of the range the catalogue gives an order hint.
@@ -248,5 +259,11 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
 	}
-	return checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When)
+	if err := checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
+		return err
+	}
+	if offer.point != nil && offer.point.Cell != nil {
+		return checkCellBinding(offer.name, offer.lender, binding.When)
+	}
+	return nil
 }

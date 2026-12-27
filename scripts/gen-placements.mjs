@@ -27,8 +27,12 @@ export const OUTPUTS = Object.freeze({
 
 /** The closed vocabularies of an entry (docs: the UI placements plan, "The catalogue"). */
 const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
-/** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares, and a host point takes those too. An offer of one of these answers the `result` of its point; a card's answer is a label and a value, and a view and a menu have none. */
+/** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares, and a host point takes those too. An offer of an item answers the `result` of its point; a card's answer is a label and a value, a view and a menu have none, and a cell
+ * answers nothing: it names where its value comes from (`cell` of its entry), and the host reads it. */
 const HOST_KINDS = ['item', 'cell'];
+/** Where the value of a cell can come from: a label of the row's resource, or the names of what the row is linked to. */
+const SOURCES = ['label', 'linked'];
+const CELL_MEMBERS = ['label', 'sources', 'widths'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
 /** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
 const ACTIONS = ['info', 'openView', 'openLinked', 'command', 'action'];
@@ -41,7 +45,7 @@ const VOCABULARIES = { icon: 'A kit `IconName`.', tone: 'One of the kit\'s visua
 const HOST_OWNER = 'host';
 const DOCUMENT_MEMBERS = ['schemaVersion', 'reservedOwners', 'offerOrder', 'placements'];
 const ORDER_MEMBERS = ['min', 'max', 'default'];
-/** What a host point has: all of it together, and an owner's placement none of it. One that takes a kind of `HOST_KINDS` has a `result` besides. */
+/** What a host point has: all of it together, and an owner's placement none of it. One of kind `item` has a `result` besides, and one of kind `cell` the rules of its offers (`cell`). */
 const HOST_MEMBERS = ['hostPoint', 'facts', 'optional'];
 const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'linked', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
 /** What an outlet of a placement has, for the tests of a condition: `names: "resource"` where it is at one resource, and `connection` where it is read in one. Each is left out where it does not. */
@@ -127,6 +131,23 @@ function readResult(result, at) {
   }
 }
 
+/** The rules of the offers of a cell: the longest header, the sources a value may come from, and the widths an offer may ask for. */
+function readCell(cell, at) {
+  closed(cell, at, CELL_MEMBERS);
+  if (!whole(cell.label, 1)) {
+    fail(`${at}.label`, 'a whole number of at least 1');
+  }
+
+  if (!Array.isArray(cell.sources) || cell.sources.length === 0 || cell.sources.some((source) => !SOURCES.includes(source)) || new Set(cell.sources).size !== cell.sources.length) {
+    fail(`${at}.sources`, `a non-empty list of distinct sources, each one of ${SOURCES.join(', ')}`);
+  }
+
+  distinctWords(cell.widths, `${at}.widths`, 'widths');
+  if (cell.widths.length === 0) {
+    fail(`${at}.widths`, 'a non-empty list of widths');
+  }
+}
+
 function readHostPoint(entry, at, hosts) {
   closed(entry.hostPoint, `${at}.hostPoint`, ['id', 'protocol']);
   const { id, protocol } = entry.hostPoint;
@@ -191,9 +212,10 @@ export function readCatalogue(document) {
   const results = new Set();
   const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
-    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result'].some((key) => Object.hasOwn(entry, key));
-    const answers = host && HOST_KINDS.includes(entry.kind);
-    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : [])], OUTLET_MEMBERS);
+    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result', 'cell'].some((key) => Object.hasOwn(entry, key));
+    const answers = host && entry.kind === 'item';
+    const drawn = host && entry.kind === 'cell';
+    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : []), ...(drawn ? ['cell'] : [])], OUTLET_MEMBERS);
     if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
@@ -222,6 +244,10 @@ export function readCatalogue(document) {
       }
 
       results.add(entry.result.name);
+    }
+
+    if (drawn) {
+      readCell(entry.cell, `${at}.cell`);
     }
 
     if (!Array.isArray(entry.actions) || entry.actions.some((action) => !ACTIONS.includes(action)) || new Set(entry.actions).size !== entry.actions.length) {
@@ -315,6 +341,10 @@ function frozen(value, depth) {
   }
 
   const members = Object.entries(value);
+  if (members.length === 0) {
+    return 'Object.freeze({} as const)';
+  }
+
   if (members.every(([, member]) => typeof member !== 'object' || Array.isArray(member))) {
     return `Object.freeze({ ${members.map(([name, member]) => `${key(name)}: ${typeof member === 'object' ? frozen(member, depth) : scalar(member)}`).join(', ')} } as const)`;
   }
@@ -495,6 +525,7 @@ const renderOutlets = ({ placements: entries }) => {
   const naming = strings(named.map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
   const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
   const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
+  const cells = entries.filter((entry) => entry.cell !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.cell, 1)},`).join('\n');
   return `// ${HEADER}
 
 import type { Placement } from './placements.js';
@@ -507,6 +538,11 @@ export type NamingPointId = ${namingIds};
 
 /** The placements whose outlet is read in a connection: what a \`serves\` test asks of. */
 export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${connected}] as const);
+
+/** What an offer of a cell may be, by the protocol of its point: the longest header, where its value may come from and the widths it may ask for (\`cell\` of the catalogue). */
+export const CELLS = Object.freeze({
+${cells}
+} as const);
 `;
 };
 
@@ -531,6 +567,7 @@ export function renderGo(catalogue) {
       `Facts: map[string]string{${Object.entries(entry.facts).map(([name, tag]) => `"${name}": "${tag}"`).join(', ')}}`,
       `Optional: []string{${goStrings(entry.optional)}}`,
       ...(entry.result === undefined ? [] : [`Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`]),
+      ...(entry.cell === undefined ? [] : [`Cell: &Cell{Label: ${entry.cell.label}, Sources: []string{${goStrings(entry.cell.sources)}}, Widths: []string{${goStrings(entry.cell.widths)}}}`]),
     ]
     : []);
   const rows = entries.map((entry) => `\t{${[
@@ -540,7 +577,7 @@ export function renderGo(catalogue) {
   return `// Code generated by scripts/gen-placements.mjs from placements.v2.json; DO NOT EDIT.
 
 // Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry and the limits that go with it, and, for a point the host declares itself,
-// the protocol it publishes, the facts it supplies and the result it validates. It names the owners the host reserves too.
+// the protocol it publishes, the facts it supplies and the result it validates, or what an offer of a cell may name there. It names the owners the host reserves too.
 // The renderer reads the same file (packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json) as placements.ts, so Go keeps no list of placements of its own.
 // Change the JSON and run \`node scripts/gen-placements.mjs\`; a test fails when this file is stale.
 package extplace
@@ -609,11 +646,16 @@ type Result struct {
 ${fields([['Name', 'string'], ['Members', '[]ResultMember']])}
 }
 
+// Cell is what an offer of a cell may be at a host point: the longest header, where its value may come from, and the widths it may ask for.
+type Cell struct {
+${fields([['Label', 'int'], ['Sources', '[]string'], ['Widths', '[]string']])}
+}
+
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
-// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and, for an item or a cell, the Result it validates. All are nil on an owner's placement.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, and for a cell what its offers may name (Cell). All are nil on an owner's placement.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Cell', '*Cell'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.
@@ -634,6 +676,12 @@ func (e Entry) clone() Entry {
 		result := *e.Result
 		result.Members = slices.Clone(result.Members)
 		e.Result = &result
+	}
+	if e.Cell != nil {
+		cell := *e.Cell
+		cell.Sources = slices.Clone(cell.Sources)
+		cell.Widths = slices.Clone(cell.Widths)
+		e.Cell = &cell
 	}
 	return e
 }
