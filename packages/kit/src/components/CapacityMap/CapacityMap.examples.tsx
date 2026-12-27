@@ -1,4 +1,4 @@
-import { CapacityMap, Legend, Meter, SectionCard, Stack, type CapacityMapGroup, type CapacityMapUnit } from '@omniviewdev/kit';
+import { CapacityMap, KeyValue, Legend, Meter, SectionCard, Stack, type CapacityMapGroup, type CapacityMapUnit } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './CapacityMap.examples.module.css';
 
@@ -16,7 +16,7 @@ const SHELVES: readonly CapacityMapGroup[] = [
     units: [
       disk('disk-01', 16, { parts: volumes(['media', 5], ['media', 3], ['mail', 2], ['mail', 1.5], ['backup', 1], ['logs', 0.5], ['logs', 0.3]) }),
       disk('disk-02', 16, { parts: volumes(['media', 3], ['logs', 0.5]), state: { label: 'Out of date', tone: 'warning', icon: 'git-compare' } }),
-      disk('disk-03', 8, { parts: volumes(['mail', 4], ['mail', 3], ['logs', 1]), state: { label: 'Full', tone: 'error' } }),
+      disk('disk-03', 8, { parts: volumes(['mail', 4], ['mail', 3], ['logs', 1]), state: { label: 'Full', tone: 'error', icon: 'status-error' } }),
       disk('disk-04', 8, {}),
       disk('disk-05', 4, { parts: volumes(['backup', 1.5], ['logs', 0.3]) }),
       disk('disk-06', 4, { parts: volumes(['media', 1]), state: { label: 'Joining', tone: 'info', icon: 'loader-circle', passing: true } }),
@@ -32,14 +32,20 @@ const SHELVES: readonly CapacityMapGroup[] = [
   },
 ];
 
-/** Disks by shelf: as wide as what they hold, each volume its share of it, what is free empty. The disk nobody could read is hatched. A press marks one; the caller shows what it is. */
+const DISKS = new Map(SHELVES.flatMap(({ units }) => units.map((unit) => [unit.id, unit] as const)));
+const cardOf = (id: string) => {
+  const unit = DISKS.get(id);
+  return unit === undefined ? null : <KeyValue rows={[{ label: 'Disk', value: unit.label }, { label: 'Taken', value: unit.valueText }, { label: 'State', value: unit.state?.label ?? 'As usual' }]} />;
+};
+
+/** Disks by shelf: as wide as what they hold, each volume its share of it, what is free empty. The disk nobody could read is hatched. A press marks one, and a card says more of the one the pointer rests on. */
 export function Shelves() {
   const [selected, select] = useState('disk-05');
   return (
     <div className={styles.frame}>
       <SectionCard title="Disks" pad>
         <Stack gap={12}>
-          <CapacityMap label="Disks by shelf" step={2} groups={SHELVES} selectedId={selected} onSelect={select} />
+          <CapacityMap label="Disks by shelf" step={2} groups={SHELVES} selectedId={selected} onSelect={select} cardOf={cardOf} />
           <Legend items={Object.entries(HUES).map(([label, tone]) => ({ label, tone }))} />
         </Stack>
       </SectionCard>
@@ -73,6 +79,28 @@ export function Hosts() {
   return (
     <div className={styles.wide}>
       <CapacityMap label="Hosts by zone" form="strip" step={2} groups={HOSTS} selectedId={selected} onSelect={select} />
+    </div>
+  );
+}
+
+const ODD: readonly CapacityMapGroup[] = [
+  {
+    id: 'c', label: 'Shelf C',
+    units: [
+      disk('disk-20', 128, { parts: volumes(['media', 40], ['mail', 20], ['logs', 6]) }),
+      disk('disk-21', 16, { used: 12, valueText: '12 of 16 TB', parts: volumes(['media', 4], ['mail', 3]) }),
+      disk('disk-22', 8, { used: 9, valueText: '9 of 8 TB', state: { label: 'Over its size', tone: 'error', icon: 'status-error' } }),
+      disk('disk-23', 2, { used: 1, valueText: '1 of 2 TB', state: { label: 'Out of date', tone: 'warning', icon: 'git-compare' } }),
+    ],
+  },
+];
+
+/** What does not fit the usual: a disk too large for the map is cut and says its amounts, one is only in part accounted for, and one holds more than it should. */
+export function Uneven() {
+  const [selected, select] = useState<string>();
+  return (
+    <div className={styles.frame}>
+      <CapacityMap label="Disks of shelf C" step={2} groups={ODD} selectedId={selected} onSelect={select} />
     </div>
   );
 }

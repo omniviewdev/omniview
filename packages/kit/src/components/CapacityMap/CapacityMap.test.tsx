@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { CapacityMap, type CapacityMapProps, type CapacityMapUnit } from './CapacityMap';
+import { HoverCardHost } from '../HoverCard';
 import * as examples from './CapacityMap.examples';
 import { squarify } from './squarify';
 
@@ -28,11 +29,11 @@ describe('CapacityMap', () => {
 
   it('draws each part, and of more than forty the largest and one that says how many the others are', () => {
     const { rerender } = render(map([unit('a', { parts: [{ id: '1', label: 'x', value: 2 }, { id: '2', label: 'y', value: 1 }] })]));
-    expect(parts().map((part) => part.dataset.ovTip)).toEqual(['x', 'y']);
+    expect(parts().map((part) => part.dataset.ovTip)).toEqual(['a · x', 'a · y']);
     rerender(map([unit('a', { size: 1000, used: undefined, parts: Array.from({ length: 100 }, (_, index) => ({ id: String(index), label: `v${String(index)}`, value: index + 1 })) })]));
     expect(parts()).toHaveLength(40);
-    expect(parts()[0]?.dataset.ovTip).toBe('v99');
-    expect(parts().at(-1)?.dataset.ovTip).toBe('61 more');
+    expect(parts()[0]?.dataset.ovTip).toBe('a · v99');
+    expect(parts().at(-1)?.dataset.ovTip).toBe('a · 61 more');
   });
 
   it('says a unit in words: its name, its amounts and its state', () => {
@@ -59,6 +60,53 @@ describe('CapacityMap', () => {
     rerender(map(units, { onSelect: second }));
     fireEvent.click(tiles()[0]!);
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it('gives the parts their own share, and says so where more is taken than there is', () => {
+    const parts = [{ id: 'p', label: 'orders', value: 2 }, { id: 'q', label: 'mail', value: 2 }];
+    render(map([unit('a', { size: 16, used: 8, parts }), unit('b', { size: 4, used: 9 })]));
+    const [a, b] = [...document.querySelectorAll<HTMLElement>('[data-ov-part="unit"]')];
+    expect(a!.style.getPropertyValue('--_share')).toBe('0.5');
+    expect(a!.querySelector<HTMLElement>('[data-ov-part="rest"]')!.style.getPropertyValue('--_of')).toBe('50%');
+    expect([a!.hasAttribute('data-ov-over'), b!.hasAttribute('data-ov-over')]).toEqual([false, true]);
+  });
+
+  it('cuts a unit that is wider than the map, and writes its amounts in it', () => {
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(280);
+    render(map([unit('a', { size: 128, valueText: '3 of 128 TB' }), unit('b', { size: 4, valueText: '3 of 4 TB' })]));
+    room.mockRestore();
+    expect([...document.querySelectorAll('[data-ov-cut]')].map((tile) => tile.textContent)).toEqual(['3 of 128 TB']);
+  });
+
+  it('goes with Up and Down to the nearest tile of the next row', () => {
+    // Rows of three, 50 px apart.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function at(this: HTMLElement) {
+      const index = [...document.querySelectorAll('[data-ov-part="unit"]')].indexOf(this);
+      return new DOMRect((index % 3) * 40, Math.floor(index / 3) * 50, 36, 44);
+    });
+    render(map(['a', 'b', 'c', 'd', 'e'].map((id) => unit(id)), { onSelect: () => undefined }));
+    const go = (key: string) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      return tiles().indexOf(document.activeElement as HTMLElement);
+    };
+
+    tiles()[1]!.focus();
+    expect([go('ArrowDown'), go('ArrowDown'), go('ArrowUp'), go('ArrowUp')]).toEqual([4, 4, 1, 1]);
+    rect.mockRestore();
+  });
+
+  it('leaves its tips to the card, where a card can be shown', () => {
+    const cardOf = vi.fn((id: string) => <p>{id} in full</p>);
+    const units = [unit('a', { parts: [{ id: 'p', label: 'orders', value: 1 }] })];
+    const one = <CapacityMap label="Disks" step={2} groups={[{ id: 's', label: 'Shelf', units }]} cardOf={cardOf} />;
+    const { rerender } = render(one);
+    expect(document.querySelectorAll('[data-ov-tip]')).toHaveLength(2);
+    // jsdom has no Popover API: no card opens here.
+    Object.assign(HTMLElement.prototype, { showPopover: () => undefined, hidePopover: () => undefined });
+    rerender(<HoverCardHost>{one}</HoverCardHost>);
+    expect(document.querySelectorAll('[data-ov-tip]')).toHaveLength(0);
+    // It is drawn when it opens, not for each unit.
+    expect(cardOf).not.toHaveBeenCalled();
   });
 
   it('is a list with no control where nothing can be chosen', () => {

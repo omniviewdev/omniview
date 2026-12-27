@@ -80,6 +80,8 @@
     --_edge: var(--ov-border-rest);
     --_width: 24px;
     --_share: 0;
+    --_line: 1px;
+    --_ring: 0 0 transparent;
 
     position: relative;
     display: block;
@@ -93,12 +95,16 @@
     border: 0;
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-bg-inline);
-    box-shadow: inset 0 0 0 1px var(--_edge);
+    box-shadow: inset 0 0 0 var(--_line) var(--_edge), var(--_ring);
     appearance: none;
   }
 
   .tile[data-ov-tone] {
-    box-shadow: inset 0 0 0 1.5px var(--_edge);
+    --_line: 1.5px;
+  }
+
+  .tile[data-ov-tone='error'] {
+    --_line: 2.5px;
   }
 
   /* The share that is taken, from the start of the tile. */
@@ -113,6 +119,27 @@
     border-radius: var(--ov-radius-mark);
     background-color: var(--_fill);
     opacity: 0.82;
+  }
+
+  /* The parts have their own share of it, and what no part accounts for is plain. */
+  .parts {
+    --_of: 100%;
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: var(--_of);
+  }
+
+  .rest {
+    --_of: 100%;
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline: var(--_of) 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+    opacity: 0.4;
   }
 
   .part {
@@ -178,15 +205,61 @@
   .tile[data-ov-passing] {
     border: 1.5px dashed var(--_edge);
     background-color: transparent;
-    box-shadow: none;
+    box-shadow: var(--_ring);
   }
 
   .tile[data-ov-passing] .taken {
     opacity: 0.5;
   }
 
+  /* More is taken than there is. */
+  .tile[data-ov-over]::after {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 5px;
+    border-inline-start: 1px solid var(--ov-bg-inline);
+    border-radius: 0 var(--ov-radius-mark) var(--ov-radius-mark) 0;
+    background-color: var(--ov-error-fg);
+    content: '';
+  }
+
+  /* It is wider than the map: two strokes through its end, and its amounts in words. */
+  .tile[data-ov-cut]::before {
+    position: absolute;
+    z-index: 1;
+    inset-block: -2px;
+    inset-inline-end: 12px;
+    inline-size: 4px;
+    border-inline: 1.5px solid var(--ov-fg-muted);
+    background-color: var(--ov-surface-content-cover);
+    transform: skewX(-14deg);
+    content: '';
+  }
+
+  .amount {
+    position: absolute;
+    inset-block-end: var(--_pad);
+    inset-inline-end: 24px;
+    max-inline-size: calc(100% - 32px);
+    overflow: hidden;
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* What is inside stands back and the edge pales: the ring of the focus is as strong as on any other. */
   .tile[data-ov-dim] {
-    opacity: 0.35;
+    --_edge: var(--ov-border-subtle);
+  }
+
+  .tile[data-ov-dim] > * {
+    opacity: 0.3;
   }
 
   button.tile {
@@ -198,12 +271,19 @@
   }
 
   button.tile[aria-pressed='true'] {
-    outline: 2px solid var(--ov-fg);
-    outline-offset: 1px;
+    --_ring: 0 0 0 2px var(--ov-fg);
+
+    outline: none;
   }
 
   button.tile:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 1px;
+  }
+
+  /* Outside the ring of the one that is chosen: both are seen. */
+  button.tile[aria-pressed='true']:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
   }
 }

@@ -349,6 +349,7 @@ export type CapacityMapProps = {
     readonly form?: 'tiles' | 'strip' | undefined;
     readonly selectedId?: string | undefined;
     readonly onSelect?: ((id: string) => void) | undefined;
+    readonly cardOf?: ((id: string) => ReactNode) | undefined;
 } & DataAttributes;
 
 // @public (undocumented)

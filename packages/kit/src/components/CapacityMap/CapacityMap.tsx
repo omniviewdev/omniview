@@ -1,8 +1,10 @@
-import { memo, type ReactElement, type ReactNode } from 'react';
+import { type KeyboardEvent, memo, type ReactElement, type ReactNode, useMemo, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import { Count } from '../Count';
+import { useMeasure, widthOf as roomOf } from '../DataTable/useMeasure';
+import { useHoverCard } from '../HoverCard';
 import { Icon, type IconName } from '../Icon';
 import { RovingGroup } from '../RovingGroup';
 import { tip } from '../TooltipHost';
@@ -14,7 +16,7 @@ export type CapacityMapState = {
   readonly label: string;
   /** The colour of the unit's edge. */
   readonly tone: ChipTone;
-  /** A glyph in the corner of the tile. A strip has no room for it. */
+  /** A glyph in the corner of the tile. Give each state one: the colour of an edge alone is lost on people who do not see it. A strip, and a tile of one column, have no room for it; there an error has a thick edge. */
   readonly icon?: IconName | undefined;
   /** The unit is not settled, it comes or it goes: its edge is dashed and what it holds is paler. */
   readonly passing?: boolean | undefined;
@@ -42,7 +44,7 @@ export type CapacityMapUnit = {
   readonly label: string;
   /** What it holds in all. The width of the tile: all tiles are of one height. */
   readonly size: number;
-  /** How much of `size` is taken. Default: the sum of its parts. With neither nobody knows, and the tile is hatched: it is never drawn as empty. */
+  /** How much of `size` is taken. Default: the sum of its parts. More than `size` is marked at the tile's end. What the parts do not account for is filled plain. With neither nobody knows, and the tile is hatched: it is never drawn as empty. */
   readonly used?: number | undefined;
   /** What takes it. Without parts the taken share is one fill. A strip draws the fill alone. */
   readonly parts?: readonly CapacityMapPart[] | undefined;
@@ -75,7 +77,8 @@ export type CapacityMapProps = {
   readonly groups: readonly CapacityMapGroup[];
   /**
    * The size that is one column wide, on the units' scale: a constant of the domain (2 cores, 4 TB), so that a tile keeps its width whatever comes and goes. A tile is as many columns wide as it has steps, with the gaps between them: two of
-   * 4 TB and their gap are as wide as one of 8 TB, and the rows line up.
+   * 4 TB and their gap are as wide as one of 8 TB, and the rows line up. A tile that is wider than the map
+   * is cut, with its amounts written in it: choose a step by which the largest fits.
    */
   readonly step: number;
   /** `tiles` (default), 44 px high, draw the parts. `strip`, 18 px high and narrow, for some hundred units or a row for each group of a list. */
@@ -83,10 +86,17 @@ export type CapacityMapProps = {
   readonly selectedId?: string | undefined;
   /** Makes each unit a button. All of them are one Tab stop, and the arrows move between them. Omit for a map to look at. A new function draws every tile again: keep it the same. */
   readonly onSelect?: ((id: string) => void) | undefined;
+  /**
+   * What a card says of the unit of `id`: it opens where the pointer rests on a tile or the keyboard reaches one, in place of the plain tips, and is drawn only then. Only the window's `HoverCardHost` can show it; without one the tips stay.
+   * Say it elsewhere too, where a unit is chosen: a touch screen has no card. Keep the function the same, as `onSelect`.
+   */
+  readonly cardOf?: ((id: string) => ReactNode) | undefined;
 } & DataAttributes;
 
 /** The width of a column and the gap, the inner height, and the least width a unit is seen at, in px. */
 const FORMS = { tiles: { column: 24, gap: 4, height: 38, least: 12 }, strip: { column: 6, gap: 2, height: 14, least: 8 } } as const;
+/** The least width that has room for the glyph beside what the tile holds, in px. */
+const CORNER_FROM = 36;
 /** The most parts that are drawn one by one. The rest, the smallest, are one part that says how many. */
 const MOST_PARTS = 40;
 
@@ -110,7 +120,7 @@ function drawnOf(parts: readonly CapacityMapPart[]): readonly CapacityMapPart[] 
 }
 
 /** Where each part stands, in percent of the taken share of the tile: the biggest first, as square as they get. */
-function Parts({ parts, width, height }: { readonly parts: readonly CapacityMapPart[]; readonly width: number; readonly height: number }) {
+function Parts({ unit, tips, parts, width, height }: { readonly unit: string; readonly tips: boolean; readonly parts: readonly CapacityMapPart[]; readonly width: number; readonly height: number }) {
   const drawn = drawnOf(parts);
   const boxes = squarify(drawn.map(({ value }) => value), { x: 0, y: 0, w: width, h: height });
   return drawn.map((part, index) => {
@@ -118,7 +128,7 @@ function Parts({ parts, width, height }: { readonly parts: readonly CapacityMapP
     return box === undefined ? null : (
       <span
         key={part.id}
-        {...dataAttributes(tip(part.label))}
+        {...dataAttributes(tips ? tip(`${unit} · ${part.label}`) : {})}
         className={styles.part}
         style={{ '--_x': round((box.x / width) * 100), '--_y': round((box.y / height) * 100), '--_w': round((box.w / width) * 100), '--_h': round((box.h / height) * 100) }}
         data-ov-part="part"
@@ -130,19 +140,27 @@ function Parts({ parts, width, height }: { readonly parts: readonly CapacityMapP
   });
 }
 
-type TileProps = { readonly unit: CapacityMapUnit; readonly step: number; readonly form: keyof typeof FORMS; readonly selected: boolean; readonly onPress: ((id: string) => void) | undefined };
+const Card = ({ id, of }: { readonly id: string; readonly of: (id: string) => ReactNode }): ReactElement => <>{of(id)}</>;
+
+type TileProps = { readonly unit: CapacityMapUnit; readonly step: number; readonly form: keyof typeof FORMS; readonly selected: boolean; readonly cut: boolean; readonly onPress: ((id: string) => void) | undefined; readonly cardOf: CapacityMapProps['cardOf'] };
 
 // Of some hundred units a change reaches the ones that changed.
-const Tile = memo(function Tile({ unit, step, form, selected, onPress }: TileProps) {
+const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, cardOf }: TileProps) {
   const { id, label, size, parts, valueText, hue, state, dim } = unit;
-  const used = unit.used ?? parts?.reduce((sum, part) => sum + amount(part.value), 0);
-  const share = used === undefined || !Number.isFinite(used) || !(size > 0) ? undefined : Math.min(1, Math.max(0, used / size));
+  const held = parts?.reduce((sum, part) => sum + amount(part.value), 0);
+  // Parts that add up to more than is said to be taken are believed: they are what is there.
+  const used = unit.used === undefined || !Number.isFinite(unit.used) ? held : Math.max(unit.used, held ?? 0);
+  const share = used === undefined || !(size > 0) ? undefined : Math.min(1, Math.max(0, used / size));
+  // The parts have the room that is theirs, and what else is taken is the plain fill beside them.
+  const ofParts = held === undefined || used === undefined || used <= 0 ? 0 : held / used;
   const width = widthOf(size, step, FORMS[form]);
   const words = [label, valueText, state?.label].filter(Boolean).join(', ');
+  const card = useHoverCard(useMemo(() => (cardOf === undefined ? undefined : { label: words, content: <Card id={id} of={cardOf} /> }), [cardOf, id, words]));
+  const tips = Object.keys(card).length === 0;
   const Element = onPress === undefined ? 'li' : 'button';
   return (
     <Element
-      {...dataAttributes(tip(words))}
+      {...dataAttributes(tips ? tip(words) : card)}
       type={onPress === undefined ? undefined : 'button'}
       className={styles.tile}
       style={{ '--_width': `${String(width)}px`, '--_share': String(Math.round((share ?? 0) * 1000) / 1000) }}
@@ -153,29 +171,62 @@ const Tile = memo(function Tile({ unit, step, form, selected, onPress }: TilePro
       data-ov-tone={state?.tone}
       data-ov-passing={state?.passing === true ? '' : undefined}
       data-ov-unknown={share === undefined ? '' : undefined}
+      data-ov-over={used !== undefined && size > 0 && used > size ? '' : undefined}
+      data-ov-cut={cut ? '' : undefined}
       data-ov-dim={dim === true ? '' : undefined}
       onClick={onPress === undefined ? undefined : () => {
         onPress(id);
       }}
     >
-      <span className={styles.taken} data-ov-part="taken" data-ov-parts={form === 'tiles' && parts !== undefined ? '' : undefined}>
-        {form === 'tiles' && parts !== undefined && share !== undefined && share > 0 ? <Parts parts={parts} width={width * share} height={FORMS.tiles.height} /> : null}
+      <span className={styles.taken} data-ov-part="taken" data-ov-parts={form === 'tiles' && ofParts > 0 ? '' : undefined}>
+        {form === 'tiles' && parts !== undefined && share !== undefined && share > 0 && ofParts > 0 ? (
+          <>
+            <span className={styles.parts} style={{ '--_of': round(ofParts * 100) }}><Parts unit={label} tips={tips} parts={parts} width={width * share * ofParts} height={FORMS.tiles.height} /></span>
+            {ofParts < 1 ? <span className={styles.rest} style={{ '--_of': round(ofParts * 100) }} data-ov-part="rest" /> : null}
+          </>
+        ) : null}
       </span>
-      {form === 'tiles' && state?.icon !== undefined ? <span className={styles.corner} data-ov-part="corner"><Icon name={state.icon} size={12} /></span> : null}
+      {cut ? <span className={styles.amount} data-ov-part="amount">{valueText}</span> : null}
+      {form === 'tiles' && state?.icon !== undefined && width >= CORNER_FROM ? <span className={styles.corner} data-ov-part="corner"><Icon name={state.icon} size={12} /></span> : null}
     </Element>
   );
 });
 
+/** Up and Down: the nearest tile of the row above or below, in whichever group that row is. Left, Right, Home and End are the group's own. */
+function toRow(event: KeyboardEvent<HTMLElement>) {
+  const from = event.target;
+  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !(from instanceof HTMLElement) || from.dataset.ovPart !== 'unit') {
+    return;
+  }
+
+  event.preventDefault();
+  const down = event.key === 'ArrowDown';
+  const at = from.getBoundingClientRect(), middle = at.left + at.width / 2;
+  let best: { readonly tile: HTMLElement; readonly rows: number; readonly aside: number } | undefined;
+  for (const tile of event.currentTarget.querySelectorAll<HTMLElement>('[data-ov-part="unit"]')) {
+    const box = tile.getBoundingClientRect();
+    const rows = down ? box.top - at.top : at.top - box.top;
+    const aside = Math.abs(box.left + box.width / 2 - middle);
+    if (rows >= 1 && (best === undefined || rows < best.rows - 1 || (rows < best.rows + 1 && aside < best.aside))) {
+      best = { tile, rows, aside };
+    }
+  }
+
+  best?.tile.focus();
+}
+
 /**
  * Things that hold something, each a tile as wide as what it holds and filled by what takes it: disks and their volumes, hosts and what runs on them. What is free stays empty; a unit whose use is not known is hatched. Tiles stand in the
  * order given, in groups that wrap, on a scale that does not follow the data, so a tile keeps its width and its neighbours while others come and go. A state is the tile's edge and a glyph in its corner, and is said in its name.
- * With `onSelect` the tiles are buttons and one Tab stop; without it the map is a list for each group. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * With `onSelect` the tiles are buttons and one Tab stop, with the arrows between them; without it the map is a list for each group. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon layout-grid
  */
-export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, onSelect, ...rest }: CapacityMapProps): ReactElement {
+export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, onSelect, cardOf, ...rest }: CapacityMapProps): ReactElement {
+  const root = useRef<HTMLDivElement>(null);
+  const room = useMeasure(root, roomOf, Number.POSITIVE_INFINITY);
   const body = groups.map((group) => {
-    const tiles = group.units.map((unit) => <Tile key={unit.id} unit={unit} step={step} form={form} selected={unit.id === selectedId} onPress={onSelect} />);
+    const tiles = group.units.map((unit) => <Tile key={unit.id} unit={unit} step={step} form={form} selected={unit.id === selectedId} cut={widthOf(unit.size, step, FORMS[form]) > room} onPress={onSelect} cardOf={cardOf} />);
     return (
       <div key={group.id} role="group" className={styles.group} aria-label={group.label} data-ov-part="group">
         <span className={styles.head}>
@@ -190,7 +241,7 @@ export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, o
     );
   });
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="capacity-map" data-ov-form={form} role={onSelect === undefined ? 'group' : undefined} aria-label={onSelect === undefined ? label : undefined}>
+    <div ref={root} {...dataAttributes(rest)} className={styles.root} data-ov-part="capacity-map" data-ov-form={form} role={onSelect === undefined ? 'group' : undefined} aria-label={onSelect === undefined ? label : undefined} onKeyDown={onSelect === undefined ? undefined : toRow}>
       {onSelect === undefined ? body : <RovingGroup label={label} wrap gap={12}>{body}</RovingGroup>}
     </div>
   );
