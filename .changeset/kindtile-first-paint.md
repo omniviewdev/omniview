@@ -2,4 +2,4 @@
 "@omniviewdev/kit": patch
 ---
 
-A picture in a `KindTile` is no longer blank for one paint in WebKit when it is drawn.
+A picture in a `KindTile` can no longer appear a paint late.
