@@ -10,7 +10,7 @@ const DRAWN_WITHIN_MS = 2_000;
 
 type Picture = { readonly of: string; readonly nodes: readonly Element[]; readonly scrolled: ReadonlyArray<readonly [element: Element, left: number, top: number]> };
 
-/** A place is drawn once something stands in it and nothing of that says it is still on its way. */
+/** A place is drawn once something stands in it and nothing of that says it is still on its way. A view that says it is unavailable is drawn, and is no picture to keep. */
 const drawn = (place: Element) => place.childElementCount > 0 && place.querySelector('[aria-busy="true"]') === null;
 
 /** What stands in `place` now, as elements of nobody's: what is scrolled stays scrolled, and a canvas keeps what is on it. */
@@ -29,9 +29,15 @@ function pictured(of: string, place: Element): Picture {
         (to[at] as HTMLCanvasElement).getContext('2d')?.drawImage(element, 0, 0);
       }
 
-      // What names an element of the live page stays its alone. A drawing names its own parts by these.
+      // A copy of a choice says what the markup chose, and not what the person did.
+      if (element instanceof HTMLSelectElement) {
+        (to[at] as HTMLSelectElement).selectedIndex = element.selectedIndex;
+      }
+
+      // What names an element of the live page stays its alone: an id, and the name that keeps one radio of a group checked. A drawing names its own parts by ids.
       if (!(element instanceof SVGElement)) {
         to[at].removeAttribute('id');
+        to[at].removeAttribute('name');
       }
     });
     return made;
@@ -63,7 +69,7 @@ export function Still({ authority, plugin, children }: { readonly authority: Ext
   }, [picture, resting]);
   // Told before anything of the build is taken away, while it is all still drawn.
   useLayoutEffect(() => (plugin === undefined ? undefined : authority?.subscribeLeaving((id) => {
-    if (id === plugin && !taken.current && live.current && drawn(live.current)) {
+    if (id === plugin && !taken.current && live.current && drawn(live.current) && live.current.querySelector('[data-unavailable]') === null) {
       taken.current = true;
       setPicture(pictured(id, live.current));
     }

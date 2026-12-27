@@ -220,7 +220,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   }
 
   return (
-    <Notice title="View unavailable" live="status" actions={<>
+    <Notice data-unavailable="" title="View unavailable" live="status" actions={<>
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
       <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
     </>}>

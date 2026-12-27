@@ -143,6 +143,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionA
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
+import { Still } from './Still';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
@@ -2283,13 +2284,16 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
-          {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
-            <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-              authority?.retryServed();
-            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-              tabs.back(tabId, { origin: visit });
-            } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
-          )}
+          {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
+          <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
+            {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
+              <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+                authority?.retryServed();
+              } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+                tabs.back(tabId, { origin: visit });
+              } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
+            )}
+          </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
       </ViewFrame>

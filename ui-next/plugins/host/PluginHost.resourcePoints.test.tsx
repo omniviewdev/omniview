@@ -2358,6 +2358,7 @@ const mountWithFacts = async (kind: 'detail' | 'list', published: ExtensionSourc
 function everywhere(): ExtensionSource {
   const [card, panel, tab] = [carded('gears'), paneled('gears'), bolts].map((source) => JSON.parse(source.manifest) as { offers: Array<Record<string, unknown>>; bindings: unknown[] });
   cardCode.set('gears', `System.register([],function(ex){return {execute:function(){ex('card',${CARDS.card});}}});`);
+  panelCode.set('gears', `System.register(['react/jsx-runtime','react'],function(ex){var jsx,R;return {setters:[function(m){jsx=m.jsx;},function(m){R=m;}],execute:function(){${['shows', 'face', 'other'].map((offer) => `ex('${offer}',${PANELS.shows});`).join('')}}};});`);
   return contributor('gears', [...card.offers, ...panel.offers, { ...tab.offers[0], label: 'Gear face' }, { ...tab.offers[0], id: 'other', label: 'Gear other' }] as unknown as ExtensionOffer[],
     [...card.bindings, ...panel.bindings, { target: 'host/resource-tab', offer: 'face' }, { target: 'host/resource-tab', offer: 'other' }] as ExtensionEdge[]);
 }

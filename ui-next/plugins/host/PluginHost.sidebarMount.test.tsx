@@ -1232,6 +1232,25 @@ describe('a sidebar entry that asks what its connection serves', () => {
     });
   };
 
+  it('shows what an open view drew until the new build of an update has drawn', async () => {
+    const { authority } = await serving();
+    const body = await screen.findByText(managerBody);
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(screen.getByText(body.textContent, { selector: '[data-still] *' })).toBeTruthy();
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(screen.getByText(managerBody)).toBeVisible();
+  });
+
   it('holds the place over an update, says nothing of the view being gone, and draws the new build by itself', async () => {
     const { authority } = await serving();
     expect(await screen.findByText(managerBody)).toBeVisible();
