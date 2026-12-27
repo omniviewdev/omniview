@@ -414,9 +414,7 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 		require.NoError(t, err)
 		notes := v.runs1().Notes
 
-		assert.Empty(t, notes(context.Background(), []sdkaction.Change{
-			{Path: "spec.paused", Before: "false", After: "true"}, {Path: "spec.other", Before: "1", After: "2"},
-		}))
+		assert.Empty(t, notes(context.Background(), []sdkaction.Change{{Path: "spec.paused", Before: "false", After: "true"}}))
 		got := notes(context.Background(), []sdkaction.Change{
 			{Path: "spec.paused", Before: "false", After: "true"}, {Path: "spec.note", Before: `"edited"`, After: `""`},
 		})
@@ -471,7 +469,7 @@ func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
 		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
 		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
-		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), ""},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "Not as it was before the fix"},
 		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
 		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
 		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
@@ -582,27 +580,30 @@ func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
 	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
 		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
 	}
+	const notAs, unsure = "Not as it was before the fix: ", "It cannot be told whether this changed since the fix: "
 	for name, tc := range map[string]struct {
 		fix, undo []sdkaction.Change
-		says      bool
+		says      string
 	}{
-		"what was there":     {change(replace, "1", "2"), change(replace, "2", "1"), false},
-		"something else":     {change(replace, "1", "2"), change(replace, "2", "3"), true},
-		"nothing was there":  {change(add, "", "2"), change(replace, "2", "1"), true},
-		"taken away again":   {change(add, "", "2"), change(remove, "2", ""), false},
-		"back after removal": {change(remove, "1", ""), change(add, "", "1"), false},
-		"not known what was": {change(replace, "", "2"), change(replace, "2", "3"), false},
+		"what was there":     {change(replace, "1", "2"), change(replace, "2", "1"), ""},
+		"something else":     {change(replace, "1", "2"), change(replace, "2", "3"), notAs + "/spec/a"},
+		"nothing was there":  {change(add, "", "2"), change(replace, "2", "1"), notAs + "/spec/a"},
+		"taken away again":   {change(add, "", "2"), change(remove, "2", ""), ""},
+		"back after removal": {change(remove, "1", ""), change(add, "", "1"), ""},
+		"not known what was": {change(replace, "", "2"), change(replace, "2", "3"), unsure + "/spec/a"},
+		// The fix found it right already, so what the watched copy held is not what was there.
+		"the fix did not write": {change(replace, "1", "2"), []sdkaction.Change{{Path: "/spec/b", Op: replace, Before: "5", After: "4"}}, notAs + "/spec/b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			notes := asked(t, tc.fix, tc.undo)
 
-			if !tc.says {
+			if tc.says == "" {
 				require.Empty(t, notes)
 				return
 			}
 			require.Len(t, notes, 1)
 			assert.Equal(t, access.NoteFromHost, notes[0].Source)
-			assert.Equal(t, "Not as it was before the fix: /spec/a", notes[0].Text)
+			assert.Equal(t, tc.says, notes[0].Text)
 		})
 	}
 }
