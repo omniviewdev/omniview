@@ -44,5 +44,8 @@ describe('linkedRead', () => {
     expect(linkedRead(ready({ notLent: ['claims'] }), 'claims').state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
     expect(linkedRead({ state: 'loading' }, 'claims')).toEqual({ data: undefined, state: { phase: 'loading' } });
     expect(linkedRead({ state: 'not-recorded' }, 'claims').state.phase).toBe('unavailable');
+    expect(linkedRead({ state: 'failed' }, 'claims').state.phase).toBe('unavailable');
+    // The host refused the links to this window: not a failure, and not what was not shared with the plugin.
+    expect(linkedRead({ state: 'unavailable' }, 'claims').state).toMatchObject({ phase: 'denied', error: { code: 'FORBIDDEN' } });
   });
 });
