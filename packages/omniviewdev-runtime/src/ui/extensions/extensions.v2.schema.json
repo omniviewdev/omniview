@@ -48,6 +48,8 @@
         "value": { "$ref": "#/$defs/ValueSource" },
         "width": { "type": "string", "maxLength": 32 },
         "align": { "type": "string", "maxLength": 32 },
+        "size": { "type": "string", "maxLength": 32 },
+        "opens": { "type": "string", "maxLength": 128 },
         "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
       }
     },

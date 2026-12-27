@@ -99,16 +99,31 @@ function resume(surface: Element) {
   back.at(-1)?.focus?.focus({ preventScroll: true });
 }
 
-/** Surfaces that are watched for a dialog that opens while its page is not on screen: it waits as the others do. */
-const watched = new WeakSet<Element>();
+/** What watches a surface for a dialog that opens while its page is not on screen: it waits as the others do. */
+const watched = new WeakMap<RefObject<Element | null>, { readonly element: Element; readonly observer: MutationObserver }>();
+
+/** How many parts use each surface: its watch goes with the last of them. */
+const users = new WeakMap<RefObject<Element | null>, number>();
 
 function watch(surface: RefObject<Element | null>) {
   const { current } = surface;
-  if (current !== null && !watched.has(current)) {
-    watched.add(current);
-    new MutationObserver(() => {
+  if (current !== null && watched.get(surface)?.element !== current) {
+    watched.get(surface)?.observer.disconnect();
+    const observer = new MutationObserver(() => {
       suspend(current, modalsOf(current).filter((dialog) => holdersOf(surface).size > 0 || isAway(dialog)));
-    }).observe(current, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    });
+    observer.observe(current, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    watched.set(surface, { element: current, observer });
+  }
+}
+
+/** A part that used the surface is gone. */
+function leave(surface: RefObject<Element | null>) {
+  const rest = (users.get(surface) ?? 1) - 1;
+  users.set(surface, rest);
+  if (rest === 0) {
+    watched.get(surface)?.observer.disconnect();
+    watched.delete(surface);
   }
 }
 
@@ -125,8 +140,10 @@ export function useSuspendedModals(surface: RefObject<Element | null>, shown: bo
   useInsertionEffect(() => {
     const self = holder.current;
     self.mounted = true;
+    users.set(surface, (users.get(surface) ?? 0) + 1);
     return () => {
       self.mounted = false;
+      leave(surface);
       holdersOf(surface).delete(self);
       queueMicrotask(() => {
         settle(surface);

@@ -189,6 +189,9 @@ func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error)
 	if err := knownAction(name, offer.Action); err != nil {
 		return found, err
 	}
+	if err := checkPanelMembers(name, offer); err != nil {
+		return found, err
+	}
 	return found, checkCellMembers(name, offer)
 }
 
@@ -227,6 +230,15 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
+	if entry.Panel != nil {
+		if err := checkCellMembers(name, offer); err != nil {
+			return err
+		}
+		return checkPanel(name, offer, entry.Panel)
+	}
+	if err := checkPanelMembers(name, offer); err != nil {
+		return err
+	}
 	if entry.Cell != nil {
 		return checkCell(source, name, offer, entry.Cell)
 	}
@@ -264,6 +276,9 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	}
 	if offer.point != nil && offer.point.Cell != nil {
 		return checkCellBinding(offer.name, offer.lender, binding.When)
+	}
+	if offer.point != nil && offer.point.Panel != nil {
+		return checkPanelBinding(offer.name, offer.point, binding.When)
 	}
 	return nil
 }

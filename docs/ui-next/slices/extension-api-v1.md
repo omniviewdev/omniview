@@ -150,7 +150,25 @@ export { Detail as detail };
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 | `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }`, built with `defineViewOffer`, `defineMenuOffer` or `defineOffer` at the point | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
+| `view` | `resource-panel`, `connection-panel`, the host's points for a panel (`hostPoints.resourcePanel`, `.connectionPanel`) | A Body in a frame of the host's, built with `defineViewOffer` at the point | See [Panels](#panels). Not drawn yet. |
 | `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
+
+### Panels
+
+A panel on the page of a resource, or on the Overview of a connection, of a plugin that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
+
+```ts
+const pools = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
+const karpenter = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/*' });
+
+const limits = defineViewOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
+const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: karpenter }], opens: 'about' });
+```
+
+- `label` is the heading, 1 to 24 UTF-16 units. `size` is the height of the body: `small`, `medium` or `large`, 5, 10 or 15 rows. Longer content scrolls inside.
+- A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
+- `opens` is the id of a view offer of your own at a sidebar: the heading offers it, in the same connection. Where the view is bound to more than one sidebar, the heading opens the one of the page's plugin.
+- `requests` may be left out. `order` places the panel among the others, as at every host point.
 
 ### Columns on another plugin's lists
 

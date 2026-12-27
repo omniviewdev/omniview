@@ -6,7 +6,7 @@ export const GRAMMAR = { maxBytes: 262144, maxDepth: 16, maxItems: 1024, maxMemb
 /** The members of each object, in the order a sentence lists them. */
 export const MEMBERS = {
   point: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'placement', 'contract'],
-  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'value', 'width', 'align', 'order'],
+  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'value', 'width', 'align', 'size', 'opens', 'order'],
   binding: ['offer', 'target', 'when'],
   comparison: ['linked', 'of', 'field', 'equals', 'includes', 'type', 'label', 'serves'],
   selector: ['provider', 'type'],
@@ -23,7 +23,7 @@ export const MEMBERS = {
 /** The longest each string may be, in UTF-16 units, and the most each list and map may hold. */
 export const BOUNDS = {
   point: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, placement: 32 },
-  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128, width: 32, align: 32 },
+  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128, width: 32, align: 32, size: 32, opens: 128 },
   binding: { offer: 128, target: 257, when: 4 },
   comparison: { linked: 256, of: 128, field: 128, equals: 256, includes: 256, type: 16, label: 317, serves: 16 },
   selector: { provider: 64, type: 256 },
@@ -65,6 +65,8 @@ export type RawOffer = {
   readonly value?: RawValueSource;
   readonly width?: string;
   readonly align?: string;
+  readonly size?: string;
+  readonly opens?: string;
   readonly order?: unknown;
 };
 
