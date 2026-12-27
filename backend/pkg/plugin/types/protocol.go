@@ -60,6 +60,9 @@ type Incompatibility struct {
 	WaitsFor string `json:"waitsFor,omitempty"`
 	// MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
 	MinOmniview *HostVersion `json:"minOmniview,omitempty"`
+	// Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
+	// fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
+	Contract bool `json:"contract,omitempty"`
 }
 
 // HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
@@ -88,7 +91,7 @@ func (i Incompatibility) String() string {
 	if i.MinOmniview != nil {
 		return "Needs Omniview " + i.MinOmniview.String() + " or newer. Update Omniview, or install an earlier version of this plugin."
 	}
-	if i.Wire {
+	if i.Wire || i.Contract {
 		return IncompatibleSentence
 	}
 	return fmt.Sprintf("%s It uses plugin protocol %d; this Omniview accepts %s.", IncompatibleSentence, i.PluginProtocol, i.Accepted)
@@ -122,7 +125,11 @@ type IncompatibleError struct {
 
 func (e *IncompatibleError) Error() string {
 	if e.Unfit != nil {
-		return "This plugin " + contract.Fit(e.Unfit.Fit).Words() + "."
+		words := contract.Fit(e.Unfit.Fit).Words()
+		if e.WaitsFor != "" {
+			return "Waits for " + e.WaitsFor + ", which " + words + "."
+		}
+		return "This plugin " + words + "."
 	}
 	return e.String()
 }
