@@ -649,11 +649,12 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
         if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
         if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
       }
-      // What a heading opens is a view of the plugin's at a point of a plugin, which needs no resource. It is looked for after the bindings: a view that lost its own is not loaded, and a heading that opened it would open nothing.
+      // What a heading opens is a view of the plugin's at a point of a plugin, which needs no resource, or, on the page of a resource, a tab the plugin adds to it. It is looked for after the bindings: a view that lost its own is not loaded, and a heading that opened it would open nothing.
       const { opens } = offer as { readonly opens?: string };
       if (opens !== undefined) {
         const view = offers.get(opens);
-        if (view?.offer.kind !== 'view' || !view.targets.size || view.offer.protocol.startsWith('host/')) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin');
+        const reached = view?.offer.kind === 'view' && view.targets.size > 0 && (!view.offer.protocol.startsWith('host/') || (view.offer.protocol === 'host/resource-tab@1' && (offer as { readonly protocol?: string }).protocol === 'host/resource-panel@1'));
+        if (!reached) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin, or its tab for a panel of a resource');
       }
     });
   }

@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 61,
+  "revision": 62,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:edac176ad5404b4b116a8ca705d93b7f6c68c80650b9cbb8b18c1e56486a7b13",
+  "digest": "sha256:035e71d68516d8a211138be3f2bf39c11c1195d31b48c6ae3a608d3391276f8d",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -696,6 +696,14 @@
     {
       "key": "export:LentBinding",
       "since": 56
+    },
+    {
+      "key": "export:LinkedRowV2",
+      "since": 61
+    },
+    {
+      "key": "export:LinkedV2",
+      "since": 61
     },
     {
       "key": "export:ListConnectionsOptions",
@@ -1494,6 +1502,10 @@
       "since": 0
     },
     {
+      "key": "export:linkedRead",
+      "since": 61
+    },
+    {
       "key": "export:listConnections",
       "since": 0
     },
@@ -1540,6 +1552,10 @@
     {
       "key": "export:projectGraph",
       "since": 4
+    },
+    {
+      "key": "export:readField",
+      "since": 61
     },
     {
       "key": "export:recordedOfVersion",
@@ -2835,7 +2851,7 @@
     },
     {
       "key": "member:Coverage.fields",
-      "since": 61
+      "since": 62
     },
     {
       "key": "member:Coverage.kind",
@@ -6070,6 +6086,14 @@
       "since": 0
     },
     {
+      "key": "member:HostRecord.target",
+      "since": 61
+    },
+    {
+      "key": "member:HostRecord.target.linked",
+      "since": 61
+    },
+    {
       "key": "member:HostRecord.targetId",
       "since": 0
     },
@@ -6196,6 +6220,78 @@
     {
       "key": "member:LentBinding.updates",
       "since": 56
+    },
+    {
+      "key": "member:LinkedRowV2.connectionLabel",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.displayName",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.handle",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.name",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.plugin",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.relationship",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.sense",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.type",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.via",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.via.kind",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.via.rule",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.via.strength",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedRowV2.via.value",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedV2.coverage",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedV2.notLent",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedV2.rows",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedV2.state",
+      "since": 61
+    },
+    {
+      "key": "member:LinkedV2.truncated",
+      "since": 61
     },
     {
       "key": "member:ListConnectionsOptions.plugin",
@@ -9928,6 +10024,10 @@
     {
       "key": "member:joinVersions.(3).parseInstant",
       "since": 19
+    },
+    {
+      "key": "member:linkedRead.(1).type",
+      "since": 61
     },
     {
       "key": "member:roleOf.().reverse",

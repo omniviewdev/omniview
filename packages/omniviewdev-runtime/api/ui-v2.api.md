@@ -28,9 +28,11 @@ import type { isStatusRole } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
 import type { LinkActivation } from '@omniviewdev/kit';
 import type { LinkedResource } from '@omniviewdev/kit';
+import type { PanelRead } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
+import type { Selected } from '@omniviewdev/kit';
 import type { Severity } from '@omniviewdev/kit';
 import type { SignalStatus } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
@@ -2150,6 +2152,9 @@ export interface HostRecord {
     // (undocumented)
     record: ResourceRecord;
     route: AccessRoute;
+    target?: {
+        readonly linked: string;
+    };
     targetId: string;
     visuals?: HostRecordVisuals;
 }
@@ -2238,6 +2243,40 @@ declare namespace link$0 {
         ConnectionKey
     }
 }
+
+// @public
+export function linkedRead(linked: LinkedV2, type: string | {
+    readonly type: string;
+}): PanelRead<readonly LinkedRowV2[] | undefined>;
+
+// @public
+export type LinkedRowV2 = {
+    readonly relationship: string;
+    readonly sense: 'outgoing' | 'incoming';
+    readonly via?: {
+        readonly kind: string;
+        readonly rule: string;
+        readonly strength: string;
+        readonly value?: string;
+    };
+    readonly plugin: string;
+    readonly type: string;
+    readonly connectionLabel: string;
+    readonly name: string;
+    readonly displayName: string;
+    readonly handle: string;
+};
+
+// @public
+export type LinkedV2 = {
+    readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded';
+} | {
+    readonly state: 'ready';
+    readonly rows: readonly LinkedRowV2[];
+    readonly coverage: GraphCoverage;
+    readonly truncated: boolean;
+    readonly notLent?: readonly string[];
+};
 
 // @public
 export function listConnections(input?: ListConnectionsOptions): Promise<Connection[]>;
@@ -2992,6 +3031,9 @@ export type ReadEdge = {
 
 // @public
 export type ReadEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
+
+// @public
+export function readField<Value = PlainValue>(record: HostRecord | undefined, path: readonly string[], map?: (value: PlainValue) => Selected<Value>): Selected<Value>;
 
 // @public
 export type ReadGap = {

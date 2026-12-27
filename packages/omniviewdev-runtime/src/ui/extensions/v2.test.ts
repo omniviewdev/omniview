@@ -134,6 +134,10 @@ describe('the offers of a panel', () => {
     const fleet = sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: pools }], opens: 'about' });
     expect([limits.requests, limits.size, fleet.opens]).toEqual([[], 'small', 'about']);
     sdk.definePlugin({ id: 'karpenter', offers: { limits, fleet, about } });
+    const tab = sdk.defineViewOffer(sdk.hostPoints.resourceTab, { label: 'Pools', requests: [], when: [{ type: pools }] });
+    sdk.definePlugin({ id: 'karpenter', offers: { tab, opener: sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }], opens: 'tab' }) } });
+    // @ts-expect-error -- a panel of a connection has no page to switch a tab of
+    sdk.definePlugin({ id: 'karpenter', offers: { tab, opener: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', when: [{ serves: pools }], opens: 'tab' }) } });
     // @ts-expect-error -- a panel says its size
     sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', when: [{ type: pools }] });
     // @ts-expect-error -- a panel of a resource names the types of its pages

@@ -492,6 +492,11 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(descriptor, opening('details'));
   await assert.rejects(compile(root), /opens of offer "limits": expected a view offer of this plugin at a sidebar/);
 
+  // A panel of a resource may also open the tab the plugin adds to that page.
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, tab('').replace('offers:{ ', `offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',opens:'tab',when:[{type:{provider:'${OWNER}',type:'widgets:/cogs'}}]}), `));
+  await compile(root);
+
   // Types of one's own need no requires.
   write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
   write(yaml, `id: ${PEER}\nname: Fixture\n`);

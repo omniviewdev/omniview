@@ -5,4 +5,100 @@
     min-inline-size: 0;
     overflow-wrap: anywhere;
   }
+
+  /* A card's answer in a frame of its plugin: on the inset that the body of a card has. */
+  .facts {
+    display: flex;
+    flex-direction: column;
+    padding: var(--ov-spacing-12);
+  }
+
+  /* While a panel stands below it the answer is one line of one height, whatever it says and also while it is waited for or failed, so that the panel does not move. */
+  .answerLine {
+    display: flex;
+    box-sizing: content-box;
+    align-items: center;
+    min-inline-size: 0;
+    block-size: 28px;
+    overflow: hidden;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    white-space: nowrap;
+  }
+
+  /* The answer takes the line; what is said of a card that is gone stands beside its mark. */
+  .answerLine > * {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  .answerLine > .result {
+    flex: 1;
+  }
+
+  .answerLine .result {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .answerLine [role='group']:not(:empty) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .answer {
+    display: flex;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  .answerLabel {
+    flex: 0 1 130px;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+  }
+
+  .answerValue {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A panel's view fills the rows its section keeps, and is held in them: what it places by position, a fixed one too, is placed in this box, which clips nothing of its own. */
+  .panel {
+    position: relative;
+    transform: translate(0);
+    min-block-size: 100%;
+  }
+
+  /* What a panel says of itself where its view does not: on the inset of the section's body. */
+  .panelLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* A view that draws nothing is said to be not known after 5 s, and no longer once it draws something. */
+  .unsaid {
+    visibility: hidden;
+    animation: unsaid 0s linear 5s forwards;
+  }
+
+  .unsaid:not(:only-child) {
+    display: none;
+  }
+
+  @keyframes unsaid {
+    to {
+      visibility: visible;
+    }
+  }
 }
