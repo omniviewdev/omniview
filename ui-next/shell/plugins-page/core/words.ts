@@ -130,10 +130,18 @@ export function readsSentence(owner: string, given: readonly TypePair[], refused
   return [given.length === 0 ? '' : `Through ${owner}: ${pairsWords(given, told)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
+/** Words for some of the lent types, told apart as a borrower's are: a type whose word another of them has says its group. */
+function lentWords(types: readonly string[]): (of: readonly string[]) => string {
+  const pairsOf = (of: readonly string[]): readonly TypePair[] => of.map((type) => ({ operation: '', type }));
+  const told = alike(pairsOf(types));
+  return (of) => wordsOfTypes(pairsOf(of), told).join(', ');
+}
+
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
 export function sharesSentence(types: readonly string[], changeable: readonly string[]): string {
+  const words = lentWords(types);
   // More than three are counted, so that no list of long group names fills the fact; the card names them in its tooltip.
-  const few = (of: readonly string[]): string => (of.length > COUNTED ? `${String(of.length)} types` : typesWords(of));
+  const few = (of: readonly string[]): string => (of.length > COUNTED ? `${String(of.length)} types` : words(of));
   // An export of every type never lends changing them: only what is named beside it can be changed.
   const named = changeable.filter((type) => type !== '*');
   const too = named.length > 0 ? `; ${few(named)} can be changed too` : '';
@@ -156,7 +164,8 @@ export function sharesNames(types: readonly string[], changeable: readonly strin
     return undefined;
   }
 
-  const list = (of: readonly string[]): string => (of.length > TOLD ? `${typesWords(of.slice(0, TOLD))} and ${String(of.length - TOLD)} more` : typesWords(of));
+  const words = lentWords(types);
+  const list = (of: readonly string[]): string => (of.length > TOLD ? `${words(of.slice(0, TOLD))} and ${String(of.length - TOLD)} more` : words(of));
   if (every) {
     return `Can be changed: ${list(named)}`;
   }

@@ -19,7 +19,7 @@ require (
 	github.com/hashicorp/yamux v0.1.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/nxadm/tail v1.4.11
-	github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227132216-e0595fac8e2a
+	github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227133305-d983cbab1b33
 	github.com/omniviewdev/registry v0.6.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0

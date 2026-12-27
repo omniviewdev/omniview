@@ -163,6 +163,8 @@ github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227131705-9dff3a6bb82f h1:tNVWQ
 github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227131705-9dff3a6bb82f/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227132216-e0595fac8e2a h1:1BNhLcLT08aCFtj6l40phAw21tnhf5Dsp49SZtKIFRQ=
 github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227132216-e0595fac8e2a/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
+github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227133305-d983cbab1b33 h1:2pBoLldUFSqA+/awYcD4bhJlj56dh10V25CB7dG8veg=
+github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227133305-d983cbab1b33/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/registry v0.6.0 h1:Cfylb18whE8J4TqI8KKFmsl0KMBc/3cvZZm9D5i55Qo=
 github.com/omniviewdev/registry v0.6.0/go.mod h1:nbPuSHCJoj8dSr/vxBArvFQ0hKjM/7Hr5EV2RocKFd0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=

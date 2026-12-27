@@ -546,6 +546,11 @@ describe('what a plugin reads of another and shares', () => {
     expect(tip.split('Can be changed: ')[1]).not.toContain('Overlays');
   });
 
+  it('tells two lent types of one word apart by their group', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:a.example/items', changes: true }, { type: 'acme:b.example/items' }] })]);
+    expect(part('card')).toHaveTextContent('SharesItems (a.example), Items (b.example), for reading; Items (a.example) can be changed too');
+  });
+
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
     await open([borrower(), owner]);
 
