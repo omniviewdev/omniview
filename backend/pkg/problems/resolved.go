@@ -91,7 +91,7 @@ func (r *Registry) resolve(id identity, now time.Time) {
 	awaited := it.proof == unproven && id.source.Name == connectionsName
 	switch {
 	// Not one that nobody saw well, or that the list never showed.
-	case it.shown == nil || it.proof == unproven && !awaited || id.source.Name == activitySource:
+	case it.shown == nil || it.deleted || it.proof == unproven && !awaited || id.source.Name == activitySource:
 	case !it.blind && !awaited:
 		r.keepResolved(id, it, now)
 	// One whose clear proves nothing yet waits for what does.
