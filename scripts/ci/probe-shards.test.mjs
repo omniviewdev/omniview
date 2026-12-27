@@ -880,7 +880,7 @@ test('negative control: a shard that never reported is a problem that names it, 
   const reports = allReports().filter((report) => report.shard !== 3);
   const problems = verify({ reports });
   assert.ok(problems.some((message) => new RegExp(`^the plan made ${PLAN.shards.length} shards and shard 3 did not report`).test(message)), problems.join('\n'));
-  assert.ok(problems.some((message) => /^the unit "[a-z-]+" ran in no shard$/.test(message)), 'and the units it held ran in no shard');
+  assert.ok(problems.some((message) => /^the unit "[a-z0-9-]+" ran in no shard$/.test(message)), 'and the units it held ran in no shard');
   assert.ok(verify({ reports: allReports().filter((report) => report.shard > 2) }).some((message) => /shards 1 and 2 did not report/.test(message)));
 });
 

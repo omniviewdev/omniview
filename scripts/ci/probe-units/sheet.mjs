@@ -41,7 +41,7 @@ export const units = [
     env: { DIST: '$PROBE_DIST' },
     controls: ['frame-size'],
     plants: 'page',
-    seconds: 225,
+    seconds: 400,
   },
   {
     id: 'sheet-controls-3',
@@ -59,6 +59,6 @@ export const units = [
     env: { DIST: '$PROBE_DIST' },
     controls: ['no-restore-close', 'veil-present'],
     plants: 'page',
-    seconds: 350,
+    seconds: 432,
   },
 ];

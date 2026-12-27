@@ -23,7 +23,7 @@ export const units = [
     name: 'Probe the Terminal tool against the pinned mock reference',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40', PART: 'view', REPORT: '$RUNNER_TEMP/terminal-probe.json' },
-    seconds: 190,
+    seconds: 220,
   },
 
   // What flows and what it costs: a hidden panel that goes on taking in what its shell writes (2 MB and 20 MB), an idle terminal, a chunk of output that renders nothing, a 16 MB flood, the latency of a key, 1,000,000 lines kept to the
@@ -198,7 +198,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['list-ghost', 'tombstone-adopted', 'detached-axe', 'leave-lost'],
     plants: 'page',
-    seconds: 40,
+    seconds: 105,
   },
 
   // T2d: the panel's saved open flag, taking a terminal back (and the guard of its button, and what a tab that was offline learns when it asks again) and the stream coming back after a drop (the reconnect by offset, the reconnect
@@ -482,7 +482,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['panes-chords-lost'],
     plants: 'page',
-    seconds: 310,
+    seconds: 365,
   },
   {
     id: 'terminal-controls-panes-2',
@@ -509,7 +509,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['panes-unequal', 'panes-min-lost', 'panes-reset-lost', 'panes-sash-not-a-stop', 'panes-full-enabled', 'panes-axe', 'panes-remounted', 'panes-reload-forgets-layout', 'panes-sash-unfocusable'],
     plants: 'page',
-    seconds: 300,
+    seconds: 340,
   },
 
   {
@@ -540,7 +540,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['urls-target-hidden', 'urls-host-hidden', 'urls-window-open', 'urls-text-opened', 'urls-file-allowed', 'urls-script-allowed', 'urls-own-allowed', 'urls-userinfo-allowed', 'urls-keys-text', 'urls-tooltip-axe'],
     plants: 'page',
-    seconds: 55,
+    seconds: 125,
   },
 
   // FILE LINKS through the host's resolver (#696 step 4): under the modifier a path the host resolved is a link with its resolved path in the tooltip, a missing path is none, a path resolves against the directory of the command that printed

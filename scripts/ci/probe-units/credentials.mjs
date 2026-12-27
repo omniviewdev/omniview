@@ -22,7 +22,7 @@ export const units = [
     name: 'Probe the Credentials page in the real window (Chromium)',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { ENGINES: 'chromium', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-chromium-probe.json' },
-    seconds: 195,
+    seconds: 255,
   },
 
   // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds

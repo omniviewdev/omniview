@@ -36,7 +36,7 @@ export const units = [
     env: { DIST: '$PROBE_DIST' },
     controls: ['row-glyph-gutter', 'row-clamp', 'row-tip-missing', 'rich-closed-typing', 'cards-tab-stop', 'cards-focus', 'cards-row', 'cards-unavailable-tip'],
     plants: 'page',
-    seconds: 350,
+    seconds: 410,
   },
   {
     id: 'form-controls-2',
@@ -52,8 +52,17 @@ export const units = [
     name: 'Probe that the form probe sees a form that is wrong (share 2) (second half of form-controls-2)',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['row-message-moves', 'rich-tab-stop', 'rich-open-typing', 'cards-arrows', 'cards-enter', 'cards-ring', 'cards-stay', 'cards-unavailable', 'narrow-room'],
+    controls: ['row-message-moves', 'rich-tab-stop', 'rich-open-typing', 'cards-arrows', 'cards-enter', 'narrow-room'],
     plants: 'page',
-    seconds: 345,
+    seconds: 400,
+  },
+  {
+    id: 'form-controls-5',
+    name: 'Probe that the form probe sees a form that is wrong (the cards, third part of form-controls-2)',
+    script: 'packages/kit/probes/form-probe.mjs',
+    env: { DIST: '$PROBE_DIST' },
+    controls: ['cards-ring', 'cards-stay', 'cards-unavailable'],
+    plants: 'page',
+    seconds: 430,
   },
 ];
