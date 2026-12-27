@@ -40,6 +40,7 @@ type Host interface {
 // Registry is the list of problems. [problems.Registry] implements it.
 type Registry interface {
 	ForSubject(plugin, connection, addressKey string) []*problems.Record
+	Snapshot() problems.Snapshot
 	SnoozeOf(source problems.Source, key string) (time.Time, bool)
 	Subscribe(changed func(revision uint64)) func()
 }
@@ -60,9 +61,23 @@ type Config struct {
 	Published Published
 	// Checks lists the loaded checks.
 	Checks func() []checks.LoadedCheck
-	// Causes reads the causes of the list, and answers what one record has for a cause. Without it [Source.Rows] names
-	// none.
-	Causes func() func(*problems.Record) (Cause, bool)
+	// Causes reads the causes of a list, and answers what one record of it has for a cause. Without it [Source.Rows]
+	// names none.
+	Causes func(problems.Snapshot) func(*problems.Record) (Cause, bool)
+}
+
+// CausesOf is [Config.Causes] as a caller who sees what access allows reads them. An owner is no cause.
+func CausesOf(access func() func(*problems.Record) bool) func(problems.Snapshot) func(*problems.Record) (Cause, bool) {
+	return func(list problems.Snapshot) func(*problems.Record) (Cause, bool) {
+		causes := problems.CausesOf(list, access())
+		return func(record *problems.Record) (Cause, bool) {
+			cause, found := causes.Because(record)
+			if !found {
+				return Cause{Name: "", Probable: false}, false
+			}
+			return Cause{Name: cmp.Or(cause.Head.TargetName, cause.Head.Title), Probable: cause.Weak}, true
+		}
+	}
 }
 
 // Cause is what a problem of a row is because of. A probable one is not sure.
@@ -91,7 +106,8 @@ func New(config Config) *Source { return &Source{config: config} }
 // incarnation, is not said, nor waited for.
 func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
-	return s.of(&coverage, plugin, connection, typ, addressKey, incarnation, named, nil)
+	listed := func() []*problems.Record { return s.config.Registry.ForSubject(plugin, connection, addressKey) }
+	return s.of(&coverage, plugin, connection, typ, addressKey, incarnation, listed, named, nil)
 }
 
 // Row names one object of a list by its address and, where the list knows it, its incarnation.
@@ -120,12 +136,18 @@ func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []Row
 		why = string(resource.CheckCoverageWaiting)
 	}
 	out := make([]RowFindings, len(rows))
-	read := &rowReading{source: s, causeOf: nil, loaded: nil}
+	// The list is read once, and each row looks its records up.
+	list := s.config.Registry.Snapshot()
+	records := bySubject(list, plugin, connection)
+	// The engine does not know which objects a check over its budget did not reach: any may be one.
+	skipped := skippedChecks(&coverage, typ)
+	read := &rowReading{source: s, list: list, causeOf: nil, loaded: nil}
 	every := func(string) bool { return true }
 	for i, row := range rows {
 		one := &out[i]
 		var resolving []*problems.Record
-		one.Findings = s.of(&coverage, plugin, connection, typ, row.Key, row.Incarnation, every, func(record *problems.Record) {
+		listed := func() []*problems.Record { return records[row.Key] }
+		one.Findings = s.of(&coverage, plugin, connection, typ, row.Key, row.Incarnation, listed, every, func(record *problems.Record) {
 			switch record.State {
 			case problems.StateResolving:
 				resolving = append(resolving, record)
@@ -145,6 +167,9 @@ func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []Row
 		if one.Uncovered != "" {
 			continue
 		}
+		if one.Open == 0 {
+			one.CouldNotJudge = max(one.CouldNotJudge, skipped)
+		}
 		if subject, _ := s.config.Host.Subject(plugin, connection, typ, row.Key, row.Incarnation); subject != "" {
 			one.CouldNotJudge = max(one.CouldNotJudge, s.config.Host.Undecided(plugin, connection, typ, subject))
 		}
@@ -152,9 +177,32 @@ func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []Row
 	return why, out
 }
 
+// bySubject are the records of the resources of one connection, by their address keys, in the order of the list.
+func bySubject(list problems.Snapshot, plugin, connection string) map[string][]*problems.Record {
+	records := map[string][]*problems.Record{}
+	for _, record := range list.Records {
+		if of := &record.Subject; of.Kind == problems.SubjectResource && of.Plugin == plugin && of.Connection == connection {
+			records[of.AddressKey] = append(records[of.AddressKey], record)
+		}
+	}
+	return records
+}
+
+// skippedChecks counts the checks of a type that went over their budget and did not reach every object.
+func skippedChecks(coverage *resource.CheckConnectionCoverage, typ string) int {
+	count := 0
+	for i := range coverage.Engine.Rows {
+		if row := &coverage.Engine.Rows[i]; row.Type == typ && row.Skipped > 0 {
+			count++
+		}
+	}
+	return count
+}
+
 // rowReading holds what one call of [Source.Rows] reads once for all its rows, when a row first needs it.
 type rowReading struct {
 	source  *Source
+	list    problems.Snapshot
 	causeOf func(*problems.Record) (Cause, bool)
 	loaded  []checks.LoadedCheck
 }
@@ -165,7 +213,7 @@ func (r *rowReading) cause(one *RowFindings, record *problems.Record) {
 		return
 	}
 	if r.causeOf == nil {
-		r.causeOf = r.source.config.Causes()
+		r.causeOf = r.source.config.Causes(r.list)
 	}
 	if cause, ok := r.causeOf(record); ok && !slices.Contains(one.Causes, cause) {
 		one.Causes = append(one.Causes, cause)
@@ -193,7 +241,7 @@ func (r *rowReading) resolving(one *RowFindings, record *problems.Record) {
 
 func (s *Source) of(
 	coverage *resource.CheckConnectionCoverage, plugin, connection, typ, addressKey, incarnation string,
-	named func(owner string) bool, seen func(*problems.Record),
+	listedRecords func() []*problems.Record, named func(owner string) bool, seen func(*problems.Record),
 ) agentcontext.Findings {
 	var out agentcontext.Findings
 	out.Uncovered = string(coverage.Uncovered(typ))
@@ -205,7 +253,7 @@ func (s *Source) of(
 		query.Subject = subject
 		live = s.config.Host.Findings(plugin, connection, query)
 	}
-	records := s.config.Registry.ForSubject(plugin, connection, addressKey)
+	records := listedRecords()
 	// Asked after the records are read: what ended meanwhile is not said.
 	if !s.config.Host.Serves(plugin, connection) {
 		out.Uncovered = cmp.Or(out.Uncovered, string(resource.CheckCoverageWaiting))

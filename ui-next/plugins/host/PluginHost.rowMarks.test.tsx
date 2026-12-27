@@ -122,8 +122,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(ticked: boolean) {
-  const backend = fakeBackend({ version: 1, lists: ticked ? { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'zone' }, { id: 'mark:problems' }] } } : {} });
+function mount(ticked: boolean, seen: readonly string[] = ['name', 'zone', 'mark:problems']) {
+  const backend = fakeBackend({ version: 1, lists: ticked ? { 'acme/type:acme/res:/widgets': { columns: seen.map((id) => ({ id })) } } : {} });
   const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
   layouts.activate();
   backend.answer();
@@ -256,4 +256,23 @@ it('shows a snoozed row quietly, names the cause, and follows the list of proble
   await waitFor(() => {
     expect(laneOf('alpha')).toBeEmptyDOMElement();
   });
+});
+
+it('does not leave empty a row whose findings are suppressed', async () => {
+  wire.marks.set('alpha', mark({ suppressed: 1 }));
+  mount(true);
+  await found();
+
+  await waitFor(() => {
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName('Suppressed');
+  });
+});
+
+it('keeps the lane straight after the name when the list has a column the saved layout does not know', async () => {
+  mount(true, ['name', 'mark:problems']);
+  await found();
+
+  const headers = screen.getAllByRole('columnheader').map((header) => header.getAttribute('aria-label') ?? header.textContent);
+  expect(headers.indexOf('Problems')).toBe(headers.indexOf('Name') + 1);
+  expect(headers).toContain('Zone');
 });

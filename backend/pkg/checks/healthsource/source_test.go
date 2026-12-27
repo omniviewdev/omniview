@@ -798,3 +798,62 @@ func TestTheRowsOfAListSayWhatWasFoundAndKeepNotKnownFromNone(t *testing.T) {
 		assert.Equal(t, "no-check", why)
 	})
 }
+
+func TestAResolvingFindingOfARowStandsUntilItIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		// It is no longer said, and cools down.
+		r.registry.Publish(checksOf(plugin, connection), nil, nil)
+
+		_, got := r.source.Rows(plugin, connection, "widget", []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}})
+		assert.Equal(t, 1, got[0].Open)
+		assert.Equal(t, severity.Error, got[0].Worst)
+		require.Len(t, got[0].Listed, 1)
+		assert.Equal(t, "Widget has failed (resolving)", got[0].Listed[0].Title)
+	})
+}
+
+func TestARowIsNotEmptyWhereACheckSkippedObjects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.host.set(func() {
+			r.host.coverage = covered(func(rows []checks.CoverageRow) { rows[0].Skipped = 3 })
+		})
+
+		why, got := r.source.Rows(plugin, connection, "widget", []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}})
+		require.Empty(t, why)
+		assert.Equal(t, 1, got[0].CouldNotJudge)
+	})
+}
+
+func TestARowNamesItsCauseAndNotItsOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		named := func(key, id, name string) problems.Record {
+			out := record(t, key, plugin+"/failed", id, severity.Error)
+			out.TargetName = name
+			return out
+		}
+		source := checksOf(plugin, connection)
+		r.registry.Publish(source, []problems.Record{
+			named("f:caused", "one-caused", "a"), named("f:owned", "one-owned", "b"),
+			named("f:cause", "node", "node-1"), named("f:owner", "set", "web"),
+		}, nil)
+		ref := func(key string) problems.Ref { return problems.Ref{Source: source, Key: key} }
+		r.registry.Link(source, []problems.Link{
+			{To: ref("f:caused"), From: ref("f:cause"), Thing: nil, Kind: problems.LinkCauses, Weak: false, Reason: ""},
+			{To: ref("f:owned"), From: ref("f:owner"), Thing: nil, Kind: problems.LinkPartOf, Weak: false, Reason: ""},
+		}, nil)
+		view := healthsource.New(healthsource.Config{
+			Host: r.host, Registry: r.registry, Published: r.host, Checks: r.engine.Checks,
+			Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return func(*problems.Record) bool { return true } }),
+		})
+
+		_, got := view.Rows(plugin, connection, "widget", []healthsource.Row{
+			{Key: addressKey(t, "one-caused"), Incarnation: ""}, {Key: addressKey(t, "one-owned"), Incarnation: ""},
+		})
+		assert.Equal(t, []healthsource.Cause{{Name: "node-1", Probable: false}}, got[0].Causes)
+		assert.Empty(t, got[1].Causes, "an owner is no cause")
+	})
+}
