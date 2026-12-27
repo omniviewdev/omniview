@@ -327,7 +327,7 @@ func TestRedactAgreesWithThePatternsOnGeneratedText(t *testing.T) {
 		if want != text {
 			changed++
 		}
-		require.Equal(t, want, Redact(text), "input %q", text)
+		require.Equal(t, want, redactWritten(text), "input %q", text)
 		// Each pattern alone, over the text as it came: this is what Spans finds with it.
 		has := traitsOf(text)
 		for _, r := range rules() {

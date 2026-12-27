@@ -450,6 +450,8 @@ func TestATitleNeverPassesForAnother(t *testing.T) {
 		{label: "Omniview_graph_find", kind: "Secret", want: "Run an action on a Secret"},
 		{label: "omniview_graph_find", kind: "omniview_x", read: name("api"), want: "Run an action"},
 		{label: "Restart", kind: "Secret", read: name(secret), want: "Restart a Secret"},
+		// A credential that is split over two words of a title.
+		{label: "Restart", kind: "Bea\u200brer", read: name("s3cr3tvalue"), want: "Restart Bearer [REDACTED]"},
 	} {
 		exact := &resourceInvocation{observed: tc.read}
 		exact.args.Reference = &resourcev2.ResourceReference{}
