@@ -211,6 +211,8 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
             onClick={(event) => {
               const face = event.currentTarget;
               face.focus({ preventScroll: true });
+              // With no bar to drag, a face that is cut at the edge comes into view when it is pressed, and the next one shows.
+              face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
               if (!isSelected) {
                 pending.current = face;
                 onSelect(tab.id);

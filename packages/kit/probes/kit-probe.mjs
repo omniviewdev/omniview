@@ -15,6 +15,7 @@
 //   keyboard    every Button and IconButton is reachable by Tab in document order, a reasoned-disabled one included; Enter and Space
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
+//   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
@@ -39,7 +40,7 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint or ONLY=matrix runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix or ONLY=strip runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -527,6 +528,38 @@ async function lane(browser, url, where) {
   }
 
   report.notes.push(`${where} lane: ${LANE.map((entry) => entry.width).join(', ')} wide`);
+  await context.close();
+}
+
+// ---- a tab strip that scrolls sideways is no taller than one whose tabs fit: nothing below it moves as the box narrows and widens ------------------
+async function strip(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Tabs`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="Tabs/WithPanel"]');
+  await awaitFonts(page);
+  const seen = [];
+  for (const width of [900, 200, 900, 200]) {
+    const at = await page.evaluate(async (boxWidth) => {
+      const figure = document.querySelector('[data-example="Tabs/WithPanel"]');
+      const list = figure.querySelector('[role="tablist"]');
+      const panel = figure.querySelector('[role="tabpanel"]');
+      // The gallery lays an example out as it likes: here the panel follows the strip, in a box of the width asked for.
+      list.parentElement.style.display = 'block';
+      list.parentElement.style.width = `${boxWidth}px`;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { overflows: list.scrollWidth > list.clientWidth, height: list.getBoundingClientRect().height, below: panel.getBoundingClientRect().top - list.getBoundingClientRect().top };
+    }, width);
+    seen.push({ width, ...at });
+  }
+  const [fits] = seen;
+  const named = `${where} tab strip`;
+  if (fits.overflows) fail(named, 'the wide box does not hold the tabs, so the check says nothing');
+  for (const { width, overflows, height, below } of seen) {
+    if (width < 900 && !overflows) fail(named, 'the narrow box holds the tabs, so the check says nothing');
+    if (height !== fits.height || below !== fits.below) fail(named, `at ${width} wide the strip is ${height} px high and what follows starts ${below} px under it, ${fits.height} and ${fits.below} where the tabs fit`);
+  }
+  report.notes.push(`${where} tab strip: ${seen.map((entry) => entry.height).join(', ')} px high`);
   await context.close();
 }
 
@@ -1790,7 +1823,8 @@ try {
   for (const engineName of engineNames) {
     const browser = await launch(engineName);
     if (ONLY === undefined || ONLY === 'container' || ONLY === 'matrix') await matrixColumnSizing(browser, partsUrl, engineName);
-    if (ONLY === 'matrix') {
+    if (ONLY === undefined || ONLY === 'strip') await strip(browser, partsUrl, engineName);
+    if (ONLY === 'matrix' || ONLY === 'strip') {
       await browser.close();
       continue;
     }

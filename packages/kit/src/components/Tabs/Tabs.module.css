@@ -15,6 +15,12 @@
     overflow-y: hidden;
     scroll-padding: var(--ov-spacing-6) 0;
     color: var(--ov-fg);
+    /* A bar under the strip would take height from it, and move what is below when the tabs stop fitting. */
+    scrollbar-width: none;
+  }
+
+  .root::-webkit-scrollbar {
+    display: none;
   }
 
   /* A face: the control height, a 1 px transparent edge, the tab radius, 13/16 type on one line. The
