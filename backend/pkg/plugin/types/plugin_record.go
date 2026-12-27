@@ -52,6 +52,9 @@ type PluginInfo struct {
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
 	// Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
 	Unfit *Unfit `json:"unfit,omitempty"`
+	// Lends are the types of its connections that the plugin lends to others, each once, as the SDK reads its exports
+	// (config.ConnectionExport.Pairs): the window shows these and reads no grant of the manifest itself.
+	Lends []LentType `json:"lends,omitempty"`
 	// Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
 	// not a refusal: it was not judged.
 	Fits bool `json:"fits,omitempty"`
@@ -197,6 +200,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 		origin = "external"
 	}
 	info := PluginInfo{
+		Lends:  lentTypes(r.Metadata),
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
 		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, Fits: r.Fits, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, ConnectionAccess: nil, PluginInfo: sdktypes.PluginInfo{
@@ -309,4 +313,29 @@ type UnfitRelease struct {
 	Build    string `json:"build"`
 	// App is the version and commit of that app build: a later one may judge the same offer better.
 	App string `json:"app"`
+}
+
+// LentType is one type pattern of an export, and whether any grant lends changing it.
+type LentType struct {
+	Type    string `json:"type"`
+	Changes bool   `json:"changes,omitempty"`
+}
+
+func lentTypes(meta config.PluginMeta) []LentType {
+	if meta.Exports == nil || meta.Exports.Connections == nil {
+		return nil
+	}
+	var lent []LentType
+	at := map[string]int{}
+	for _, pair := range meta.Exports.Connections.Pairs() {
+		i, listed := at[pair.ResourceType]
+		if !listed {
+			i = len(lent)
+			at[pair.ResourceType] = i
+			lent = append(lent, LentType{Type: pair.ResourceType, Changes: false})
+		}
+		// An export of every type never lends changing them.
+		lent[i].Changes = lent[i].Changes || pair.Operation == "update" && pair.ResourceType != "*"
+	}
+	return lent
 }

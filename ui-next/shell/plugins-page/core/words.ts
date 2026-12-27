@@ -48,7 +48,14 @@ function alike(pairs: readonly TypePair[]): ReadonlySet<string> {
 function wordsOfTypes(pairs: readonly TypePair[], told: ReadonlySet<string>): readonly string[] {
   return [...new Map(pairs.map((pair) => [`${String(pair.partly === true)} ${pair.type}`, pair])).values()].map(({ type, partly }) => {
     const word = partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]);
-    return cut(told.has(type) ? `${word} (${groupOf(type)})` : word);
+    if (!told.has(type)) {
+      return cut(word);
+    }
+
+    // Where the group does not tell them apart either, only the whole pattern does.
+    const group = groupOf(type);
+    const twin = [...told].some((other) => other !== type && typesWords([other]) === typesWords([type]) && groupOf(other) === group);
+    return cut(`${word} (${twin ? type : group})`);
   });
 }
 
@@ -130,18 +137,53 @@ export function readsSentence(owner: string, given: readonly TypePair[], refused
   return [given.length === 0 ? '' : `Through ${owner}: ${pairsWords(given, told)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
+/** Words for some of the lent types, told apart as a borrower's are: a type whose word another of them has says its group. */
+function lentWords(types: readonly string[]): (of: readonly string[]) => string {
+  const pairsOf = (of: readonly string[]): readonly TypePair[] => of.map((type) => ({ operation: '', type }));
+  const told = alike(pairsOf(types));
+  return (of) => wordsOfTypes(pairsOf(of), told).join(', ');
+}
+
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
-export function sharesSentence(types: readonly string[], changes: boolean): string {
-  if (!types.includes('*')) {
-    // More than three are counted, so that no list of long group names fills the fact; the card names them in its tooltip.
-    return `${types.length > 3 ? `${types.length} types` : typesWords(types)}, for ${changes ? 'reading and changing' : 'reading'}`;
+export function sharesSentence(types: readonly string[], changeable: readonly string[]): string {
+  const words = lentWords(types);
+  // More than three are counted, so that no list of long group names fills the fact; the card names them in its tooltip.
+  const few = (of: readonly string[]): string => (of.length > COUNTED ? `${String(of.length)} types` : words(of));
+  // An export of every type never lends changing them: only what is named beside it can be changed.
+  const named = changeable.filter((type) => type !== '*');
+  const too = named.length > 0 ? `; ${few(named)} can be changed too` : '';
+  if (types.includes('*')) {
+    return `Every type that is not sensitive, for reading${too}`;
   }
 
-  // An export of every type never lends changing them: only what is named beside it can be changed.
-  const named = types.filter((type) => type !== '*');
-  const too = changes && named.length > 0 ? `; ${typesWords(named)} can be changed too` : '';
-  return `Every type that is not sensitive, for reading${too}`;
+  if (named.length === types.length) {
+    return `${few(types)}, for reading and changing`;
+  }
+
+  return `${few(types)}, for reading${named.length > COUNTED ? `; ${String(named.length)} can be changed too` : too}`;
 }
+
+/** The names behind a sentence of [sharesSentence] that counts, for its tooltip: nothing where the sentence names them all. */
+export function sharesNames(types: readonly string[], changeable: readonly string[]): string | undefined {
+  const named = changeable.filter((type) => type !== '*');
+  const every = types.includes('*');
+  if (every ? named.length <= COUNTED : types.length <= COUNTED) {
+    return undefined;
+  }
+
+  const words = lentWords(types);
+  const list = (of: readonly string[]): string => (of.length > TOLD ? `${words(of.slice(0, TOLD))} and ${String(of.length - TOLD)} more` : words(of));
+  if (every) {
+    return `Can be changed: ${list(named)}`;
+  }
+
+  // What can be changed is named apart where it is not all of them.
+  return named.length === 0 || named.length === types.length ? list(types) : `${list(types)}. Can be changed: ${list(named)}`;
+}
+
+/** How many types a sentence of what is lent names, and how many its tooltip does. */
+const COUNTED = 3;
+const TOLD = 40;
 
 /** What the header's chip says of a plugin that runs: the list says nothing of one (its row has no chip), so the state has no word of its own. */
 export const RUNNING = 'Running';

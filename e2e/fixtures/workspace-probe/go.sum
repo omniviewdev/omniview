@@ -62,6 +62,8 @@ github.com/omniviewdev/plugin-sdk v0.81.0 h1:3myZNCiGAb9QwprECMYrXslq6ujP1GN6eNN
 github.com/omniviewdev/plugin-sdk v0.81.0/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/plugin-sdk v0.81.1 h1:VgjkXk004iKcdLQhR9gMXP1ZGN5mrhGLWB9YZQz53c0=
 github.com/omniviewdev/plugin-sdk v0.81.1/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
+github.com/omniviewdev/plugin-sdk v0.82.0 h1:Fq4SXnoj8WZMF10iNJUclMb3iVzRNL5RW/xO7a6aJVM=
+github.com/omniviewdev/plugin-sdk v0.82.0/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
