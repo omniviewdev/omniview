@@ -394,7 +394,7 @@ type NeighbourhoodQuery struct {
 	// Attributes names the recorded facts to return on each node (see [ValidateAttributeNames]). Empty asks for none.
 	Attributes []string `json:"attributes,omitempty"`
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
-	// value is lowered to it.
+	// value is lowered to it. What does not fit is cut as [ShareRoom] says.
 	MaxNodes int `json:"maxNodes"`
 	// Allow is what the caller may read. A resource outside it does not exist for the read: it is not a node of the result and
 	// is not walked through, and a link is returned only when both of its ends are in the list, so that no link names a node

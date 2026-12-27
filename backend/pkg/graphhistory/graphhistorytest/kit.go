@@ -151,6 +151,7 @@ func Sentences() []Sentence {
 		{"neighbourhood: down crosses an edge from the end its relationship reads from, and up from the other, whichever way it is stored", sentenceNeighbourhoodSense},
 		{"neighbourhood: a list of relationships limits the edges that are followed", sentenceNeighbourhoodRelationships},
 		{"neighbourhood: a bound that cuts the answer is named, and no link names a node that is not returned", sentenceNeighbourhoodBounds},
+		{"neighbourhood: a cut shares its room between the kinds, so that a small one does not vanish behind a large one", sentenceNeighbourhoodSharesItsCut},
 		{"neighbourhood: a node says how its name stands now, and whether only a relationship names it", sentenceNeighbourhoodStates},
 		{"find: a prefix matches the names of one type byte for byte, in order of scope key and name", sentenceFindPrefix},
 		{"find: a cursor continues where the order was left, and every match comes once", sentenceFindPages},

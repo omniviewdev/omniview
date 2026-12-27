@@ -1396,3 +1396,7 @@ Nothing is renamed or removed. The host now binds the SDK's `hostgraph` service 
 - **Changed: both reduced-motion gates, in one place.** The canvas, the sequence and the glyph read the window's setting (`data-ov-motion` on the root) and the system's preference with the truth table of every part's own CSS: `reduced` in the window stops motion, `normal` in the window plays it, and without either the system decides. The kit's duration tokens follow the same two gates (they were zeroed by the system's preference alone, whatever the window said).
 - **Added: duration tokens.** `--ov-duration-exit` (120 ms), `--ov-duration-move` (240 ms, the reference time of a move before its distance) and `--ov-duration-pulse` (600 ms) beside `--ov-duration-short`. They are kit constants, not theme roles; a theme cannot set motion.
 - **Added: the Live changes example plays each event of the motion table,** with the buttons Migrate (the same instance on another host: a copy of its card travels between the two frames) and Animate.
+
+## A cut neighbourhood shares its room between the kinds
+
+- **Changed, for a history provider: `Neighbourhood` cuts as `graphhistory.ShareRoom` says.** It kept the first nodes in order, so that a kind with one resource vanished behind one with hundreds. The new sentence of the contract, "neighbourhood: a cut shares its room between the kinds", fails for a provider until it follows. A reach that has no cut answers as before.

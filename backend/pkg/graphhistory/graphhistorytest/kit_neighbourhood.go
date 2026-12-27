@@ -225,6 +225,45 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 	}
 }
 
+func sentenceNeighbourhoodSharesItsCut(t T, harness Harness) {
+	for _, c := range CutCases() {
+		k := start(t, harness)
+		roots := k.pop(typeWidgets)
+		root, allow := ref(roots, nameW0), []graphhistory.Population{roots}
+		k.list(roots, upsert("", nameW0, "1"))
+		want, total := make(map[string]int), 1
+		for _, kind := range c.Kinds {
+			population := k.pop(kind.Type)
+			allow = append(allow, population)
+			sense := graphhistory.SenseForward
+			if kind.Down {
+				sense = graphhistory.SenseInverse
+			}
+			members := make([]graphhistory.Upsert, kind.Have)
+			for i := range members {
+				members[i] = linked("", numbered("m", i), "1", edgeTo(root, relUses, sense))
+			}
+			k.list(population, members...)
+			want[kind.Type], total = kind.Kept, total+kind.Have
+		}
+		k.flush()
+		result, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 1, Down: 1, Relationships: nil, Links: false, Weak: false, Beyond: false, Attributes: nil, MaxNodes: c.MaxNodes, Allow: allow})
+		k.must("Neighbourhood", err)
+		got := make(map[string]int)
+		for i := range result.Nodes {
+			got[result.Nodes[i].Ref.Type]++
+		}
+		for _, kind := range c.Kinds {
+			if got[kind.Type] != want[kind.Type] {
+				t.Errorf("%s: the answer holds %d of %d %s, and not %d", c.Name, got[kind.Type], kind.Have, kind.Type, want[kind.Type])
+			}
+		}
+		if hasCause(result.Truncation, graphhistory.CauseNodes) != (total > c.MaxNodes) {
+			t.Errorf("%s: the answer says %v", c.Name, result.Truncation)
+		}
+	}
+}
+
 func sentenceNeighbourhoodStates(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop("gadgets")

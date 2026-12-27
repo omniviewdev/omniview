@@ -94,6 +94,38 @@ type hood struct {
 	beyond []graphhistory.Ref
 	// reverse is set for a reference that is broken to list edges that differ in their attributes alone in the reverse of the order of their bytes.
 	reverse bool
+	// firstCome is set for a reference that is broken to cut the answer in its order, without sharing the room.
+	firstCome bool
+}
+
+// kindOf is the kind of a resource where a sweep shares its room, and kindAround where the answer does, whose two directions share it too.
+type (
+	kindOf struct {
+		environment graphhistory.Environment
+		typ         string
+	}
+	kindAround struct {
+		kindOf
+		up bool
+	}
+)
+
+func kindOfRef(ref graphhistory.Ref) kindOf {
+	return kindOf{environment: ref.Environment, typ: ref.Type}
+}
+
+func (r *Reference) sharedSteps(steps []step, room int) []step {
+	if r.is(mutNeighbourhoodCutInOrder) {
+		return steps[:room]
+	}
+	return graphhistory.ShareRoom(steps, room, func(taken step) kindOf { return kindOfRef(taken.far) })
+}
+
+func (r *Reference) sharedRefs(refs []graphhistory.Ref, room int) []graphhistory.Ref {
+	if r.is(mutNeighbourhoodCutInOrder) {
+		return refs[:room]
+	}
+	return graphhistory.ShareRoom(refs, room, kindOfRef)
 }
 
 // step is a relationship that a sweep follows from a resource: the edge, and the resource at the far end of it.
@@ -114,7 +146,7 @@ type sweep struct {
 // walkLocked reads the resources around the root, up and down, as of an instant. The two directions are separate sweeps from the root, and
 // a walk never goes up and then down.
 func (r *Reference) walkLocked(spec *walkSpec) *hood {
-	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered)}
+	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered), firstCome: r.is(mutNeighbourhoodCutInOrder)}
 	for _, s := range [...]*sweep{
 		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
 		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
@@ -140,7 +172,7 @@ func (r *Reference) sweepLocked(spec *walkSpec, s *sweep, found *hood) {
 		for _, here := range s.front {
 			steps := r.stepsLocked(spec, here, s.sign)
 			if len(steps) > spec.capNodes {
-				steps, found.causes = steps[:spec.capNodes], found.causes|causeFanOut
+				steps, found.causes = r.sharedSteps(steps, spec.capNodes), found.causes|causeFanOut
 			}
 			chosen = append(chosen, steps...)
 		}
@@ -156,7 +188,7 @@ func (r *Reference) sweepLocked(spec *walkSpec, s *sweep, found *hood) {
 			found.beyond = append(found.beyond, fresh...)
 			fresh = nil
 		case len(fresh) > room:
-			fresh, found.causes, cut = fresh[:room], found.causes|causeNodes, true
+			fresh, found.causes, cut = r.sharedRefs(fresh, room), found.causes|causeNodes, true
 		}
 		for _, ref := range fresh {
 			s.level[ref] = round + 1
@@ -351,7 +383,17 @@ func (h *hood) finish(root graphhistory.Ref, capNodes int) ([]graphhistory.Ref, 
 		)
 	})
 	if len(refs) > capNodes {
-		refs, cut = refs[:capNodes], cut|causeNodes
+		cut |= causeNodes
+		if h.firstCome {
+			refs = refs[:capNodes]
+		} else {
+			// The nearest level that does not fit shares what room is left.
+			last := abs(h.nodes[refs[capNodes]])
+			from, _ := slices.BinarySearchFunc(refs, last, func(ref graphhistory.Ref, level int) int { return cmp.Compare(abs(h.nodes[ref]), level) })
+			to, _ := slices.BinarySearchFunc(refs, last+1, func(ref graphhistory.Ref, level int) int { return cmp.Compare(abs(h.nodes[ref]), level) })
+			shared := graphhistory.ShareRoom(refs[from:to], capNodes-from, func(ref graphhistory.Ref) kindAround { return kindAround{kindOf: kindOfRef(ref), up: h.nodes[ref] < 0} })
+			refs = append(refs[:from:from], shared...)
+		}
 	}
 	kept := make(map[graphhistory.Ref]int, len(refs))
 	for _, ref := range refs {

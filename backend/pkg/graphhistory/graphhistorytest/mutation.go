@@ -118,6 +118,7 @@ const (
 	mutStatementLinkNoVia
 	mutStatementBoundsBeforeCount
 	mutNeighbourhoodDepthPerSweep
+	mutNeighbourhoodCutInOrder
 	mutCoverageEndWraps
 	mutCoverageStartWraps
 	mutFramesIgnoreScope
