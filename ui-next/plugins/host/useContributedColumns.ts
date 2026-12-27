@@ -3,6 +3,7 @@ import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { PageMemory } from '../../page';
 import type { ColumnLayoutBinding } from '../../page/columnLayout';
+import type { DrawnRows } from '../../page/drawnRows';
 import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import type { ColumnsFollower, ContributedColumns } from './contributedColumns';
@@ -25,6 +26,8 @@ export type ContributedList<TRow> = {
   readonly rows: readonly TRow[] | undefined;
   readonly columnLayout: ColumnLayoutBinding | undefined;
   readonly memory: PageMemory | undefined;
+  /** Which rows are on screen. */
+  readonly drawn: DrawnRows<TRow>;
   /** The person's linked columns, which the columns of plugins stand after. */
   readonly linked: LinkedColumns<TRow> | undefined;
 };

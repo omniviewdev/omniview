@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createDrawnRows, ROWS_REST_MS } from './drawnRows';
+
+type Row = { readonly name: string };
+const rows: readonly Row[] = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('looks the drawn rows up once for all who read them, when the table has rested', () => {
+  const key = vi.fn((row: Row) => row.name);
+  const drawn = createDrawnRows(key);
+  drawn.list(rows, undefined);
+  const menus = vi.fn(() => drawn.rows());
+  const columns = vi.fn(() => drawn.rows());
+  drawn.subscribe(menus);
+  drawn.subscribe(columns);
+
+  drawn.report(['a']);
+  vi.advanceTimersByTime(ROWS_REST_MS - 1);
+  drawn.report(['b', 'c']);
+  vi.advanceTimersByTime(ROWS_REST_MS - 1);
+  expect(menus).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+
+  expect(menus).toHaveBeenCalledOnce();
+  expect(columns.mock.results[0]?.value).toBe(menus.mock.results[0]?.value);
+  expect(menus.mock.results[0]?.value).toEqual([rows[1], rows[2]]);
+  expect(key).toHaveBeenCalledTimes(3);
+});
+
+it('looks nothing up and waits for nothing where nobody reads', () => {
+  const key = vi.fn((row: Row) => row.name);
+  const drawn = createDrawnRows(key);
+  drawn.report(['a']);
+  drawn.list(rows, undefined);
+
+  expect(vi.getTimerCount()).toBe(0);
+  expect(key).not.toHaveBeenCalled();
+});
+
+it('wakes nobody for a row that changed and is not drawn, and tells of a drawn one', () => {
+  const drawn = createDrawnRows((row: Row) => row.name);
+  drawn.list(rows, undefined);
+  drawn.report(['a']);
+  const read = vi.fn();
+  drawn.subscribe(read);
+  drawn.rows();
+
+  drawn.list([rows[0], rows[1], { name: 'c' }], undefined);
+  vi.advanceTimersByTime(ROWS_REST_MS);
+  expect(read).not.toHaveBeenCalled();
+
+  drawn.list([{ name: 'a' }, rows[1], rows[2]], undefined);
+  vi.advanceTimersByTime(ROWS_REST_MS);
+  expect(read).toHaveBeenCalledOnce();
+});
