@@ -1037,6 +1037,7 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		packageRevision: revision,
 	}
 
+	pm.noteConnections(id, false)
 	// Listed, stopped, until the load replaces it: what writes the state file meanwhile writes it too.
 	if err := pm.unloadLocked(id, true); err != nil {
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
