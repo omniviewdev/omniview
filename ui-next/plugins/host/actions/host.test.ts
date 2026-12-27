@@ -598,6 +598,12 @@ it('keeps what a silent connection offered, for a menu to draw, and lets nothing
   await nextTurn();
   expect(actions.store.items(target)).toEqual(offered);
   expect(actions.connectionReady(owner.id, 'north')).toBe(true);
+  // What it may do can have changed meanwhile: it is read again, and what was held stands until the answer.
+  const again = requests.filter(request => request.connection === 'north');
+  expect(again).toHaveLength(2);
+  again[1].resolve([descriptor('Cordon', 'connection')]);
+  await nextTurn();
+  expect(actions.store.items(target).map(item => item.ref.action)).toEqual(['Cordon']);
 
   // A disconnect is no silence.
   told('DISCONNECTED');

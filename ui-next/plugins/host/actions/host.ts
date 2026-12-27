@@ -989,6 +989,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
             }
 
             syncCatalogs();
+            if (answersAgain) {
+              runtime?.store.reread(data.pluginID, data.connectionID);
+            }
+
             if (wentSilent || answersAgain) {
               changed();
             }
