@@ -308,7 +308,9 @@ func (tc sourceFailureCase) run(t *testing.T) {
 		end := requireSourceAccessEnd(t, events, view.ViewID, before.ViewGeneration, tc.code, start)
 		states, err := ctrl.GetSourceStates(ctx, "p1", target.Target.Route)
 		require.NoError(t, err)
-		require.Equal(t, *end.Status, states.Types[target.Target.Type])
+		told := *end.Status
+		told.Answers = 0 // The view's own: the state of a session is told to every window.
+		require.Equal(t, told, states.Types[target.Target.Type])
 	} else {
 		failed := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 			return e.Kind == "status" && e.Status != nil && e.Status.State == "failed"

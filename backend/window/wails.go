@@ -38,6 +38,14 @@ type ServiceOptions struct {
 	// ReportClosed is called when the Report a problem window has closed, so
 	// that the draft it held is dropped. Nil is not called.
 	ReportClosed func()
+	// Quit ends the app as a person's quit does, and is called at the close of the last window on screen. It is set where nothing can
+	// bring a hidden window back (Linux, Windows) and nil elsewhere, where the main window hides.
+	Quit func()
+	// PageStarted is called with a native window whose new page has begun, before
+	// that page asks for anything that the one before it could hold too: what the
+	// earlier page held ends in it. began is the time the page began, its mark.
+	// Nil is not called.
+	PageStarted func(window application.Window, began float64)
 }
 
 // NewService creates the window service around the existing main window:
@@ -61,6 +69,8 @@ func NewService(
 		dropTimeout:   dropResponseTimeout,
 		settingsGrace: 0,
 		reportClosed:  options.ReportClosed,
+		quit:          options.Quit,
+		pageStarted:   options.PageStarted,
 	}
 	if host.paint != nil {
 		// Only the new UI has a first paint gate, and only its Settings page says
@@ -77,6 +87,7 @@ func NewService(
 		watchFirstShow(mainWindow, options.MainWindowShown)
 	}
 	attachMainWindow(main, service)
+	watchApplicationHide(app.Event.OnApplicationEvent, service)
 	return service
 }
 
@@ -154,6 +165,14 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if spec.Kind == KindSettings {
 		window.RegisterHook(events.Common.WindowClosing, hideOnClose(native, spec.Name, sink))
 	} else {
+		native.kept = func() bool { return sink.keeps(spec.Name) }
+		// A hook runs before the listeners that close the window, and a close it cancels does not reach them.
+		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+			// A quit comes first: its question names the unsaved changes of every window.
+			if sink.closeQuits(spec.Name) || sink.holdClose(spec.Name) {
+				event.Cancel()
+			}
+		})
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
 		})
@@ -181,8 +200,14 @@ func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*ap
 			return
 		}
 		event.Cancel()
+		if sink.closeQuits(name) {
+			return
+		}
 		native.Hide()
-		go sink.windowVisibilityChanged(name, false)
+		go func() {
+			sink.windowVisibilityChanged(name, false)
+			sink.windowPutAway(name, true)
+		}()
 	}
 }
 
@@ -196,6 +221,9 @@ func attachMainWindow(main wailsWindow, sink windowEventSink) {
 }
 
 func wireFocusAndVisibility(window application.Window, name string, sink windowEventSink) {
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		sink.windowLoaded(name)
+	})
 	window.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
 		sink.windowFocused(name)
 	})
@@ -209,6 +237,15 @@ func wireFocusAndVisibility(window application.Window, name string, sink windowE
 	} {
 		window.OnWindowEvent(shownEvent, func(_ *application.WindowEvent) {
 			sink.windowVisibilityChanged(name, true)
+			sink.windowPutAway(name, false)
+		})
+	}
+	// Not the common hide event: macOS sends it too for a window that another one covers, or that is on another Space
+	// (windowDidChangeOcclusionState). The Windows one is WM_SHOWWINDOW, a window that is hidden indeed; Linux sends none.
+	// The hide of a close is said by [hideOnClose], and that of the application by [watchApplicationHide].
+	for _, putAway := range []events.WindowEventType{events.Common.WindowMinimise, events.Windows.WindowHide} {
+		window.OnWindowEvent(putAway, func(_ *application.WindowEvent) {
+			sink.windowPutAway(name, true)
 		})
 	}
 }
@@ -225,6 +262,8 @@ func wireBoundsTracking(window application.Window, name string, sink windowEvent
 type wailsWindow struct {
 	window application.Window
 	paint  *pendingFirstPaint
+	// kept says whether a close would be held for a question. Nil: a close of this window is never held.
+	kept func() bool
 }
 
 // ownsPage reports whether a bound call came from this window's own page: the
@@ -273,7 +312,10 @@ func (w wailsWindow) Close() {
 	}
 	p.gate.invoke(func() {
 		if p.live() {
-			p.close()
+			// A close that is held for a question leaves the window, and its first paint, to go on.
+			if w.kept == nil || !w.kept() {
+				p.close()
+			}
 			w.window.Close()
 		}
 	})
@@ -282,15 +324,21 @@ func (w wailsWindow) Close() {
 func (w wailsWindow) Hide() {
 	p := w.paint
 	if p == nil {
-		w.window.Hide()
+		hideWindow(w.window)
 		return
 	}
 	p.gate.invoke(func() {
 		if p.live() {
 			p.presentation = firstPaintHide
-			w.window.Hide()
+			hideWindow(w.window)
 		}
 	})
+}
+
+// hideWindow is the one way in which a window of the host is put out of sight. A window that is covered, or on another Space, does not come here.
+func hideWindow(window application.Window) {
+	endPathPanel(window)
+	window.Hide()
 }
 
 func (w wailsWindow) IsVisible() bool {
@@ -313,4 +361,15 @@ type wailsEmitter struct {
 
 func (e wailsEmitter) emit(name string, data any) {
 	e.app.Event.Emit(name, data)
+}
+
+// watchApplicationHide tells sink when the person hides the application with all its windows (Command H on macOS, which
+// no window is told of as its own), and when they have it back.
+func watchApplicationHide(on func(events.ApplicationEventType, func(*application.ApplicationEvent)) func(), sink windowEventSink) {
+	on(events.Mac.ApplicationDidHide, func(_ *application.ApplicationEvent) {
+		sink.applicationPutAway(true)
+	})
+	on(events.Mac.ApplicationDidUnhide, func(_ *application.ApplicationEvent) {
+		sink.applicationPutAway(false)
+	})
 }

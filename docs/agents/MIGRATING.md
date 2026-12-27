@@ -252,3 +252,13 @@ A plugin may list a connection under another id after an update. Before, such a 
 - **An allowance holds against the blocks it was given over.** It records which old ids were blocked then. A block saved under an old id later, as in an earlier release of the app, wins until the person chooses Allowed again. An earlier release drops that record when it saves the settings, so the person may be asked to allow again. After a second change of ids, a connection that was allowed over an old block is blocked again in the same way.
 - **The record covers access only.** A preset "None" set under the old id later, as in an earlier release, loses to a preset that was chosen on the new id.
 - **Blocking one connection can close another.** Blocking a connection that this release does not know, as in an earlier release of the app, also blocks a connection that had the same name before. The app saves that block on the connection and says which name it came from; choose Allowed there to open it again.
+
+## The page a person has open (AC4)
+
+New: the resource `omniview://context/current`, the template `omniview://context/window/{window}`, and the read tool `omniview_context_current`. `docs/agents/README.md` says what they answer and what they never do.
+
+- **A client that lists resources** sees one more, and can subscribe to it.
+- **The tool** is in the family of the host, enabled by the read-only preset.
+- **The answer is a hint.** It names where the person is. To act on a resource, call its own tool with the address; the call passes the same checks as before.
+- **Members may be absent.** A member that is missing is either not there or not shown to you. Read `sharing`, `withheld` and `truncated` before you conclude that nothing is there. `health.checked: false` means not checked, never healthy.
+

@@ -21,10 +21,10 @@ func TestNotifierGetsTheEventsTheDesktopAppGot(t *testing.T) {
 		got := notifier.emitted()[seen:]
 		require.Len(t, got, 3)
 		require.Equal(t, recordedEvent{Name: EventConfigChanged, Payload: ""}, got[0])
-		want := Status{Enabled: false, Running: false, Endpoint: h.service.GetStatus().Endpoint, Error: ""}
+		want := Status{Enabled: false, Running: false, Endpoint: h.service.statusView().Endpoint, Error: ""}
 		require.Equal(t, recordedEvent{Name: EventStatus, Payload: want}, got[1])
 		require.Equal(t, recordedEvent{Name: EventStatus, Payload: want}, got[2])
-		require.Equal(t, want, h.service.GetStatus())
+		require.Equal(t, want, h.service.statusView())
 	})
 
 	t.Run("a change of the tool list is one tools event", func(t *testing.T) {

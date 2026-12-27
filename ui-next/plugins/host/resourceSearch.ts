@@ -9,7 +9,7 @@ import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
 import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
-import { askedPage, askedParams, type PluginSource } from './contributions';
+import { askedPage, askedParams, objectOf, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import { sameLoad, type PluginEntry } from './pluginStore';
@@ -70,12 +70,7 @@ function isTypeHint(value: unknown): value is string {
 
 /** Only read a page's explicit native type, not a page key, row, or display label. */
 export function activeResourceTypeOf(page: PageV1): string | undefined {
-  let type: unknown;
-  if (page.kind === 'detail') {
-    type = page.definition.tile.type;
-  } else if (page.kind === 'list' || page.kind === 'filter-list') {
-    type = page.resourceType;
-  }
+  const type: unknown = page.kind === 'list' || page.kind === 'filter-list' ? page.resourceType : objectOf(page)?.tile.type;
 
   return isTypeHint(type) ? type : undefined;
 }
@@ -261,7 +256,8 @@ export type ObservedTarget = {
   readonly connection: string;
   readonly address: PaletteResourceAddressV1;
   readonly addressKey: string;
-  readonly incarnation: string;
+  /** Absent for a type that states none: the target is then what is at the address. */
+  readonly incarnation: string | undefined;
 };
 
 function isScopeEntry(value: unknown): value is ScopeEntry {
@@ -269,7 +265,7 @@ function isScopeEntry(value: unknown): value is ScopeEntry {
   return isPlainObject(value) && shownText(value.dimension) && typeof value.value === 'string';
 }
 
-/** The host verifies the handle with an authorized Get of the exact reference and incarnation. */
+/** The host verifies the handle with an authorized Get of the exact reference: its address, and its incarnation when it states one. */
 async function resolveObserved(transport: ObservedResourceTransport, handle: string, signal: AbortSignal): Promise<ObservedTarget | undefined> {
   let value: unknown;
   try {
@@ -287,7 +283,7 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
   const { connection } = value.route;
   const { address, incarnation } = value.reference;
   if (!shownText(pluginID) || !shownText(connection) || connection !== value.connectionID ||
-      !isPlainObject(address) || !shownText(addressKey) || !shownText(incarnation)) {
+      !isPlainObject(address) || !shownText(addressKey) || (incarnation !== undefined && !shownText(incarnation))) {
     return undefined;
   }
 

@@ -157,9 +157,10 @@ func (c *Config) connectionView(scope Scope, connectionName string, name func(pl
 		PluginID: scope.PluginID, PluginName: name(scope.PluginID), OwnerID: scope.OwnerID, OwnerName: "",
 		ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
 		EffectiveAccess: c.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: c.effectivePreset(scope),
+		Reach: ReachNever, ChangingTools: 0, Tools: []ReachTool{},
 		InheritedFrom: []string{}, InheritedReason: "", BlockAlsoBlocks: []string{},
 		BlockedFrom: "", NoneFrom: "", BlockedFromClaimed: false, NoneFromClaimed: false, ReasonsTold: false,
-		InheritedNone: false, AnyTool: false, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID),
+		InheritedNone: false, AnyTool: false, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID), TakenFromEarlier: c.fromEarlier,
 		InheritedBlockedBy: []string{}, InheritedUnmatched: []string{}, BlockSavedFor: []string{}, NoneSavedFor: []string{}, Gone: false,
 	}
 	if scope.OwnerID != "" {

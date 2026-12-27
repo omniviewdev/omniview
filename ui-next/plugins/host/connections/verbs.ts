@@ -1,7 +1,8 @@
 import type { ConfirmSubject } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsApi } from './api';
-import { createQuestions, type Question, type Questions } from './questions';
+import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';
 import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
@@ -39,9 +40,9 @@ export type ConnectionVerbsDeps = {
   /** The window's list, which holds a connection for a verb while it runs (`store.hold`). */
   readonly store: ConnectionsStore;
   /** The host's own calls. */
-  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename' | 'history'>;
+  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history'>;
   /** What a stop would reach, asked when the question is made. */
-  readonly reach: (plugin: string, key: string) => Reach;
+  readonly reach: (plugin: string, key: string) => Reach | Promise<Reach>;
 };
 
 const OK: ConnectionVerbResultV1 = Object.freeze({ ok: true });
@@ -55,19 +56,20 @@ const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
 function subjectOf(entry: HostConnection): ConfirmSubject {
-  const { role, word } = faceOf(entry.state);
+  const { role, word } = faceOf(entry);
   return { name: entry.name, kind: 'Connection', meta: entry.detail, status: { role, label: word } };
 }
 
 /** The question of a stop: what it reaches, in the host's words, and a verb that fills the button with the error role, as the design's Tier 1 confirmations do (the mock's K58.2). */
-function disconnectQuestion(entry: HostConnection, { tabs, sessions }: Reach): Question {
-  const reached = [tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`, sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`].filter((part) => part !== '');
+function disconnectQuestion(entry: HostConnection, { tabs, unsaved, sessions, also }: Reach): Question {
+  const reached = [tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`, sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`, ...(also?.split(', ') ?? [])].filter((part) => part !== '');
   return {
     title: 'Disconnect',
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}. You can connect again at any time.` : `${reached.join(' and ')} of ${entry.name} will lose the connection. You can connect again at any time.`,
+    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(', ').replace(/, (?=[^,]*$)/, ' and ')} of ${entry.name} will lose the connection.`,
+    ...(unsaved === undefined || unsaved === 0 ? {} : { unsaved }),
     confirmLabel: 'Disconnect',
   };
 }
@@ -79,7 +81,7 @@ function removeQuestion(entry: HostConnection, clearable: boolean): Question {
     icon: 'trash',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: `Removes ${entry.name} from your connection list. Nothing it points to is changed.`,
+    message: 'Nothing it points to is changed.',
     confirmLabel: 'Remove',
     option: clearable ? CLEAR_OPTION : undefined,
   };
@@ -109,9 +111,20 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         await call();
         return OK;
       } catch (error) {
-        return { ok: false, reason: verbFailure(error, fallback) };
+        return parseAppError(error).code === 'DECLINED' ? CANCELLED : { ok: false, reason: verbFailure(error, fallback) };
       }
     });
+
+  /**
+   * What runs on the connection is the host's to ask about, and it then asks for the whole verb: a person is never asked twice. `undefined` where nothing runs, and the host asked and did nothing: the window asks its own question.
+   */
+  const askedByHost = async (plugin: string, key: string, busy: 'disconnecting' | 'removing', inUse: (plugin: string, key: string) => Promise<boolean>, fallback: string): Promise<ConnectionVerbResultV1 | undefined> => {
+    let asked = true;
+    const result = await confirmed(plugin, key, busy, async () => {
+      asked = await inUse(plugin, key);
+    }, fallback);
+    return asked ? result : undefined;
+  };
 
   /** The connection a verb that asks first is about, or the sentence of why it is not asked at all: it is not listed, or something is being done to it. */
   const askable = (plugin: string, key: string): HostConnection | string => {
@@ -121,6 +134,12 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
 
   return {
     connect: async (plugin, key) => {
+      // A connection that moved is connected to only on a person's word: the plugin's Connect asks for it.
+      const asked = store.moves()?.ask(questions, plugin, key);
+      if (asked !== undefined) {
+        return asked;
+      }
+
       const outcome = await store.connect(plugin, key);
       return outcome.status === 'connected' ? OK : { ok: false, reason: outcome.reason };
     },
@@ -139,12 +158,24 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         return { ok: false, reason: entry };
       }
 
-      return questions.ask(disconnectQuestion(entry, reach(plugin, key)), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));
+      const answered = api.stopInUse === undefined ? undefined : await askedByHost(plugin, key, 'disconnecting', api.stopInUse, STOP_FAILED);
+      if (answered !== undefined) {
+        return answered;
+      }
+
+      const reached = reach(plugin, key);
+      // Only an answer that has to be waited for is: a window alone asks in the same turn.
+      return questions.ask(disconnectQuestion(entry, reached instanceof Promise ? await reached : reached), async () => confirmed(plugin, key, 'disconnecting', async () => api.stop(plugin, key), STOP_FAILED));
     },
     remove: async (plugin, key) => {
       const entry = askable(plugin, key);
       if (typeof entry === 'string') {
         return { ok: false, reason: entry };
+      }
+
+      const answered = api.removeInUse === undefined ? undefined : await askedByHost(plugin, key, 'removing', api.removeInUse, REMOVE_FAILED);
+      if (answered !== undefined) {
+        return answered;
       }
 
       /** The question of the removal, asked once it is known whether the history is offered. */

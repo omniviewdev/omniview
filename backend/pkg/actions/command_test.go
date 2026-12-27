@@ -41,7 +41,7 @@ func commandWindow(t *testing.T, windows invocation.AuthenticatedWindows, id uin
 
 type commandResolverFunc func(CommandRequest) (CommandContract, bool)
 
-func (f commandResolverFunc) ResolveExtensionCommand(req CommandRequest) (CommandContract, bool) {
+func (f commandResolverFunc) ResolveExtensionCommand(_ context.Context, req CommandRequest) (CommandContract, bool) {
 	return f(req)
 }
 
@@ -239,4 +239,25 @@ func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 			requireActionBindingCode(t, err, "INVALID_REQUEST")
 		})
 	}
+}
+
+// Where the host has a name of its own for what a command is chosen on, the question says that one and not the window's.
+func TestTheQuestionNamesTheResourceByTheHostsName(t *testing.T) {
+	hub := newDiagnosticHub(t, nil)
+	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+	ctx, _ := commandWindow(t, windows, 1)
+	contract := testCommandContract(t.Context(), t.Context())
+	contract.TargetLabel = "Wheel"
+	shown := make(chan access.Confirmation, 1)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, prompt access.Confirmation) (bool, error) {
+		shown <- prompt
+		return true, nil
+	})))
+
+	approved, err := hub.ConfirmExtensionCommand(ctx, windows, commandResolverFunc(func(CommandRequest) (CommandContract, bool) {
+		return contract, true
+	}), "peer", testCommandRequest())
+	require.NoError(t, err)
+	require.True(t, approved)
+	require.Contains(t, receiveConsentTest(t, shown).ArgumentsJSON, `"label":"Wheel"}`)
 }

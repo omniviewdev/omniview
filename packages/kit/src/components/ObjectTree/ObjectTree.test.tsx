@@ -1,11 +1,16 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
-import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
+import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
-import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
+import { concealedValue, ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
+
+const css = await readFile(path.join(import.meta.dirname, 'ObjectTree.module.css'), 'utf8');
 
 type Value = Record<string, unknown>;
 
@@ -737,6 +742,90 @@ describe('ObjectTree at scale', () => {
 
     render(<Harness value={big} height="content" />);
     expect(rows()).toHaveLength(500);
+  });
+});
+
+describe('ObjectTree names', () => {
+  it('says a member by the words the caller gives, and copies it by its name', () => {
+    const copied: ObjectCopy[] = [];
+    render(<Harness value={{ dnsNames: 'a.example' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'Dns names' : undefined)} onCopy={(copy) => copied.push(copy)} />);
+    fireEvent.copy(screen.getByRole('treeitem', { name: /^Dns names/ }));
+    expect(copied[0]?.path).toEqual(['dnsNames']);
+  });
+
+  it('counts no match for the name of the tree itself, which is no row', () => {
+    render(<Harness value={{ size: 1 }} labelOf={() => undefined} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Widget' } });
+    expect(screen.queryByText(/^1 match/)).toBeNull();
+  });
+
+  it('finds a member by the words on screen and by its own name', () => {
+    render(<Harness value={{ dnsNames: 'a.example', other: 'b' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)} />);
+    for (const query of ['dns names', 'dnsNames']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
+      expect(screen.getByRole('treeitem', { name: /^DNS names/ })).toBeDefined();
+      expect(screen.queryByRole('treeitem', { name: /^other/ })).toBeNull();
+    }
+  });
+});
+
+describe('ObjectTree concealed values', () => {
+  const secret = (value: string) => concealedValue({ reveal: async () => value, resetKey: value });
+  const held = () => document.documentElement.outerHTML;
+
+  it('draws a mask that finds, names and copies nothing of the value, until Reveal is pressed', async () => {
+    const copied: ObjectCopy[] = [];
+    render(<Harness value={{ login: { user: 'app', password: secret('hunter2') } }} onCopy={(copy) => copied.push(copy)} />);
+    expect(screen.getByRole('treeitem', { name: 'password, hidden' })).toBeDefined();
+    expect(held()).not.toContain('hunter2');
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hunter' } });
+    await act(async () => Promise.resolve());
+    expect(screen.queryAllByRole('treeitem')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    await act(async () => Promise.resolve());
+
+    fireEvent.copy(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    fireEvent.copy(screen.getByRole('treeitem', { name: /^login/ }));
+    expect(copied.map(({ hidden }) => hidden)).toEqual(['all', 'some']);
+    expect(copied.map(({ text }) => text).join()).not.toContain('hunter2');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
+    expect(screen.getByRole('treeitem', { name: 'password, shown' })).toBeDefined();
+  });
+
+  it('keeps a covered value covered where the text budget is spent', () => {
+    const snapshot = admit({ a: 'x'.repeat(10), s: secret('hunter2') }, { ...OBJECT_TREE_BUDGETS, text: 12 });
+    const covered = snapshot.entries.find((entry) => entry.segment === 's')!;
+    expect([covered.kind, hiddenIn(covered), hiddenIn(snapshot.top)]).toEqual(['concealed', 'all', 'some']);
+  });
+
+  it('offers Reveal in a cell of a table too', async () => {
+    const field = (path: ObjectPath) => (path.join('/') === 'users' ? { listKeys: ['name'] } : undefined);
+    render(<Harness value={{ users: [{ name: 'app', password: secret('hunter2') }] }} field={field} />);
+    expect(held()).not.toContain('hunter2');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
+  });
+
+  it('gives a shown value a line of its own only in a tree that draws all its rows', () => {
+    const wrapped = cssRules(css).filter((entry) => entry.declarations['flex-wrap'] === 'wrap');
+    expect(wrapped.map((entry) => entry.selector.startsWith('.root[data-ov-height=\'content\']'))).toEqual([true]);
+  });
+
+  it('covers a value that was shown when another one is at its place', async () => {
+    const shown = render(<Harness value={{ password: secret('first') }} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    shown.rerender(<Harness value={{ password: secret('second') }} />);
+    expect(held()).not.toContain('first');
+    expect(held()).not.toContain('second');
   });
 });
 

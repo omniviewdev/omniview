@@ -346,3 +346,11 @@ affiliation with, or endorsement by, any owner.
      vault-light.svg   sha256 7d49e12288f774e94b3557e2c52829b79360e19717868b5a5453806b71bb7174
      vault-dark.svg   sha256 a610d1e25a5d6ff4a373d079a93f8501aa968bfc4a7e72201811ff8dd13c0b7d
    Guideline: https://www.hashicorp.com/trademark-policy
+   Grafana (not in this package: a file of the application's Data sources page)
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/grafana.svg
+     grafana.svg   sha256 199f0070a0dcbc303859df756295e029886ca3b5f80e02370ff9b3544a3a87be
+   Guideline: https://grafana.com/trademark-policy/
+   Prometheus (not in this package: a file of the application's Data sources page)
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/prometheus.svg
+     prometheus.svg   sha256 29cc5c6fd8edbe14f3c3fb3b443b72d18b9485f83099e5e026458aabb38e8341
+   Guideline: https://www.linuxfoundation.org/legal/trademark-usage

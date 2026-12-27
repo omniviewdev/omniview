@@ -29,6 +29,9 @@ const (
 	PlacementTopBar          = "top-bar"
 	PlacementSettingsEditor  = "settings-editor"
 	PlacementSettingsPage    = "settings-page"
+	PlacementResourceTab     = "resource-tab"
+	PlacementResourceItem    = "resource-item"
+	PlacementResourceSection = "resource-section"
 )
 
 // The kinds of action an offer may carry.
@@ -51,7 +54,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "bc2b3e2489fd2568"
+const HostGeneration = "b7a9926df15406f1"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -99,7 +102,7 @@ type Result struct {
 
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
-// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and the Result it validates. All are nil on an owner's placement.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and, for an item or a cell, the Result it validates. All are nil on an owner's placement.
 type Entry struct {
 	Placement  string
 	Kind       string
@@ -149,6 +152,9 @@ var catalogue = []Entry{
 	{Placement: "top-bar", Kind: "item", HostPoint: &HostPoint{ID: "top-bar", Protocol: "host/top-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "TopItemV1", Members: []ResultMember{{Name: "icon", Vocabulary: "icon"}, {Name: "tip", Type: "text", Max: 256}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "count", Type: "whole", Min: 0, Max: 99, Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 4, Contributor: 1, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},
 	{Placement: "settings-editor", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Names: "", Connection: false, Caps: Caps{Surface: 2, Contributor: 32, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
 	{Placement: "settings-page", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Names: "", Connection: false, Caps: Caps{Surface: 2, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "resource-tab", Kind: "view", HostPoint: &HostPoint{ID: "resource-tab", Protocol: "host/resource-tab@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
+	{Placement: "resource-item", Kind: "menu", HostPoint: &HostPoint{ID: "resource-item", Protocol: "host/resource-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "resource-section", Kind: "section", HostPoint: &HostPoint{ID: "resource-section", Protocol: "host/resource-section@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 6, Contributor: 2, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
 }
 
 // All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.

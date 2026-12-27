@@ -152,7 +152,8 @@ func TestApplicationFixtureProducerOutputsRestoreCanonicalSource(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(built) != 8 {
+	// base-ui, ai-ui, editors, providers, kit, runtime, the Vite plugin, the plugin's UI and the host's frontend.
+	if len(built) != 9 {
 		t.Fatalf("missing selected producer coverage: %d", len(built))
 	}
 	if err = writer.Finish(ctx); err != nil {

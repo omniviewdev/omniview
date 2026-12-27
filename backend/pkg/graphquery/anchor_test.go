@@ -289,7 +289,7 @@ func TestAnAnchoredReadDoesNotReuseAnotherCallersAdmission(t *testing.T) {
 	ctx, plugin := admittedAs(t, invocation.ForPlugin("kubernetes"), OperationChanges)
 	stamp, digest := w.ref.Clock(), strings.Repeat("a", 64)
 	require.NoError(t, w.ref.RecordActionRun(ctx, graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest,
+		Environment: w.env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest,
 		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp,
 		Links: []graphhistory.ActionLink{{Node: podRef(w.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
 	}))

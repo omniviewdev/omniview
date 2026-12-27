@@ -73,7 +73,7 @@ func (h *Hub) Read(ctx context.Context, caller invocation.Principal, request Rea
 }
 
 func (h *Hub) read(ctx context.Context, caller invocation.Principal, request ReadRequest) (ReadAnswer, error) {
-	r, err := h.openQuery(ctx, caller, request.QueryRequest)
+	r, err := h.openQuery(ctx, caller, &request.QueryRequest)
 	if err != nil {
 		return ReadAnswer{}, err
 	}

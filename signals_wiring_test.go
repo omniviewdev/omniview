@@ -55,7 +55,7 @@ func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil, nil)
 		require.NoError(t, err)
 		defer signals.close()
 		provider := hubtest.NewStreamFake()
@@ -151,7 +151,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	defer func() { signals.close() }()
 	resources := &toldConnections{}
@@ -166,7 +166,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	told := &toldConnections{}
 	closing.retireOnConnectionChanges(told, func(string, string) func() { return nil })
@@ -180,7 +180,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	defer func() { signals.close() }()
 	err = signals.uninstalls.OnPluginUninstalled(t.Context(), "beta")
@@ -205,7 +205,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil, nil)
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
@@ -334,7 +334,7 @@ func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
 			return ctx, nil
 		},
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, yes{},
-		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil)
+		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(signals.close)
 	return signals
@@ -490,4 +490,11 @@ func TestTheWiringOfTheChecksFollowsThePluginAndTheHub(t *testing.T) {
 		require.NoError(t, signals.controller.OnPluginStop(grafana.ID, config.PluginMeta{}))
 		require.False(t, signals.checks.Connected(fixed))
 	})
+}
+
+// Only the built-in's own datasources are held to its rules before a question.
+func TestTheBuiltInsRefusalsAreItsOwn(t *testing.T) {
+	plain := sdksignals.Datasource{Name: "main", Type: "prometheus", Values: []sdksignals.SettingValue{{Name: "url", Value: "http://metrics.test"}}}
+	assert.NotNil(t, builtInRefuses(grafana.ID, plain))
+	assert.Nil(t, builtInRefuses("another", plain))
 }

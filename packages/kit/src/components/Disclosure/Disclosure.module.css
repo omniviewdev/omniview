@@ -68,7 +68,7 @@
     line-height: var(--ov-lh-16);
     text-align: start;
     white-space: normal;
-    cursor: pointer;
+    cursor: default;
   }
 
   .trigger:hover {

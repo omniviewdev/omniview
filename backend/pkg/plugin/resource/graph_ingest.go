@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -94,6 +95,8 @@ type GraphIngest struct {
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
 	linkIndex ingestLinks
+	// linked tells the windows which connections' linked reads rest on something that changed (see graph_ingest_linked.go).
+	linked linkedNotices
 	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration,
 	// and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog
@@ -205,6 +208,22 @@ func (g *GraphIngest) capped() []graphhistory.Environment {
 	return environments
 }
 
+// askRefused has the recording of a connection ask again for the types it was refused, and says whether there is any.
+func (g *GraphIngest) askRefused(pluginID, connection string) bool {
+	if g == nil || g.ctrl == nil {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil || !slices.ContainsFunc(held.running(), func(source *ingestSource) bool { return !source.alive() && source.refused.Load() }) {
+		return false
+	}
+	// The next sync begins another source for each that has ended.
+	held.wake()
+	return true
+}
+
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
 func (g *GraphIngest) connectionReady(pluginID, connection string) {
 	if g == nil || g.ctrl == nil {
@@ -282,6 +301,20 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: route.Connection}]
 	g.mu.Unlock()
 	if held != nil && held.revisionChanged(revision) {
+		held.wake()
+	}
+}
+
+// catalogKept says that the host kept a catalog of another revision of a connection, from a read that no plan was being
+// made from. The connection decides again what it follows: until it has, [graphLinkSource.Bearing] says that there is no plan.
+func (g *GraphIngest) catalogKept(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held != nil {
 		held.wake()
 	}
 }
@@ -434,6 +467,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
+	g.linked.close()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()

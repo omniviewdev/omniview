@@ -27,6 +27,7 @@ const credentialNotRecorded = "plugin uninstall incomplete; the erasure of its c
 type recordStore interface {
 	EraseOwner(ctx context.Context, owner string) error
 	State() credentialstore.State
+	Advice() string
 	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	UnauthenticatedIndex(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.IndexEntry, error)
@@ -114,7 +115,10 @@ type recordStore interface {
 type CredentialRecords struct {
 	storeFor func(ctx context.Context) (recordStore, error)
 	custody  keycustody.Kind
-	logger   logging.Logger
+	// startUnanswered says that the store did not answer the start within its budget, which the start's later reads of it
+	// take for a store that cannot be read, and do not wait for again.
+	startUnanswered bool
+	logger          logging.Logger
 	// mu is held for every use of the list and for each settlement of an owner, so that checking the list and acting on
 	// the answer is one step. It is held while the store is called, and is not the manager's. A wait for it ends with the context of
 	// the waiter, which then holds nothing: the reset of the store holds it for the whole of its length, and what waits behind that
@@ -225,22 +229,23 @@ func NewCredentialRecords(
 			}
 			return store, nil
 		},
-		custody:     custody,
-		logger:      logger,
-		mu:          writeGate{once: sync.Once{}, slot: nil},
-		resets:      atomic.Uint64{},
-		unfinished:  nil,
-		legacyClean: false,
-		observed:    0,
-		owed:        owedList{root: root, fault: nil, unsynced: false, bindings: false},
-		unbindMu:    sync.Mutex{},
-		unbind:      owedList{root: nil, fault: nil, unsynced: false, bindings: false},
-		loose:       nil,
-		holds:       nil,
-		holdsKnown:  false,
-		writes:      writeGate{once: sync.Once{}, slot: nil},
-		erased:      nil,
-		deleted:     nil,
+		custody:         custody,
+		startUnanswered: false,
+		logger:          logger,
+		mu:              writeGate{once: sync.Once{}, slot: nil},
+		resets:          atomic.Uint64{},
+		unfinished:      nil,
+		legacyClean:     false,
+		observed:        0,
+		owed:            owedList{root: root, fault: nil, unsynced: false, bindings: false},
+		unbindMu:        sync.Mutex{},
+		unbind:          owedList{root: nil, fault: nil, unsynced: false, bindings: false},
+		loose:           nil,
+		holds:           nil,
+		holdsKnown:      false,
+		writes:          writeGate{once: sync.Once{}, slot: nil},
+		erased:          nil,
+		deleted:         nil,
 	}
 }
 

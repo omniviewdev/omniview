@@ -153,7 +153,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
-        const dest = point(a.point);
+        const dest = reference(a.point);
         if (dest.shape.kind !== 'view') {
           fail('action.point: expected a published view point');
         }
@@ -182,7 +182,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
       for (const [i, test] of (when ?? []).entries()) {
         // Only here is the placement of a point of another plugin known.
-        const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.placement) : undefined;
+        const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.ref, p.placement) : undefined;
         if (without !== undefined) {
           fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
         }

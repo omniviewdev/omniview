@@ -83,7 +83,7 @@
 // caller never fills it in, and its JSON is what the consent window shows, so the window and the type change together. On the desktop the
 // approver is the consent window, which shows the question to the person at the host and returns what the person chose; a build with no
 // native surface has none, and a question with no approver is a no. The broker of the actions package puts every question to the
-// approver, one at a time, for two minutes, and treats a full queue, an approver that fails and an answer that came late as a no.
+// approver, one at a time, for two minutes, or for fifteen where an agent's client stays, and treats a full queue, an approver that fails and an answer that came late as a no.
 // A question of an automation run, which has kind automation and the id of its grant, is put to the approver of the grant instead, never to the person's, and
 // waits in a queue of its own, so that a burst of automation cannot make the person wait or fail a question of the person's.
 //

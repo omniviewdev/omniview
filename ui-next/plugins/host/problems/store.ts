@@ -1,9 +1,10 @@
+import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { ToolBadge } from '../../../shell/panel/badge';
 import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import type { ProblemsApi } from './api';
-import { reading } from './reading';
+import { reading, withLimit } from './reading';
 
 // What a window needs of the host's list of problems before anybody opens it: the badge of the tool's tab, and the publication of what only the window knows (a plugin whose interface did not load, the activity
 // service it cannot observe, extensions it refused). The list itself (`./list.ts`) is loaded with the tool's body.
@@ -22,9 +23,12 @@ export type Published = {
   readonly subject: Subject | undefined;
 };
 
+/** What each answer of the host says of its whole list. */
+export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread'>;
+
 export type HostProblems = {
-  /** What the tool's tab carries, the same object until it says another thing. */
-  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined };
+  /** What the tool's tab carries, and whether something resolved and whether something was not read; the same object until it says another thing. */
+  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined };
   /** Called after each change of what the tab carries. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Reads the badge and follows the host's changes until the function it answers is called. */
@@ -33,15 +37,23 @@ export type HostProblems = {
   readonly publish: (source: WindowSource, rows: readonly Published[]) => void;
   /** The commands offered for firing alerts, by the id of each alert's record. */
   readonly fixes: (byRecord: ReadonlyMap<string, Fixes>) => void;
-  /** A plugin's name changed: the rows that name one are made again. */
+  /** A name changed, of a plugin or a connection: what names one is made again. */
   readonly renamed: () => void;
 
   // What the list is made from.
   readonly api: ProblemsApi | undefined;
   readonly nameOfPlugin: (plugin: string) => string;
+  /** What the window calls a connection, or nothing where it has no name for it. */
+  readonly nameOfConnection: (plugin: string, connection: string) => string | undefined;
+  /** The connections that are being made: what will be found of them is not known yet. */
+  readonly connecting: () => ReadonlyArray<{ readonly plugin: string; readonly connection: string }>;
   readonly offered: () => ReadonlyMap<string, Fixes>;
-  /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. */
-  readonly follow: (changed: () => void, made: () => void) => () => void;
+  /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. While `counts` says yes, the follower's own answers count for the tab (`counted`), and nothing else is asked for it. */
+  readonly follow: (changed: () => void, made: () => void, counts?: () => boolean) => () => void;
+  /** What an answer says of the whole list, whatever it was asked: the tab and the list then say one number, at one time. */
+  readonly counted: (found: Counted) => void;
+  /** The list was not read, so its answers no longer count for the tab: the host is asked for it. */
+  readonly recount: () => void;
 };
 
 /** The bounds in bytes of what a window publishes, which the host would else refuse whole. */
@@ -81,32 +93,42 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 }
 
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
-export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string): HostProblems {
+export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection'], connecting: HostProblems['connecting'] = () => []): HostProblems {
   const listeners = new Set<() => void>();
-  const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
-  let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
+  const followers = new Set<{ readonly changed: () => void; readonly made: () => void; readonly counts: (() => boolean) | undefined }>();
+  let snapshot: ReturnType<HostProblems['getSnapshot']> = { badge: undefined };
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
 
+  function counted(found: Counted): void {
+    const after = { badge: badgeOf(found.open, found.worst), resolved: found.resolved, unread: found.unread };
+    if (JSON.stringify(after) === JSON.stringify(snapshot)) {
+      return;
+    }
+
+    snapshot = after;
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  }
+
+  const isCounted = (): boolean => [...followers].some((follower) => follower.counts?.() === true);
   const badge = reading(async () => {
-    if (!attached || api === undefined) {
+    if (!attached || api === undefined || isCounted()) {
       return;
     }
 
     const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
-    const next = badgeOf(found?.badge ?? 0, found?.warnings ?? 0);
-    if (JSON.stringify(next) === JSON.stringify(snapshot.badge)) {
-      return;
-    }
-
-    snapshot = { badge: next };
-    for (const listener of [...listeners]) {
-      listener();
+    // The list can have answered meanwhile: its answer is the later one.
+    if (found !== null && !isCounted()) {
+      counted(found);
     }
   });
 
   /** What each source of this window says, and what the host was last told of it. */
   const said = new Map<WindowSource, { latest: string; told: string | undefined; telling: boolean }>();
+  /** How often the window reached its host again: a publication answered across that was told to a host that is gone. */
+  let reconnects = 0;
 
   async function tell(source: WindowSource): Promise<void> {
     const state = said.get(source);
@@ -117,9 +139,12 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     state.telling = true;
     while (state.latest !== state.told && attached) {
       const body = state.latest;
+      const to = reconnects;
       try {
-        await api.publish(body);
-        state.told = body;
+        await withLimit(api.publish(body));
+        if (to === reconnects) {
+          state.told = body;
+        }
       } catch (error) {
         // It is told again with the next change, of the list or of what the window says.
         console.error('[problems] could not publish what the window knows', error);
@@ -159,6 +184,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       attached = true;
       // A host that the window reconnected to may be another one, which holds nothing the window said.
       const stop = api?.onChange(changed, () => {
+        reconnects += 1;
         for (const state of said.values()) {
           state.told = undefined;
         }
@@ -194,12 +220,22 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     renamed: made,
     api,
     nameOfPlugin,
+    nameOfConnection,
+    connecting,
     offered: () => offered,
-    follow: (onChanged, onMade) => {
-      const follower = { changed: onChanged, made: onMade };
+    counted,
+    recount: () => {
+      void badge();
+    },
+    follow: (onChanged, onMade, counts) => {
+      const follower = { changed: onChanged, made: onMade, counts };
       followers.add(follower);
       return () => {
         followers.delete(follower);
+        // Its last read may not have ended, and was the only one that was to count.
+        if (counts !== undefined) {
+          void badge();
+        }
       };
     },
   };

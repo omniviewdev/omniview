@@ -1,0 +1,73 @@
+@layer ov.shell {
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: default;
+  }
+
+  .root:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .head,
+  .foot,
+  .state {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .state {
+    gap: var(--ov-spacing-4);
+  }
+
+  .names {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .line,
+  .muted,
+  .users {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+    white-space: nowrap;
+  }
+
+  .muted,
+  .users {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .foot {
+    justify-content: space-between;
+    margin-block-start: auto;
+    padding-block-start: var(--ov-spacing-8);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+}

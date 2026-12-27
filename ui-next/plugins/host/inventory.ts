@@ -1,5 +1,6 @@
 import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
 import { readIncompatibility } from '../loader/failure';
+import type { ExtensionSource } from './extensionContract';
 import { categoryGlyphOf } from './rail';
 import type { PluginDescriptor } from './pluginStore';
 
@@ -32,6 +33,8 @@ export type InstalledPlugin = {
     readonly category?: string;
     readonly capabilities?: readonly string[] | null;
     readonly roles?: PluginRoleOwner['roles'] | null;
+    /** `requires.connections` of the manifest. Go sends a missing list as null. */
+    readonly requires?: ExtensionSource['requires'];
   };
   /**
    * What the plugin's process DETECTED at its start (`PluginInfo.capabilities`, `loader.go`): the kinds the backend serves, `ui` never among them (a bundle is not a provider), and `null` until the process has started and again once it stopped.
@@ -129,6 +132,9 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
 export function pluginsWithoutPage(plugins: readonly InstalledPlugin[]): readonly string[] {
   return plugins.filter((plugin) => plugin.hasPage === false && plugin.extension).map((plugin) => plugin.id);
 }
+
+/** What every installed plugin is called, one that is turned off too. */
+export const pluginNames = (plugins: readonly InstalledPlugin[]): ReadonlyMap<string, string> => new Map(plugins.map(({ id, metadata: { name } }) => [id, name === '' ? id : name]));
 
 const noRoleOwners: readonly PluginRoleOwner[] = [];
 

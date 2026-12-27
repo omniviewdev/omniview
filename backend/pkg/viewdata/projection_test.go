@@ -109,3 +109,9 @@ func TestAProjectionBuiltInGoIsHeldToTheSameRules(t *testing.T) {
 	}
 	require.NoError(t, Projection{}.Validate())
 }
+
+// Covering is of the fields a reader names: asked for without any, the whole body would go out as it is.
+func TestAProjectionThatCoversNoFieldIsRefused(t *testing.T) {
+	require.Error(t, Projection{Conceal: true}.Validate())
+	require.NoError(t, Projection{Fields: []string{"/a"}, Conceal: true}.Validate())
+}

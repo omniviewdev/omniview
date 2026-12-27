@@ -48,7 +48,7 @@ afterEach(() => {
 describe('the wait of an extension\'s fact', () => {
   it('says nothing for a wait shorter than the pending delay, then "Loading…", then "Still loading…" at the slow mark', async () => {
     feature.evaluate.mockReturnValue(new Promise<ExtensionFeatureResult>(() => undefined));
-    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" />);
+    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" refreshes={0} />);
     await advance(0);
 
     await advance(PENDING_DELAY_MS - 1);
@@ -64,7 +64,7 @@ describe('the wait of an extension\'s fact', () => {
   it('says nothing at all when the fact comes back before the delay', async () => {
     const answer = Promise.withResolvers<ExtensionFeatureResult>();
     feature.evaluate.mockReturnValue(answer.promise);
-    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" />);
+    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" refreshes={0} />);
     await advance(100);
     answer.resolve({ label: 'Bay', value: 'north' });
     await advance(0);

@@ -77,7 +77,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
   const pinned = `revisions/${revision}`;
   const markdown = `${pinned}/components/${part.toLowerCase()}.md`;
   const story = (name: string) => siteHref(storyPath(placement, name));
-  const importLine = file ? `import { ${file.exportName} } from '@omniviewdev/kit';` : '';
+  const importLine = file ? `import { ${file.exportName} } from '${file.from}';` : '';
 
   useArrival();
 

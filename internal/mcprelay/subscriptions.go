@@ -914,13 +914,16 @@ func (r *Relay) servedSource(uri string) (source, bool) {
 	return sourceOf(item), true
 }
 
-// policyRevision is how many times the policy has changed: a bound read holds the revision that it was admitted under. The caller
-// may hold the relay's lock.
+// policyRevision is how many times what a bound read answers by has changed: the policy, or a view of the connections that
+// takes something from one or gives something back ([Config.viewChangesAnswers]). A bound read holds the revision that it was admitted under. The caller may hold the
+// relay's lock.
 func (a *Authority) policyRevision() uint64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.policy
+	return a.revisionLocked()
 }
+
+func (a *Authority) revisionLocked() uint64 { return a.policy + a.views }
 
 // admits says whether an agent may be told of the resource at uri: an entry of the lists serves it, and the content of the plugin
 // of every entry that can match it is on, which is what [Authority.BindRead] holds a read to (see [providerLists.pluginsOf]). It

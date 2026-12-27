@@ -310,6 +310,12 @@ export class PluginMeta {
      */
     "telemetry"?: TelemetrySpec | null;
 
+    /**
+     * MinIDEVersion is the oldest Omniview that runs the plugin, such as
+     * 0.37.0. A host that is older refuses to install or start it.
+     */
+    "min_ide_version"?: string;
+
     /** Creates a new PluginMeta instance. */
     constructor($$source: Partial<PluginMeta> = {}) {
         if (!("id" in $$source)) {

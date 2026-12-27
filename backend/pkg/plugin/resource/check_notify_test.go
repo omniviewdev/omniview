@@ -135,7 +135,7 @@ func TestOnChangeHearsFindingsSettingsPacksAndStops(t *testing.T) {
 		require.Positive(t, heard.take(), "a stop, before the goroutine has run")
 		rig.judge()
 
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.judge()
 		heard.take()
 		rig.host.pluginStopped("p1")
@@ -144,7 +144,7 @@ func TestOnChangeHearsFindingsSettingsPacksAndStops(t *testing.T) {
 
 		heard.leave()
 		heard.take()
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.judge()
 		require.Zero(t, heard.take(), "a subscriber that left")
 	})

@@ -131,6 +131,8 @@ type sourceCoordinator struct {
 	runAfterFunc func(time.Duration, func()) func() bool
 	// idleSeq numbers the sessions as each loses its last reader, so that the one that has been idle longest is told from the rest (source_idle.go). The coordinator's lock guards it.
 	idleSeq uint64
+	// retryTurns is when the next session of a connection, and of a plugin, may be opened again (retryTurn). The coordinator's lock guards it.
+	retryTurns map[healthKey]time.Time
 	// maxIdle is what the idle sessions hold together at most: maxIdleBytes. A test of what is not idle sets none.
 	maxIdle        int
 	after          func(time.Duration) <-chan time.Time
@@ -141,7 +143,7 @@ type sourceCoordinator struct {
 
 // sourceStatusOf is the status of a state and a mode, and nothing else.
 func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
-	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false}
+	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false, Unanswered: time.Time{}, Answers: 0}
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
@@ -526,8 +528,14 @@ func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID,
 	// how the type is read: what else such a binding requires is checked at every frame of a session of its own (objectReadFencedLocked).
 	if interest.joinPolicy == joinWiderList && mode == resourcev2.SourceModeSnapshotAndUpdates && (object == nil || interest.unconditional && !object.guarded) {
 		want := sourceCover{pluginID: pluginID, window: "", audience: audience, generation: generation, binding: binding, target: target, exact: false, names: false}
-		want.target.Scope = withoutID(target.Scope, binding.Descriptor)
-		if joined, joinErr := sc.joinWider(opctx, interest, want, object); joined || joinErr != nil {
+		var named map[string]struct{}
+		if object == nil {
+			named = namedRowKeys(target, &binding.Descriptor)
+		}
+		if object != nil || named != nil {
+			want.target.Scope = withoutID(target.Scope, binding.Descriptor)
+		}
+		if joined, joinErr := sc.joinWider(opctx, interest, want, object, named); joined || joinErr != nil {
 			cancel()
 			return joinErr
 		}
@@ -671,6 +679,13 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		s.closeWithoutJoin()
 		return false, nil
 	}
+	retell := false
+	defer func() {
+		// Registered before the unlocks, so it runs after them.
+		if retell {
+			s.tellAgain()
+		}
+	}()
 	defer s.mu.Unlock()
 	defer sc.mu.Unlock()
 	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
@@ -689,7 +704,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 	}
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, s.pluginGeneration)
-	s.adoptSearchCatalogLocked(binding)
+	retell = s.adoptSearchCatalogLocked(binding)
 	return true, nil
 }
 
@@ -991,6 +1006,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	// Fence publication before sweeping either arm, even if admission is still in progress.
 	sc.delivery.Retire(owner)
 	c.releaseCatalogs(owner)
+	c.releaseShown(owner, nil)
 	sc.mu.Lock()
 	c.searchObservations.dropActor(owner)
 	// The owner leaves every session it read. A session that other owners read on stays open for them; one that no owner reads is closed.
@@ -1045,6 +1061,40 @@ func (c *controller) RetireSourceOwner(owner string) {
 	c.retireViewOwners(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)
+}
+
+// EndSourcePage ends every view and every watch of scope values that the page of a window held, when that page is over and the window stays: nothing would release them before the window closes, and a window holds
+// only so many. It notes what is there and takes it out of the books, and returns: the next page waits for it. What a close may wait for, as a plugin that does not end its read, is waited for afterwards, for all of
+// them together, and touches only what was noted. Each view ends as with the page's own close, so a source stays idle for a while for the next page. The owner stays: its next page opens its own. What a window holds
+// once, whatever its pages do, is left alone (its search, its inventory, the catalogs it read), for the next page may have taken it up already.
+func (c *controller) EndSourcePage(owner string) {
+	if owner == "" {
+		return
+	}
+	sc := c.sources
+	var views []*sourceView
+	var interests []*sourceInterest
+	sc.mu.Lock()
+	for _, v := range sc.views {
+		if v.owner == owner {
+			views = append(views, v)
+			interests = append(interests, sc.viewInterests[v.id])
+			sc.detachViewLocked(v)
+		}
+	}
+	sc.mu.Unlock()
+	closes := append(c.schemaArm.ViewsOf(owner), c.viewsOfOwner(owner)...)
+	c.releaseShown(owner, nil)
+	c.scopeWatches.closeOwner(owner)
+	for _, end := range closes {
+		go end()
+	}
+	go func() {
+		for _, v := range views {
+			sc.unlinkView(v.session, v)
+		}
+		sc.releaseInterests(interests)
+	}()
 }
 
 // openView opens one view of a resolved target for the caller of ctx: the host admits the caller for the target, the caller joins the session of its audience that reads the target
@@ -1159,8 +1209,12 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
+	follows := s.mode == resourcev2.SourceModeSnapshotAndUpdates
 	s.unlockAdmitted()
 	go v.emitLoop()
+	if interest.window && follows {
+		c.healthRead(pluginID, request.Target.Route.Connection)
+	}
 	return opened, nil
 }
 
@@ -1324,29 +1378,34 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 
 // refreshView reads the session of a view again whenever its reader asks.
 func (c *controller) refreshView(ctx context.Context, pluginID, id string) error {
-	return c.refreshViewFor(ctx, pluginID, id, false)
+	_, err := c.refreshViewFor(ctx, pluginID, id, false)
+	return err
 }
 
 // refreshViewFor is refreshView for a reader that may be served by a read other readers share: when shared, a read of the session that began within the last
-// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so).
+// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so). It answers the mark that the verdict of the read carries (HostSourceStatus.Answers).
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
-func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (retErr error) {
+func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (mark uint64, retErr error) {
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataRefresh)
 	defer func() { endSourceCall(span, retErr, "") }()
 	for range sourceRefreshAdmissions {
 		v, target, err := c.admitSourceView(ctx, pluginID, id, viewdata.OperationRefresh)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if v == nil {
-			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+			return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 		}
-		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
-			return err
+		if mark, err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
+			// The service's Refresh is a person's: what the connection refused is asked again, after the page's own read.
+			if shared {
+				c.askRefused(pluginID, target.Route.Connection, true)
+			}
+			return mark, err
 		}
 	}
-	return resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
+	return 0, resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.

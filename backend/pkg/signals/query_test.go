@@ -200,6 +200,23 @@ func TestPartiallyAbandonedJobCachesOnlyLivePairs(t *testing.T) {
 	})
 }
 
+// holdEverySlot leaves a canceled read in each place of the hub. One source may hold only [hub.MaxSourceJobs] of them, so it takes two.
+func holdEverySlot(t *testing.T, h *hub.Hub) {
+	t.Helper()
+	_, err := h.Catalog(t.Context(), host(), catalogRequest("other"))
+	require.NoError(t, err)
+	for i := range hub.MaxJobs {
+		q := current("a", "cpu")
+		q.Subjects = []signals.QuerySubject{hubtest.Subject(hubtest.Alpha, []string{connection, "other"}[i%2], "pods", strconv.Itoa(i))}
+		ctx, cancel := context.WithCancel(t.Context())
+		read := start(ctx, h, host(), q)
+		synctest.Wait()
+		advance(hub.DispatchInterval)
+		cancel()
+		require.ErrorIs(t, (<-read).err, context.Canceled)
+	}
+}
+
 func TestCanceledProvidersKeepSlotsAndQueuedCatalogsWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, fake := setup(t, "cpu")
@@ -209,21 +226,14 @@ func TestCanceledProvidersKeepSlotsAndQueuedCatalogsWait(t *testing.T) {
 			<-gate // Deliberately ignores cancellation.
 			return echo(ctx, q)
 		})
-		for i := range hub.MaxJobs {
-			ctx, cancel := context.WithCancel(t.Context())
-			read := start(ctx, h, host(), current(strconv.Itoa(i), "cpu"))
-			synctest.Wait()
-			advance(hub.DispatchInterval)
-			cancel()
-			require.ErrorIs(t, (<-read).err, context.Canceled)
-		}
+		holdEverySlot(t, h)
 		require.Len(t, fake.Queries(), hub.MaxJobs)
 		oldest := discover(t.Context(), h, "waiting")
 		synctest.Wait()
 		next := discover(t.Context(), h, "after")
 		synctest.Wait()
-		advance(2 * hub.MetricDeadline)
-		require.Len(t, fake.Describes(), 1, "a hung provider holds its slot beyond cancellation and deadline")
+		advance(hub.MetricDeadline + 2*hub.DeadlineGrace)
+		require.Len(t, fake.Describes(), 2, "a hung provider holds its slot beyond cancellation and deadline")
 		close(gate)
 		require.NoError(t, (<-oldest).err)
 		advance(hub.DispatchInterval - time.Nanosecond)
@@ -245,14 +255,7 @@ func TestPendingExpiryDoesNotBorrowHungSlots(t *testing.T) {
 			<-gate
 			return echo(ctx, q)
 		})
-		for i := range hub.MaxJobs {
-			ctx, cancel := context.WithCancel(t.Context())
-			read := start(ctx, h, host(), current(strconv.Itoa(i), "cpu"))
-			synctest.Wait()
-			advance(hub.DispatchInterval)
-			cancel()
-			require.ErrorIs(t, (<-read).err, context.Canceled)
-		}
+		holdEverySlot(t, h)
 		read := start(t.Context(), h, host(), current("waiting", "cpu"))
 		synctest.Wait()
 		advance(hub.PendingTTL - time.Nanosecond)

@@ -30,7 +30,16 @@ export function createNoticesAnnouncer(): NoticesAnnouncer {
   };
 }
 
+/** The runs that a toast of this window tells of (`../activity/notice`). */
+export type ToldRuns = {
+  /** The ids of the runs that have a toast, or are about to: the status bar only counts them. The same set while they are the same. */
+  readonly told: () => ReadonlySet<string>;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
 export type NoticesBindings = {
+  /** Absent: the window tells of runs in its status bar alone. */
+  readonly runs?: ToldRuns | undefined;
   readonly store: NoticesStore;
   readonly announcer: NoticesAnnouncer;
   /**

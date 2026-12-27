@@ -234,7 +234,7 @@ func TestABulkQuestionCarriesTheCountOfEachTargetOfADestructiveAction(t *testing
 // none, the counter is told to stop, and it is still there to give back what it holds when it does.
 func TestACounterThatIgnoresItsContextDoesNotHoldTheQuestion(t *testing.T) {
 	hub := New(diagnosticHost{}, nil)
-	hub.dependentsBound = time.Millisecond
+	hub.dependentsBound = time.Hour
 	started, release, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var asked atomic.Int32
 	hub.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) access.DependentCounts {
@@ -247,9 +247,16 @@ func TestACounterThatIgnoresItsContextDoesNotHoldTheQuestion(t *testing.T) {
 	}))
 	targets := make([]DependentTarget, 6)
 
-	evidence := hub.EvidenceEach(t.Context(), "acme", targets)
+	// The question ends once the count has started, not at a bound that may pass before it did.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		<-started
+		cancel()
+	}()
 
-	<-started
+	evidence := hub.EvidenceEach(ctx, "acme", targets)
+
 	for i, one := range evidence {
 		require.Equal(t, access.NotCounted(), one.Counts, "target %d", i)
 	}
@@ -371,4 +378,18 @@ func TestCountsThatNeverReturnCannotTakeThePoolOfTheViews(t *testing.T) {
 	}
 	hub.dependentsBound = time.Minute
 	require.Equal(t, countedDependents(0, false), count(1), "what the counts that ended gave back can be taken again")
+}
+
+// A count lists so many types. One that moves between the types it leaves out must still make the next count differ.
+func TestACutCountStillDiffersByTheTypesItLeavesOut(t *testing.T) {
+	counted := func(last string) access.DependentCounts {
+		var types []access.DependentCount
+		for i := range access.MaxDependentTypes {
+			types = append(types, dependentsOf(fmt.Sprintf("type-%02d", i), 1))
+		}
+		return boundDependentCounts(countedDependents(len(types)+1, false, append(types, dependentsOf(last, 1))...))
+	}
+
+	require.Equal(t, counted("zz-first").ByType, counted("zz-second").ByType)
+	require.NotEqual(t, counted("zz-first"), counted("zz-second"))
 }

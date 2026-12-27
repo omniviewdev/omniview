@@ -158,7 +158,7 @@
     gap: var(--ov-spacing-8);
     min-height: var(--ov-control-height);
     font: inherit;
-    cursor: pointer;
+    cursor: default;
   }
 
   .failure {

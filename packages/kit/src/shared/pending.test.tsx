@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react';
-import { Activity, StrictMode, useEffect, type ReactElement } from 'react';
+import { Activity, StrictMode, useEffect, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_DELAY_MS, PENDING_MIN_VISIBLE_MS, SLOW_PENDING_MS, usePendingVisible } from './pending';
 
@@ -111,6 +111,24 @@ describe('usePendingVisible', () => {
     // idle, pending, [show], still pending (no commit while it waits), ended, [hide]: the hook's own commits are the two flips
     expect(seen.filter((value, index) => index > 0 && value !== seen[index - 1])).toHaveLength(2);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows no indicator over an answer that was drawn, though the delay runs out before the machine is free again', () => {
+    // A busy machine: the delay is overdue as soon as the answer is committed. A parent's layout effect runs in that commit, ahead of every passive effect.
+    function Busy({ pending, seen }: { readonly pending: boolean; readonly seen: boolean[] }): ReactElement {
+      useLayoutEffect(() => {
+        if (!pending) {
+          vi.advanceTimersByTime(PENDING_DELAY_MS);
+        }
+      }, [pending]);
+      return <Probe pending={pending} seen={seen} />;
+    }
+
+    const seen: boolean[] = [];
+    const { rerender, container } = render(<Busy pending seen={seen} />);
+    rerender(<Busy pending={false} seen={seen} />);
+    expect(visibleNow(container)).toBe(false);
+    expect(seen).not.toContain(true);
   });
 
   it('keeps a shown indicator for its minimum when the wait ends early, then hides it', () => {

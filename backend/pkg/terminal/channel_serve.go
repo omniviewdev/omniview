@@ -851,14 +851,20 @@ func (sd *sender) step() bool {
 	case c.closeRefused.Swap(false):
 		return c.ch.Send([]byte{frameCloseRefused}) == nil
 	}
-	// The count first, and then whether the stream still holds the terminal. The stream that takes it displaces this one before any
-	// input of its own is admitted: a count that holds such input is read by a sender that then sees it was displaced.
+	// The count first, and then whether the stream still holds the terminal. The stream that holds it next does so before any input of
+	// its own is admitted: a count that holds such input is read by a sender that then sees this stream holds the terminal no longer,
+	// because it was displaced or because it let the terminal go. The holder is looked at before the mark of the displaced, which is
+	// set before the holder changes: a stream that was displaced is always read as displaced, and is told.
 	n := c.writer.applied.Load()
 	if sd.m.onAppliedLook != nil {
 		sd.m.onAppliedLook()
 	}
+	holds := sd.s.channel.holderPtr.Load() == c
 	if c.displaced.Load() {
 		return sd.watch()
+	}
+	if !holds {
+		return false
 	}
 	if n > sd.reported {
 		// At most one frame for the writes that returned since the last: a page that takes frames slowly is told once, with the total.

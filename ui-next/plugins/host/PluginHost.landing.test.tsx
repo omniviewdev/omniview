@@ -9,9 +9,21 @@ import { memoryStorage } from '../../shell/session/testing';
 import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, InspectRecordV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
+import type * as folderPicker from './folderPicker';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
+
+// jsdom makes no press that is a person's: each look is at a new one.
+const { pickFolder } = vi.hoisted(() => ({ pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>() }));
+vi.mock('./folderPicker', async (original) => ({ ...(await original<typeof folderPicker>()), pickFolder }));
+vi.mock('./presses', () => {
+  let presses = 0;
+  return { countPresses: () => undefined, lastPress: () => {
+    presses += 1;
+    return presses;
+  } };
+});
 
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
   return this.getAttribute('role') === 'region' ? 600 : 0;
@@ -75,6 +87,7 @@ function fakeHost() {
       readiness[key] = 'DISCONNECTED';
       return Promise.resolve(undefined);
     }),
+    accept: async () => undefined,
     remove: vi.fn(async () => Promise.resolve()),
     rename: vi.fn(async () => Promise.resolve()),
     load: vi.fn(async () => Promise.resolve([])),
@@ -299,15 +312,15 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams, openPage, settings, inspector } = context;
+  const { setParams, openPage, settings, inspector, openExternal } = context;
   useEffect(() => {
-    Object.assign(given, { setParams, openPage, settings, inspector });
-  }, [setParams, openPage, settings, inspector]);
+    Object.assign(given, { setParams, openPage, settings, inspector, openExternal });
+  }, [setParams, openPage, settings, inspector, openExternal]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -438,7 +451,16 @@ const heading = async () => screen.findByRole('heading', { level: 1, name: 'Acme
 const row = (container: HTMLElement) => within(container).getByRole('button', { name: /Acme/ });
 const rail = () => within(screen.getByRole('group', { name: 'Plugins' }));
 
-afterEach(cleanup);
+// The native window's least width: jsdom's own 1,024 draws no right region.
+const ownWidth = window.innerWidth;
+const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => {
+  width(1280);
+});
+afterEach(() => {
+  cleanup();
+  width(ownWidth);
+});
 
 describe('a plugin that declares a landing', () => {
   it('is what Home\'s row, the rail and + open, with no choosing of a connection and without waiting for the list of connections', async () => {
@@ -471,16 +493,29 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection as Home\'s row does: the host starts it first, and the plugin\'s home opens in it in a new tab, where the landing stays', async () => {
+  it('follows a press as a browser follows a link: the host starts the connection first and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
 
     await user.click(await screen.findByRole('button', { name: 'Open north' }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
     expect(screen.getByRole('tab', { name: /Widgets/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the landing and opens the connection behind it when the command key is held on the press', async () => {
+    const { user } = mount(entry(true), { link: link(undefined) });
+
+    await user.keyboard('{Control>}');
+    await user.click(await screen.findByRole('button', { name: 'Open north' }));
+    await user.keyboard('{/Control}');
+
+    await waitFor(() => {
+      expect(faces()).toEqual(['Acme home', 'Widgets']);
+    });
+    expect(screen.getByRole('tab', { name: 'Acme home' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has no scope lane and no sidebar while it is on screen, and the plugin\'s rail entry is current; a page of a connection has the sidebar back', async () => {
@@ -526,17 +561,19 @@ describe('a plugin that declares a landing', () => {
 describe('the verbs of a landing', () => {
   it('asks the person in the host\'s own dialog before it stops a connection, naming the connection and the tabs of it that are open: a no stops nothing and the plugin is told so, a yes stops it', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
+    // Opened behind the landing, which the person stays on.
+    await user.keyboard('{Control>}');
     await user.click(await screen.findByRole('button', { name: 'Open south' }));
+    await user.keyboard('{/Control}');
     await waitFor(() => {
       expect(faces()).toEqual(['Acme home', 'Widgets']);
     });
-    await user.click(screen.getByRole('tab', { name: 'Acme home' }));
 
     await user.click(await screen.findByRole('button', { name: 'Disconnect south' }));
     const dialog = await screen.findByRole('dialog', { name: 'Disconnect' });
 
     expect(within(dialog).getByText('south')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 open tab of south will lose the connection. You can connect again at any time.')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 open tab of south will lose the connection.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Last answer')).toHaveTextContent('cancelled');
@@ -627,7 +664,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the plugin\'s home opens in it, in a tab beside the landing', async () => {
+  it('opens a connection from the entry that names it, as a press on one of Home\'s rows does: the host starts it first, and the landing\'s tab becomes the connection\'s home', async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -635,7 +672,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Acme home', 'Widgets']);
+      expect(faces()).toEqual(['Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });
@@ -658,6 +695,37 @@ describe('a plugin whose sidebar answers on its landing', () => {
 
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
     expect(await (await sidebar()).findByRole('treeitem', { name: 'Needs attention, 0' })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+// A plugin with no hook has its declared entries, and on a page that is read in no connection those of them that need none.
+describe('a plugin with no sidebar hook on a page that is read in no connection', () => {
+  const sidebar: ContributionV1['sidebar'] = {
+    ...acme().sidebar,
+    nodes: [...acme().sidebar.nodes, { id: 'all', label: 'Everything', icon: 'server' }],
+  };
+  const tree = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+
+  it('draws the declared entries that need no connection, and no other', async () => {
+    const { user } = mount(entry(true, sidebar), { link: link(undefined) });
+    await heading();
+
+    const entries = await tree();
+    expect(entries.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['Everything']);
+    await user.click(entries.getByRole('treeitem', { name: 'Everything' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Acme all' })).toBeInTheDocument();
+    expect(entries.getByRole('treeitem', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows them when its rail entry is pressed on another plugin\'s page', async () => {
+    const other: PluginEntry = { id: 'other', name: 'Other plugin', phase: 'ready', contribution: acme({ plugin: { name: 'Other' } }) };
+    const entries: readonly PluginEntry[] = [other, entry(true, sidebar)];
+    const { user } = mount(entry(true, sidebar), { plugins: { getSnapshot: () => entries, subscribe: () => () => undefined }, session: saved(['o', 'other', 'widgets', 'Widgets']) });
+
+    await user.click(await within(await screen.findByRole('group', { name: 'Plugins' })).findByRole('button', { name: 'Acme' }));
+
+    expect(await (await tree()).findByRole('treeitem', { name: 'Everything' })).toBeInTheDocument();
+    expect(faces()).toEqual(['Widgets']);
   });
 });
 
@@ -827,6 +895,42 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('asks for a folder for a setting of its own plugin, and not from a page that has left', async () => {
+    pickFolder.mockResolvedValue('added');
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, userActivation: () => true });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.settings?.pickFolder;
+    expect(await left?.('folders')).toBe('added');
+    expect(pickFolder).toHaveBeenCalledExactlyOnceWith('acme', 'folders');
+
+    await user.click(screen.getByRole('link', { name: 'Show south' }));
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    expect(await left?.('folders')).toBe('failed');
+    expect(pickFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an address outside the app through the host for a press, and not from a page that has left or while no press is under way', async () => {
+    const openExternal = vi.fn(async () => undefined);
+    const front = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let acting = true;
+    mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, ports: { openExternal }, userActivation: () => acting });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.openExternal!;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: true });
+    acting = false;
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'no-press' });
+    acting = true;
+    front.mockReturnValue(false);
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    front.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    await expect(left('https://example.com/')).resolves.toEqual({ ok: false, reason: 'not-in-front' });
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+    front.mockRestore();
   });
 });
 
@@ -1000,7 +1104,7 @@ describe('a custom page that shows a quick view', () => {
 
   it('draws nothing in a window too narrow for the region and calls onClose, as the person\'s close would', async () => {
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect alpha' }));
@@ -1024,7 +1128,7 @@ describe('a custom page that shows a quick view', () => {
     };
 
     try {
-      expect([await asking(1024), await asking(1023)]).toEqual(['room: true', 'room: false']);
+      expect([await asking(1029), await asking(1028)]).toEqual(['room: true', 'room: false']);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
     }
@@ -1033,7 +1137,7 @@ describe('a custom page that shows a quick view', () => {
   it('contains an onClose that throws in a window too narrow for the region: the effect that asks the page to close it does not take the shell down', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const wide = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1023 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1028 });
     try {
       const { user } = mount(entry(true), { link: link(undefined) });
       await user.click(await screen.findByRole('button', { name: 'Inspect throwing' }));

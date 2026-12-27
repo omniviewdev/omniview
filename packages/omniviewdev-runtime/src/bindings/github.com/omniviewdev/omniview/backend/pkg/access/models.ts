@@ -6,6 +6,54 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * Given is one parameter of a borrowed run as its question says it.
+ */
+export class Given {
+    "name": string;
+    "value": string;
+
+    /**
+     * Filled says that the host took the value from [Borrowed.Object].
+     */
+    "filled"?: boolean;
+
+    /**
+     * Default says that nothing was sent for it and the action uses this value, which its schema states.
+     */
+    "default"?: boolean;
+
+    /**
+     * Label is the title that the action's schema gives the parameter, where it gives one: what the form called it.
+     */
+    "label"?: string;
+
+    /**
+     * Unset says that nothing was sent for it and its schema states no default: the action picks, and there is no value to show.
+     */
+    "unset"?: boolean;
+
+    /** Creates a new Given instance. */
+    constructor($$source: Partial<Given> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Given instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Given {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Given($$parsedSource as Partial<Given>);
+    }
+}
+
+/**
  * Origin identifies the finding behind a fix or rollback. Only a rollback names an earlier run.
  * The host supplies the origin independently of both the caller's identity and the action input.
  */

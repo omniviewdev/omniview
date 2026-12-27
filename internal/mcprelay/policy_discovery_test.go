@@ -65,7 +65,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 
 func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.service.SetEnabled(t.Context(), false))
+	require.NoError(t, h.service.SetEnabled(h.settingsCtx, false))
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -93,7 +93,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 	close(release)
 	settle(h.relay)
 	require.EqualValues(t, 2, calls.Load(), "burst must request only one follow-up discovery")
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	found := false
 	for _, view := range views {
@@ -104,7 +104,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 	}
 	require.True(t, found, "disabled settings must retain fresh inventory")
 	require.NoError(t, h.service.SetEnabled(h.settingsCtx, true))
-	h.url = h.service.GetStatus().Endpoint
+	h.url = h.service.statusView().Endpoint
 	session := h.connect(t, nil)
 	tools, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)

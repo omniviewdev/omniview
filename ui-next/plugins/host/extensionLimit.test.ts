@@ -16,6 +16,12 @@ describe('what a contributor\'s limit can leave out', () => {
     expect(crowdOf(1, [offered('a', [{ label: 'tier', equals: 'web' }])], offered('b', [{ label: 'zone', equals: 'web' }]))).toMatchObject({ always: false });
   });
 
+  it('takes a link to a type of another plugin as another test than a link to the contributor\'s own of the same name', () => {
+    const lent = [{ linked: 'widgets', of: 'acme' }];
+    expect(crowdOf(1, [offered('a', lent)], offered('b', [{ linked: 'widgets' }]))).toMatchObject({ always: false });
+    expect(crowdOf(1, [offered('a', lent)], offered('b', lent))).toMatchObject({ always: true });
+  });
+
   it('leaves nothing out of the offers that fewer than the limit come before: they cannot be crowded', () => {
     expect(crowdOf(3, [], offered('a'))).toBeUndefined();
     expect(crowdOf(3, [offered('a'), offered('b')], offered('c'))).toBeUndefined();

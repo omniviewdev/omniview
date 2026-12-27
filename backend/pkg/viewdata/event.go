@@ -3,6 +3,7 @@ package viewdata
 import (
 	"encoding/json"
 	"slices"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -113,10 +114,18 @@ type HostSourceStatus struct {
 	Coverage   *resourcev2.SourceCoverage         `json:"coverage,omitempty"`
 	Count      resourcev2.Count                   `json:"count"`
 	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
-	// Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
-	// larger batches further apart (budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
-	// (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+	// Degraded says that the rows of a view that follows its source are not kept current now. The window is over its budget for bytes, and the host holds events back and tells them in
+	// larger batches further apart (budget.go); or the server behind the source has stopped answering the checks of its connection, and the source has not said so. It is set on the status
+	// that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
+	// window says is not for another.
 	Degraded bool `json:"degraded,omitempty"`
+	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
+	// binding (StateOfSession) and is not sent.
+	Unanswered time.Time `json:"-"`
+	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+	// Like Degraded, only the status a view is told carries it; the status of a session never does.
+	Answers uint64 `json:"answers,omitempty"`
 }
 
 // CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.

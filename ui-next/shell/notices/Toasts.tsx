@@ -5,6 +5,7 @@ import { Toast } from './Toast';
 import styles from './Toasts.module.css';
 import { usePlacement } from './usePlacement';
 import { useStack } from './useStack';
+import { useStill } from './useStill';
 
 /**
  * The toast layer of a window (ch16 S76 to S79, O6; the mock's `#feedback` and `.notify-host`): the stack the model composed (at most three, the summary toast on top when records do not fit, newest at the bottom), drawn
@@ -16,20 +17,25 @@ import { useStack } from './useStack';
  * Closed, it holds one layer, two empty regions and the handlers React delegates, and no timer.
  *
  * The layer is home and stays there. The stack inside it, the landmark, is the one that is placed (./placement.ts, ./usePlacement.ts; P7: a toast never covers a control): `data-place` is `moved` while it stands in
- * a box of its own (`--_x`, `--_y` and `--_w`, physical pixels from the window's top left corner), or `yield` while it has no room anywhere, when it is hidden and inert and is not a stop of F6. Home has no `data-place`.
+ * a box of its own (`--_right`, `--_bottom` and `--_w`, physical pixels from the window's right and bottom edges, and its width), or `yield` while it has no room anywhere, when it is hidden and inert and is not a stop of F6. Home has no `data-place`.
  */
 export function Toasts() {
   const { store, announcer } = useNotices();
   const { items } = useSyncExternalStore(store.subscribe, store.selectors.toasts);
+  const count = items.length;
   const layer = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
-  const events = useStack(layer, store, items.length);
+  const events = useStack(layer, store, count);
+  const still = useStill(layer, items.map(({ key }) => key));
   const place = usePlacement(layer, host, items, announcer.announce, store, events.giveBack);
   const moved = place.mode === 'moved' ? place : undefined;
   return (
     <>
-      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={events.onPointerOut} onFocus={events.onFocus} onBlur={events.onBlur}>
-        {items.length === 0 ? null : (
+      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={(event) => {
+        events.onPointerOut(event);
+        still.onPointerOut(event);
+      }} onPointerDownCapture={still.onPointerDown} onClickCapture={still.onClick} onFocus={events.onFocus} onBlur={events.onBlur}>
+        {count === 0 ? null : (
           <div
             ref={host}
             className={styles.host}
@@ -39,10 +45,10 @@ export function Toasts() {
             data-shell-region={place.mode === 'yield' ? undefined : 'toasts'}
             data-place={place.mode === 'default' ? undefined : place.mode}
             inert={place.mode === 'yield'}
-            style={{ '--_x': moved === undefined ? undefined : `${String(moved.x)}px`, '--_y': moved === undefined ? undefined : `${String(moved.y)}px`, '--_w': moved === undefined ? undefined : `${String(moved.w)}px` }}
+            style={{ '--_right': moved === undefined ? undefined : `${String(moved.right)}px`, '--_bottom': moved === undefined ? undefined : `${String(moved.bottom)}px`, '--_w': moved === undefined ? undefined : `${String(moved.w)}px` }}
           >
             {items.map((item, index) => (
-              <Toast key={item.key} item={item} first={index === 0} />
+              <Toast key={item.key} item={item} first={index === 0} late={still.late.has(item.key)} />
             ))}
           </div>
         )}

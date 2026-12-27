@@ -292,6 +292,7 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [] })).toBe(false);
     expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [] })).toBe(false);
     expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [] })).toBe(false);
+    expect(hasContent({ id: 'k', kind: 'buckets', title: 'k', bucketMs: 1, series: [] })).toBe(false);
     expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [] })).toBe(false);
     expect(hasContent({ id: 'x', kind: 'map', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
   });
@@ -304,6 +305,7 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [{ label: 'Bays', value: 2 }] })).toBe(true);
     expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
     expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] })).toBe(true);
+    expect(hasContent({ id: 'k', kind: 'buckets', title: 'k', bucketMs: 1, series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] })).toBe(true);
     expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
   });
 
@@ -317,6 +319,7 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
       { id: 'f', kind: 'bar', title: 'f' },
       { id: 'g', kind: 'chart', title: 'g', series: { length: 1 } },
       { id: 'h', kind: 'donut', title: 'h' },
+      { id: 'i', kind: 'buckets', title: 'i', series: null },
     ]) {
       expect(hasContent(broken as unknown as DetailSection), broken.id).toBe(true);
     }

@@ -62,6 +62,7 @@ function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
     probe.addEventListener('error', () => {
       mask.replaceWith(iconNode(glyph));
     });
+    probe.crossOrigin = 'anonymous';
     probe.src = src;
     return mask;
   }

@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { info, neighbourhood, node, recording } from '../../../graph/testing';
 import { activity } from '../../../shell/activity';
-import { problemOf, useRelationships, type Relationship, type RelationshipsRequest } from './read';
+import { problemOf, RESET_WAIT_MS, useRelationships, type Relationship, type RelationshipsRequest } from './read';
 import { createRefreshes } from './refreshes';
 import { createBindingDouble, createPortDouble, link, REQUEST, stateOf } from './testing';
 
@@ -24,6 +24,7 @@ const NAMED: RelationshipsRequest = { ...REQUEST, reference: { ...REQUEST.refere
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 /** Reads an object over a binding that says `answer` in `state`, once what is asked at once has answered. */
@@ -158,6 +159,147 @@ describe('what the section says', () => {
     const down = await read(undefined, stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', message: 'The connection is not connected.' } }));
     const outage = down.state();
     expect(outage.kind === 'failed' && outage.problem).toEqual({ code: 'UNAVAILABLE', detail: 'The connection is not connected.', retry: true });
+  });
+
+  describe('a reset', () => {
+    const RESET = stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { code: 'RESET_REQUIRED', class: 'retrying', message: 'The connection changed while it was read.' } });
+
+    it('is asked again once with the authority that is current, and is no failure when that answers', async () => {
+      const opening = await read(undefined, RESET);
+      expect(opening.state()).toEqual({ kind: 'loading' });
+      expect(opening.binding.refreshed()).toBe(1);
+      expect(opening.bound).toHaveLength(2);
+      expect(activity.getSnapshot().count).toBe(1);
+
+      await act(async () => {
+        opening.binding.say(TWO, stateOf());
+      });
+      expect(opening.state().kind).toBe('ready');
+      expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'done' });
+    });
+
+    it('leaves the answer that is drawn, and says it is not live', async () => {
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'ready', graph: { answer: TWO } });
+      expect(drawn.view.result.current.live).toBe(false);
+    });
+
+    it('leaves the answer that is drawn while the view of another authority is read, and until the host says how that ended', async () => {
+      vi.useFakeTimers();
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      // Another authority is another binding: its view begins with no answer.
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(RESET_WAIT_MS * 2);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'ready', graph: { answer: TWO } });
+      expect(drawn.view.result.current.live).toBe(false);
+
+      await act(async () => {
+        drawn.binding.say(undefined, RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'RESET_REQUIRED' } });
+    });
+
+    it('leaves the answer that is drawn where the view of the other authority is reset too, until the wait ends', async () => {
+      vi.useFakeTimers();
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'ready', graph: { answer: TWO } });
+      await act(async () => {
+        vi.advanceTimersByTime(RESET_WAIT_MS);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'RESET_REQUIRED' } });
+    });
+
+    it.each(['denied', 'not-found', 'replaced'] as const)('draws nothing of the answer before once the host says %s, nor while the next view is read', async (phase) => {
+      const drawn = await read(TWO);
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase }));
+      });
+      expect(drawn.state().kind).not.toBe('ready');
+      await act(async () => {
+        drawn.binding.say(undefined, stateOf({ phase: 'loading' }));
+      });
+      expect(drawn.state()).toEqual({ kind: 'loading' });
+    });
+
+    it('does not put a failed ask for the authority in the place of what the binding says, and asks for no names', async () => {
+      const drawn = await read(TWO);
+      const names = drawn.named();
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+      vi.spyOn(drawn.port, 'binding').mockImplementationOnce(() => Object.assign(Promise.reject(new Error('gone')), { cancel: () => undefined }));
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      expect(drawn.state().kind).toBe('ready');
+      await act(async () => {
+        drawn.binding.say(TWO, stateOf());
+      });
+      expect(drawn.state().kind).toBe('ready');
+      expect(drawn.view.result.current.live).toBe(true);
+      expect(drawn.named()).toBe(names);
+    });
+
+    it('tells a failed ask for the authority that also stood for a change of the links', async () => {
+      const drawn = await read(TWO);
+      const { promise } = Promise.withResolvers<never>();
+      vi.spyOn(drawn.port, 'binding')
+        // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+        .mockImplementationOnce(() => Object.assign(promise, { cancel: () => undefined }))
+        // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+        .mockImplementationOnce(() => Object.assign(Promise.reject(new Error('gone')), { cancel: () => undefined }));
+      await act(async () => {
+        drawn.turnWeak(true);
+      });
+      await act(async () => {
+        drawn.binding.sayState(RESET);
+      });
+      expect(drawn.state()).toMatchObject({ kind: 'failed', problem: { code: 'AUTHORITY_RESOLUTION', retry: true } });
+    });
+
+    it('is said as a failure with a Retry when the wait ends, though the host tells the same failure to nobody, and is not asked for in a loop', async () => {
+      vi.useFakeTimers();
+      const stuck = await read(undefined, RESET);
+      await act(async () => {
+        vi.advanceTimersByTime(RESET_WAIT_MS - 1);
+      });
+      expect(stuck.state()).toEqual({ kind: 'loading' });
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(stuck.state()).toMatchObject({ kind: 'failed', busy: false, problem: { code: 'RESET_REQUIRED', retry: true } });
+      expect(activity.getSnapshot().recent[0]).toMatchObject({ outcome: 'failed', detail: expect.stringContaining('RESET_REQUIRED') });
+
+      await act(async () => {
+        stuck.binding.sayState(stateOf({ phase: 'loading' }));
+      });
+      await act(async () => {
+        stuck.binding.sayState(RESET);
+      });
+      expect(stuck.state().kind).toBe('failed');
+      expect(stuck.binding.refreshed()).toBe(1);
+    });
   });
 
   it('is a failure that a Retry reads again, and busy until the host has taken the request', async () => {

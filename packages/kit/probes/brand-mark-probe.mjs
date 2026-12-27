@@ -137,7 +137,7 @@ async function runOne(browser, engine, viewport, partsUrl, plant) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && !message.text().startsWith('Failed to load resource') && errors.push(message.text()));
-  page.on('response', (response) => response.status() >= 400 && !/\/(?:favicon\.ico|wails\/custom\.js)$/.test(response.url()) && errors.push(`${response.status()} ${response.url()}`));
+  page.on('response', (response) => response.status() >= 400 && !/\/(?:favicon\.ico|wails\/(?:custom\.js|runtime))$/.test(response.url()) && errors.push(`${response.status()} ${response.url()}`));
   await page.goto(`${partsUrl}&part=BrandMark`);
   await page.waitForSelector('[data-example="BrandMark/Mark"] [data-ov-brand]');
   if (plant) await plant(page);

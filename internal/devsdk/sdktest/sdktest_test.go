@@ -3,7 +3,9 @@ package sdktest_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -116,6 +118,22 @@ func TestHomeTurnsGoTelemetryOff(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "off 2024-01-01\n", string(data))
 	}
+}
+
+// A test starts its own binary again as a helper process, with a scratch HOME. Loading the package there runs no Go command: Go
+// writes its telemetry below HOME, also after the process that ran it is gone, and the removal of that HOME then fails.
+func TestLoadingThePackageRunsNoGoCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in go command is a shell script")
+	}
+	directory := t.TempDir()
+	marker := filepath.Join(directory, "ran")
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "go"), []byte("#!/bin/sh\necho \"$*\" > '"+marker+"'\n"), 0o700))
+	helper := exec.Command(os.Args[0], "-test.run=^$")
+	helper.Env = append(os.Environ(), "PATH="+directory, "HOME="+directory)
+	output, err := helper.CombinedOutput()
+	require.NoError(t, err, string(output))
+	require.NoFileExists(t, marker)
 }
 
 func TestWorldRootIsWritableCleaned(t *testing.T) {

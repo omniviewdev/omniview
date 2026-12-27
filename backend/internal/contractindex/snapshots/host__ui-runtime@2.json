@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 35,
+  "revision": 55,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:1ef88f312902d9149b71253fd3590ffca2bf3ce5f1d2387c7d9bd35a08d5b2b2",
+  "digest": "sha256:23c587ede631bd0f5caf9299c20ffea271b30271972bc680557e6686be9e3252",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -238,6 +238,10 @@
       "since": 0
     },
     {
+      "key": "export:DescribedFacts",
+      "since": 50
+    },
+    {
       "key": "export:Dimension",
       "since": 0
     },
@@ -272,6 +276,18 @@
     {
       "key": "export:FieldPath",
       "since": 15
+    },
+    {
+      "key": "export:FindingV1",
+      "since": 39
+    },
+    {
+      "key": "export:FindingsHostV1",
+      "since": 39
+    },
+    {
+      "key": "export:FindingsV1",
+      "since": 39
     },
     {
       "key": "export:GraphActionRun",
@@ -510,8 +526,16 @@
       "since": 24
     },
     {
+      "key": "export:GraphPageActionRun",
+      "since": 37
+    },
+    {
       "key": "export:GraphPageActionRunsRequest",
       "since": 24
+    },
+    {
+      "key": "export:GraphPageActionRunsResult",
+      "since": 37
     },
     {
       "key": "export:GraphPageChangesRequest",
@@ -710,6 +734,10 @@
       "since": 0
     },
     {
+      "key": "export:LogSessionContinuation",
+      "since": 53
+    },
+    {
       "key": "export:LogSessionDimension",
       "since": 0
     },
@@ -728,6 +756,10 @@
     {
       "key": "export:LogSessionOrigin",
       "since": 0
+    },
+    {
+      "key": "export:LogSessionRetrying",
+      "since": 52
     },
     {
       "key": "export:LogSessionSnapshot",
@@ -864,6 +896,10 @@
     {
       "key": "export:PlainValue",
       "since": 31
+    },
+    {
+      "key": "export:PluginActionRequest",
+      "since": 46
     },
     {
       "key": "export:PluginData",
@@ -1358,6 +1394,10 @@
       "since": 0
     },
     {
+      "key": "export:describedVisualKey",
+      "since": 50
+    },
+    {
       "key": "export:detailStateOf",
       "since": 0
     },
@@ -1542,6 +1582,10 @@
       "since": 0
     },
     {
+      "key": "export:useFindings",
+      "since": 39
+    },
+    {
       "key": "export:useGraphSignalDemand",
       "since": 4
     },
@@ -1698,6 +1742,10 @@
       "since": 0
     },
     {
+      "key": "member:ActionDescriptor.formState",
+      "since": 48
+    },
+    {
       "key": "member:ActionDescriptor.group",
       "since": 0
     },
@@ -1790,6 +1838,10 @@
       "since": 0
     },
     {
+      "key": "member:ActionOutcome.activityId",
+      "since": 41
+    },
+    {
       "key": "member:ActionOutcome.code",
       "since": 10
     },
@@ -1802,6 +1854,10 @@
       "since": 10
     },
     {
+      "key": "member:ActionOutcome.retryAfterSeconds",
+      "since": 47
+    },
+    {
       "key": "member:ActionOutcome.status",
       "since": 10
     },
@@ -1810,8 +1866,16 @@
       "since": 10
     },
     {
+      "key": "member:ActionOutcome.withdrawn",
+      "since": 40
+    },
+    {
       "key": "member:ActionPresentation.agent",
       "since": 0
+    },
+    {
+      "key": "member:ActionPresentation.agentOnly",
+      "since": 54
     },
     {
       "key": "member:ActionPresentation.palette",
@@ -1912,6 +1976,10 @@
     {
       "key": "member:AppError.requestId",
       "since": 0
+    },
+    {
+      "key": "member:AppError.retryAfterSeconds",
+      "since": 47
     },
     {
       "key": "member:AppError.status",
@@ -2190,6 +2258,10 @@
       "since": 12
     },
     {
+      "key": "member:BindingProjection.conceal",
+      "since": 49
+    },
+    {
       "key": "member:BindingProjection.displayName",
       "since": 0
     },
@@ -2310,6 +2382,10 @@
       "since": 15
     },
     {
+      "key": "member:ConditionsHint.withoutStatus",
+      "since": 43
+    },
+    {
       "key": "member:Connection.(0).Client",
       "since": 19
     },
@@ -2352,6 +2428,10 @@
     {
       "key": "member:Connection.(0).name",
       "since": 19
+    },
+    {
+      "key": "member:Connection.(0).target",
+      "since": 45
     },
     {
       "key": "member:Connection.(0).uid",
@@ -2404,6 +2484,10 @@
     {
       "key": "member:Connection.name",
       "since": 0
+    },
+    {
+      "key": "member:Connection.target",
+      "since": 45
     },
     {
       "key": "member:Connection.uid",
@@ -2982,6 +3066,74 @@
       "since": 0
     },
     {
+      "key": "member:FindingV1.check",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.firstSeen",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.id",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.lastSeen",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part.kind",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part.name",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.sentence",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.severity",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.stale",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsHostV1.getSnapshot",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsHostV1.subscribe",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.checked",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.couldNotJudge",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.findings",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.state",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.why",
+      "since": 39
+    },
+    {
       "key": "member:GraphActionRun.actionID",
       "since": 0
     },
@@ -3246,10 +3398,6 @@
       "since": 19
     },
     {
-      "key": "member:GraphChangeRun.paramsHash",
-      "since": 19
-    },
-    {
       "key": "member:GraphChangeRun.runID",
       "since": 19
     },
@@ -3448,6 +3596,10 @@
     {
       "key": "member:GraphCoverage.dangling",
       "since": 19
+    },
+    {
+      "key": "member:GraphCoverage.historyOff",
+      "since": 38
     },
     {
       "key": "member:GraphCoverage.historyStart",
@@ -4706,6 +4858,62 @@
       "since": 19
     },
     {
+      "key": "member:GraphPageActionRun.actionID",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.actorKind",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.disposition",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.finished",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.incomplete",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.links",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.origin",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.outcome",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.removed",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.role",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.runID",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.sessionLabel",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.started",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRun.title",
+      "since": 37
+    },
+    {
       "key": "member:GraphPageActionRunsRequest.attributes",
       "since": 24
     },
@@ -4732,6 +4940,30 @@
     {
       "key": "member:GraphPageActionRunsRequest.to",
       "since": 24
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.next",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.runs",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.settled",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.skipped",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.trimmed",
+      "since": 37
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.truncation",
+      "since": 37
     },
     {
       "key": "member:GraphPageChangesRequest.cursor",
@@ -5618,10 +5850,6 @@
       "since": 19
     },
     {
-      "key": "member:GraphWatchRunChange.paramsHash",
-      "since": 19
-    },
-    {
       "key": "member:GraphWatchRunChange.runID",
       "since": 19
     },
@@ -5684,6 +5912,10 @@
     {
       "key": "member:HostRecord.addressKey",
       "since": 0
+    },
+    {
+      "key": "member:HostRecord.covered",
+      "since": 49
     },
     {
       "key": "member:HostRecord.displayName",
@@ -5750,6 +5982,10 @@
       "since": 19
     },
     {
+      "key": "member:HostSourceStatus.answers",
+      "since": 55
+    },
+    {
       "key": "member:HostSourceStatus.continuity",
       "since": 0
     },
@@ -5792,6 +6028,18 @@
     {
       "key": "member:HostSourceStatus.state",
       "since": 0
+    },
+    {
+      "key": "member:LastSignal.old",
+      "since": 42
+    },
+    {
+      "key": "member:LastSignal.readAt",
+      "since": 42
+    },
+    {
+      "key": "member:LastSignal.result",
+      "since": 42
     },
     {
       "key": "member:ListConnectionsOptions.plugin",
@@ -5882,6 +6130,10 @@
       "since": 0
     },
     {
+      "key": "member:LogSession.continuation",
+      "since": 53
+    },
+    {
       "key": "member:LogSession.getSnapshot",
       "since": 0
     },
@@ -5958,6 +6210,14 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionContinuation.missing",
+      "since": 53
+    },
+    {
+      "key": "member:LogSessionContinuation.request",
+      "since": 53
+    },
+    {
       "key": "member:LogSessionDimension.key",
       "since": 0
     },
@@ -5984,6 +6244,10 @@
     {
       "key": "member:LogSessionOpenRequest.limit",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionOpenRequest.opening",
+      "since": 53
     },
     {
       "key": "member:LogSessionOpenRequest.origins",
@@ -6042,6 +6306,14 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionRetrying.failureClass",
+      "since": 52
+    },
+    {
+      "key": "member:LogSessionRetrying.message",
+      "since": 52
+    },
+    {
       "key": "member:LogSessionSnapshot.cause",
       "since": 0
     },
@@ -6064,6 +6336,10 @@
     {
       "key": "member:LogSessionSnapshot.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSnapshot.retrying",
+      "since": 52
     },
     {
       "key": "member:LogSessionSnapshot.revoked",
@@ -6580,6 +6856,34 @@
     {
       "key": "member:PlainBody.bodyKinds",
       "since": 31
+    },
+    {
+      "key": "member:PluginActionRequest.action",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.expectedDescriptor",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.input",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.reference",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.route.connection",
+      "since": 46
+    },
+    {
+      "key": "member:PluginActionRequest.typeTarget",
+      "since": 46
     },
     {
       "key": "member:PluginData.getSnapshot",
@@ -7466,6 +7770,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourceType.deletesContents",
+      "since": 51
+    },
+    {
       "key": "member:ResourceType.displayName",
       "since": 0
     },
@@ -7580,6 +7888,10 @@
     {
       "key": "member:RunActionOptions.request",
       "since": 10
+    },
+    {
+      "key": "member:RunActionOptions.reviewed",
+      "since": 51
     },
     {
       "key": "member:RunActionOptions.signal",
@@ -7978,6 +8290,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.default",
+      "since": 48
+    },
+    {
       "key": "member:Schema.properties.description",
       "since": 19
     },
@@ -7992,6 +8308,10 @@
     {
       "key": "member:Schema.properties.items.additionalProperties",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.items.default",
+      "since": 48
     },
     {
       "key": "member:Schema.properties.items.description",
@@ -8022,6 +8342,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.items.title",
+      "since": 48
+    },
+    {
       "key": "member:Schema.properties.items.type",
       "since": 19
     },
@@ -8044,6 +8368,10 @@
     {
       "key": "member:Schema.properties.required",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.title",
+      "since": 48
     },
     {
       "key": "member:Schema.properties.type",
@@ -8146,6 +8474,10 @@
       "since": 0
     },
     {
+      "key": "member:SchemaProperty.default",
+      "since": 48
+    },
+    {
       "key": "member:SchemaProperty.description",
       "since": 0
     },
@@ -8176,6 +8508,10 @@
     {
       "key": "member:SchemaProperty.required",
       "since": 0
+    },
+    {
+      "key": "member:SchemaProperty.title",
+      "since": 48
     },
     {
       "key": "member:SchemaProperty.type",
@@ -8444,6 +8780,14 @@
     {
       "key": "member:SignalQuery.error",
       "since": 25
+    },
+    {
+      "key": "member:SignalQuery.lastOf",
+      "since": 42
+    },
+    {
+      "key": "member:SignalQuery.off",
+      "since": 44
     },
     {
       "key": "member:SignalQuery.phase",
@@ -8738,8 +9082,16 @@
       "since": 27
     },
     {
+      "key": "member:TableSignalDemand.lastOf",
+      "since": 42
+    },
+    {
       "key": "member:TableSignalDemand.metrics",
       "since": 27
+    },
+    {
+      "key": "member:TableSignalDemand.off",
+      "since": 44
     },
     {
       "key": "member:TableSignalDemand.refresh",

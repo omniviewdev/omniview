@@ -47,6 +47,8 @@ type Registry struct {
 	db Database
 	// room and kept are the bounds of the records and of the snoozes.
 	room, kept int
+	// past is the bound of the resolved ones.
+	past int
 	// now is the wall clock: a sleep of the machine moves it and no timer.
 	now func() time.Time
 	// writing is held by the one writer of the database. mu is never held across a write.
@@ -57,8 +59,26 @@ type Registry struct {
 	count   int
 	// history are the clears of each record that still count, the latest last, also of one that has left.
 	history map[identity][]time.Time
-	lost    map[Source]int
-	snoozes map[identity]snooze
+	// resolved are those that have cooled out, also of records that are in the list again.
+	resolved map[identity]*Resolved
+	// watches are the readings of the connections. asleep is set from a sleep of the machine to its wake, which
+	// sleptAt and wokeAt are the latest of.
+	watches map[Connection]*watch
+	asleep  bool
+	wokeAt  time.Time
+	// mono is the monotonic clock, and lastWall and lastMono what both clocks said at the last change.
+	mono     func() time.Duration
+	lastWall time.Time
+	lastMono time.Duration
+	// held are the records that have left and whose clear proves nothing yet.
+	held map[identity]*item
+	// reopened are the resolved ones that have been in the list since: the last seen of them is not that.
+	reopened map[identity]bool
+	// sleptAt and sleptMono are both clocks as [Registry.Slept] was last said.
+	sleptAt   time.Time
+	sleptMono time.Duration
+	lost      map[Source]int
+	snoozes   map[identity]snooze
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
@@ -92,14 +112,16 @@ type Registry struct {
 // New is an empty list that keeps what a person snoozes in db, which may be nil.
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
-		db: db, room: maxRecords, kept: maxSnoozes, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
+		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
-		moved: map[identity]bool{}, seed: maphash.MakeSeed(),
+		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
 	// The wall clock and not the monotonic one, which stands still while the machine sleeps.
 	r.now = func() time.Time { return time.Now().Round(0) }
+	started := time.Now()
+	r.mono = func() time.Duration { return time.Since(started) }
 	r.load()
 	return r
 }
@@ -127,6 +149,7 @@ func (r *Registry) apply(change func(now time.Time) bool) bool {
 	}
 	now := r.now()
 	lost := maps.Clone(r.lost)
+	r.notice(now)
 	save := r.settle(now)
 	save = change(now) || save
 	r.show(now, !maps.Equal(lost, r.lost))
@@ -154,9 +177,11 @@ func (r *Registry) Wake() {
 func (r *Registry) settle(now time.Time) bool {
 	for id, until := range r.cooling {
 		if !until.After(now) {
+			r.resolve(id, now)
 			r.remove(id)
 		}
 	}
+	r.trimResolved(now)
 	ended := false
 	for id, held := range r.snoozes {
 		if !held.until.IsZero() && !held.until.After(now) {
@@ -181,6 +206,34 @@ func (r *Registry) settle(now time.Time) bool {
 	return ended
 }
 
+// retitle keeps the record that stood longest, where next is worded otherwise than what is shown. mu is held.
+func (r *Registry) retitle(id identity, it *item, next *Record, now time.Time) {
+	if was := it.shown; was != nil && was.Title == next.Title && was.Label == next.Label && was.Severity == next.Severity {
+		return
+	}
+	if it.shown != nil && it.coolUntil.IsZero() {
+		if lasted := r.standing(id, it, now); lasted > it.stoodFor {
+			it.stood, it.stoodFor = it.shown, lasted
+		}
+	}
+	it.titledAt = now
+}
+
+// standing is how long what is shown has stood while it was read: a gap counts for no wording. mu is held.
+func (r *Registry) standing(id identity, it *item, now time.Time) time.Duration {
+	lasted := now.Sub(it.titledAt)
+	for _, g := range r.gapsOf(id, it) {
+		to := g.To
+		if to.IsZero() {
+			to = now
+		}
+		if g.Why != NotStarted && to.After(it.titledAt) {
+			lasted -= to.Sub(later(g.From, it.titledAt))
+		}
+	}
+	return lasted
+}
+
 // show presents what moved, and ends a revision where something that is shown differs. mu is held.
 func (r *Registry) show(now time.Time, changed bool) {
 	for id := range r.moved {
@@ -202,6 +255,7 @@ func (r *Registry) show(now time.Time, changed bool) {
 		}
 		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
 			copied := next
+			r.retitle(id, it, &copied, now)
 			it.shown = &copied
 			r.changed = true
 		}
@@ -227,6 +281,12 @@ func (r *Registry) nextDue() time.Time {
 	}
 	for _, at := range r.flaps {
 		earlier(at)
+	}
+	for _, entry := range r.resolved {
+		earlier(entry.At.Add(resolvedKept))
+	}
+	for _, it := range r.held {
+		earlier(it.clearedAt.Add(resolvedKept))
 	}
 	for _, held := range r.snoozes {
 		if !held.until.IsZero() {
@@ -333,6 +393,7 @@ func (r *Registry) publish(source Source, records []Record, gone []string, now t
 		ended = r.upsert(held, record, &records[i], now) || ended
 	}
 	for _, key := range gone {
+		delete(r.held, identity{source, key})
 		if it, ok := held[key]; ok && it.published != r.published {
 			r.remove(identity{source, key})
 			delete(r.history, identity{source, key})
@@ -362,6 +423,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	if it != nil && it.published == r.published {
 		return false
 	}
+	removals := r.removed(&record)
 	var hash maphash.Hash
 	hash.SetSeed(r.seed)
 	_, _ = hash.WriteString(said.Title)
@@ -376,25 +438,46 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	opens := 0
 	switch {
 	case it == nil:
+		// The problem is back.
+		delete(r.held, id)
+		if r.resolved[id] != nil {
+			r.reopened[id] = true
+		}
 		it = &item{first: now} //nolint:exhaustruct // The rest is set below.
 		held[record.Key] = it
 		r.count++
 		opens = 1
+		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
-		it.coolUntil = time.Time{}
+		it.coolUntil, it.proof, it.blind = time.Time{}, presumed, false
+		it.stood, it.stoodFor, it.titledAt = nil, 0, now
 		delete(r.cooling, id)
 		opens = 1
+		it.openedAt = now
 	case it.raw == raw && same(&it.said, &record):
-		it.published = r.published
+		it.published, it.removals = r.published, removals
+		if r.sees(id, &record) {
+			it.seenAt = now
+		}
 		return false
 	}
+	it.opens += opens
+	if r.sees(id, &record) {
+		it.seenAt = now
+	}
+	it.removals = removals
 	it.published = r.published
 	it.count = max(it.count+opens, record.Count)
 	if !record.FirstSeen.IsZero() && (it.said.Key == "" || record.FirstSeen.Before(it.first)) {
 		it.first = record.FirstSeen
 	}
 	record = kept(record)
-	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName))
+	record.Group = groupOf(&record)
+	var owner []byte
+	if record.Group != "" {
+		owner = r.collated(record.Labels[ownerLabel])
+	}
+	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName), owner)
 	record.Words = textfold.Fold(strings.Join([]string{
 		record.Label, record.Title, record.SourceName, record.TargetName, record.ConnectionName,
 	}, "\n"))
@@ -420,6 +503,17 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 		r.history[id] = clears
 	}
 	it.coolUntil = now.Add(lasting(len(recent(clears, now))))
+	it.clearedAt = now
+	it.open += now.Sub(it.openedAt)
+	it.fresh, it.clearRead = false, time.Time{}
+	_, it.needsRead = r.lastGap(id, it)
+	it.needsRead = it.needsRead && id.source.Name == checksName
+	r.judge(id, it)
+	it.blind = r.blocked(id, it)
+	// Settled here, before a clear that waits for a read is moved to the time of that read.
+	if it.stood != nil && r.standing(id, it, now) >= it.stoodFor {
+		it.stood = nil
+	}
 	r.cooling[id] = it.coolUntil
 	r.moved[id] = true
 }
@@ -471,7 +565,7 @@ func shares[K comparable](counts map[K]int, room int, order func(a, b K) int) ma
 
 // divided is what each source keeps of room for the items it has: the room is shared among the owners, and an owner's
 // share among its sources.
-func divided(items map[Source][]*item, room int) map[Source]int {
+func divided[T any](items map[Source][]T, room int) map[Source]int {
 	owners := map[string]int{}
 	sources := map[string]map[Source]int{}
 	for source, of := range items {
@@ -529,14 +623,19 @@ func (r *Registry) keep(source Source, items []*item, count int) {
 	}
 }
 
-// Snapshot is the list now: what has come due is settled first, whether or not the timer said so.
-func (r *Registry) Snapshot() Snapshot {
+// settleDue settles what has come due, whether or not the timer said so.
+func (r *Registry) settleDue() {
 	r.mu.Lock()
 	due := !r.due.IsZero() && !r.now().Before(r.due)
 	r.mu.Unlock()
 	if due {
 		r.Wake()
 	}
+}
+
+// Snapshot is the list now: what has come due is settled first.
+func (r *Registry) Snapshot() Snapshot {
+	r.settleDue()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.sorted == nil {

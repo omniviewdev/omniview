@@ -94,7 +94,11 @@ func TestControlBackslashTypedIntoATerminalReachesTheForegroundProgramAsSigquit(
 	files.killScript(t)
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
-	send(t, m, info.ID, bashPath(t)+" -c '"+files.script()+"'")
+	// From a file: the line is typed before the shell has taken the terminal over, and a line of more than 1,024 bytes is not
+	// taken whole by a macOS terminal that still edits lines itself.
+	script := filepath.Join(dir, "script")
+	require.NoError(t, os.WriteFile(script, []byte(files.script()), 0o600))
+	send(t, m, info.ID, bashPath(t)+" "+script)
 	waitFile(t, files.ready)
 
 	require.NoError(t, m.Write(info.ID, 1, []byte{0x1c}))

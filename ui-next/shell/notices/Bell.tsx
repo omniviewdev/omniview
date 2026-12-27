@@ -28,6 +28,7 @@ export function Bell({ centre }: { readonly centre: Centre }) {
       <button
         ref={button}
         type="button"
+        tabIndex={0}
         className={styles.bell}
         aria-label={bell.label}
         aria-haspopup="dialog"

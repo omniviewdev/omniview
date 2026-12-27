@@ -583,12 +583,17 @@ func (c *controller) displayed(pluginID string, src []types.Connection) []types.
 	return out
 }
 
-// shown is connection as a window reads it: under the name a person gave it, and without how it signs in or what it was
-// called before.
+// shown is connection as a window reads it: under the name a person gave it, and without what no window reads (forWindow).
 func (c *controller) shown(pluginID string, connection types.Connection) types.Connection {
 	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
-	connection.SignIn, connection.FormerIDs = nil, nil
+	forWindow(&connection)
 	return connection
+}
+
+// forWindow takes out of connection what no window reads: how it signs in, the keys of what it reaches, where a profile's
+// name and a role's ARN are, and what it was called before.
+func forWindow(connection *types.Connection) {
+	connection.SignIn, connection.Keys, connection.FormerIDs, connection.Target = nil, nil, nil, ""
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.
@@ -611,6 +616,18 @@ func (c *controller) connectionNameOf(pluginID, connectionID string) string {
 		}
 	}
 	return ""
+}
+
+// connectionNamesOf is what a window calls every listed connection of a plugin, by id.
+func (c *controller) connectionNamesOf(pluginID string) map[string]string {
+	c.connsMu.RLock()
+	listed := c.connections[pluginID]
+	c.connsMu.RUnlock()
+	names := make(map[string]string, len(listed))
+	for _, connection := range listed {
+		names[connection.ID] = c.displayedName(pluginID, connection.ID, connection.Name)
+	}
+	return names
 }
 
 // displayedStatus is the answer of a start or a check as a window reads it.
@@ -652,8 +669,38 @@ func (c *controller) emitConnectionSync(pluginID string) {
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
+	// What is noted as told is in the order it is sent: crossed, a late failure would follow a connected that stays noted,
+	// and the next start would not tell the windows.
+	c.statusMu.Lock()
+	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	c.emitter.Emit(EventConnectionStatus, payload)
+	c.statusMu.Unlock()
 	c.connectionsChanged()
+}
+
+// noteToldStatus keeps whether the windows are told that a connection is connected.
+func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	switch {
+	case state == nil:
+	case status != string(types.ConnectionStatusConnected):
+		delete(state.toldConnected, connectionID)
+	default:
+		if state.toldConnected == nil {
+			state.toldConnected = make(map[string]bool)
+		}
+		state.toldConnected[connectionID] = true
+	}
+}
+
+// windowsToldConnected says that the last the windows were told of a connection is that it is connected.
+func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	state := c.plugins[pluginID]
+	return state != nil && state.toldConnected[connectionID]
 }
 
 func (c *controller) connectionsChanged() {

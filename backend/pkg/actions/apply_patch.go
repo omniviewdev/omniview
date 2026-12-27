@@ -11,6 +11,8 @@ import (
 // applyWrite is what an apply sends: a field patch for a plugin that takes one and an edit a patch can carry, and otherwise the whole edited object.
 type applyWrite struct {
 	sent resourcev2.MutationRequest
+	// edit is the whole edited object, which a patch does not carry.
+	edit resourcev2.Value
 	// previews says that the plugin answers a dry run of sent.
 	previews bool
 }
@@ -23,17 +25,18 @@ func applyWriteOf(plan ApplyPlan, request resourcev2.MutationRequest) applyWrite
 			sent := request
 			sent.Input, sent.Patch = noValue(), patch
 			if resourcev2.ValidateMutationRequest(sent) == nil {
-				return applyWrite{sent: sent, previews: plan.PreviewsPatches}
+				return applyWrite{sent: sent, edit: request.Input, previews: plan.PreviewsPatches}
 			}
 		}
 	}
-	return applyWrite{sent: request, previews: plan.Previews}
+	return applyWrite{sent: request, edit: request.Input, previews: plan.Previews}
 }
 
 // diff is the host's own list of what the write changes in the stored object: of a patch, its changes and no other.
 func (w applyWrite) diff(plan ApplyPlan) applyDiff {
 	if w.sent.Patch != nil {
-		return diffPatch(w.sent.Patch, plan.Privacy, plan.Sensitive)
+		scope, sensitive := plan.scope(plan.Stored, w.edit)
+		return diffPatch(w.sent.Patch, scope, sensitive)
 	}
 	return plan.diff(plan.Stored, w.sent.Input)
 }
@@ -137,6 +140,7 @@ func (d *applyDiff) change(at patchPlace, change resourcev2.FieldChange) {
 		row.Before = d.shown(at.scope, *change.Expected)
 		d.list(row, at.scope, *change.Expected, noValue())
 	case at.hidden:
+		d.beneath(*change.Expected, *change.Value)
 		d.add(row)
 	default:
 		d.replace(at.path, at.scope, *change.Expected, *change.Value)

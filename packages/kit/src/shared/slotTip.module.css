@@ -1,0 +1,38 @@
+@layer ov.components {
+  .hit {
+    position: absolute;
+    inset-block: 0;
+  }
+
+  /* The place of a strip that the keys have. */
+  [role='slider']:focus-visible > .hit {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A keyboard has no pointer to open the tip: the place says its words above itself. */
+  [role='slider']:focus-visible > .hit::after {
+    content: attr(data-ov-tip);
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-start: 0;
+    z-index: 5;
+    padding-inline: var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-sheet-raised);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  [role='slider']:focus-visible > .hit[data-ov-end]::after {
+    inset-inline: auto 0;
+  }
+
+  .hit[hidden] {
+    display: none;
+  }
+}

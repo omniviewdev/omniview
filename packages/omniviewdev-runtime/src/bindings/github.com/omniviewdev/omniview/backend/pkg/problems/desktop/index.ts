@@ -10,6 +10,7 @@ export {
     Count,
     Facets,
     PublishAnswer,
+    Read,
     Row,
     SearchAnswer,
     Subject,

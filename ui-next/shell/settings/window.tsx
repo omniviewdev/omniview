@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { reportDrafts } from '../core/drafts';
 import { useInstalledKeymap } from '../chords/windowBindings';
 import { createPageMemory } from './host';
 import type { SettingsSession } from './model/session';
@@ -56,6 +57,9 @@ export default function SettingsWindow({ client, windows }: SettingsWindowProps)
   const session = useSyncExternalStore(lifetime.subscribe, lifetime.get);
   const [page] = useState(createPageMemory);
   const [source] = useState(() => windows ?? runtimeWindowClient());
+  // What is typed and not saved in this window, which the host asks about before a quit.
+  const tell = source.unsaved;
+  useEffect(() => (tell === undefined ? undefined : reportDrafts(tell).stop), [tell]);
   const [request, setRequest] = useState(0);
   const [visible, setVisible] = useState(true);
   // What the host last asked, as it was applied: the request the page tells the host it has drawn once it has committed it.

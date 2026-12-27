@@ -2,11 +2,13 @@ package mcprelay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -17,14 +19,33 @@ const (
 	codeTimeout          = "TIMEOUT"
 	codeResetRequired    = "RESET_REQUIRED"
 	codeUnsupported      = "UNSUPPORTED"
-	codeUnavailable      = "UNAVAILABLE"
-	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
-	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
-	toolFailed           = "tool invocation failed"
+	codeForbidden        = "FORBIDDEN"
+	codeNotFound         = "NOT_FOUND"
+	codeConflict         = "CONFLICT"
+	// These name what the agent has to get before it calls again.
+	codeConnectionNotStarted = "CONNECTION_NOT_STARTED"
+	codeGrantDenied          = "GRANT_DENIED"
+	codeDelegationNotActive  = "DELEGATION_NOT_ACTIVE"
+	verbCreate               = "create"
+	verbDelete               = "delete"
+	codeUnauthorized         = "UNAUTHORIZED"
+	codeUnavailable          = "UNAVAILABLE"
+	codeCancelled            = "CANCELLED"
+	ownerUnavailable         = codeOwnerUnavailable + ": The connection owner is unavailable."
+	grantDenied              = "GRANT_DENIED: Cross-plugin connection access is not permitted."
+	toolFailed               = "tool invocation failed"
 	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
 	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
-	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
+	loginEnded      = "Login expired or refused. The person may have to log in again. If the call changes something, check the result before you retry."
+	writeEndedFirst = "This had succeeded before the person's stop reached it. Its result is lost: read it again."
+	writeNotBegun   = "The person stopped this before anything was sent."
+	writeStopped    = "The person stopped this after it began, so its outcome is not known. Check the result before you ask again."
+	mayBeDone       = "This may have been done. Check before you retry."
+	// refusedNothingWritten follows why a write was refused, where the plugin proved that nothing was written.
+	refusedNothingWritten = " Refused. Nothing was written."
+	nothingWritten        = " Nothing was written."
+	callTimedOut          = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
 var errMissingToolResult = errors.New("tool returned no result")
@@ -64,7 +85,7 @@ func relayToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Rep
 	return out, nil
 }
 
-func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
+func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
 	if err == nil {
 		return result, nil
 	}
@@ -74,39 +95,104 @@ func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*
 	var failure toolResultError
 	var refusal consentError
 	switch {
+	case errors.As(err, new(stoppedWriteError)):
+		return stoppedResult(err), nil
 	case errors.As(err, &failure):
 		return result, nil
 	case errors.As(err, &refusal):
 		return errorResult(refusal.message()), nil
 	case errors.Is(err, errAuthority), errors.Is(err, errResultRetired):
 		return errorResult(toolAuthorizationExpired), nil
+	case errors.Is(err, errContinuationGone):
+		return errorResult(continuationGone), nil
 	case errors.Is(err, errAgentRecordUnavailable):
 		return errorResult(agentRecordUnavailable), nil
 	case errors.Is(err, actions.ErrCannotRunActions):
 		return errorResult(actions.CannotRunActions), nil
 	case errors.Is(err, resource.ErrAgentWriteOnly):
 		return errorResult(resource.AgentWriteOnlySentence), nil
+	case errors.Is(err, resource.ErrConnectionDisconnected):
+		return errorResult(resource.ConnectionDisconnectedSentence), nil
+	case unknownEnd(err):
+		return errorResult(mayBeDone), nil
 	default:
 		// Only the closed error code selects a host-owned reply.
 		code := resourcev2.ErrorCode(err)
-		return errorResult(safeToolFailure(code)), nil
+		switch {
+		// A read changes nothing: there is nothing to say of what was written.
+		case tool.ReadOnly:
+		// Only the proof says that nothing was written.
+		case resourcev2.IsWriteRefused(err) && code != codeCancelled:
+			switch code {
+			// The host's own sentences for these tell the agent what to do.
+			case codeConnectionNotStarted, codeOwnerUnavailable, codeGrantDenied, codeDelegationNotActive:
+				return errorResult(safeToolFailure(code) + nothingWritten), nil
+			}
+			sentence := apperror.WriteSentence(writeVerb(tool, args), code)
+			if sentence == apperror.ChangeRefused {
+				// It says already that it was refused.
+				return errorResult(sentence + nothingWritten), nil
+			}
+			return errorResult(sentence + refusedNothingWritten), nil
+		// A write that the plugin answered says why it was not made.
+		case actions.PluginAnswered(err) && safeToolFailure(code) == toolFailed:
+			return errorResult(apperror.WriteSentence(writeVerb(tool, args), code)), nil
+		}
+		return errorResult(calledFrom(ctx).said(safeToolFailure(code))), nil
+	}
+}
+
+// writeVerb is the write of a resource that the call makes, empty for every other call. The one tool of the resource writes says it in its arguments.
+func writeVerb(tool ToolInfo, args []byte) string {
+	if tool.Group != resourceWriteGroup {
+		if tool.Resource == nil {
+			return ""
+		}
+		return tool.Resource.Verb
+	}
+	var call struct {
+		Operation string `json:"operation"`
+	}
+	if json.Unmarshal(args, &call) != nil {
+		return ""
+	}
+	return call.Operation
+}
+
+// unknownEnd says that the write of err may have been done. A class by which the plugin answered that it was not says more than the host's mark on every
+// write that was sent, and the plugin's own mark more than its class.
+func unknownEnd(err error) bool { return actions.OutcomeUnknown(err) && !actions.WriteRefused(err) }
+
+// stoppedResult answers the agent whose write a person stopped.
+func stoppedResult(err error) *mcp.CallToolResult {
+	var stopped stoppedWriteError
+	errors.As(err, &stopped)
+	switch stopped.said {
+	case writeEndedFirst:
+		return errorResult(writeEndedFirst)
+	case writeNotBegun:
+		return errorResult(writeNotBegun)
+	default:
+		return errorResult(writeStopped)
 	}
 }
 
 func safeToolFailure(code string) string {
 	switch code {
-	case "CONNECTION_NOT_STARTED":
+	case codeConnectionNotStarted:
 		return "CONNECTION_NOT_STARTED: The owner connection is not started."
 	case codeOwnerUnavailable:
 		return ownerUnavailable
-	case "GRANT_DENIED":
+	case codeGrantDenied:
 		return grantDenied
-	case "DELEGATION_NOT_ACTIVE":
+	case codeDelegationNotActive:
 		return "DELEGATION_NOT_ACTIVE: The delegated tool call is not active."
 	case "RESET_REQUIRED":
 		return targetChanged
 	case codeUnavailable:
 		return callUnavailable
+	case codeUnauthorized:
+		return loginEnded
 	case codeTimeout:
 		return callTimedOut
 	default:

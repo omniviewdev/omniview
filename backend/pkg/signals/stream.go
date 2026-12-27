@@ -137,7 +137,7 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	if kind := caller.Kind(); kind != invocation.KindHost && kind != invocation.KindWindow {
 		return nil, denied()
 	}
-	r, err := h.authorize(ctx, caller, []signals.QuerySubject{request.Origin}, 1)
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{request.Origin}, 1, nil)
 	if err != nil {
 		return nil, err
 	}

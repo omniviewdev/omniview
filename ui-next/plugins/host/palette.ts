@@ -1,3 +1,4 @@
+import { quitsByChord } from '../../shell/chords/useQuitChord';
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { Intent, Updates } from '../../shell/updates/store';
 import type { ThemePreview } from '../../appearance';
@@ -19,8 +20,13 @@ import {
   togglePanel,
   togglePanelMaximized,
   equaliseTool,
+  focusPane,
   focusSashOfActivePane,
+  MAIN_PANE,
   moveToPane,
+  paneDefaults,
+  resetPanes,
+  sidebarPanes,
   type Contributions,
   type Description,
   type OpenPalette,
@@ -33,9 +39,11 @@ import {
   type PaletteSource,
   type PanelStore,
   type Route,
+  type ShellSidebar,
   type TabsStore,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { WindowCommand } from '../../shell/palette/host';
 import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
 import { chordGlyphs } from '@omniviewdev/kit';
 import { shortcutText } from '../../shell/core/keymap/shortcuts';
@@ -50,15 +58,18 @@ import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniv
 import type { ActionHost } from './actions/host';
 import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
 import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
-import { triggerAction } from './actions/run';
+import { followActive, triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
-import type { HostConnections } from './connections';
+import { disconnectLabel } from './connections/picker';
+import type { ConnectionVerbs, HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
-import { connectionOf, routeKey, type PluginSource } from './contributions';
+import { connectionOf, objectOf, routeKey, type PluginSource } from './contributions';
 import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
+import { layoutOn, PAGES_WITH_LAYOUTS } from './layout/pageLayouts';
+import type { PageLayoutStore } from '../../page/columnLayout';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -67,6 +78,7 @@ import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
+import { DATA_SOURCES_PAGE } from '../../shell/data-sources-page/route';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
 export type ReportCategory = 'bug' | 'slow';
@@ -122,8 +134,14 @@ export type HostPaletteDeps = {
   /** The window's bottom panel. Absent: there is no panel to toggle. */
   readonly panel: PanelStore | undefined;
   readonly platform: 'mac' | 'other';
+  /** The layouts chosen for pages (`layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
+  readonly pageLayouts?: PageLayoutStore | undefined;
+  /** What the top row's Data sources button follows (`WindowCommand.needs`). Absent: the button says nothing of the sources. */
+  readonly sourceNeeds?: WindowCommand['needs'];
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
+  /** Quits the app. It is offered where the app has no application menu to quit from. */
+  readonly onQuit?: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: ((target?: string) => void) | undefined;
   /** The window's updates (`shell/updates`). Absent: the commands are not offered. */
@@ -163,6 +181,8 @@ export type HostPaletteDeps = {
   readonly report?: ((problem: PaletteProblem) => void) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (HM1). Absent: the window has none, and no row offers one. */
   readonly connections?: HostConnections | undefined;
+  /** What asks before a connection is disconnected (`connections/verbs.ts`). Absent: nothing here disconnects. */
+  readonly verbs?: ConnectionVerbs | undefined;
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
@@ -172,7 +192,7 @@ export type HostPaletteDeps = {
    */
   readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
-  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
+  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
   /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
   readonly bindings?: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'> | undefined;
 };
@@ -197,6 +217,8 @@ export type HostPalette = PaletteBindings & {
   readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
   /** Tells the palette which bars the window draws once the code that draws them is read (`placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
   readonly seat: (bars: ChromeBindings | undefined) => void;
+  /** Tells the palette the sidebar that is on screen and the plugin it is of: with panes, there is a command that goes to each and one that resets their sizes. */
+  readonly showPanes: (owner: string | undefined, sidebar: ShellSidebar | undefined) => void;
 };
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
@@ -345,12 +367,16 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
     const found = [name, title];
     const homeWords: string[] = [];
     const pages = new Map<string, { readonly node: SidebarNodeV1; groups: readonly string[]; readonly route: Route; readonly words: string[]; readonly places: string[] }>();
-    const leaves = entry.phase === 'ready' ? leavesOf(openable(nodes.get(entry.id) ?? entry.contribution.sidebar.nodes, entry.contribution.pages)) : [];
+    // The entries of the panes are their skeletons': what a pane's hook answers is live, and comes from the search.
+    const leaves = entry.phase === 'ready'
+      ? [...leavesOf(openable(nodes.get(entry.id) ?? entry.contribution.sidebar.nodes, entry.contribution.pages)), ...(entry.contribution.sidebar.panes ?? []).flatMap((pane) => leavesOf(openable(pane.nodes ?? [], entry.contribution.pages), [pane.title]))]
+      : [];
     for (const { node, groups } of leaves) {
       // What an entry opens (KL5): a page with the parameters it opens with is that place, one row for each place; an entry that opens a connection is no page (the palette lists the plugin's connections itself).
       const opens = readTarget(node);
-      const plain = 'target' in opens && opens.target.kind === 'page' ? normaliseRoute({ plugin: entry.id, contribution: opens.target.page, params: opens.target.params }) : undefined;
-      if (plain === undefined) {
+      const plain = 'target' in opens && opens.target.kind === 'page' && opens.target.connection === undefined ? normaliseRoute({ plugin: entry.id, contribution: opens.target.page, params: opens.target.params }) : undefined;
+      // An object that a hook lists is no page of the plugin's to go to: objects come from the search.
+      if (plain === undefined || (entry.phase === 'ready' && objectOf(entry.contribution.pages[plain.contribution]) !== undefined)) {
         continue;
       }
 
@@ -494,6 +520,8 @@ type HostCommand = {
   readonly title: string;
   readonly context: string;
   readonly icon: string;
+  /** Words it is found by besides its title. */
+  readonly keywords?: string | undefined;
   /** The chord the host binds to it, written for the platform. Absent: none is bound, and none is invented. */
   readonly shortcut?: string;
   /** Why it cannot run now. Absent: it can. */
@@ -502,16 +530,22 @@ type HostCommand = {
 };
 
 /** The host pages the top row draws a button for, in its order. */
-const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins'];
+const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins', DATA_SOURCES_PAGE];
 
 const PAGE_SEARCH = 'host.page.search';
+
+/** What the ids of the commands of a sidebar's panes begin with. They are of the plugin on the rail, so a person binds no key to one. */
+const PANE_COMMAND = 'host.pane.';
+
+/** The sidebar on screen, when it has panes, and the plugin it is of. */
+type Stacked = { readonly owner: string; readonly sidebar: ShellSidebar };
 
 /**
  * The commands the host can run from here, made from what is true now: the tab commands (`shell/tabs/commands.ts`, the tab context menu's too), Toggle panel (when there is a panel), New terminal and the Terminal's screen reader switch (when the window has the Terminal tool), Settings (when the window has them),
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQuit, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -602,6 +636,44 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return true;
       },
     });
+  }
+
+  if (panel !== undefined && stacked !== undefined) {
+    const { owner, sidebar } = stacked;
+    const defaults = paneDefaults(sidebar);
+    const panes = () => sidebarPanes(panel.getSnapshot().sidebar, owner, defaults);
+    for (const { id } of defaults) {
+      const shown = id === MAIN_PANE ? sidebar : sidebar.panes?.find((pane) => pane.id === id);
+      if (shown !== undefined && (shown.nodes.length > 0 || ('source' in shown && shown.source !== undefined))) {
+        commands.push({ id: `${PANE_COMMAND}focus.${encodeURIComponent(id)}`, title: `Focus ${shown.title} pane`, context: 'Sidebar', icon: 'panel-left', run: () => {
+          if (panel.getSnapshot().sidebar.collapsed) {
+            panel.toggleSidebar();
+          }
+
+          panel.setPanes(owner, defaults, Object.fromEntries(panes().filter((pane) => pane.id === id).map(({ weight }) => [id, { weight, collapsed: false }])));
+          // The palette gives the focus back when it closes, so the pane takes it one task later.
+          setTimeout(focusPane, 0, id);
+          return true;
+        } });
+      }
+    }
+
+    if (sidebar.views !== undefined) {
+      const { onOpen } = sidebar.views;
+      commands.push({ id: `${PANE_COMMAND}views`, title: 'Choose sidebar views', context: 'Sidebar', icon: 'panel-left', run: () => {
+        if (panel.getSnapshot().sidebar.collapsed) {
+          panel.toggleSidebar();
+        }
+
+        setTimeout(onOpen, 0);
+        return true;
+      } });
+    }
+
+    commands.push({ id: `${PANE_COMMAND}reset`, title: 'Reset pane sizes', context: 'Sidebar', icon: 'panel-left', run: () => {
+      panel.setPanes(owner, defaults, resetPanes(panel.getSnapshot().sidebar, owner, defaults));
+      return true;
+    } });
   }
 
   if (newTerminal !== undefined) {
@@ -783,7 +855,22 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // The host's own pages. Home and Plugins (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
+  if (platform !== 'mac' && onQuit !== undefined) {
+    commands.push({
+      id: 'host.app.quit',
+      title: 'Quit',
+      context: 'Window',
+      icon: 'close',
+      // The chord is not the keymap's (`useQuitChord`).
+      shortcut: quitsByChord(window) ? 'Ctrl+Q' : undefined,
+      run: () => {
+        onQuit();
+        return true;
+      },
+    });
+  }
+
+  // The host's own pages. Home, Plugins and Data sources (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
@@ -791,11 +878,25 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: page.title,
       context: 'Window',
       icon: page.icon,
+      keywords: page.keywords,
       run: () => {
         const opened = openHostPage(tabs, page, 'command', WINDOW_PAGES.includes(page.id) ? 'new' : undefined);
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
       },
     });
+  }
+
+  // A page with several layouts has one command for each that is not on, while the choice can be kept. It takes effect when the page is drawn, open now or not.
+  for (const page of PAGES_WITH_LAYOUTS) {
+    const kept = pageLayouts?.snapshot(page.page);
+    for (const layout of kept?.writable === true ? page.layouts : []) {
+      if (layout.id !== layoutOn(page, kept?.layout)) {
+        commands.push({ id: `host.layout.${page.page}.${layout.id}`, title: `${page.title}: show as ${layout.label}`, context: 'Layout', icon: layout.icon, run: () => {
+          pageLayouts?.write(page.page, layout.id);
+          return true;
+        } });
+      }
+    }
   }
 
   // What each command says of its chord is the keymap's: the default's and what a person chose. A command with none says none.
@@ -816,6 +917,8 @@ function paletteRoute(route: TabRoute | undefined): Route | undefined {
 
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
+/** The command of a connected connection's second row: the question the plugin's page and the picker ask too, and the stop when the person says yes. */
+const DISCONNECT_CONNECTION = 'host.connection.disconnect';
 
 const ACTION_UNAVAILABLE: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'This action is no longer available for the current target.' });
 const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'Another action is already running in this window.' });
@@ -823,35 +926,53 @@ const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'A
 /**
  * A row for each connection of each plugin that is ready (HM1): found by its NAME, saying the plugin and the state it is in, and by the words "connection" and "switch". Choosing one runs `host.connection.go`: the tab on screen goes to it when
  * the tab is the plugin's, else a tab opens at the plugin's first page in it, and a connection that is not connected is started first, with the palette saying why when it cannot be. A palette narrowed to one connection lists none: they are
- * what that chip chose from.
+ * what that chip chose from. A connected connection has a second row, which disconnects it: that one is listed for the connection a palette is narrowed to as well.
  */
-function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: PaletteScope): PaletteCandidate[] {
-  if (connections === undefined || scope.scope !== null) {
+function connectionsOf({ plugins, connections, verbs }: HostPaletteDeps, scope: PaletteScope): PaletteCandidate[] {
+  if (connections === undefined) {
     return [];
   }
 
+  const narrowed = scope.scope;
   const rail = new Map(railOf(plugins.getSnapshot()).map((entry) => [entry.id, entry]));
   return connections.store.getSnapshot().connections.flatMap((connection, order): PaletteCandidate[] => {
     const entry = rail.get(connection.plugin);
-    if (entry === undefined || (scope.plugin !== null && scope.plugin !== connection.plugin)) {
+    if (entry === undefined || (scope.plugin !== null && scope.plugin !== connection.plugin) || (narrowed !== null && narrowed.id !== connection.key)) {
       return [];
     }
 
-    return [
+    const arg = { plugin: connection.plugin, connection: connection.key };
+    const rows: PaletteCandidate[] = [
       {
         id: `${connection.plugin}:${connection.key}`,
         kind: 'command',
         noun: 'Connection',
         title: connection.name,
-        context: placesOf([entry.label, faceOf(connection.state).word]),
+        context: placesOf([entry.label, faceOf(connection).word]),
         icon: 'server',
         subject: { visual: connectionVisualKey(connection.plugin, connection.key), fallback: 'server' },
         tone: 'neutral',
         keywords: wordsOf([entry.label, 'connection', 'switch connection', 'go to connection']),
-        command: { id: GO_CONNECTION, arg: { plugin: connection.plugin, connection: connection.key } },
+        command: { id: GO_CONNECTION, arg },
         order,
       },
     ];
+    if (verbs !== undefined && connection.state === 'connected' && connection.busy === undefined) {
+      const [go] = rows;
+      rows.push({
+        ...go,
+        id: `disconnect:${connection.plugin}:${connection.key}`,
+        title: disconnectLabel(connection.name),
+        icon: 'unplug',
+        subject: undefined,
+        // Found by the whole name, whatever the title cuts of it.
+        keywords: wordsOf([entry.label, 'connection', 'disconnect', connection.name]),
+        command: { id: DISCONNECT_CONNECTION, arg },
+      });
+    }
+
+    // What a palette is narrowed to is not listed to be gone to.
+    return narrowed === null ? rows : rows.slice(1);
   });
 }
 
@@ -896,6 +1017,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     },
   }));
   let bars: ChromeBindings | undefined;
+  let stacked: Stacked | undefined;
   let actionLaunchPending = false;
   let lastActionReceipt = 0;
   const actionReceipts = new WeakMap<ActionItemV1, number>();
@@ -916,9 +1038,21 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         applied ? true : { ok: false, reason: 'Could not save this theme.' });
     }
 
-    const found = commandsOf(deps, changeTheme, bars).find((candidate) => candidate.id === command.id);
+    const found = commandsOf(deps, changeTheme, bars, stacked).find((candidate) => candidate.id === command.id);
     if (found !== undefined) {
       return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
+    }
+
+    if (command.id === DISCONNECT_CONNECTION) {
+      const given = typeof command.arg === 'object' && command.arg !== null ? (command.arg as Readonly<Record<string, unknown>>) : undefined;
+      const { plugin, connection } = given ?? {};
+      if (deps.verbs === undefined || typeof plugin !== 'string' || typeof connection !== 'string') {
+        return { ok: false, reason: 'This command is not available.' };
+      }
+
+      // The question is the window's and stands on its own: the palette closes under it.
+      void deps.verbs.disconnect(plugin, connection);
+      return true;
     }
 
     // A connection's row: the host starts the connection when it is not connected and goes to it, and the palette says why when it could not (the row is inert while it runs; a failure leaves the palette open for another choice).
@@ -975,6 +1109,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       }
 
       const runner = actions.runner;
+      // An open question is what the pick is for: the palette closes on it.
+      if (runner.front()) {
+        return true;
+      }
+
       if (actionLaunchPending || runner.busy()) {
         return ACTION_BUSY;
       }
@@ -984,7 +1123,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       setTimeout(() => {
         actionLaunchPending = false;
         // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
-        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed), preview });
+        triggerAction(runner, item, { current: actions.pin(), follow: followActive(actions, item), watch: changed => actions.subscribe(changed), preview });
       }, 0);
       return true;
     }
@@ -1072,7 +1211,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: (_query, scope) => {
-        const rows = commandsOf(deps, changeTheme, bars).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable, keywords }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: keywords === undefined ? title.toLowerCase() : `${title.toLowerCase()} ${keywords}`, command: { id } }));
         if (actions === undefined) {
           return rows;
         }
@@ -1344,10 +1483,10 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
-  // The top row's Home and Plugins buttons run these two commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
+  // The top row's buttons of the host's pages run these commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
   const windowCommands = WINDOW_PAGES.flatMap((id) => {
     const page = allHostPages().find((candidate) => candidate.id === id && candidate.unavailable?.() === undefined);
-    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon }];
+    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon, needs: id === DATA_SOURCES_PAGE ? deps.sourceNeeds : undefined }];
   });
   return {
     store, announcer, opening, attach, run,
@@ -1361,9 +1500,12 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
     // What Keyboard settings lists: every command but the page search, whose key is fixed (`isPageSearchKey`).
-    commands: () => commandsOf(deps, changeTheme, bars).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
+    commands: () => commandsOf(deps, changeTheme, bars, undefined).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
     seat: (next) => {
       bars = next;
+    },
+    showPanes: (owner, sidebar) => {
+      stacked = owner === undefined || sidebar?.panes === undefined || (sidebar.panes.length === 0 && sidebar.views === undefined) ? undefined : { owner, sidebar };
     },
   };
 }

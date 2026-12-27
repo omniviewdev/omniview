@@ -24,18 +24,25 @@ type Object struct {
 	Key string
 	// Durable says the key is durable.
 	Durable bool
+	// Authority is that of the object's address, and empty for a test that reads no address.
+	Authority string
 	// Scope is the scope of the object's address, or nil for none.
 	Scope []resourcev2.ScopeEntry
 	// Facts are the facts of the object by name.
 	Facts map[string]resourcev2.FactValue
 	// Body is the body of the object, or nil for none.
 	Body *resourcev2.Value
+	// Revision is the provider's version of the object, empty for one that has none, and Read when it was taken in.
+	Revision string
+	Read     time.Time
 	// BodyRevision changes when the body does.
 	BodyRevision string
 	// Sensitive says the type of the object may hold secrets.
 	Sensitive bool
 	// Created is when the object was made, and zero for one that does not say.
 	Created time.Time
+	// Incarnation tells the object from another under its name, and is empty for one that does not say.
+	Incarnation string
 }
 
 // stored is an object as Inputs holds it: a copy that no call hands out, and the version of its facts.
@@ -413,16 +420,22 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 		Durable:    copied.Durable,
 		Reference: resourcev2.ResourceReference{
 			Address: resourcev2.ResourceAddress{
-				Provider: pop.connection.Provider, Authority: "", Type: pop.typ, Scope: slices.Clone(copied.Scope), ID: copied.Key,
+				Provider: pop.connection.Provider, Authority: copied.Authority, Type: pop.typ, Scope: slices.Clone(copied.Scope), ID: copied.Key,
 			},
 			Incarnation: nil,
 		},
 		Version:      held.version,
+		Revision:     copied.Revision,
+		Read:         copied.Read,
 		BodyRevision: copied.BodyRevision,
 		Sensitive:    copied.Sensitive,
 		Created:      copied.Created,
 		Facts:        factReader(copied.Facts),
 		Body:         nil,
+	}
+	if copied.Incarnation != "" {
+		incarnation := copied.Incarnation
+		subject.Reference.Incarnation = &incarnation
 	}
 	if copied.Body != nil {
 		body := copied.Body

@@ -1,4 +1,4 @@
-import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS } from '@omniviewdev/kit';
+import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS, type ResourceLinkHandler } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -10,7 +10,8 @@ import { useMaybeRenaming } from '../../shell/panel/renaming';
 import { staticPanel } from '../../shell/panel/testing';
 import type * as SharedModule from '../loader/shared';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { askId } from './extensionLinked';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { ExtensionView } from './ExtensionView';
@@ -193,6 +194,86 @@ describe('selected owner sidebar Body', () => {
       a.dispose();
     });
     expect(screen.queryByText(/Changed/)).toBeNull();
+  });
+
+  it('opens a row of its linked resources by the handle it was given, through the window, and nothing it was not given', async () => {
+    const a = new ExtensionAuthority();
+    const proto = { kind: 'view', protocol: 'workspace/object@1', fields: {} };
+    const target = 'workspace/object';
+    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
+      ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
+    }] }) };
+    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [],
+      offers: [{ ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } }, { ...proto, id: 'other', label: 'Other rows', requests: [], linked: { kinds: ['gadgets'] } }],
+      bindings: [{ offer: 'rows', target }, { offer: 'other', target }] }) };
+    await a.replaceSources([owner, source]);
+    const visit = {};
+    const placement = a.setPlacement({}, { owner: owner.id, point: target, placement: 'detail-tab' as const, visit, visible: true, ready: true,
+      scopeKey: 'object-incarnation', subject: 'private-subject', connection: 'private-connection', context: {} })!;
+    // The row is memoised, as a contributor's own list may be: nothing but the host's links draws it again.
+    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return{
+      setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+        var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
+        ex({rows:Rows,other:Rows});function Rows(props){
+          const rows=props.linked.state==='ready'?props.linked.rows:[{handle:'h1',displayName:'second'}];
+          return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'},{handle:'g1',displayName:'gadget'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
+      }}};});`)));
+    const second = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'second' } } };
+    // A row of a type that the page's plugin lends: its address is the owner's.
+    const lent = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'lent' } } };
+    const unshown = { plugin: 'other', connection: 'north', reference: { address: { provider: 'other', type: 'widgets', scope: [], id: 'w1' } } };
+    // No test makes a trusted event: what takes a press for a person's is the test's here, and the kit's own check where the host gives none.
+    const person = vi.fn(() => true);
+    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin, connection }) => (plugin === 'other' ? undefined : `#/${plugin}/item?connection=${connection}`)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
+    render(<ContributorLinksContext value={links}>
+      <ExtensionAuthorityContext.Provider value={a}>
+        <ExtensionView placement={placement} binding={a.eligible(placement).find(one => one.declaration.id === 'rows')} />
+      </ExtensionAuthorityContext.Provider>
+    </ContributorLinksContext>);
+    expect(await screen.findByText('invented')).toBeVisible();
+    const row = (handle: string, displayName: string) => ({ relationship: 'uses', sense: 'outgoing' as const, plugin: 'peer', type: 'widgets', connectionLabel: 'West', name: displayName, displayName, handle });
+    const asked = (kind: string, rows: Array<ReturnType<typeof row>>, targets: Map<string, typeof second>) => [askId([kind], undefined, false), {
+      linked: 'yes' as const, rows, targets, truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
+    }] as const;
+    // The contributor was told both, by one read; each of its offers opens the rows of its own.
+    const answer = { state: 'ready' as const, asks: new Map([asked('widgets', [row('h1', 'second'), row('h2', 'w1'), row('h3', 'lent one')], new Map([['h1', second], ['h2', unshown], ['h3', lent]])), asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]]))]) };
+    act(() => {
+      a.setLinked(visit, 'peer', 'peer-1', answer);
+    });
+
+    // The rows can be on screen before their view listens for the answer: it is then read as the view begins to listen.
+    const link = await screen.findByRole('link', { name: 'second' });
+    expect(link).toHaveAttribute('href', '#/peer/item?connection=north');
+    // The page of another plugin's resource is opened by the press, and the view's document holds no address of it.
+    const foreign = screen.getByRole('link', { name: 'lent one' });
+    expect(foreign).toHaveAttribute('href', '#');
+    fireEvent.click(foreign);
+    expect(links.onOpen).toHaveBeenLastCalledWith(lent, expect.objectContaining({ type: 'click', button: 0 }));
+    links.onOpen.mockClear();
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledWith(second, expect.objectContaining({ type: 'click', button: 0 }));
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Link: No page shows it.' })).toBeVisible();
+    expect(screen.getByText('invented')).toBeVisible();
+    expect(screen.getByText('gadget')).toBeVisible();
+
+    // A press that is no person's opens nothing.
+    person.mockReturnValueOnce(false);
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledOnce();
+
+    // A press opens what the handle names when it is pressed, not when the link was drawn.
+    const read = vi.spyOn(a, 'linkedOf').mockReturnValue(undefined);
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledOnce();
+    read.mockRestore();
+
+    // Rows that are taken back are links no more, memoised or not.
+    act(() => {
+      a.clearLinked(visit);
+    });
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('keeps a committed detail Body, its local state and focus when another surface selects information', async () => {
@@ -380,7 +461,8 @@ describe('selected owner sidebar Body', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS - 1000);
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    // The wait is over: the one thing said now is that the view is not there.
+    expect(screen.getByRole('status')).toHaveTextContent('View unavailable');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     bytes.resolve(code);
     await act(async () => {

@@ -169,7 +169,8 @@ export async function featureCask({ action, channel, publicKeys, token, source, 
       if (action === 'channels') return JSON.stringify([...active.keys()]);
       const version = active.get(channel);
       if (!version) throw new Error('Not an active, published feature channel');
-      const feed = await transfer(request, `${updates}/channels/${channel}.json`);
+      // The CDN caches a feed for 60 seconds, but not a request with a query. The index is never cached.
+      const feed = await transfer(request, `${updates}/channels/${channel}.json?fresh`);
       const dmg = signedInstaller(feed, publicKeys, channel, version);
       const candidate = render(channel, version, dmg.sha256);
       if (action === 'publish' && source !== candidate) throw new Error('Staged cask no longer matches the active signed release');

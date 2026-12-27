@@ -20,6 +20,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -44,6 +46,7 @@ type Host interface {
 type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
+	Proofs(source problems.Source, proofs map[string]problems.Proof)
 }
 
 // Config is what the source stands on. Every member is required.
@@ -74,16 +77,22 @@ type Source struct {
 	dirty  map[connection]bool
 	timer  *time.Timer
 	closed bool
+	// rebuilding is set while a rebuild runs, and followers are told when it has ended.
+	rebuilding bool
+	followers  []*func()
 
 	// flushing is held by the one rebuild that runs, and guards said.
 	flushing sync.Mutex
 	said     map[connection]map[string]held
+	// unread are, by the key of its record, the findings that were cleared by nothing the list takes as read.
+	unread map[connection]map[string]string
 }
 
 // New returns a source over the ports of config. It says nothing until it is told of a change.
 func New(config Config) *Source {
 	return &Source{ //nolint:exhaustruct // The zero values are those of nothing said.
 		config: config, dirty: map[connection]bool{}, said: map[connection]map[string]held{},
+		unread: map[connection]map[string]string{},
 	}
 }
 
@@ -103,6 +112,27 @@ func (s *Source) Changed(pluginID, connectionID string) {
 	if s.timer == nil {
 		s.timer = time.AfterFunc(quiet, s.flush)
 	}
+}
+
+// Follow calls rebuilt after each rebuild, until the function it answers is called: the list then holds what a change
+// that was told before the rebuild began is about. rebuilt must not block.
+func (s *Source) Follow(rebuilt func()) func() {
+	added := &rebuilt
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.followers = append(s.followers, added)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.followers = slices.DeleteFunc(s.followers, func(one *func()) bool { return one == added })
+	}
+}
+
+// Behind says that a change waits for a rebuild, or that one runs: the list may lack what the checks say now.
+func (s *Source) Behind() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timer != nil || s.rebuilding
 }
 
 // Close stops the rebuilds. It waits for one that runs.
@@ -125,6 +155,7 @@ func (s *Source) flush() {
 	dirty := s.dirty
 	s.dirty, s.timer = map[connection]bool{}, nil
 	closed := s.closed
+	s.rebuilding = !closed
 	s.mu.Unlock()
 	if closed {
 		return
@@ -141,6 +172,13 @@ func (s *Source) flush() {
 	}
 	for of := range dirty {
 		s.rebuild(of, check)
+	}
+	s.mu.Lock()
+	s.rebuilding = false
+	followers := slices.Clone(s.followers)
+	s.mu.Unlock()
+	for _, rebuilt := range followers {
+		(*rebuilt)()
 	}
 }
 
@@ -165,7 +203,9 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
 	source := problems.Source{Name: Name, Plugin: of.plugin, Connection: of.id, Window: ""}
-	gone := s.leaving(of, source, before, next, kept)
+	// The resolved findings are read once for a rebuild, and only where one is asked for.
+	resolved := s.resolvedOf(of)
+	gone, cleared := s.leaving(of, source, before, next, kept, resolved)
 	if len(next) == 0 {
 		delete(s.said, of)
 	} else {
@@ -174,14 +214,59 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	if len(records) != 0 || len(before) != 0 || len(gone) != 0 {
 		s.config.Registry.Publish(source, records, gone)
 	}
+	s.prove(of, source, next, kept, cleared, resolved)
 }
 
-// leaving are the keys that leave the list at once.
-func (s *Source) leaving(of connection, source problems.Source, before, next map[string]held, kept bool) []string {
-	var gone []string
-	for key, was := range before {
-		if _, still := next[key]; still || kept && was.finding != nil && s.cleared(of, was.finding.ID) {
+// prove tells the list what the clears stand on: those of now, and those before that nothing was read for.
+func (s *Source) prove(
+	of connection, source problems.Source, next map[string]held, kept bool, cleared map[string]*checks.Finding,
+	resolved func(id string) *checks.Finding,
+) {
+	for key, id := range s.unread[of] {
+		if _, back := next[key]; back || !kept {
+			delete(s.unread[of], key)
+		} else if f := resolved(id); f == nil {
+			delete(s.unread[of], key)
+		} else {
+			cleared[key] = f
+		}
+	}
+	proofs := make(map[string]problems.Proof, len(cleared))
+	for key, f := range cleared {
+		proofs[key] = problems.Proof{Fresh: f.Reread, ClearReadAt: f.ClearReadAt(), ReadAt: f.ReadAt(), Never: !f.Versioned()}
+		// One that may yet be read anew, or later than it was, is asked about again.
+		if !f.Versioned() {
+			delete(s.unread[of], key)
 			continue
+		}
+		if s.unread[of] == nil {
+			s.unread[of] = map[string]string{}
+		}
+		s.unread[of][key] = f.ID
+	}
+	if len(proofs) != 0 {
+		s.config.Registry.Proofs(source, proofs)
+	}
+	if len(s.unread[of]) == 0 {
+		delete(s.unread, of)
+	}
+}
+
+// leaving are the keys that leave the list at once, and the findings that were cleared, by the key of their record.
+func (s *Source) leaving(
+	of connection, source problems.Source, before, next map[string]held, kept bool, resolved func(id string) *checks.Finding,
+) ([]string, map[string]*checks.Finding) {
+	var gone []string
+	cleared := map[string]*checks.Finding{}
+	for key, was := range before {
+		if _, still := next[key]; still {
+			continue
+		}
+		if kept && was.finding != nil {
+			if f := resolved(was.finding.ID); f != nil {
+				cleared[key] = f
+				continue
+			}
 		}
 		gone = append(gone, key)
 	}
@@ -195,19 +280,26 @@ func (s *Source) leaving(of connection, source problems.Source, before, next map
 			}
 		}
 	}
-	return gone
+	return gone, cleared
 }
 
-// cleared says a finding that is live no longer was cleared, as against withdrawn or its subject gone.
-func (s *Source) cleared(of connection, id string) bool {
-	var query checks.Query
-	query.ID, query.State = id, checks.StateResolved
-	found := s.config.Host.Findings(of.plugin, of.id, query)
-	if found.Len() == 0 {
-		return false
+// resolvedOf answers a finding of a connection that is live no longer because it was cleared, as against withdrawn or
+// its subject gone, or nil. The first that is asked for reads them all.
+func (s *Source) resolvedOf(of connection) func(id string) *checks.Finding {
+	var cleared map[string]*checks.Finding
+	return func(id string) *checks.Finding {
+		if cleared == nil {
+			var query checks.Query
+			query.State = checks.StateResolved
+			cleared = map[string]*checks.Finding{}
+			for f := range s.config.Host.Findings(of.plugin, of.id, query).All() {
+				if steps := f.Transitions; len(steps) != 0 && steps[len(steps)-1].Kind == checks.TransitionCleared {
+					cleared[f.ID] = f
+				}
+			}
+		}
+		return cleared[id]
 	}
-	steps := found.At(0).Transitions
-	return len(steps) != 0 && steps[len(steps)-1].Kind == checks.TransitionCleared
 }
 
 // connectionRows puts what is said of a connected connection, and says whether it is checked.
@@ -302,16 +394,36 @@ func uncertain(title, reason string) problems.Record {
 }
 
 // finding is the record of a finding.
+// evidenceText is the text that the evidence of a name holds, or "" where it holds none.
+func evidenceText(items []check.EvidenceItem, name string) string {
+	at := slices.IndexFunc(items, func(item check.EvidenceItem) bool { return item.Name == name })
+	var text string
+	if at < 0 || json.Unmarshal(items[at].Value, &text) != nil {
+		return ""
+	}
+	return clean(text)
+}
+
 func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedCheck) problems.Record {
 	labels := map[string]string{"check": f.Check, "type": f.Type}
 	for _, entry := range f.Reference.Address.Scope {
 		labels["scope."+entry.Dimension] = entry.Value
+	}
+	// What a check says of the owner of its subject, by which the list folds the findings of one owner into one row.
+	if owner := evidenceText(f.Evidence, "ownerName"); owner != "" {
+		labels["owner"], labels["ownerKind"] = owner, evidenceText(f.Evidence, "ownerKind")
 	}
 	state := problems.StateOpen
 	if f.State == checks.StateSuppressed {
 		state = problems.StateSuppressed
 	}
 	reference := f.Reference
+	// A page asks for its problems by the key of its address. The finding's own subject key is another text for an object
+	// with a durable identity. A reference that names no address has no key, and no page is of it.
+	address, err := resourcev2.AddressKey(reference.Address)
+	if err != nil {
+		address = ""
+	}
 	var digest string
 	if len(f.Evidence) != 0 {
 		// Evidence is JSON values and words, which always encode.
@@ -322,7 +434,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 	return problems.Record{ //nolint:exhaustruct // The registry sets the rest.
 		Key: FindingKey + f.ID,
 		Subject: problems.Subject{ //nolint:exhaustruct // Of a resource.
-			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: f.Key, Part: f.Part,
+			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: address, Part: f.Part,
 		},
 		Severity: f.Severity, Category: string(loaded.Data.Category), Class: loaded.Data.Class,
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),

@@ -26,6 +26,7 @@ func TestTheCasesOfHostBindingsAreDecidedAsTheWindowDecidesThem(t *testing.T) {
 		Name     string          `json:"name"`
 		Manifest json.RawMessage `json:"manifest"`
 		Refused  string          `json:"refused"`
+		Words    string          `json:"words"`
 	}
 	require.NoError(t, json.Unmarshal(data, &cases))
 	require.NotEmpty(t, cases)
@@ -40,7 +41,7 @@ func TestTheCasesOfHostBindingsAreDecidedAsTheWindowDecidesThem(t *testing.T) {
 		refused++
 		var refusal *HostBindingError
 		require.ErrorAs(t, checked, &refusal, c.Name)
-		require.Contains(t, checked.Error(), "Extension manifest "+c.Refused+": expected ", c.Name)
+		require.Contains(t, checked.Error(), "Extension manifest "+c.Refused+": expected "+c.Words, c.Name)
 	}
 	require.NotZero(t, refused, "no case is refused: the check is not tried")
 }
@@ -66,6 +67,10 @@ func CheckHostBindings(manifest []byte) error {
 func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[string]any) []byte {
 	t.Helper()
 	want := map[string]any{"id": "cost", "label": "Cost", "kind": entry.Kind, "protocol": entry.HostPoint.Protocol, "requests": slices.Sorted(maps.Keys(entry.Facts))}
+	// A menu item says what it does, and no other offer must.
+	if entry.Kind == KindMenu {
+		want["action"] = map[string]any{"kind": ActionInfo}
+	}
 	for member, value := range offer {
 		if value == nil {
 			delete(want, member)
@@ -128,8 +133,14 @@ func admittedAt(t *testing.T, entry Entry) {
 func refusedAt(t *testing.T, entry Entry) {
 	t.Helper()
 	own := `offer "cost"`
-	for member, value := range map[string]any{"fields": map[string]any{}, "optional": []any{}, "schema": map[string]any{}, "linked": map[string]any{"kinds": []string{"widgets"}}} {
+	links := map[string]any{"kinds": []string{"widgets"}}
+	for member, value := range map[string]any{"fields": map[string]any{}, "optional": []any{}, "schema": map[string]any{}} {
 		refusedAs(t, manifestAt(t, entry, map[string]any{member: value}, nil), member+" of "+own)
+	}
+	if entry.Linked {
+		require.NoError(t, CheckHostBindings(manifestAt(t, entry, map[string]any{"linked": links}, nil)))
+	} else {
+		refusedAs(t, manifestAt(t, entry, map[string]any{"linked": links}, nil), "linked of "+own)
 	}
 	refusedAs(t, manifestAt(t, entry, map[string]any{"requests": []string{"absent"}}, nil), "requests of "+own)
 	facts := slices.Sorted(maps.Keys(entry.Facts))
@@ -143,9 +154,15 @@ func refusedAt(t *testing.T, entry Entry) {
 			refusedAs(t, manifestAt(t, entry, map[string]any{"action": map[string]any{"kind": action}}, nil), "action of "+own)
 		}
 	}
-	refusedAs(t, manifestAt(t, entry, map[string]any{"action": map[string]any{"kind": "execute"}}, nil), "action.kind of "+own)
+	if len(entry.Actions) > 0 {
+		refusedAs(t, manifestAt(t, entry, map[string]any{"action": map[string]any{"kind": "execute"}}, nil), "action.kind of "+own)
+	}
 	refusedAs(t, manifestAt(t, entry, map[string]any{"protocol": entry.HostPoint.Protocol + "0"}, nil), "protocol of "+own)
-	refusedAs(t, manifestAt(t, entry, map[string]any{"kind": KindMenu}, nil), "kind of "+own)
+	other := KindMenu
+	if entry.Kind == KindMenu {
+		other = KindView
+	}
+	refusedAs(t, manifestAt(t, entry, map[string]any{"kind": other}, nil), "kind of "+own)
 }
 
 // notBoundTo holds that an offer of a host point is bound to that point, and to no other target: not to a point the plugin has not declared, to one the host does not

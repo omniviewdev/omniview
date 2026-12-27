@@ -1,5 +1,6 @@
 import { Button, compactAge, Icon, IconButton, tip, useAge } from '@omniviewdev/kit';
 import { useId, type MouseEvent } from 'react';
+import { SourceName } from '../activity/SourceName';
 import type { RecordView } from '../core/notices';
 import { timeOf } from './centreList';
 import { tipAge } from './centreWords';
@@ -39,6 +40,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
       className={styles.row}
       data-notices-part="row"
       data-notices-id={record.id}
+      data-run={record.id}
       data-severity={record.severity}
       data-kind={record.kind}
       data-unread={record.unread ? '' : undefined}
@@ -62,8 +64,9 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
             <span className={styles.hidden}>{`${SEVERITY_WORD[record.severity]}: `}</span>
             {record.title}
           </span>
-          {record.word === '' && record.text === '' ? null : (
+          {record.word === '' && record.text === '' && record.from === undefined ? null : (
             <span className={styles.message} data-notices-part="rowText" dir="auto">
+              {record.from === undefined ? null : <><SourceName source={record.from} />{' '}</>}
               {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
               {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
               {record.text === '' ? null : <span>{record.text}</span>}
@@ -104,7 +107,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
         {expanded && record.severity === 'error' && onReport !== undefined ? (
           <Button tone="neutral" onClick={onReport}>Report…</Button>
         ) : null}
-        <IconButton
+        {record.asks === true ? null : <IconButton
           data-notices-part="rowDismiss"
           icon="close"
           variant="ghost"
@@ -114,7 +117,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           onClick={() => {
             onRemove(record.id);
           }}
-        />
+        />}
       </div>
     </article>
   );

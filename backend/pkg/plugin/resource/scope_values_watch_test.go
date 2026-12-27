@@ -587,6 +587,22 @@ func TestScopeValuesWatch_RetiringAWindowReleasesItsInterestsAndNoOthers(t *test
 	assert.Zero(t, interests)
 }
 
+func TestScopeValuesWatch_ThePageOfAWindowThatIsOverLeavesNoInterestAndTheNextTakesItsOwn(t *testing.T) {
+	f := newScopeWatchFixture(t)
+	reloading, other := newWindow(), newWindow()
+	f.watch(t, other)
+	f.provider.next(t)
+	for range 10 {
+		f.watch(t, reloading)
+		f.ctrl.EndSourcePage(reloading.Principal().Owner())
+	}
+	_, interests := f.registered()
+	assert.Equal(t, 1, interests, "the other window's")
+	f.watch(t, reloading)
+	_, interests = f.registered()
+	assert.Equal(t, 2, interests)
+}
+
 func TestScopeValuesWatch_ALetGoTouchesOnlyTheCallersOwnInterestInThePluginItNames(t *testing.T) {
 	f := newScopeWatchFixture(t)
 	owner, other := newWindow(), newWindow()

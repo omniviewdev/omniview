@@ -286,7 +286,7 @@ func TestABorrowedConnectionNotAllowedYetSaysSo(t *testing.T) {
 	enableTools(t, h, "gadgets_borrow")
 	scope := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
 	source := func() string {
-		views, err := h.service.ListTools(scope)
+		views, err := h.service.toolViews(scope)
 		require.NoError(t, err)
 		require.Len(t, views, 1)
 		return views[0].EnabledSource
@@ -332,7 +332,7 @@ func TestSavingAPresetABorrowedConnectionUsesIsAskedWhenItWidens(t *testing.T) {
 	require.NoError(t, s.ApplyPreset(ctx, scope, name))
 	require.NoError(t, s.ApplyPreset(ctx, Scope{}, actions.PresetAll))
 	h.relay.broker = nil
-	require.ErrorContains(t, s.SaveUserPreset(ctx, name), "approval unavailable")
+	require.ErrorIs(t, s.SaveUserPreset(ctx, name), errQuestionUnshown)
 	cfg := relaySettingsConfig(h.relay)
 	require.Empty(t, cfg.UserPresets[name].Tools)
 }

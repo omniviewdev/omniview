@@ -79,9 +79,10 @@ func (s WriteOnlyStep) takes(key string, item bool) bool {
 
 // WriteOnly lists the places of a record that schema marks write-only. It says Everything when the places cannot all
 // be listed: a reference that leaves the document, a type that holds itself and a write-only value, a mark in a
-// document that uses a keyword the host does not model, and a listing past its bounds.
+// document where the type uses a keyword the host does not model, and a listing past its bounds. Another type of the
+// document that only leaves a part free says nothing of this one.
 func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
-	return s.places(ctx, s.Document.marksWriteOnly, func(node *Node) bool { return node.WriteOnly }, nil)
+	return s.places(ctx, s.Document.marksWriteOnly, func(node *Node) bool { return node.WriteOnly }, nil, false)
 }
 
 // walkedAt is a node walked at one position of a record.
@@ -95,7 +96,7 @@ type walkedAt struct {
 //
 // With expanded, a node that references and compositions name many times at one position is walked there once. Without,
 // each naming is a visit, which is what WriteOnly counts against its bound.
-func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) bool, expanded map[walkedAt]bool) WriteOnly {
+func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) bool, expanded map[walkedAt]bool, wholeDocument bool) WriteOnly {
 	everything := WriteOnly{Everything: true, Paths: nil}
 	// What a reference leads to outside the document was never read.
 	if s.Document.refsElsewhere {
@@ -104,7 +105,7 @@ func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) boo
 	if !present {
 		return WriteOnly{Everything: false, Paths: nil}
 	}
-	if s.Document.scopeUnmodelled {
+	if s.Document.scopeUnmodelled && (wholeDocument || s.missesMarks() || s.reaches(func(node *Node) bool { return node.Unseen })) {
 		return everything
 	}
 	walk := writeOnlyWalk{

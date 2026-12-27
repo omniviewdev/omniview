@@ -66,6 +66,17 @@
     }
   },
   {
+    "name": "a menu item of a resource that opens a view of its own at the sidebar of another plugin",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "show", "label": "Show", "kind": "menu", "protocol": "host/resource-item@1", "requests": [], "action": { "kind": "openView", "point": "fixture-x-owner/sidebar", "offer": "tools" } },
+        { "id": "tools", "label": "Tools", "kind": "view", "protocol": "fixture-x-owner/tools@1", "fields": {}, "requests": [] }
+      ],
+      "bindings": [{ "offer": "show", "target": "host/resource-item" }, { "offer": "tools", "target": "fixture-x-owner/sidebar" }]
+    }
+  },
+  {
     "name": "a top item that opens a view, with an order and a condition",
     "manifest": {
       "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
@@ -571,10 +582,129 @@
   {
     "name": "a test of the type at a point of another plugin, which can be at no resource",
     "refused": "condition 1 of offer \"panel\"",
+    "words": "a point of the host that names a resource",
     "manifest": {
       "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
       "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-x-owner/view@1", "fields": {}, "requests": [] }],
       "bindings": [{ "offer": "panel", "target": "fixture-x-owner/place", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }]
+    }
+  },
+  {
+    "name": "a tab, a menu item and a card at the host's points of a resource, each with tests of it",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": ["provider", "type", "scope"], "linked": { "kinds": ["cogs"] }, "order": 10 },
+        { "id": "run", "label": "Run", "kind": "menu", "protocol": "host/resource-item@1", "requests": ["version"], "action": { "kind": "command" }, "order": 0 },
+        { "id": "card", "label": "Card", "kind": "section", "protocol": "host/resource-section@1", "requests": ["name", "scope"], "linked": { "kinds": ["cogs"] } }
+      ],
+      "bindings": [
+        { "offer": "tab", "target": "host/resource-tab", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }, { "label": "tier" }] },
+        { "offer": "run", "target": "host/resource-item", "when": [{ "field": "version", "equals": "v1" }] },
+        { "offer": "card", "target": "host/resource-section", "when": [{ "serves": [{ "provider": "acme", "type": "*" }] }, { "field": "scope", "includes": "space=a" }] }
+      ]
+    }
+  },
+  {
+    "name": "an item that opens the tab its offer adds to the page of a resource",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "open", "label": "Open", "kind": "menu", "protocol": "host/resource-item@1", "requests": [], "action": { "kind": "openView", "point": "host/resource-tab", "offer": "tab" } },
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "open", "target": "host/resource-item" }, { "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "a type at the host's tab and then at a point of the same manifest",
+    "refused": "condition 1 of offer \"panel\"",
+    "words": "a point of the host that names a resource",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-x-owner",
+      "points": [{ "id": "place", "label": "Place", "kind": "view", "protocol": "fixture-x-owner/view@1", "contract": { "package": "@fixture/points", "version": "1.0.0", "export": "place" }, "placement": "detail-tab", "fields": {} }],
+      "offers": [
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] },
+        { "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-x-owner/view@1", "fields": {}, "requests": [] }
+      ],
+      "bindings": [
+        { "offer": "tab", "target": "host/resource-tab", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] },
+        { "offer": "panel", "target": "fixture-x-owner/place", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }
+      ]
+    }
+  },
+  {
+    "name": "what is served, tested at a point of another plugin whose placement nobody knows",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "panel", "label": "Panel", "kind": "view", "protocol": "fixture-x-owner/view@1", "fields": {}, "requests": [] }],
+      "bindings": [{ "offer": "panel", "target": "fixture-x-owner/place", "when": [{ "serves": [{ "provider": "acme", "type": "*" }] }] }]
+    }
+  },
+  {
+    "name": "a label at a menu of another plugin",
+    "refused": "condition 1 of offer \"item\"",
+    "words": "a point of the host that names a resource",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "item", "label": "Item", "kind": "menu", "protocol": "fixture-x-owner/menu@1", "fields": {}, "requests": [], "action": { "kind": "info" } }],
+      "bindings": [{ "offer": "item", "target": "fixture-x-owner/place", "when": [{ "label": "tier" }] }]
+    }
+  },
+  {
+    "name": "a menu item at the host's point of a resource that says nothing of what it does",
+    "refused": "action of offer \"item\"",
+    "words": "what the item does",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "item", "label": "Item", "kind": "menu", "protocol": "host/resource-item@1", "requests": [] }],
+      "bindings": [{ "offer": "item", "target": "host/resource-item" }]
+    }
+  },
+  {
+    "name": "a tab at the host's point that defines facts of its own",
+    "refused": "fields of offer \"tab\"",
+    "words": "this member to be omitted: the host publishes the definition of host/resource-tab@1",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "fields": {}, "requests": [] }],
+      "bindings": [{ "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "an item of a bar that opens a tab of a resource, which it has no page to open on",
+    "refused": "target of the binding of offer \"pulse\"",
+    "words": "host/resource-item, the menu of the resource whose tab it opens",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "pulse", "label": "Show", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "openView", "point": "host/resource-tab", "offer": "tab" } },
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "pulse", "target": "host/status-bar" }, { "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "an item of a bar that opens a tab of a resource, which it has no page to open on",
+    "refused": "target of the binding of offer \"badge\"",
+    "words": "host/resource-item, the menu of the resource whose tab it opens",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "badge", "label": "Show", "kind": "item", "protocol": "host/top-item@1", "requests": [], "action": { "kind": "openView", "point": "host/resource-tab", "offer": "tab" } },
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "badge", "target": "host/top-bar" }, { "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "a tab at the host's point that reads links of a type of the host's own",
+    "refused": "linked.kinds of offer \"tab\"",
+    "words": "a type of the plugin",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [], "linked": { "kinds": ["omniview/environment"] } }],
+      "bindings": [{ "offer": "tab", "target": "host/resource-tab" }]
     }
   }
 ]

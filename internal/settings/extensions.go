@@ -26,7 +26,7 @@ const (
 var Extensions = settings.Category{
 	ID:          "extensions",
 	Label:       "Extensions",
-	Description: "What plugins add to other plugins' pages",
+	Description: "",
 	Icon:        "LuPuzzle",
 	Groups:      extensionsGroups(),
 	Order:       orderExtensions,

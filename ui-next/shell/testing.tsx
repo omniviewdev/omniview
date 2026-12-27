@@ -6,6 +6,8 @@ import type { NoticesBindings } from './notices/host';
 import type { PaletteBindings } from './palette/host';
 import type { PanelBindings } from './panel/host';
 import type { ShellRail, ShellRegistration } from './registration';
+import type { SettingsControl } from './settings/host';
+import type { ActivityBinding } from './ActivityIndicator';
 import { Shell } from './Shell';
 
 // Test and probe support: a shell around tabs that are plain data, with an invented plugin (Acme) behind them, so a test or a probe can draw the frame without a plugin host. Nothing in the
@@ -72,14 +74,18 @@ type StaticShellProps = {
   readonly palette?: PaletteBindings | undefined;
   /** The toast layer (`notices/host.ts`). Absent: the window has none. */
   readonly notices?: NoticesBindings | undefined;
+  /** Settings (`settings/host.ts`). Absent: the window has none, and no gear. */
+  readonly settings?: SettingsControl | undefined;
   /** How much of a tab's name its tab draws (the window's setting). Absent: the full title. */
   readonly tabLabels?: TabLabels | undefined;
+  /** The operations the status bar reads. Absent: this window's own work alone. */
+  readonly activity?: ActivityBinding | undefined;
   /** The page of every tab. */
   readonly children?: ReactNode;
 };
 
 /** The shell with the same page in every tab. */
-export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, tabLabels, children }: StaticShellProps) {
+export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, settings, tabLabels, activity, children }: StaticShellProps) {
   const [store] = useState(() => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]));
-  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} tabLabels={tabLabels} />;
+  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} settings={settings} tabLabels={tabLabels} activity={activity} />;
 }

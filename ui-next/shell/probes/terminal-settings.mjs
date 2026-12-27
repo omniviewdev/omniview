@@ -243,6 +243,8 @@ export function createSettingsSections({ check, note, report }) {
       await page.waitForFunction(() => window.__prefs.snapshots >= 2, null, { timeout: 10_000 }).catch(() => undefined);
       await perturb(ctx, page, 'changed');
       await page.locator('.xterm-helper-textarea').focus();
+      // A new size of cell empties the emulator's rows until its next frame draws them, the cursor with them: the read below waits for that frame.
+      await page.waitForFunction(() => window.__settings.look().cursor.length > 0, null, { timeout: 10_000 }).catch(() => undefined);
       const after = await page.evaluate(() => ({ made: window.__settings.made(), look: window.__settings.look(), events: window.__prefs.events, snapshots: window.__prefs.snapshots }));
       // The scrollback: the viewport is taken to the top by the wheel, and the first of the lines written before the change is there.
       const top = await toTop(page);

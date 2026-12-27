@@ -79,7 +79,7 @@ describe('the Ports tool in the window', () => {
   it('is in the strip of the panel whatever the plugins are: after the host\'s Terminal and Logs and before its Problems and Operations, by the mock\'s orders', async () => {
     const { user } = mount();
     await user.click(screen.getByRole('button', { name: 'Panel' }));
-    expect(within(screen.getByRole('tablist', { name: 'Panel tools' })).getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Operations']);
+    expect(within(screen.getByRole('tablist', { name: 'Panel tools' })).getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Activity']);
   });
 
   it('asks the host for nothing and listens to nothing until it is on screen: the window\'s idle cost of the tool is none', async () => {
@@ -90,17 +90,17 @@ describe('the Ports tool in the window', () => {
     expect(fake.on()).toBe(0);
     await user.click(tab('Ports'));
     expect(fake.listed()).toBe(1);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(7);
     await user.click(tab('Logs'));
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(5);
+    expect(fake.off()).toBe(7);
   });
 
   it('lets go of the host with the window: nothing is left listening, the names of connections included', async () => {
     const fake = fakePorts();
     const { user, unmount } = mount({ fake, ports: { ...given(fake), names: fake.deps.names } });
     await showPorts(user);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(7);
     expect(fake.names.listeners()).toBe(1);
     unmount();
     expect(fake.handlers()).toBe(0);

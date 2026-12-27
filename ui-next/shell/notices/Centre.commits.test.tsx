@@ -46,9 +46,8 @@ describe('what a notice costs the window', () => {
     });
 
     await m.flush();
-    // The first 50 rows are drawn, and the rest are one button away ("Show 1 older").
-    expect(rows()).toHaveLength(50);
-    expect(screen.getByRole('button', { name: 'Show 1 older' })).toBeInTheDocument();
+    // Nothing unread is behind a button.
+    expect(rows()).toHaveLength(51);
     expect(m.commits.count).toBe(1);
   });
 

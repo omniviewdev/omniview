@@ -393,18 +393,19 @@ func TestUpdateTargetProblemOnDisk(t *testing.T) {
 	}
 }
 
-func TestCheckErrorTextIsTheProvidersMessage(t *testing.T) {
+// A channel with no feed yet has nothing to offer. That is an answer, not a failed attempt.
+func TestCheckOfAChannelWithNoReleaseIsNotAFailure(t *testing.T) {
 	_, provider, _ := newSignedFeedFixture(t, testNightlyNext, "stable", t.TempDir())
 	s := &UpdateService{
 		updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: t.TempDir(),
 		updateMode: func() string { return coresettings.UpdateModeCheckOnly },
 	}
-	err := s.Check()
-	if !strings.Contains(err.Error(), "all providers failed") {
-		t.Fatalf("unexpected error: %v", err)
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
 	}
-	if got := s.Status().Error; got != "No release has been published on the stable channel yet." {
-		t.Fatalf("Error = %q", got)
+	got := s.Status()
+	if !got.Unpublished || got.Error != "" || got.State != string(wailsupdater.StateUpToDate) || got.LastCheckedAt == "" {
+		t.Fatalf("Status = %+v", got)
 	}
 }
 

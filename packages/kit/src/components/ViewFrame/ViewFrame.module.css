@@ -75,6 +75,11 @@
     margin-block-start: calc(-1 * var(--ov-spacing-4));
   }
 
+  /* A document under a strip stands 8 px under it: a panel's edge does not touch the mark of the selected tab. */
+  .chrome[data-ov-tabs] + .body:not([data-ov-fill]) {
+    padding-block-start: var(--ov-spacing-12);
+  }
+
   /* Scrolled under a strip, what passes is cut at the chrome's edge, not 4 px up in the strip. */
   .chrome[data-ov-tabs][data-ov-scrolled] + .body {
     clip-path: inset(var(--ov-spacing-4) 0 0);

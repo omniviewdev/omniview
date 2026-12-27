@@ -234,9 +234,11 @@ func newBorrowRigWith(t *testing.T, prepared bool) *borrowRig {
 		borrowDescriptor("hidden", sdkaction.ScopeConnection, new(false), ""),
 		borrowDescriptor("borrow", sdkaction.ScopeConnection, new(true), borrowOwner),
 		borrowDescriptor("borrow-quiet", sdkaction.ScopeConnection, nil, borrowOwner),
+		borrowDescriptor("borrow-write", sdkaction.ScopeConnection, nil, borrowOwner),
 		borrowDescriptor("tidy", sdkaction.ScopePlugin, new(true), ""),
 		borrowDescriptor("tidy-quiet", sdkaction.ScopePlugin, nil, ""),
 	}
+	declared[5].Effect = sdkaction.EffectWrite
 	fixture.p.list = func(_ context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 		out := []sdkaction.Descriptor{}
 		for _, d := range declared {
@@ -576,8 +578,8 @@ func TestAGrantTheHostCannotMintEndsTheCallBeforeThePlugin(t *testing.T) {
 	})
 }
 
-// Only an agent's opted-in call runs an action that borrows a connection, and only on a borrowed route: the other
-// pairings of descriptor, route and caller are refused before any grant exists.
+// An action that borrows a connection runs for an agent's opted-in call and for a window's press where the host lends, and only
+// on a borrowed route: the other pairings of descriptor, route and caller are refused before any grant exists.
 func TestNoOtherCallerAndNoOtherPairingBorrowsAConnection(t *testing.T) {
 	windows := newTestWindows(t)
 	window := windows.caller(1)
@@ -587,7 +589,7 @@ func TestNoOtherCallerAndNoOtherPairingBorrowsAConnection(t *testing.T) {
 		id     string
 		marked bool
 	}{
-		{"window, marked", window, "borrow", true},
+		{"window of a hub that lends nothing", window, "borrow", true},
 		{"host, marked", invocation.HostContext(t.Context()), "borrow", true},
 		{"automation, marked", automationScope(borrowConsumer, borrowedRoute1).Context(t.Context()), "borrow", true},
 		{"plugin, marked", invocation.ForPlugin(borrowConsumer).Context(t.Context()), "borrow", true},

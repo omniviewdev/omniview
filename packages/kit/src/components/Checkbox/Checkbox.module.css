@@ -17,7 +17,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -100,7 +100,7 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
-    cursor: pointer;
+    cursor: default;
   }
 
   .root[data-ov-locked='true'] {

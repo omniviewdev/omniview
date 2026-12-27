@@ -367,9 +367,9 @@ func TestFixRunPreImageCommitFailureStopsDispatch(t *testing.T) {
 	<-shown
 	start := <-r.history.starts
 	// The attempt is durable. Prevent the next rename, not the first one.
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
-	t.Cleanup(func() { require.NoError(t, root.Remove("activities.json")) })
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
+	t.Cleanup(func() { require.NoError(t, root.Remove("activity-history.json")) })
 	close(approve)
 	requirePipelineCode(t, <-done, "UNAVAILABLE")
 	require.Zero(t, r.plugin.writes)

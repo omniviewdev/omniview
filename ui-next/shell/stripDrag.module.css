@@ -17,7 +17,7 @@
     position: absolute;
     inset: 0 auto auto -1px;
     inline-size: 2px;
-    block-size: 28px;
+    block-size: 32px;
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-accent);
   }

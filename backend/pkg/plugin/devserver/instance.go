@@ -350,11 +350,11 @@ func (inst *DevServerInstance) VitePGID() int {
 }
 
 // TriggerRebuild triggers an explicit Go rebuild + transfer + reload cycle.
-func (inst *DevServerInstance) TriggerRebuild() error {
+func (inst *DevServerInstance) TriggerRebuild(gate func() (func(), error)) error {
 	if inst.goWatcher == nil {
 		return nil
 	}
-	return inst.goWatcher.handleRebuild("manual-trigger")
+	return inst.goWatcher.handleRebuild("manual-trigger", gate)
 }
 
 // ============================================================================

@@ -2,6 +2,8 @@ package derived
 
 import (
 	"errors"
+	"hash/maphash"
+	"maps"
 	"slices"
 	"strings"
 	"unsafe"
@@ -274,7 +276,7 @@ func (s *FactSet) Lookup(name string) (Value, bool) {
 	if s == nil {
 		return absent()
 	}
-	return lookupFact(s.facts, name)
+	return pluginFact(s.facts, name)
 }
 
 // Lookup reads one part fact; the part's name is the fact "name".
@@ -282,11 +284,19 @@ func (p *PartFacts) Lookup(name string) (Value, bool) {
 	if name == nameFact {
 		return stringValue(p.Name), true
 	}
-	return lookupFact(p.facts, name)
+	return pluginFact(p.facts, name)
 }
 
 // Lookup reads one link fact.
-func (l *Link) Lookup(name string) (Value, bool) { return lookupFact(l.facts, name) }
+func (l *Link) Lookup(name string) (Value, bool) { return pluginFact(l.facts, name) }
+
+// pluginFact reads a fact a plugin derived, which is never one of the host's names.
+func pluginFact(facts []fact, name string) (Value, bool) {
+	if hostSaid(name) {
+		return absent()
+	}
+	return lookupFact(facts, name)
+}
 
 // owner reports whether l names the carrying object's controlling owner: the
 // carrier is the owned end, so the link is incoming.
@@ -471,4 +481,41 @@ func factsBytes(values map[string]resourcev2.FactValue) int {
 		}
 	}
 	return size
+}
+
+// Hash writes the facts that s retains into h: the same for two sets that retain the same facts.
+func (s *FactSet) Hash(h *maphash.Hash) {
+	if s == nil {
+		return
+	}
+	hashFacts(h, s.facts)
+	maphash.WriteComparable(h, len(s.parts))
+	for i := range s.parts {
+		maphash.WriteComparable(h, [2]string{s.parts[i].Category, s.parts[i].Name})
+		hashFacts(h, s.parts[i].facts)
+	}
+	maphash.WriteComparable(h, len(s.links))
+	for i := range s.links {
+		l := &s.links[i]
+		maphash.WriteComparable(h, [3]string{l.Relation, l.TargetKey, l.UID})
+		maphash.WriteComparable(h, l.Direction)
+		hashFacts(h, l.facts)
+	}
+}
+
+func hashFacts(h *maphash.Hash, facts []fact) {
+	maphash.WriteComparable(h, len(facts))
+	for _, f := range facts {
+		maphash.WriteComparable(h, f.name)
+		maphash.WriteComparable(h, f.value.kind)
+		maphash.WriteComparable(h, f.value.text)
+		maphash.WriteComparable(h, f.value.num)
+		maphash.WriteComparable(h, len(f.value.list))
+		for _, item := range f.value.list {
+			maphash.WriteComparable(h, item)
+		}
+		for _, key := range slices.Sorted(maps.Keys(f.value.dict)) {
+			maphash.WriteComparable(h, [2]string{key, f.value.dict[key]})
+		}
+	}
 }

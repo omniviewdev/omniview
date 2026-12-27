@@ -116,7 +116,7 @@ function Index({ file, slugs, labels }: { file: ApiFile; slugs: ReadonlyMap<stri
           maxHeight={TABLE_HEIGHT}
           onRowActivate={(row) => row.to !== undefined && navigate(row.to)}
         />
-        <p className="inline-status">Import any of them from <code>@omniviewdev/kit</code>. The <a href={siteHref(`revisions/${file.revision}/api.md`)}>API report</a> has every declaration.</p>
+        <p className="inline-status">Import them from <code>@omniviewdev/kit</code>; a part of a subpath says its import line on its page. The <a href={siteHref(`revisions/${file.revision}/api.md`)}>API report</a> has every declaration.</p>
       </Section>
     </>
   );

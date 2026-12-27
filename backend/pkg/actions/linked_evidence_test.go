@@ -248,10 +248,13 @@ func TestTheNextQuestionFindsThePlaceOfTheLast(t *testing.T) {
 
 type namingHost struct {
 	diagnosticHost
-	name string
+	name   string
+	shared bool
 }
 
 func (h namingHost) ConsentConnectionName(string, string) string { return h.name }
+
+func (h namingHost) ConsentConnectionLabel(string, string) (string, bool) { return h.name, h.shared }
 
 func TestWhatAReaderSaysIsHeldToWhatTheWindowDraws(t *testing.T) {
 	bound := func(name string, evidence *access.LinkedEvidence) *access.LinkedEvidence {

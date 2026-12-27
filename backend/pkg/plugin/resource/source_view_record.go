@@ -13,8 +13,8 @@ import (
 const readerProjectionReason = "Reader projection."
 
 // toldName is the display name of a record as a reader is told it. Sizing and delivery both ask it, so a name that is withheld is not counted either.
-func (h *sourceMemberHeader) toldName(projection viewdata.Projection, sensitive bool) string {
-	if h.displayName == nil || sensitive || !projection.TakesDisplayName() {
+func (h *sourceMemberHeader) toldName(projection viewdata.Projection, named bool) string {
+	if h.displayName == nil || !named || !projection.TakesDisplayName() {
 		return ""
 	}
 	return *h.displayName
@@ -50,7 +50,7 @@ func (item *queuedSourceViewEvent) viewRecord(owner, targetID string, member sou
 	if err != nil {
 		return viewdata.ViewRecord{}, err
 	}
-	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: plain, Visuals: nil, DisplayName: member.header.toldName(item.projection, item.sensitive), Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
+	row := viewdata.ViewRecord{Key: key, AddressKey: addressKey, Record: plain, Visuals: nil, DisplayName: member.header.toldName(item.projection, item.named), Facts: factsOf(member.facts, item.projection.Facts), ProjectedFrom: ""}
 	if item.projection.CutsBody() {
 		row.ProjectedFrom = row.Record.Coverage.Kind
 		if row.ProjectedFrom == readCoverageComplete {

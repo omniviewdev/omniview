@@ -794,6 +794,7 @@ describe('staying open, and the grace', () => {
     advance(5000);
     expect(keyOf(cards)).toBe('a');
     inner.blur();
+    advance(0);
     expect(cards.getSnapshot()).toBeNull();
   });
 
@@ -971,6 +972,43 @@ describe('Escape', () => {
     expect(event.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(trigger);
     advance(5000);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+
+  // Assistive software that focuses the control that has the focus makes WebKit blur it to nothing and focus it again. The page crashes when the card's content goes in between.
+  it('keeps the card and its controls through a blur to nothing that the focus comes back from, and still knows where the focus goes when it closes', () => {
+    const { cards, host } = mount();
+    const trigger = document.createElement('div');
+    trigger.setAttribute('data-ov-card', 'a');
+    const inner = document.createElement('a');
+    inner.setAttribute('href', '#x');
+    trigger.append(inner);
+    document.body.append(trigger);
+    tabTo(inner);
+    advance(OPEN_DELAY_MS);
+    const control = host.querySelector('button')!;
+    control.focus();
+    control.blur();
+    expect(control.isConnected, 'the control outlives the blur').toBe(true);
+    control.focus();
+    advance(5000);
+    expect(keyOf(cards)).toBe('a');
+    expect(document.activeElement).toBe(control);
+    press('Escape');
+    expect(document.activeElement).toBe(inner);
+  });
+
+  it('closes a task after a control of the card lost the focus to nothing', () => {
+    const { cards, host } = mount();
+    const { trigger } = tab('a');
+    tabTo(trigger);
+    advance(OPEN_DELAY_MS);
+    press('ArrowDown');
+    const control = document.activeElement as HTMLElement;
+    expect(host.contains(control)).toBe(true);
+    control.blur();
+    expect(keyOf(cards)).toBe('a');
+    advance(0);
     expect(cards.getSnapshot()).toBeNull();
   });
 

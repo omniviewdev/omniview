@@ -1,5 +1,5 @@
 import { Tree as KitTree, type TreeHandle, type TreeNode as KitNode } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { countValue } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
@@ -11,8 +11,8 @@ import styles from './Tree.module.css';
 /** Which of the two an intent is: the pointer resting on an entry, or the focus on it. */
 type IntentHow = 'pointer' | 'focus';
 
-/** What the tree tells its host of the pointer and the focus on an entry (`TreeProps.onIntent`). */
-export type TreeIntent = (id: string, phase: 'on' | 'off', how: IntentHow) => void;
+/** What the tree tells its host of the pointer and the focus on an entry (`TreeProps.onIntent`). The sidebar adds the pane whose tree it is, when that is not the main one. */
+export type TreeIntent = (id: string, phase: 'on' | 'off', how: IntentHow, pane?: string) => void;
 
 type TreeProps = {
   readonly label: string;
@@ -46,6 +46,12 @@ type TreeProps = {
    * Absent: nobody listens.
    */
   readonly onIntent?: TreeIntent | undefined;
+  /** Receives the kit tree's handle, for a command that moves the tree from outside. */
+  readonly handle?: RefObject<TreeHandle | null> | undefined;
+  /** Brings the entry of the page on screen into sight each time it is another one, and when the tree mounts: for a tree that shares its height, whose entries may stand below its edge. Absent: the tree scrolls only by its user. */
+  readonly follow?: boolean | undefined;
+  /** With `follow`: what the height of the tree is made of. The entry is brought into sight again when it changes. */
+  readonly place?: string | undefined;
 };
 
 /**
@@ -121,7 +127,7 @@ export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | un
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
  * it opened, and that entry becomes current. It is the kit's Tree over the sidebar's nodes, so its indentation is every tree's.
  */
-export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent }: TreeProps) {
+export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent, handle: given, follow = false, place }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
     return { open: recalled?.open ?? revealed(nodes, open ?? [], current), seeded: recalled?.seeded ?? NO_GROUPS };
@@ -170,7 +176,16 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
 
   const report = useToldIntent(onIntent);
 
-  const handle = useRef<TreeHandle>(null);
+  const own = useRef<TreeHandle>(null);
+  const handle = given ?? own;
+  // Only a row that is there is followed: a group the user closed over the current entry stays closed.
+  const followed = follow && rows.some((row) => row.id === current) ? current : undefined;
+  useLayoutEffect(() => {
+    if (followed !== undefined) {
+      handle.current?.reveal(followed);
+    }
+  }, [followed, handle, place]);
+
   const leaves = auxiliary?.leaves;
   const kitNodes = useMemo(() => nodes.map(kitNode), [nodes]);
   const onOpen = (next: ReadonlySet<string>) => {

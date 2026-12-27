@@ -19,7 +19,8 @@ export function GraphDefs({ hatchId, masks = [] }: GraphDefsProps) {
       </pattern>
       {masks.map(([src, id]) => (
         <mask key={id} id={id} maskUnits="userSpaceOnUse" x={-8} y={-8} width={16} height={16} mask-type="alpha">
-          <image href={src} x={-8} y={-8} width={16} height={16} preserveAspectRatio="xMidYMid meet" />
+          {/* The mode a CSS mask asks in (KindTile.tsx, `Mask`): another one makes WebKit drop the picture the tiles have. */}
+          <image crossOrigin="anonymous" href={src} x={-8} y={-8} width={16} height={16} preserveAspectRatio="xMidYMid meet" />
         </mask>
       ))}
     </defs>

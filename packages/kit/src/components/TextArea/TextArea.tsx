@@ -40,6 +40,8 @@ export type TextAreaProps = {
   readonly maxBytes?: number | undefined;
   /** The text is refused: `aria-invalid`, and the invalid paint. A Field around the control says it for an error of its lane. */
   readonly invalid?: boolean | undefined;
+  /** A field of one line in use: Enter commits as it does there, and Shift+Enter breaks the line. A pasted line break is kept. */
+  readonly enterCommits?: boolean | undefined;
   /** A fact that cannot be changed: read-only, selectable, not dimmed (design 14 F-4). */
   readonly readOnly?: boolean | undefined;
   /** Why the field cannot change. It stays focusable and selectable with `aria-disabled`, does nothing, and has this as its description. Print the same reason in the lane (design P2, 04 DR1). */
@@ -68,6 +70,7 @@ export function TextArea({
   rows = 4,
   maxBytes,
   invalid,
+  enterCommits,
   readOnly,
   disabledReason,
   ...rest
@@ -95,7 +98,7 @@ export function TextArea({
       return;
     }
 
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || enterCommits === true) && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       onCommit?.(value);
     } else if (event.key === 'Escape' && dirty === true && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {

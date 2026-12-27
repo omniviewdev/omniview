@@ -102,7 +102,7 @@ function judgeOld(env, got) {
   decided('heading size', Number.parseFloat(old.type.heading.fontSize), 18, Number.parseFloat(got.headingType?.size ?? '0'), 'the page heading is 18/24 (S124), without the original\'s breadcrumb');
   decided('heading x', old.heading[0], got.content[0] + 24, got.heading?.[0] ?? 0, 'the content column and the page\'s 24 px padding (`--ov-page-pad`)');
   decided('form width', old.row[2], got.content[2] - 48 - 20, got.row?.[2] ?? 0, 'equal 24 px insets and one indentation step (20 px) for the group the row is in');
-  decided('row height', old.row[3], 68, got.row?.[3] ?? 0, 'a row is 2 px of padding over and under its content (control 28, help 16, lane 16, with 2 px between them) and the 1 px divider; the original\'s row held a key line and was 74 px');
+  decided('row height', old.row[3], 50, got.row?.[3] ?? 0, 'a row is 2 px of padding over and under its content (control 28, lane 16, with 2 px between them) and the 1 px divider, with no help line where the title says it (#2097); the original\'s row held a key line and was 74 px');
   decided('control height', old.rowControl[3], 28, got.widget?.[3] ?? 0, 'the mock\'s control is 28 px high; the original\'s was 36 px');
   decided('control width', old.rowControl[2], 200, got.widget?.[2] ?? 0, 'a select is 200 px, a text field 280 px, as the mock\'s .settings-select and .settings-input; the original\'s controls were all 235 px');
   decided('footer', 1, 0, got.footers, 'apply on change: there is no Save, Apply or Done (S125); the original had a 45 px footer');
@@ -187,12 +187,13 @@ async function dragPart(env) {
     const got = await page.evaluate(() => {
       const value = (element) => getComputedStyle(element).getPropertyValue('--wails-draggable').trim();
       const caption = document.querySelector('[data-settings-part="caption"]');
-      const dragging = [...document.querySelectorAll('*')].filter((element) => value(element) === 'drag').map((element) => `${element.tagName.toLowerCase()}${element.getAttribute('data-settings-part') === null ? '' : `[${element.getAttribute('data-settings-part')}]`}`);
+      // The caption's own children inherit its drag (the title and, since #1907, its glyph).
+      const dragging = [...document.querySelectorAll('*')].filter((element) => value(element) === 'drag' && !caption.contains(element)).map((element) => `${element.tagName.toLowerCase()}${element.getAttribute('data-settings-part') === null ? '' : `[${element.getAttribute('data-settings-part')}]`}`);
       return { caption: value(caption), close: value(caption.querySelector('button')), title: value(caption.querySelector('h1')), dragging };
     });
     check(got.caption === 'drag', where, 'window.drag', `the caption's --wails-draggable is ${JSON.stringify(got.caption)}, wanted drag`);
     check(got.close === 'no-drag', where, 'window.drag', `Close's --wails-draggable is ${JSON.stringify(got.close)}, wanted no-drag: a press on it would move the window`);
-    check(got.dragging.every((name) => name.startsWith('header') || name.startsWith('h1')), where, 'window.drag', `elements other than the caption move the window: ${got.dragging.join(', ')}`);
+    check(got.dragging.length === 0, where, 'window.drag', `elements other than the caption move the window: ${got.dragging.join(', ')}`);
   } finally {
     await context.close();
   }

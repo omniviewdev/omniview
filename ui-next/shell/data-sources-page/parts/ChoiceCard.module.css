@@ -1,0 +1,95 @@
+@layer ov.shell {
+  /* A card: the mark, then its words, inside an edge. The chosen card has an edge of 2 px in the accent (1 px and an inset ring, which move nothing), a fill and a check. */
+  .root {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    align-items: flex-start;
+    gap: var(--ov-spacing-12);
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding-block: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-24);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-tab);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: default;
+  }
+
+  .root:not([aria-disabled='true']):hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .root[aria-pressed='true'] {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-tab-bg);
+    box-shadow: inset 0 0 0 1px var(--ov-accent);
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .title,
+  .note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+    white-space: nowrap;
+  }
+
+  .title {
+    font-weight: 600;
+  }
+
+  .note {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .root[aria-disabled='true'] .title {
+    color: var(--ov-fg-muted);
+  }
+
+  .line {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* On the fill of the chosen card the muted ink is under 4.5 to 1, so its words take the plain ink, those of what it gives too. */
+  .root[aria-pressed='true'] .line,
+  .root[aria-pressed='true'] .note,
+  .root[aria-pressed='true'] .text > [role='list'] {
+    color: var(--ov-fg);
+  }
+
+  .root > [data-ov-part='check'] {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-8);
+    inset-inline-end: var(--ov-spacing-6);
+    color: var(--ov-fg);
+  }
+}

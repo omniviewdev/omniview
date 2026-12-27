@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -84,12 +85,12 @@ func requireNativeActionScope(ctx context.Context) error {
 // admitScopedKind decides, from the descriptor the registry resolved and never from the request, who may run an action. A
 // connection or plugin action runs for the host and a window. An agent runs one only when its plugin opted in to agents
 // with an explicit true (MCPConnectionActionEligible); every other kind is refused as it always was. An action that
-// borrows a connection runs for an agent's call alone, and only on a borrowed route: the route and the descriptor must
-// agree in both directions, so that the mark of WithBorrowedRoute neither hides a catalog nor lends a connection.
+// borrows a connection runs for an agent's call and for a window's, and only on a borrowed route: the route and the descriptor
+// must agree in both directions, so that the mark of WithBorrowedRoute neither hides a catalog nor lends a connection.
 func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) error {
 	descriptor := request.ExpectedDescriptor
 	if borrows(descriptor) != borrowedRoute(ctx) {
-		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
+		return errBorrowedCaller
 	}
 	if scope := request.Scope(); scope != sdkaction.ScopeConnection && scope != sdkaction.ScopePlugin {
 		return nil
@@ -103,15 +104,35 @@ func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) erro
 	if err := requireNativeActionScope(ctx); err != nil {
 		return err
 	}
-	if borrows(descriptor) {
-		return resourcev2.NewError("UNSUPPORTED", "This action runs only as an AI tool's call.")
+	// The host's own call is never asked a question, so it borrows nothing.
+	if request, _ := invocation.FromContext(ctx); borrows(descriptor) && request.Principal().Kind() != invocation.KindWindow {
+		return errBorrowedCaller
 	}
 	return nil
 }
 
+var errBorrowedCaller = resourcev2.NewError("UNSUPPORTED", "An action on another plugin's connection runs from a window or as an AI tool's call.")
+
 func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	list, _, err := h.ObserveActions(ctx, pluginID, route, typ)
 	return list, err
+}
+
+// GetBorrowedActions lists, for a window, the actions of pluginID that run on route, a connection of owner, as far as a grant
+// allows them now. Where it allows none the plugin is not asked, and so is not told of the connection.
+func (h *Hub) GetBorrowedActions(ctx context.Context, pluginID, owner string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, error) {
+	may := func(effect sdkaction.Effect) bool {
+		var asked sdkaction.Descriptor
+		asked.ConnectionOwner, asked.Effect = owner, effect
+		return h.mayBorrow(pluginID, asked) == nil
+	}
+	if route.Connection == "" || !may(sdkaction.EffectRead) {
+		return []sdkaction.Descriptor{}, nil
+	}
+	list, _, err := h.listBorrowing(ctx, pluginID, route)
+	return slices.DeleteFunc(list, func(d sdkaction.Descriptor) bool {
+		return d.ConnectionOwner != owner || d.Effect != sdkaction.EffectRead && !may(d.Effect)
+	}), err
 }
 
 // listBorrowing reads the connection and plugin actions of a plugin for the lane that delegates, the actions that borrow a
@@ -195,6 +216,8 @@ type preparedAction struct {
 	consent *pendingConsent
 	// warnings are what the last dry run said, as the plugin said them: all of them, which the shown list may not hold.
 	warnings []string
+	// admitted, where set, is told the record of a stream once its run is admitted.
+	admitted func(Recording)
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
@@ -219,6 +242,14 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	if err != nil {
 		return preparedAction{}, nil, err
 	}
+	// Resolve asks the plugin for its actions on the route, which tells it the connection's id: a plugin that no grant lets
+	// borrow is not told. The descriptor here is the caller's; the loan below is taken for the registry's own.
+	if pinned := request.ExpectedDescriptor; borrows(pinned) && borrowedRoute(ctx) && !agentCall(ctx) {
+		if err = h.mayBorrow(pluginID, *pinned); err != nil {
+			cleanup()
+			return preparedAction{}, nil, err
+		}
+	}
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
 	if err == nil {
 		err = validateRunOrigin(ctx, &plan.Request)
@@ -232,13 +263,16 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	if err == nil {
 		err = requirePageLane(ctx, plan.Request.ExpectedDescriptor)
 	}
+	if err == nil && borrows(plan.Request.ExpectedDescriptor) && !agentCall(ctx) {
+		plan.Context, err = h.borrow(plan.Context, pluginID, *plan.Request.ExpectedDescriptor, plan.Request.Route.Connection)
+	}
 	if err != nil {
 		cleanup()
 		return preparedAction{}, nil, err
 	}
 	plan.Context = restoreActionSpan(plan.Context, ctx, span)
 	source.Context = restoreActionSpan(source.Context, ctx, span)
-	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil}, cleanup, nil
+	return preparedAction{Plan: plan, source: source, consent: nil, warnings: nil, admitted: nil}, cleanup, nil
 }
 
 // Cache expiry is not a change in the approved evidence. Refresh only on the
@@ -246,6 +280,11 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action *preparedAction, stamp Stamp) (retErr error) {
 	ctx, span := startActionStage(ctx, actionResolveSpan)
 	defer func() { endActionStage(span, retErr) }()
+	if now, err := sourceStamp(ctx, action.source); err != nil {
+		return err
+	} else if now != stamp && sameSource(stamp, now, &action.Request) && humanInvocation(ctx) && originOf(ctx) == nil {
+		return h.resolveAgain(ctx, pluginID, action)
+	}
 	approved := action.observation
 	if err := approved.checkAgainst(approved, action.Request.Action); err != nil {
 		return err
@@ -264,9 +303,7 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(plan.Type, action.Type) || plan.PreparedActions != action.PreparedActions ||
-		plan.ActionCancellation != action.ActionCancellation || plan.ActionPreview != action.ActionPreview ||
-		plan.ActionAccess != action.ActionAccess {
+	if !samePlan(plan, action.Plan) {
 		return errRegistryChanged
 	}
 	if err = checkApprovalStamp(ctx, action.source, stamp); err != nil {
@@ -276,6 +313,58 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	plan.observation.requestHash = approved.requestHash
 	action.Plan = plan
 	return h.checkStart(ctx, pluginID, *action)
+}
+
+// samePlan says that two plans run one action, declared alike on a type declared alike.
+func samePlan(a, b Plan) bool {
+	return reflect.DeepEqual(a.Type, b.Type) && a.PreparedActions == b.PreparedActions && a.ActionCancellation == b.ActionCancellation &&
+		a.ActionPreview == b.ActionPreview && a.ActionAccess == b.ActionAccess
+}
+
+// unpinnedContext ends with the call, and observes what the call was admitted under before a catalog was read for it.
+type unpinnedContext struct {
+	context.Context
+
+	values context.Context
+}
+
+func (c unpinnedContext) Value(key any) any { return c.values.Value(key) }
+
+// resolveAgain has the action go on as the catalog of now offers it, where that moved after the question. The registry holds the descriptor to the one
+// that the request expects.
+func (h *Hub) resolveAgain(ctx context.Context, pluginID string, action *preparedAction) error {
+	streaming := action.Request.ExpectedDescriptor.Streaming
+	plan, err := h.registry.Resolve(unpinnedContext{Context: ctx, values: action.source.Context}, action.source, pluginID, action.Request, &streaming)
+	if err != nil {
+		return err
+	}
+	if !samePlan(plan, action.Plan) || !sameSource(action.observation.key.stamp, plan.observation.key.stamp, &action.Request) {
+		return errRegistryChanged
+	}
+	plan.observation.requestHash = action.observation.requestHash
+	action.Plan = plan
+	return h.checkStart(action.Context, pluginID, *action)
+}
+
+// toSendAgain is the action as the catalog of now offers it, for a write that the plugin proved it did not make for its catalog had moved. A person's own
+// goes out once more so, and no other's: false leaves the refusal as it is.
+func (h *Hub) toSendAgain(ctx context.Context, pluginID string, action preparedAction, refused error) (preparedAction, bool) {
+	if !RefusedForCatalog(refused) || !action.writes() || borrows(action.Request.ExpectedDescriptor) || !humanInvocation(ctx) || originOf(ctx) != nil {
+		return action, false
+	}
+	named, asked := action.observation.key.stamp.Revision, action.Context
+	action.Invalidate()
+	// What the batch was prepared with has just gone with the catalog. The declaration itself is still compared.
+	action.source.Context = context.WithValue(action.source.Context, actionObservationContextKey{}, nil)
+	err := LookUntilStill(ctx, func() (bool, error) {
+		lookErr := h.resolveAgain(ctx, pluginID, &action)
+		return resourcev2.ErrorCode(lookErr) == actionResetRequired, lookErr
+	})
+	// The look can wait: a stop, which reaches the context of the batch first, or a window that closed meanwhile sends nothing more.
+	if err != nil || action.observation.key.stamp.Revision == named || asked.Err() != nil || recheckActionPolicy(ctx) != nil {
+		return action, false
+	}
+	return action, true
 }
 
 func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) error {

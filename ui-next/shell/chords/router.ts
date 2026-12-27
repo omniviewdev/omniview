@@ -16,6 +16,7 @@ const PHASE = {
   settings: 'window-capture',
   palette: 'window-capture',
   slots: 'window-capture',
+  zoom: 'window-capture',
   panel: 'document-capture',
   regions: 'document-bubble',
   tabs: 'document-bubble',
@@ -50,6 +51,9 @@ const WIDGET = [
   '[data-ov-editor-input]', '[data-ov-editor-diff]', '.monaco-editor', '.cm-editor', '.xterm',
   '[data-shell-part="terminalBody"]', '[data-shell-part="terminalScreen"]', '[hidden]', '[inert]',
 ].join(', ');
+
+/** A code editor: the application's own chords are its even here (`Keymap.takesFromEditor`). */
+const EDITOR = '[data-ov-editor-input], [data-ov-editor-diff], .monaco-editor, .cm-editor';
 
 /** The event originates inside this widget, possibly below a shadow boundary. */
 export function withinChordTarget(target: Element | null, selector: string): boolean {
@@ -158,12 +162,14 @@ function createRouter(scope: Window): Register {
       const context = { target, platform, nativeWindow, keymap };
       // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): in every phase, a route leaves them what a person bound that is not a host chord (^D is
       // the terminal's, and J or Alt+N is typed, whatever Next Tab was given). The terminal's own clear is the one route that is for them.
-      const widgetKeys = inWidget && !isHostChord(chordFromEvent(event, platform) ?? '');
+      // A code editor keeps less: the application's own chords are taken from it (the person's too), as the editor's engine is told to hold nothing on them.
+      const widgetKeys = inWidget && !isHostChord(chordFromEvent(event, platform) ?? '') && !(withinChordTarget(target, EDITOR) && keymap.takesFromEditor(event));
       for (const name of ordered) {
         // Settings opens in search. Its remapped window shortcut must still work there,
         // without claiming printable keys, editor shortcuts or a field's handled Escape.
         const windowShortcut = name === 'settings-window' && (event.ctrlKey || event.metaKey) && target?.matches('[data-settings-part="search"]');
-        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
+        // The text size is the window's, not the page's: it is zoomed behind a dialog too.
+        if ((modal !== undefined && name !== modal && name !== 'zoom') || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
           continue;
         }
 

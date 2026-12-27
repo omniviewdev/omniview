@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,10 +118,10 @@ func reviewWith(
 	go func() {
 		defer close(done)
 		review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: observation}
-		var results []*actions.DeleteEvidence
-		results, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
-		if readErr == nil && results[0] != nil {
-			evidence = *results[0]
+		var result actions.DeleteRecheck
+		result, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
+		if readErr == nil {
+			evidence, readErr = *result.Evidence[0], result.Lost[0]
 		}
 	}()
 	if serve != nil {
@@ -314,4 +315,67 @@ func TestDeleteReviewListsNothingOfAHolderThatWasReplacedWhileTheGraphWasRead(t 
 	require.Error(t, err)
 	assert.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	assert.Empty(t, evidence.Dependents, "the members of the replacement are not listed as the dependents of the resource that was selected")
+}
+
+// The root is read again once the dependents are listed. What that read says of the object replaces what the first one said.
+func TestDeleteReviewTakesTheObjectFromItsLastRead(t *testing.T) {
+	facts := func(present bool) *resourcev2.DerivedFacts {
+		if !present {
+			return nil
+		}
+		return &resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{
+			"delete.propagation": resourcev2.StringFact("Foreground"),
+			"delete.finalizers":  resourcev2.StringsFact([]string{"example.org/wait"}),
+			"delete.warnings":    resourcev2.StringsFact([]string{"Cleanup can take time."}),
+		}, Parts: nil, Links: nil}
+	}
+	declared := reviewShape{descriptor: func(descriptor *resourcev2.ResourceType) {
+		descriptor.Facts = []resourcev2.FactField{
+			{Name: "delete.propagation", Kind: resourcev2.FactKindString},
+			{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings},
+			{Name: "delete.warnings", Kind: resourcev2.FactKindStrings},
+		}
+	}, plain: false, counter: nil}
+	for _, added := range []bool{true, false} {
+		t.Run(strconv.FormatBool(added), func(t *testing.T) {
+			provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+			provider.GetRelationshipsFunc = ownedByName
+
+			evidence, err := reviewWith(t, provider, declared, func(read int, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				record := batchDeleteRecord(request)
+				record.Derived = facts((read > 1) == added)
+				return record, nil
+			}, threeOwned(t))
+
+			require.NoError(t, err)
+			require.Len(t, evidence.Dependents, 3, "what the walk found stays")
+			if added {
+				require.Equal(t, []string{"example.org/wait"}, evidence.Finalizers)
+				require.Equal(t, "Foreground", evidence.Propagation)
+				require.Contains(t, evidence.Warnings, "Cleanup can take time.")
+			} else {
+				require.Empty(t, evidence.Finalizers)
+				require.Empty(t, evidence.Propagation)
+				require.NotContains(t, evidence.Warnings, "Cleanup can take time.")
+			}
+		})
+	}
+}
+
+// The root is read again before its dependents are listed. A review whose second read failed says so, for the next one not to be taken as unchanged.
+func TestDeleteReviewSaysThatItsSecondReadFailed(t *testing.T) {
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+	provider.GetRelationshipsFunc = ownedByName
+
+	evidence, err := reviewOf(t, provider, func(read int, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		if read > 1 {
+			return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", "no")
+		}
+		return batchDeleteRecord(request), nil
+	}, threeOwned(t))
+
+	require.NoError(t, err)
+	require.True(t, evidence.Limited)
+	require.Empty(t, evidence.Dependents)
+	require.False(t, evidence.Unrecorded, "the first read gave the record")
 }

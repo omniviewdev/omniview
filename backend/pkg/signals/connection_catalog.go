@@ -16,7 +16,7 @@ import (
 func (h *Hub) ConnectionCatalog(ctx context.Context, caller invocation.Principal, connection access.Key, current func() error) (Catalog, error) {
 	ctx, end := startOp(ctx, "signals.catalog")
 	subject := signals.QuerySubject{PluginID: connection.Plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: connection.Connection}, Reference: nil, Part: nil}}
-	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0)
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0, nil)
 	defer end(&err)
 	if err != nil {
 		return Catalog{}, err
@@ -43,6 +43,7 @@ func (h *Hub) connectionCatalogFor(r *reader, alone signals.QuerySubject) (Catal
 	owner := ownerOf(alone)
 	var out Catalog
 	out.Failures = r.failuresOf(owner)
+	out.Fills = r.recipeKinds(owner)
 	subjects := r.subjectsOf(alone)
 	for allowed := h.permissions(r); ; {
 		if !allowed[owner] {
@@ -118,4 +119,22 @@ func (r *reader) choicesOfEvery(owner access.Key, subjects []signals.QuerySubjec
 		out = append(out, Choice{Selected: options[id][best].claim(), Alternatives: others, Cut: cut})
 	}
 	return slices.Clip(out)
+}
+
+// recipeKinds are the kinds, each once and in order, that the recipes of the owner's catalog would read from a further source.
+func (r *reader) recipeKinds(owner access.Key) []signals.Kind {
+	own := r.catalogs[owner]
+	if own == nil {
+		return nil
+	}
+	var out []signals.Kind
+	for _, descriptors := range own.recipes {
+		for _, desc := range descriptors {
+			if !slices.Contains(out, desc.Kind) {
+				out = append(out, desc.Kind)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }

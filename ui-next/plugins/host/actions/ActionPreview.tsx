@@ -68,15 +68,14 @@ export function ActionPreviewResult({ step, pluginName }: { readonly step: Previ
   return (
     <Stack gap={8} align="stretch">
       <div role="status" aria-live="polite">
-        {step.status === 'idle' ? <Text tone="muted">Not previewed</Text>
-          : step.status === 'loading' ? <Status role="progress">Previewing</Status>
-            : step.status === 'ready' ? <Text>{summary(step.preview)}</Text> : null}
+        {step.status === 'loading' ? <Status role="progress">Previewing</Status>
+          : step.status === 'ready' ? <Text>{summary(step.preview)}</Text> : null}
       </div>
       {step.status === 'idle' || step.status === 'loading' ? null : (
         <section aria-label="Preview" className={styles.result} ref={result} tabIndex={-1}>
           {step.status === 'ready' ? (
             <Stack gap={8} align="stretch">
-              <Text as="p">Preview from <bdi>{pluginName}</bdi>: the plugin was asked for a dry run. Omniview cannot verify that nothing changed.</Text>
+              <Text as="p">Omniview cannot verify that <bdi>{pluginName}</bdi> changed nothing.</Text>
               <Text variant="caption" tone="muted">{step.restored ? 'Previewed earlier' : 'Previewed just now'}</Text>
               {step.preview.blockers.map((text, index) => <div key={`b${index}`} role="alert">
                 <Badge label="Blocker" icon="status-error" tone="error" focusable={false} /> <Text selectable><q>{text}</q></Text>

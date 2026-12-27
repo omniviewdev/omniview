@@ -1,9 +1,16 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Sheet } from '@omniviewdev/kit';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TextSizeFailures } from '../../textSizeFailures';
+import { heldDrafts } from '../core/drafts';
 import { deferred } from '../core/fields/testing';
-import { fakeHost, fakeWindows, type FakeWindows } from './model/testing';
+import { useHeldDraft } from '../useHeldDraft';
+import { fakeHost, fakeWindows, withAgentAccess, type FakeWindows } from './model/testing';
 import type { SettingsRequest } from './model/types';
+import { SettingsSlots } from './view/coreSlots';
+import { createSlotRegistry } from './view/slots';
 import SettingsWindow from './window';
 
 // The Settings window's content over the real session, the real form model and the real kit parts, with a host that answers from memory (`model/testing.ts`) and a window service that is only its three calls. What the
@@ -34,6 +41,16 @@ async function mountWindow(first?: SettingsRequest): Promise<{ readonly windows:
 const selectedPage = (): string | null => screen.getByRole('treeitem', { selected: true }).textContent;
 
 describe('the window', () => {
+  it('tells the person that the text size could not be saved, and nothing while it could', async () => {
+    const view = render(<TextSizeFailures value={0}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+    render(<TextSizeFailures value={1}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the text size');
+  });
+
   it('draws Settings and no shell: a caption named Settings with Close, the pages and a page, not a dialog', async () => {
     await mountWindow();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
@@ -278,3 +295,130 @@ describe('the close chord', () => {
     expect(windows.calls.hide).toBe(1);
   });
 });
+
+/** A page's own editor, with a draft it holds as every editor of a page does. */
+function Note() {
+  const [text, setText] = useState('');
+  useHeldDraft(text === '' ? undefined : 'Note');
+  return <input aria-label="Note" value={text} onChange={(event) => {
+    setText(event.target.value); 
+  }} />;
+}
+
+// A kept page is no reason to keep a secret: what a new request left is cleared, as when the request drew the body anew.
+describe('a secret that is typed when the app asks for a page', () => {
+  it('is cleared', async () => {
+    const host = fakeHost({}, { 'telemetry.endpoint_header': false });
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=telemetry', visible: true });
+    render(<SettingsWindow client={host.client} windows={windows.client} />);
+    await settle();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Export Endpoint' }));
+    await user.type(screen.getByLabelText('Auth header'), 'typed-secret');
+    expect(screen.getByLabelText('Auth header')).toHaveValue('typed-secret');
+    await act(async () => {
+      windows.emit({ requestId: 2, target: '/settings?category=telemetry', visible: true });
+    });
+    await settle();
+    expect(screen.queryByDisplayValue('typed-secret')).toBeNull();
+  });
+});
+
+// The window lives on and its pages with it: what is being written on one is there when the person returns to it, whoever took them away.
+describe('a page with a draft', () => {
+  async function written() {
+    const slots = createSlotRegistry();
+    slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Note /> });
+    const host = fakeHost();
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
+    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(host.client)} windows={windows.client} /></SettingsSlots>);
+    await settle();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note' }), { target: { value: 'half written' } });
+    const ask = async (requestId: number, category: string) => {
+      await act(async () => {
+        windows.emit({ requestId, target: `/settings?category=${category}`, visible: true });
+      });
+      await settle();
+    };
+
+    return { ask };
+  }
+
+  it('is kept when the app asks for another page', async () => {
+    const { ask } = await written();
+    await ask(2, 'general');
+    expect(selectedPage()).toBe('General');
+    expect(screen.getByRole('textbox', { name: 'Note', hidden: true })).not.toBeVisible();
+    expect(heldDrafts().map((draft) => draft.title)).toEqual(['Note']);
+    await ask(3, 'agentAccess');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('half written');
+  });
+
+  it('is kept when the person goes to another page, and goes with the draft', async () => {
+    await written();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('treeitem', { name: 'General' }));
+    await user.click(screen.getByRole('treeitem', { name: 'Agent access' }));
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('half written');
+    await user.clear(screen.getByRole('textbox', { name: 'Note' }));
+    await user.click(screen.getByRole('treeitem', { name: 'General' }));
+    expect(screen.queryByRole('textbox', { name: 'Note', hidden: true })).toBeNull();
+  });
+});
+
+/** A page's editor in a modal dialog, as the theme and check editors are. */
+function Editor() {
+  const [text, setText] = useState('');
+  useHeldDraft(text === '' ? undefined : 'Editor');
+  return (
+    <Sheet title="Editor" onClose={() => undefined}>
+      <input aria-label="Line" value={text} onChange={(event) => {
+        setText(event.target.value); 
+      }} />
+    </Sheet>
+  );
+}
+
+// A modal dialog makes the rest of the window inert whether it is drawn or not: that of a kept page has to wait with it.
+describe('a modal editor of a kept page', () => {
+  it('leaves the window free while its page is out of sight, and is back with what was typed', async () => {
+    // jsdom has no modal dialogs: this keeps the browser's top layer (as `tabs/modals.test.tsx`).
+    let top: HTMLDialogElement[] = [];
+    const { querySelectorAll } = Element.prototype;
+    vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(this: Element, selector: string) {
+      return selector === 'dialog:modal' ? [...querySelectorAll.call(this, 'dialog')].filter((dialog) => top.includes(dialog as HTMLDialogElement)) as never : querySelectorAll.call(this, selector);
+    });
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+        top.push(this);
+      },
+      close(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+        top = top.filter((dialog) => dialog !== this);
+        this.dispatchEvent(new Event('close'));
+      },
+    });
+    const slots = createSlotRegistry();
+    slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Editor /> });
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
+    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(fakeHost().client)} windows={windows.client} /></SettingsSlots>);
+    await settle();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Line' }), { target: { value: 'half written' } });
+    expect(top).toHaveLength(1);
+
+    await act(async () => {
+      windows.emit({ requestId: 2, target: '/settings?category=general', visible: true });
+    });
+    await settle();
+    expect(top).toHaveLength(0);
+
+    await act(async () => {
+      windows.emit({ requestId: 3, target: '/settings?category=agentAccess', visible: true });
+    });
+    await settle();
+    expect(top).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: 'Line' })).toHaveValue('half written');
+  });
+});
+

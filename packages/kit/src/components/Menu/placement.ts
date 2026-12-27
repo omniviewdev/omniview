@@ -17,6 +17,8 @@ export type MenuPlacement = {
   readonly side: Side;
   readonly left: number;
   readonly top: number;
+  /** Where the bottom edge of a menu that opened upward stands. */
+  readonly bottom?: number | undefined;
   readonly maxHeight: number | undefined;
   readonly maxWidth: number;
 };
@@ -80,11 +82,29 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
     top = side === 'bottom' ? belowStart : aboveEnd - height;
   }
 
+  const placedTop = Math.round(clamp(top, MARGIN, bottomEdge - height));
   return {
     side,
     left: Math.round(clamp(left, MARGIN, rightEdge - width)),
-    top: Math.round(clamp(top, MARGIN, bottomEdge - height)),
+    top: placedTop,
+    bottom: side === 'top' ? placedTop + height : undefined,
     maxHeight: height < naturalHeight ? height : undefined,
     maxWidth,
+  };
+}
+
+/**
+ * A menu that is on screen keeps the edge at its anchor while its rows change: its bottom when it opened upward, else its top. It grows and shrinks at the far edge, never over what opened it, and what it has no room
+ * for there scrolls.
+ */
+export function keepMenu(kept: MenuPlacement, size: Size, viewport: Size): MenuPlacement {
+  const { bottom, maxWidth } = kept;
+  const room = bottom === undefined ? viewport.height - MARGIN - kept.top : bottom - MARGIN;
+  const natural = Math.ceil(size.height);
+  return {
+    ...kept,
+    left: Math.max(MARGIN, Math.min(kept.left, MARGIN + maxWidth - Math.ceil(size.width))),
+    top: bottom === undefined ? kept.top : bottom - Math.min(natural, room),
+    maxHeight: room < natural ? room : undefined,
   };
 }

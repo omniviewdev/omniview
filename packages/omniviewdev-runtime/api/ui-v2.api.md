@@ -98,6 +98,7 @@ export interface ActionDescriptor {
     description: string;
     // (undocumented)
     effect: ActionEffect;
+    formState?: string;
     // (undocumented)
     group?: string;
     // (undocumented)
@@ -155,6 +156,7 @@ export interface ActionOrigin {
 export type ActionOutcome = {
     readonly status: 'ok';
     readonly value: Value;
+    readonly activityId?: string;
 } | {
     readonly status: 'error';
     readonly code: string;
@@ -164,12 +166,16 @@ export type ActionOutcome = {
     readonly status: 'cancelled';
 } | {
     readonly status: 'denied';
+    readonly withdrawn?: true;
+    readonly code?: 'PAUSED' | 'FORBIDDEN';
+    readonly retryAfterSeconds?: number;
 };
 
 // @public (undocumented)
 export interface ActionPresentation {
     // (undocumented)
     agent?: boolean;
+    agentOnly?: boolean;
     // (undocumented)
     palette?: boolean;
     // (undocumented)
@@ -250,6 +256,7 @@ export interface AppError {
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)
     requestId?: string;
+    retryAfterSeconds?: number;
     // (undocumented)
     status: number;
     // (undocumented)
@@ -365,6 +372,7 @@ export type BindingListState = {
 
 // @public
 export interface BindingProjection {
+    readonly conceal?: boolean;
     // (undocumented)
     readonly displayName?: boolean;
     // (undocumented)
@@ -406,7 +414,7 @@ export function callAction(input: CallActionOptions): Promise<Value>;
 // @public (undocumented)
 export interface CallActionOptions {
     pluginID: string;
-    request: ActionRequest;
+    request: ActionRequest | PluginActionRequest;
     signal?: AbortSignal;
 }
 
@@ -442,12 +450,12 @@ export interface ConditionsHint {
     path: FieldPath;
     // (undocumented)
     reason?: string;
-    // (undocumented)
-    status: string;
+    status?: string;
     // (undocumented)
     time?: string;
     // (undocumented)
     type: string;
+    withoutStatus?: boolean;
 }
 
 // @public
@@ -471,6 +479,7 @@ export class Connection {
     "last_refresh": string;
     "lifecycle": ConnectionLifecycle;
     "name": string;
+    "target"?: string;
     "uid": string;
 }
 
@@ -680,6 +689,12 @@ export type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
 export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
 
 // @public
+export type DescribedFacts = Readonly<Record<string, string | readonly string[] | undefined>>;
+
+// @public
+export function describedVisualKey(provider: string, type: string, facts: DescribedFacts): VisualKey;
+
+// @public
 export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState;
 
 // @public (undocumented)
@@ -834,6 +849,44 @@ export interface FieldInfo {
 
 // @public
 export type FieldPath = readonly string[];
+
+// @public
+export type FindingsHostV1 = {
+    readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
+    readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
+};
+
+// @public
+export type FindingsV1 = {
+    readonly state: 'loading';
+} | {
+    readonly state: 'unavailable';
+} | {
+    readonly state: 'ready';
+    readonly checked: true;
+    readonly couldNotJudge: number;
+    readonly findings: readonly FindingV1[];
+} | {
+    readonly state: 'ready';
+    readonly checked: false;
+    readonly why: string;
+    readonly findings: readonly FindingV1[];
+};
+
+// @public
+export type FindingV1 = {
+    readonly id: string;
+    readonly check: string;
+    readonly severity: 'info' | 'warning' | 'error' | 'fatal';
+    readonly sentence: string;
+    readonly stale: boolean;
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    } | undefined;
+    readonly firstSeen: string;
+    readonly lastSeen: string;
+};
 
 // @public (undocumented)
 export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
@@ -1044,6 +1097,7 @@ export type GraphCoverage = {
     readonly keysLeft?: readonly GraphKeysLeft[];
     readonly dangling?: readonly GraphDangling[];
     readonly left?: readonly GraphLeftOut[];
+    readonly historyOff?: boolean;
 };
 
 // @public
@@ -1399,7 +1453,7 @@ export type GraphHostV1 = {
     readonly dependents: (request: GraphByHandleV1<GraphDependentsRequest>, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
     readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
     readonly catalog: (request: GraphByHandleV1<GraphCatalogRequest>, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
-    readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+    readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageActionRunsResult>;
     readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
 };
 
@@ -1617,8 +1671,19 @@ export type GraphNodeChange = {
 export type GraphOrigin = 'stored' | 'keys' | 'live';
 
 // @public
+export type GraphPageActionRun = GraphActionRun & {
+    readonly title?: string;
+    readonly removed?: true;
+};
+
+// @public
 export type GraphPageActionRunsRequest = Omit<GraphHistoryRequest, 'target'> & {
     readonly target: GraphResourceTarget;
+};
+
+// @public
+export type GraphPageActionRunsResult = Omit<GraphActionRunsResult, 'runs'> & {
+    readonly runs: GraphPageActionRun[];
 };
 
 // @public
@@ -1973,7 +2038,6 @@ type GraphWatchRunChange = {
     readonly actionID: string;
     readonly actorKind: string;
     readonly sessionLabel: string;
-    readonly paramsHash: string;
     readonly started: GraphHistoryInstant;
     readonly finished: GraphHistoryInstant;
     readonly outcome: string;
@@ -2025,6 +2089,7 @@ export type HostFactValue = string | readonly string[] | Readonly<Record<string,
 export interface HostRecord {
     // (undocumented)
     addressKey: string;
+    covered?: readonly string[];
     displayName?: string;
     facts?: Readonly<Record<string, HostFactValue>>;
     // (undocumented)
@@ -2052,6 +2117,7 @@ export interface HostSourcePage {
 
 // @public (undocumented)
 export interface HostSourceStatus {
+    answers?: number;
     // (undocumented)
     continuity?: SourceContinuity;
     // (undocumented)
@@ -2092,6 +2158,14 @@ export function joinVersions<Version extends ReadVersion>(held: readonly Version
 
 // @public
 export function jsonToValue(input: unknown): Value;
+
+// @public (undocumented)
+interface LastSignal {
+    readonly old: boolean;
+    readonly readAt: number;
+    // (undocumented)
+    readonly result: SignalResult;
+}
 
 declare namespace link$0 {
     export {
@@ -2170,6 +2244,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;
@@ -2201,6 +2276,12 @@ export interface LogSessionCause {
 }
 
 // @public
+export interface LogSessionContinuation {
+    readonly missing: boolean;
+    readonly request: LogSessionOpenRequest;
+}
+
+// @public
 export interface LogSessionDimension {
     // (undocumented)
     readonly key: string;
@@ -2218,6 +2299,7 @@ export interface LogSessionOpenRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
+    readonly opening?: string | undefined;
     readonly origins: readonly LogSessionOrigin[];
     readonly plugin: string;
     readonly previous?: boolean | undefined;
@@ -2244,6 +2326,12 @@ export interface LogSessionOrigin {
 }
 
 // @public
+export interface LogSessionRetrying {
+    readonly failureClass: string;
+    readonly message: string;
+}
+
+// @public
 export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
@@ -2251,6 +2339,7 @@ export interface LogSessionSnapshot {
     readonly id: string;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
+    readonly retrying?: LogSessionRetrying | undefined;
     readonly revoked?: boolean | undefined;
     readonly sources: readonly LogSessionSource[];
     readonly stalled?: LogSessionStalled | undefined;
@@ -2577,6 +2666,15 @@ export interface PlainBody {
 // @public
 export type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
     readonly [member: string]: PlainValue;
+};
+
+// @public
+export type PluginActionRequest = Omit<ActionRequest, 'route' | 'reference' | 'typeTarget'> & {
+    route: {
+        connection: '';
+    };
+    reference?: never;
+    typeTarget?: never;
 };
 
 // @public
@@ -3058,6 +3156,7 @@ export interface ResourceType {
     capabilities: readonly ResourceCapability[];
     // (undocumented)
     defaultRepresentation?: string;
+    deletesContents?: boolean;
     // (undocumented)
     displayName: string;
     history?: {
@@ -3106,7 +3205,9 @@ export function roleOf(type: string): {
 export function runAction(input: RunActionOptions): Promise<ActionOutcome>;
 
 // @public
-export type RunActionOptions = CallActionOptions;
+export type RunActionOptions = CallActionOptions & {
+    readonly reviewed?: boolean | undefined;
+};
 
 // @public
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
@@ -3301,6 +3402,8 @@ export type SchemaFieldType = 'null' | 'boolean' | 'string' | 'integer' | 'numbe
 // @public (undocumented)
 export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
+    title?: string;
+    default?: string;
 } & (Schema<Numeric> | {
     type: 'array';
     items?: SchemaProperty<Numeric>;
@@ -3447,6 +3550,9 @@ export interface SignalLogRequest {
 // @public (undocumented)
 export interface SignalQuery {
     readonly error: AppError | undefined;
+    // Warning: (ae-forgotten-export) The symbol "LastSignal" needs to be exported by the entry point v2.d.ts
+    readonly lastOf: (subject: SignalSubjectRequest, signal: string) => LastSignal | undefined;
+    readonly off: boolean;
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     readonly refresh: () => void;
     readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
@@ -3624,7 +3730,9 @@ export interface TableSignalDemand {
     readonly isFetching: boolean;
     readonly isLoading: boolean;
     readonly isLoadingFor: (body: object, signalID: string) => boolean;
+    readonly lastOf: (body: object, signalID: string) => LastSignal | undefined;
     readonly metrics: ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
+    readonly off: boolean;
     // (undocumented)
     readonly refresh: () => Promise<void>;
     readonly register: (body: object) => () => void;
@@ -3746,6 +3854,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;
 
 // @public
 export function useGraphSignalDemand(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog', enabled?: boolean): GraphSignalDemand;
@@ -4213,31 +4324,31 @@ export interface WriteOnlyValues {
 // dist/ui-v2/resource/v2/graph-history.d.ts:729:5 - (ae-forgotten-export) The symbol "GraphKeysLeft" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:731:5 - (ae-forgotten-export) The symbol "GraphDangling" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:733:5 - (ae-forgotten-export) The symbol "GraphLeftOut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:771:5 - (ae-forgotten-export) The symbol "GraphStub" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:781:5 - (ae-forgotten-export) The symbol "GraphFindings" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:808:5 - (ae-forgotten-export) The symbol "GraphFacts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:815:5 - (ae-forgotten-export) The symbol "GraphLinkCut" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:817:5 - (ae-forgotten-export) The symbol "GraphCounts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:863:5 - (ae-forgotten-export) The symbol "GraphCountRow" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:926:5 - (ae-forgotten-export) The symbol "GraphChangeRun" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:956:5 - (ae-forgotten-export) The symbol "GraphViaKey" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1046:5 - (ae-forgotten-export) The symbol "GraphWatchResetCause" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1069:5 - (ae-forgotten-export) The symbol "GraphWatchEdgeChange" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1070:5 - (ae-forgotten-export) The symbol "GraphWatchKeyChange" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1072:5 - (ae-forgotten-export) The symbol "GraphWatchReset" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1073:5 - (ae-forgotten-export) The symbol "GraphWatchStateFlags" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1156:5 - (ae-forgotten-export) The symbol "GraphCountDirection" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1164:5 - (ae-forgotten-export) The symbol "GraphCount" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1172:5 - (ae-forgotten-export) The symbol "GraphRelationshipCount" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1174:5 - (ae-forgotten-export) The symbol "GraphAttributeCount" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1191:5 - (ae-forgotten-export) The symbol "GraphCountReason" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1228:5 - (ae-forgotten-export) The symbol "GraphLinkedRoot" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1256:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1384:5 - (ae-forgotten-export) The symbol "GraphLinkedType" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1388:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1392:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/resource/v2/graph-history.d.ts:1401:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/graphHost.d.ts:47:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:773:5 - (ae-forgotten-export) The symbol "GraphStub" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:783:5 - (ae-forgotten-export) The symbol "GraphFindings" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:810:5 - (ae-forgotten-export) The symbol "GraphFacts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:817:5 - (ae-forgotten-export) The symbol "GraphLinkCut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:819:5 - (ae-forgotten-export) The symbol "GraphCounts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:865:5 - (ae-forgotten-export) The symbol "GraphCountRow" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:928:5 - (ae-forgotten-export) The symbol "GraphChangeRun" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:958:5 - (ae-forgotten-export) The symbol "GraphViaKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1047:5 - (ae-forgotten-export) The symbol "GraphWatchResetCause" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1070:5 - (ae-forgotten-export) The symbol "GraphWatchEdgeChange" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1071:5 - (ae-forgotten-export) The symbol "GraphWatchKeyChange" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1073:5 - (ae-forgotten-export) The symbol "GraphWatchReset" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1074:5 - (ae-forgotten-export) The symbol "GraphWatchStateFlags" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1157:5 - (ae-forgotten-export) The symbol "GraphCountDirection" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1165:5 - (ae-forgotten-export) The symbol "GraphCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1173:5 - (ae-forgotten-export) The symbol "GraphRelationshipCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1175:5 - (ae-forgotten-export) The symbol "GraphAttributeCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1192:5 - (ae-forgotten-export) The symbol "GraphCountReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1229:5 - (ae-forgotten-export) The symbol "GraphLinkedRoot" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1257:5 - (ae-forgotten-export) The symbol "GraphTypeCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1385:5 - (ae-forgotten-export) The symbol "GraphLinkedType" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1389:5 - (ae-forgotten-export) The symbol "GraphCatalogEntry" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1402:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/graphHost.d.ts:58:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

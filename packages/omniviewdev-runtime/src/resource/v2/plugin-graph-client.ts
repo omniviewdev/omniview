@@ -45,7 +45,11 @@ export const Neighbourhood = (plugin: string, request: GraphNeighbourhoodRequest
 /** `subject` is that of the page a view of the plugin is on, when `request` is rooted at it: the answer is then of the plugin's own resources that a key links to it. */
 export const Linked = (plugin: string, request: GraphLinkedRequest, subject?: GraphTarget): CancellablePromise<GraphLinked> => read('Linked', plugin, request, subject);
 /** One selection of the links of a page's subject that a contributor asks about: one offer or one condition of its bindings. */
-export type LinkedAsk = { readonly id: string; readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly weak?: boolean };
+export type LinkedAsk = {
+  readonly id: string; readonly kinds: readonly string[]; readonly relationships?: readonly string[]; readonly weak?: boolean;
+  /** The plugin of the page's connection, for an ask of types that it lends. */
+  readonly of?: string;
+};
 export type ContributionRequest = { readonly links?: 'strong' | 'all'; readonly asks: readonly LinkedAsk[] };
 /** The answer to one ask: the verdict, over every match, and the first matches, each with its handle. `edges[i]` is the one of `nodes[i]`. */
 export type AskAnswer = {
@@ -54,13 +58,15 @@ export type AskAnswer = {
   readonly coverage: GraphCoverage;
   /** A type of the ask that the contributor's plugin does not have. */
   readonly refused?: string;
+  /** The types of an ask of another plugin that are not shared with the contributor. */
+  readonly notLent?: readonly string[];
 };
 export type ContributionAnswer = { readonly unrecorded?: boolean; readonly asks: readonly AskAnswer[] };
 
-/** The read of a page's subject for a plugin that contributes to the page: the plugin's own resources that the subject is linked to, per ask (`PluginGraphService.Contribution`). */
+/** The read of a page's subject for a plugin that contributes to the page: the plugin's own resources, or those of the types it is lent, that the subject is linked to, per ask (`PluginGraphService.Contribution`). */
 export const Contribution = (plugin: string, subject: GraphTarget, request: ContributionRequest): CancellablePromise<ContributionAnswer> =>
   Call.ByName(`${service}.Contribution`, { plugin, subject }, request);
-/** What the handle of a row of [Contribution] names, for the plugin the row was given to (`PluginGraphService.Open`): a resource of that plugin, by its route and reference. */
+/** What the handle of a row of [Contribution] names, for the plugin the row was given to (`PluginGraphService.Open`): a resource of that plugin, or of a type it is lent, by its route and reference. */
 export const Open = (plugin: string, handle: string): CancellablePromise<GraphTarget> => Call.ByName(`${service}.Open`, { plugin }, handle);
 export const History = (plugin: string, request: GraphHistoryRequest): CancellablePromise<GraphHistoryResult> => read('History', plugin, request);
 export const Changes = (plugin: string, request: GraphChangesRequest): CancellablePromise<GraphChanges> => read('Changes', plugin, request);

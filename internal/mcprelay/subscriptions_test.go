@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
@@ -1644,6 +1645,72 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 	f.watched.none(t)
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID tests the block that a view of the
+// connections brings: the connection states the id that the person blocked as one that it had before. That view is no new
+// revision of the policy, and the watch holds a bound read of the view before it.
+func TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID(t *testing.T) {
+	const before, now = "connection-before", "connection-now"
+	listed := func(former ...string) idView {
+		return viewOf(map[string][]resource.ConnectionIdentity{fixturePlugin: {{ID: now, Stated: true, FormerIDs: former}}})
+	}
+	f := newSubscriptionsFixture(t)
+	f.watched.refuse = func(call BoundRead, uri string) error {
+		if uri == fixtureInstructions && !call.Sees(fixturePlugin, now) {
+			return ErrNotFound
+		}
+		return nil
+	}
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", before, actions.AccessBlocked))
+	rediscover(f.relay) // So that nothing reads the connections of the host again after the views below.
+	f.relay.takeView(listed())
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.True(t, first.call.Sees(fixturePlugin, now), "nothing says yet that the block is this connection's")
+	f.quiet(t, c)
+
+	f.relay.takeView(listed(before))
+
+	first.wait(t)
+	f.relay.subs.attempts.Wait()
+	first.updated()
+	f.quiet(t, c) // The client is told nothing, and the changes of the connection are not told.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryIsAdmittedAgainWhenAViewOfTheConnectionsGivesAnAnswerBack tests a connection that is listed
+// from now on: before, it took the block of an id that is listed by nobody, and listed it takes none. The view is no new
+// revision of the policy and takes nothing away.
+func TestSubscriptionsAnEntryIsAdmittedAgainWhenAViewOfTheConnectionsGivesAnAnswerBack(t *testing.T) {
+	const gone, now, other = "connection-gone", "connection-now", "connection-other"
+	listed := func(ids ...string) idView {
+		var connections []resource.ConnectionIdentity
+		for _, id := range ids {
+			connections = append(connections, resource.ConnectionIdentity{ID: id, Stated: true})
+		}
+		return viewOf(map[string][]resource.ConnectionIdentity{fixturePlugin: connections})
+	}
+	f := newSubscriptionsFixture(t)
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", gone, actions.AccessBlocked))
+	rediscover(f.relay) // So that nothing reads the connections of the host again after the views below.
+	f.relay.takeView(listed(other))
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.False(t, first.call.Sees(fixturePlugin, now), "an id that is not listed takes the block of one that is gone")
+	f.quiet(t, c)
+
+	f.relay.takeView(listed(other, now))
+
+	first.wait(t)
+	second := f.watched.next(t)
+	require.True(t, second.call.Sees(fixturePlugin, now))
+	c.expect(t, fixtureInstructions) // Told once, to read again.
+	f.quiet(t, c)
 }
 
 // TestSubscriptionsAnEntryOfTheHostThatItsProviderRefusesEndsWhenThePolicyChanges tests the entry of the host's that serves the

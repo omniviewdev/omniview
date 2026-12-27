@@ -75,3 +75,57 @@ func TestChangedObjectIsJudgedByARunThatIsScanning(t *testing.T) {
 		}
 	})
 }
+
+// A check that is switched on while another reads the objects waits for a pass of its own, which the end of the other's
+// is not.
+func TestACheckThatIsSwitchedOnWhileAnotherIsReadingIsInItsFirstPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newBareRig(t)
+		if err := r.engine.Close(); err != nil {
+			t.Fatal(err)
+		}
+		held := &heldInputs{Inputs: r.inputs, listed: make(chan struct{}, 1), proceed: make(chan struct{})}
+		r.engine = checks.New(t.Context(), checks.Ports{
+			Inputs: held, Settings: r.settings, Clock: r.clock, Sink: r.sink, Redactor: r.redactor,
+		}, checks.Options{})
+		defer func() { _ = r.engine.Close() }()
+		defer close(held.proceed)
+		named := func(name string) check.Check {
+			c := widgetCheck()
+			c.ID = demo + "/" + name
+			return c
+		}
+		r.load(t, named("base"))
+		r.observe(t, connA())
+		r.inputs.Replace(connA(), widgetType, object("one", "failed"))
+		r.settle()
+		first := func() map[string]bool {
+			out := map[string]bool{}
+			for _, row := range r.engine.Coverage(connA().ID).Rows {
+				out[row.Check] = row.First
+			}
+			return out
+		}
+		load := func(list ...check.Check) {
+			if errs := r.engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: list}}); len(errs) != 0 {
+				t.Fatalf("load errors: %v", errs)
+			}
+			synctest.Wait()
+		}
+
+		load(named("base"), named("a"))
+		load(named("base"), named("a"), named("x"))
+		// The pass of a ends, and the one of x, which was asked for while it ran, waits for the objects.
+		held.proceed <- struct{}{}
+		synctest.Wait()
+		if got := first(); got[demo+"/a"] || !got[demo+"/x"] {
+			t.Fatalf("in their first pass: %v; only x has not judged", got)
+		}
+
+		held.proceed <- struct{}{}
+		r.settle()
+		if got := first(); got[demo+"/x"] {
+			t.Fatalf("in their first pass: %v; x has judged", got)
+		}
+	})
+}

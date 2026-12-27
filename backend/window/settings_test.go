@@ -179,7 +179,9 @@ func TestSettingsExcludedFromSessionAndTransfer(t *testing.T) {
 	h.service.mu.Lock()
 	assert.Empty(t, h.service.registry.dropTargetAt(MainWindowName, 650, 100))
 	h.service.mu.Unlock()
+	// As its close does (hideOnClose): hidden, and said to be put away.
 	h.native(SettingsWindowName).Hide()
+	h.service.windowPutAway(SettingsWindowName, true)
 	assert.False(t, h.service.GetSettingsState().Visible)
 	require.NoError(t, h.service.ServiceShutdown())
 	assert.True(t, h.service.shutdownStarted())
@@ -432,5 +434,19 @@ func TestSettingsIgnoresDelayedVisibilityEventsAfterReopen(t *testing.T) {
 	require.NoError(t, h.service.HideSettings())
 	h.service.windowFocused(SettingsWindowName)
 	h.service.windowVisibilityChanged(SettingsWindowName, true)
+	assert.False(t, h.service.GetSettingsState().Visible)
+}
+
+// macOS says "hidden" of a window that another one only covers, and IsVisible reads the same: the page of a covered Settings window keeps drawing. A window
+// that was put away, by its close or by a minimise, is told so.
+func TestACoveredSettingsWindowKeepsItsPage(t *testing.T) {
+	h := newTestHarness(t, "", time.Second)
+	_, err := h.service.OpenSettings("")
+	require.NoError(t, err)
+	native := h.native(SettingsWindowName)
+	native.cover()
+	assert.True(t, h.service.GetSettingsState().Visible)
+
+	h.service.windowPutAway(SettingsWindowName, true)
 	assert.False(t, h.service.GetSettingsState().Visible)
 }

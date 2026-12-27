@@ -1,13 +1,18 @@
-/** How long a read may be out: a call that never answers must not stop every later one. */
+/** How long a call may be out: a call that never answers must not stop every later one. */
 export const READ_LIMIT_MS = 30_000;
 
-async function withLimit(read: Promise<void>): Promise<void> {
+/** `call`, given up as failed when the host does not answer it in time. */
+export async function withLimit(call: PromiseLike<unknown>): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const timer = setTimeout(() => {
     reject(new Error('The host did not answer.'));
   }, READ_LIMIT_MS);
-  read.then(resolve, reject).finally(() => {
+  call.then(() => {
     clearTimeout(timer);
+    resolve();
+  }, (error: unknown) => {
+    clearTimeout(timer);
+    reject(error);
   });
   await promise;
 }

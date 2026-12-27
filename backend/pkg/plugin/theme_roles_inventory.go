@@ -20,8 +20,9 @@ func (pm *pluginManager) installedMetadata(id string) (config.PluginMeta, error)
 
 // installedMetadataForLoad is installedMetadata for a plugin load. A manifest
 // whose telemetry block was invalid had the block dropped (themepack.DecodeManifest);
-// the load counts and logs that, once per load rather than once per read.
-func (pm *pluginManager) installedMetadataForLoad(id string) (config.PluginMeta, error) {
+// the load counts and logs that, once per load rather than once per read. It
+// also answers the manifest's min_ide_version.
+func (pm *pluginManager) installedMetadataForLoad(id string) (config.PluginMeta, string, error) {
 	manifest, err := pm.installedManifest(id)
 	if err == nil && manifest.DroppedTelemetry != nil {
 		ctx := pm.lifecycleCtx(id)
@@ -33,7 +34,7 @@ func (pm *pluginManager) installedMetadataForLoad(id string) (config.PluginMeta,
 	if err == nil && len(manifest.Retired) > 0 {
 		pm.logger.Warnw(pm.lifecycleCtx(id), "plugin manifest is of an earlier host: "+strings.Join(manifest.Retired, ", "), "pluginID", id)
 	}
-	return manifest.Meta, err
+	return manifest.Meta, manifest.MinIDEVersion, err
 }
 
 func (pm *pluginManager) installedManifest(id string) (themepack.Manifest, error) {

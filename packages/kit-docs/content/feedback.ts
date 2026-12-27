@@ -29,6 +29,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  ActivityTrack: {
+    summary: 'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
+    guidance: [
+      'Name the work with label. It is not visible, so place the name and the status beside the track.',
+      'Pass total and the count of each part with its word. The parts are drawn in one order, finished first, whatever order they come in; what is left of the total stays empty. Up to 16 are drawn piece by piece, more by their share.',
+      'Leave total out when nobody knows it: the track is hatched and claims no value. Use valueText for units such as “2 of 5 files”; without it the counts and their words are the value and the tip.',
+      'Set still when the counts are the last that were seen, as for paused work or a source that is silent. Nothing in the track moves by itself.',
+      'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
@@ -71,6 +81,13 @@ export const entries = {
       'Give the meter a label for what is measured, the level, max for the steps of the scale (one to ten, one pip each) and a caption that says the level in words. It reads as a meter whose value text is the caption and the position on the scale, such as “Baseline, 2 of 3”.',
       'Pass tone for a data hue or the state the level means. The caption is what says the level, so the colour is never the only cue. A fraction of a level is rounded to a whole pip, and a level off the scale stays on it.',
       'It is as wide as its pips and its words: put it in a line of text or a table cell. Use Meter for a quantity against a scale, and ProgressBar for work that is under way.',
+    ],
+  },
+  AxisHead: {
+    summary: 'A time axis in a column header with one line over the body of the table, moved by the pointer or by keys.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Make the cursor with useAxisCursor, give it to the head of the column and its domain to the lanes of the column.',
+      'Read the time with value or subscribe: nothing renders while it moves.',
     ],
   },
   Timeline: {
@@ -157,7 +174,19 @@ export const entries = {
       'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
       'Put your unit in format; a unit every tick repeats is printed on the top tick only, and the same words are used in the tips and the name. The value axis starts at zero unless min says otherwise; use max for a percent.',
       'Use area for the series the chart is about and dashed for a second reading of the same quantity. Add thresholds for an alarm, a budget or an objective, with words that carry their figure. The key shows for two series or a threshold; set legend to change that.',
-      'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
+      'By default the chart is one image with a tip for each displayed instant. For a trend in a table cell use Sparkline.',
+      'For linked inspection, give each chart the same timeMs and one stable onChange callback: the readings come from the series, and a chart with no sample at that time shows none. To word the readings yourself, supply a summary and increasing stops. Include explicit gaps such as “11:22 · Requests not recorded”, and put each series of a reading on its own line. The reading is printed above the plot. onChange gets the time under the pointer and null when the pointer leaves. A click or a key holds the time while the chart has the focus, so that crossing a chart does not change it. Escape lets it go. Arrow keys step through readings, ten with Shift; Page Up and Page Down go a tenth of the way; Home and End reach the extremes.',
+      'Offer the readings as a table: set view to "table" and put a SegmentedControl in the card’s actions. The table lists every instant of the window, unsampled, in the words of format, and a missing value is a dash whose tip says whether the series reported a gap or has no sample. Keep view with the time and the selection, so that switching loses neither.',
+      'Give annotations distinct IDs and labels that say what happened. The chart puts the time or the span first. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Charts that share selectedId isolate the same event. A chart draws the latest 12 in its window and says when it left some out. Of more than four, the latest three labels stand and a button shows the others.',
+    ],
+  },
+  BarChart: {
+    summary: 'Amounts per bucket of time: a bar for each bucket, stacked for two series or more, with zero, not recorded and no sample told apart.',
+    guidance: [
+      'Supply buckets that are already added up. Each point has the start of its bucket and the amount in it, and bucketMs is the length they share. The chart never bins or adds up over time.',
+      'Report a quiet bucket as zero and one that was not recorded as null. Zero is a mark on the baseline, null is a dashed band, and a bucket with no point is left empty. In a stack a band means that the bar is not the whole amount.',
+      'Stack only parts of one amount, such as 4xx and 5xx. The first series is at the bottom. For amounts that do not add up, use a chart for each.',
+      'Use LineChart for a level or a rate that is sampled, and BarChart for counts of what happened in a span. thresholds, annotations, view and inspection are the same as in LineChart. The cursor takes a whole bucket, whose timeMs is its start.',
     ],
   },
   Treemap: {
@@ -167,6 +196,29 @@ export const entries = {
       'Use a nonempty tile id unique across groups. Duplicate ids or invalid partitions replace the drawing with an error. Each fraction must be between zero and one, and sums must differ from one by less than 1e-9.',
       'Own selectedId and onSelect together. Omit onSelect for a read-only list. Mark unavailable actions disabled and explain why in state. Clear the selected id on removal, overflow or loss of access. Keep groups immutable and reuse them when only selection changes.',
       'Keep small items in the list even when their label cannot fit on the plot. Name the members of Other upstream. Beyond 128 groups, tiles and member names combined, offer a coarser answer through overflow.',
+    ],
+  },
+  OutcomeStrip: {
+    summary: 'The last samples of one thing as bars: the colour a state, the height a figure, the newest at the end.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it a label, a fixed number of slots and the items oldest first; strips with the same number line up.',
+      'A zero is a line on the baseline, a figure that was not recorded is a hollow bar and a slot with no sample is a dot. Say the state and the figure in each item’s label.',
+      'With onSelect the strip takes a sample by a click, or by the arrows and Enter.',
+    ],
+  },
+  DayStrip: {
+    summary: 'One row’s calendar days: a shade for the count, the failed share, a mark and a waiting outline.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it the last day as end, the number of days, the time zone and one item for each day that has something.',
+      'A day with no item has no data, which is not zero: pass a count of 0 for a day with none. The shade is against the busiest day of the same row.',
+      'With onSelect the strip takes a day by a click, or by the arrows and Enter.',
+    ],
+  },
+  LaneCell: {
+    summary: 'Spans, waits and marks of one row on a shared domain, in a table cell; SpanCell places one span in a whole.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give every lane of a column the same domain, and put an AxisHead over them.',
+      'In a column that has a head the lane takes the column’s drawn width. The worst span or mark is on top.',
     ],
   },
   Heatmap: {

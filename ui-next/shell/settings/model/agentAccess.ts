@@ -1,5 +1,9 @@
-// What the Agent access page and its notice at start say of the host's policy for agents: one row for each connection (`ConnectionPolicyView` of `internal/mcprelay`), the sentences about the saved rules that restrict it, and the seam to the host.
+// What the Agent access page and its notice at start say of the host's policy for agents: one row for each connection (`ConnectionPolicyView` of `internal/mcprelay`), and the seam to the host.
 // A saved rule follows a connection's former ids, so a connection can be restricted by a choice that was never made on it: every such restriction says which id it is saved under.
+
+/** What agents may do on a connection, or with one tool. */
+export type AgentReach = 'never' | 'read' | 'change';
+export type AgentTool = { readonly name: string; readonly title: string; readonly reach: AgentReach; /** The person is asked each time. */ readonly asks: boolean };
 
 export type AgentAccessRow = {
   readonly pluginID: string;
@@ -12,6 +16,11 @@ export type AgentAccessRow = {
   /** The choice saved on the connection: `''` (the default), `allowed` or `blocked`. */
   readonly access: string;
   readonly effectiveAccess: boolean;
+  /** The most that agents get on it, over every tool: the host counts it. */
+  readonly reach: AgentReach;
+  /** How many tools may change something there, where `reach` is reading. */
+  readonly changingTools: number;
+  readonly tools: readonly AgentTool[];
   readonly preset: string;
   readonly effectivePreset: string;
   /** The ids whose saved rules restrict the connection; of them, those that block it and those that match no listed connection. */
@@ -37,6 +46,8 @@ export type AgentAccessRow = {
   readonly anyTool: boolean;
   /** No agent reaches any connection while the server is off, or one of this plugin while the plugin is off for agents. */
   readonly serverOff: boolean;
+  /** This start took over a change the person made in the earlier version, which turned the server off or restricted something. */
+  readonly takenFromEarlier: boolean;
   readonly pluginOff: boolean;
   /** A saved rule of a connection that is no longer listed: it can only be removed. */
   readonly gone: boolean;
@@ -44,102 +55,13 @@ export type AgentAccessRow = {
 
 export type AgentAccessClient = {
   readonly list: () => Promise<readonly AgentAccessRow[]>;
-  /** Saves the choice. The host asks in its consent window before it opens a connection to agents, and rejects when it will not save it. */
-  readonly setAccess: (row: AgentAccessRow, access: string) => Promise<void>;
-  /** Sets the preset of the connection (`''`: the default), after the host has asked where that opens more. */
-  readonly usePreset: (row: AgentAccessRow, preset: string) => Promise<void>;
-  /** Lifts the None that the connection has from an earlier id, and nothing else, after the host has asked. */
-  readonly liftNone: (row: AgentAccessRow) => Promise<void>;
+  /** Sets what agents may do on the connection, or puts it back to the default, as one change. The host asks once where that opens more. */
+  readonly setReach: (row: AgentAccessRow, reach: AgentReach | 'default') => Promise<void>;
   /** Removes the saved rule of a gone connection, after the host has asked. */
   readonly remove: (row: AgentAccessRow) => Promise<void>;
   /** Calls `listener` whenever the host says its policy or its connections changed. Answers the function that stops it. */
   readonly onChanged: (listener: () => void) => () => void;
 };
-
-/** A sentence, with each id it names apart from its words: what a plugin names cannot read as part of what Omniview says. */
-export type Note = ReadonlyArray<string | { readonly id: string }>;
-
-const named = (ids: readonly string[]): Note => ids.flatMap((id, index) => (index === 0 ? [{ id }] : [', ', { id }]));
-
-// An id that the connection does not claim itself may be another connection's: the two then only share an earlier one.
-const relationTo = (claimed: boolean): string => (claimed ? 'this connection had that id before' : 'it shares an earlier id with this connection');
-
-/** Why agents are kept out of a connection, and what the person can do about it. */
-export function blockNotes(row: AgentAccessRow): readonly Note[] {
-  const { access, blockedFrom, blockSavedFor, inheritedBlockedBy, inheritedUnmatched } = row;
-  if (access === 'blocked' && !row.reasonsTold) {
-    return [['This connection is blocked.']];
-  }
-
-  const notes: Note[] = [];
-  const byApp = access === 'blocked' && blockedFrom !== '';
-  if (byApp) {
-    notes.push([{ id: blockedFrom }, ` was blocked, and ${relationTo(row.blockedFromClaimed)}, so it is still blocked. Choose Allowed to open it.`]);
-  } else if (access === 'blocked') {
-    notes.push(blockSavedFor.length === 0
-      ? ['You blocked this connection.']
-      : ['You blocked this connection. The block is also saved for ', ...named(blockSavedFor), ', so Default leaves it blocked.']);
-  }
-
-  const rules = inheritedBlockedBy.filter((id) => !byApp || id !== blockedFrom);
-  const former = rules.filter((id) => !inheritedUnmatched.includes(id));
-  const unmatched = rules.filter((id) => inheritedUnmatched.includes(id));
-  if (former.length > 0) {
-    const one = former.length === 1;
-    const reach = access === 'allowed'
-      ? ', after you allowed it.'
-      : `. Every connection that had ${one ? 'this id is blocked by it' : 'these ids is blocked by them'}, unless you allowed it.`;
-    notes.push([`Agents are blocked from this connection by ${one ? 'a rule' : 'rules'} saved for `, ...named(former), reach]);
-  }
-
-  if (unmatched.length > 0) {
-    const which = unmatched.length === 1 ? 'a saved rule that matches' : 'saved rules that match';
-    notes.push([`Agents are blocked from this connection by ${which} no listed connection: `, ...named(unmatched), '.']);
-  }
-
-  if (rules.length > 0 && access === '') {
-    notes.push([`Choose Allowed to lift ${rules.length === 1 ? 'it' : 'them'}; Default leaves it blocked.`]);
-  }
-
-  return notes;
-}
-
-/** What saved rules restrict without keeping agents out. */
-export function restrictionNotes(row: AgentAccessRow): readonly Note[] {
-  const { preset, noneFrom, noneSavedFor, inheritedFrom, inheritedBlockedBy } = row;
-  const notes: Note[] = [];
-  if (preset === 'none' && noneFrom !== '') {
-    const stays = row.anyTool ? '' : ' Allowing it does not give agents its tools.';
-    notes.push([{ id: noneFrom }, ` was set to None, and ${relationTo(row.noneFromClaimed)}, so it is None too.${stays}`]);
-  } else if (preset === 'none' && noneSavedFor.length > 0) {
-    notes.push(['The preset None is also saved for ', ...named(noneSavedFor), '.']);
-  }
-
-  const restricting = inheritedFrom.filter((id) => !inheritedBlockedBy.includes(id) && id !== noneFrom);
-  if (restricting.length > 0) {
-    notes.push(['Rules saved for ', ...named(restricting), ' also restrict what agents may do on this connection.']);
-  }
-
-  return notes;
-}
-
-/** What agents get on a connection now. */
-export function stateOf(row: AgentAccessRow): string {
-  if (!row.effectiveAccess) {
-    return row.reasonsTold && row.access === '' && row.ownerID === '' && row.inheritedBlockedBy.length === 0 ? 'Agents are blocked by default.' : 'Agents are blocked.';
-  }
-
-  if (row.effectivePreset !== 'none') {
-    return 'Agents may use it.';
-  }
-
-  if (row.anyTool) {
-    return 'Preset None: agents get only the tools you turned on.';
-  }
-
-  // Only a window that is told the reasons is told which tools are left.
-  return row.reasonsTold ? 'Agents get no tools on it.' : 'Preset: None.';
-}
 
 /** Whether a rule saved under another id keeps agents out of the connection, or keeps every tool from them. */
 export function refusedByRule(row: AgentAccessRow): boolean {
@@ -157,21 +79,31 @@ export function refusedByRule(row: AgentAccessRow): boolean {
   return row.effectivePreset === 'none' && !row.anyTool && (row.noneFrom !== '' || (row.preset === '' && row.inheritedNone && row.inheritedUnmatched.length === 0));
 }
 
-/** Whether a choice saved on the connection, or a rule of another id, keeps agents out of it: these are shown first. The default is not one. */
-export function blockedByChoice(row: AgentAccessRow): boolean {
-  if (row.gone || row.ownerID !== '') {
-    return false;
-  }
-
-  return (!row.effectiveAccess && (row.access === 'blocked' || row.inheritedBlockedBy.length > 0)) || (row.preset === 'none' && row.noneFrom !== '' && !row.anyTool);
-}
-
 /** Whether another connection of the plugin reads as the same name. */
 export function hasTwin(row: AgentAccessRow, rows: readonly AgentAccessRow[]): boolean {
   return rows.some((other) => other !== row && !other.gone && other.pluginID === row.pluginID && other.ownerID === row.ownerID && other.connectionName.trim() === row.connectionName.trim());
 }
 
-/** A connection's name within its plugin. */
+/** A connection's name within its plugin. The row without one is of the plugin's tools that run on no connection. */
 export function titleOf(row: AgentAccessRow): string {
+  if (row.connectionID === '') {
+    return 'No connection';
+  }
+
   return row.ownerID === '' ? row.connectionName : `${row.connectionName} (lent by ${row.ownerName})`;
 }
+
+/** Whether the person chose something on the connection itself. */
+export const hasOwnChoice = (row: AgentAccessRow): boolean => (row.access !== '' && row.blockedFrom === '') || (row.preset !== '' && row.noneFrom === '');
+
+/** Agents are kept out, and not by the person's own word on the connection: a later default, or a rule that goes, would let them in. */
+export const canKeepOut = (row: AgentAccessRow): boolean => row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
+
+/** The saved rules of other ids that hold the connection back, and what each makes of it. */
+export function rulesOf(row: AgentAccessRow): ReadonlyArray<{ readonly id: string; readonly word: 'Never' | 'Limited' }> {
+  const never = new Set([row.blockedFrom, row.noneFrom, ...row.inheritedBlockedBy].filter((id) => id !== ''));
+  return [...new Set([...never, ...row.inheritedFrom])].map((id) => ({ id, word: never.has(id) ? 'Never' : 'Limited' }));
+}
+
+/** How many tools may change something where the rest reads. */
+export const changingText = (count: number): string | undefined => (count === 0 ? undefined : count === 1 ? '1 tool changes' : `${String(count)} tools change`);

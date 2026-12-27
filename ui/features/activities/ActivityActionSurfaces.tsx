@@ -56,7 +56,7 @@ async function discoverAction(pluginID: string, request: ResourceActionProposal)
   const descriptor = await withConnectionReady(pluginID, request.route.connection, async () =>
     ResourceClient.GetAction(pluginID, request.route, type, request.action),
   );
-  if (descriptor.hidden === true || descriptor.effect === 'open-ui') {
+  if (descriptor.hidden === true || descriptor.presentation?.agentOnly === true || descriptor.effect === 'open-ui') {
     throw new Error(
       'This action is no longer advertised. Open the resource to review its available actions.',
     );

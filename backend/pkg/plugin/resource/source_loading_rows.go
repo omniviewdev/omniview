@@ -103,7 +103,7 @@ func (v *sourceView) loadingRows() (queuedSourceViewEvent, uint64) {
 	v.rowsReady = len(s.stagedOrder)-next >= sourceViewChunkRecords
 	item.event, item.members, item.transient, item.bytes = event, members, charge.total(), charge.bytes
 	item.target, item.binding, item.generation = s.target, binding.Representation, s.pluginGeneration.generationID
-	item.sensitive = s.searchSensitive
+	item.named = s.searchNamed
 	return item, v.deliveryRevision
 }
 

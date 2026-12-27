@@ -120,7 +120,8 @@ async function modalPart(env) {
     await plant(env, page);
     const r = await page.evaluate(READ);
     check(r.open === 1 && r.modal, where, 'sheet.modal', `${r.open} dialogs open, modal ${r.modal}`);
-    check(r.inside && r.focusedPage === 'appearance' && r.page === r.focusedPage, where, 'sheet.modal', `the keyboard is on ${JSON.stringify(r.active)} (inside the dialog: ${r.inside}), wanted the current Appearance tree item`);
+    // The sheet's search field takes the keyboard on open (#1413).
+    check(r.inside && r.active === 'Search settings' && r.page === 'appearance', where, 'sheet.modal', `the keyboard is on ${JSON.stringify(r.active)} (inside the dialog: ${r.inside}) on the page ${r.page}, wanted the search field on Appearance`);
     // Every control of the page behind refuses the focus.
     const took = await page.evaluate(() => {
       const dialog = document.querySelector('dialog[open]');

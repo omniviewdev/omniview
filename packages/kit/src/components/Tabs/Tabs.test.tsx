@@ -59,6 +59,21 @@ const tab = (text: string): HTMLElement => {
 
 const press = (element: HTMLElement, key: string, modifiers: Record<string, boolean> = {}) => fireEvent.keyDown(element, { key, ...modifiers });
 
+describe('a tab that is another owner\'s', () => {
+  it('draws its mark before the label, as decoration, in a box that is there before the image and after it fails', () => {
+    render(<Harness tabs={[{ id: 'overview', label: 'Overview' }, { id: 'theirs', label: 'Theirs', mark: { icon: 'box', image: '/assets/theirs.svg' }, note: 'From Theirs' }]} />);
+    const theirs = screen.getByRole('tab', { name: 'Theirs' });
+    const box = theirs.querySelector('[data-ov-size="16"]');
+    expect(box?.getAttribute('aria-hidden')).toBe('true');
+    expect(box?.nextSibling?.textContent).toBe('Theirs');
+    const image = box?.querySelector('img');
+    expect(image?.getAttribute('src')).toBe('/assets/theirs.svg');
+    fireEvent.error(image!);
+    expect(theirs.querySelector('[data-ov-size="16"]')?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
+    expect(screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]')).toBeNull();
+  });
+});
+
 describe('Tabs', () => {
   describe('markup', () => {
     it('is a tablist named for what the tabs are sections of, with one native button per tab', () => {
@@ -533,6 +548,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Plain: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-plain' },
   WithCounts: { names: ['Overview', 'Items 3', 'Events 12', 'Alerts 0'], selected: 'Items 3', id: 'tabs-counts' },
   WithIcons: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Overview', id: 'tabs-icons' },
+  WithMarks: { names: ['Overview', 'Capacity'], selected: 'Overview', id: 'tabs-marks' },
   SelectedMiddleTab: { names: COUNTED, selected: 'Events 12', id: 'tabs-middle' },
   ManyTabsInNarrowBox: { names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'], selected: 'Overview', id: 'tabs-narrow' },
   WithPanel: { names: COUNTED, selected: 'Overview', id: 'tabs-panel' },
@@ -629,7 +645,7 @@ describe('the Tabs stylesheet', () => {
     }
   });
 
-  it('is the mock\'s strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
+  it('is a strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
     expect(rule('.root')).toMatchObject({
       display: 'flex',
       'align-items': 'center',
@@ -645,7 +661,7 @@ describe('the Tabs stylesheet', () => {
     expect(rule('.root')).not.toHaveProperty('flex-wrap');
   });
 
-  it('draws each face as the mock does: the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the pointer', () => {
+  it('draws each face at the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the arrow cursor', () => {
     expect(rule('.tab')).toMatchObject({
       display: 'flex',
       'flex-shrink': '0',
@@ -662,7 +678,7 @@ describe('the Tabs stylesheet', () => {
       'font-weight': '400',
       'line-height': 'var(--ov-lh-16)',
       'white-space': 'nowrap',
-      cursor: 'pointer',
+      cursor: 'default',
     });
   });
 
@@ -679,8 +695,10 @@ describe('the Tabs stylesheet', () => {
     expect(css).not.toMatch(/\.tab:hover/);
   });
 
-  it('paints the selected face with the tab fill and the tab edge', () => {
-    expect(rule('.tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'var(--ov-tab-border)', 'background-color': 'var(--ov-tab-bg)' });
+  it('marks the selected face of the plain strip with a 2 px accent bar and no fill, and mutes the others', () => {
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab[data-ov-selected=\'true\']::after')).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab:not([data-ov-selected])')).toEqual({ color: 'var(--ov-fg-muted)' });
+    expect(css).not.toMatch(/--ov-tab-(?:bg|border)\)/);
   });
 
   it('gives the glyph of a face that is not selected the icon role', () => {
@@ -698,7 +716,7 @@ describe('the Tabs stylesheet', () => {
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-accent', '--ov-segment-bg', '--ov-segment-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
@@ -723,12 +741,12 @@ describe('the Tabs stylesheet', () => {
     });
   });
 
-  it('paints the selection on the thumb once there is one, with the tab fill and edge, and moves it with the motion tokens', () => {
+  it('paints the selection on the thumb once there is one, with the segment fill and edge, and moves it with the motion tokens', () => {
     expect(rule('[data-ov-thumb=\'true\'] > .tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'transparent', 'background-color': 'transparent' });
     expect(rule('.thumb')).toMatchObject({
       position: 'absolute',
-      'border-color': 'var(--ov-tab-border)',
-      'background-color': 'var(--ov-tab-bg)',
+      'border-color': 'var(--ov-segment-border)',
+      'background-color': 'var(--ov-segment-bg)',
       'border-radius': 'var(--ov-radius-control)',
       width: 'var(--_thumb-w, 0)',
       transform: 'translateX(var(--_thumb-x, 0))',

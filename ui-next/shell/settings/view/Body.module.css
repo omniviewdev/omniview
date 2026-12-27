@@ -51,6 +51,11 @@
     overscroll-behavior: contain;
   }
 
+  /* A page that is kept out of sight with its draft. */
+  .content[hidden] {
+    display: none;
+  }
+
   .content > .state {
     min-block-size: 100%;
   }

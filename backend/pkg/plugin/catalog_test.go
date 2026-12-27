@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -738,4 +741,148 @@ func TestBuiltinArchiveRecoveryBlocksActivationAndStageOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, marker, after)
 	require.DirExists(t, pm.pluginsRoot.ResolvePath(recovery.Stage))
+}
+
+func TestUnreadSetupsAreTheOnesOfEnabledBuiltins(t *testing.T) {
+	ui := func(id string, unread func() (string, error)) CatalogEntry {
+		return CatalogEntry{Metadata: config.PluginMeta{ID: id, Name: "Name of " + id, Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: id, TakeUnreadSetup: unread}
+	}
+	asked := []string{}
+	says := func(id, file string, err error) func() (string, error) {
+		return func() (string, error) {
+			asked = append(asked, id)
+			return file, err
+		}
+	}
+	pm := catalogManager(t, []CatalogEntry{
+		ui("holds", says("holds", "/state/holds/old", nil)),
+		ui("has-none", says("has-none", "", nil)),
+		ui("broken", says("broken", "", errors.New("unreadable"))),
+		ui("off", says("off", "/state/off/old", nil)),
+		ui("says-nothing", nil),
+	})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.SetPluginEnabled("off", false)
+	require.NoError(t, err)
+
+	require.Equal(t, map[string]string{"Name of holds": "/state/holds/old"}, pm.TakeUnreadSetups())
+	require.ElementsMatch(t, []string{"holds", "has-none", "broken"}, asked, "one that is off is not asked, so it is told of once it is on")
+}
+
+// The notice has room for a short path alone, so the person's home is written as they write it.
+func TestAnUnreadSetupsFileUnderTheHomeIsNamedFromIt(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	file := filepath.Join(home, ".state", "old.json")
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) { return file, nil }}})
+	require.NoError(t, pm.Initialize(context.Background()))
+
+	require.Equal(t, map[string]string{"Holds": filepath.Join("~", ".state", "old.json")}, pm.TakeUnreadSetups())
+}
+
+func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
+	asked := 0
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) {
+		asked++
+		return "/state/holds/old", nil
+	}}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	type mainKey struct{}
+	fromMain := func(ctx context.Context) bool { return ctx.Value(mainKey{}) == true }
+
+	require.Empty(t, (&ServiceWrapper{Mgr: pm}).TakeUnreadSetups(context.Background()), "a host that cannot tell the main window answers nobody")
+	wrapper := &ServiceWrapper{Mgr: pm, AuthorizeMainWindow: fromMain}
+	require.Empty(t, wrapper.TakeUnreadSetups(context.Background()))
+	require.Zero(t, asked, "another caller takes nothing from the main window")
+	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
+}
+
+// Its script can stay in a window that has not reloaded, so turning such a plugin off is itself the sight of it.
+func TestAPluginOfWindowCodeAloneIsRememberedWhenItIsTurnedOff(t *testing.T) {
+	pm := newTestManager(t)
+	pm.recordsMu.Lock()
+	pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Unlock()
+	_, err := pm.SetPluginEnabled("script", false)
+	require.NoError(t, err)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// An enable that finishes while a disable waits for its turn is seen by it.
+func TestATurnOffThatWaitedForATurnOnStillRemembersIt(t *testing.T) {
+	pm := newTestManager(t)
+	record := &plugintypes.PluginRecord{ID: "script", Enabled: false, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Lock()
+	pm.records["script"] = record
+	pm.recordsMu.Unlock()
+	turning := pm.installOpsLock("script")
+	turning.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pm.SetPluginEnabled("script", false)
+		done <- err
+	}()
+	for range 1000 {
+		runtime.Gosched()
+	}
+	pm.recordsMu.Lock()
+	enabled := *record
+	enabled.Enabled = true
+	pm.records["script"] = &enabled
+	pm.recordsMu.Unlock()
+	turning.Unlock()
+	require.NoError(t, <-done)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// The window loads a plugin whose manifest lists no capability, so its script is there as much as one that declares a UI.
+func TestAPluginThatDeclaresNothingCountsAsCodeInTheWindow(t *testing.T) {
+	for _, tc := range []struct {
+		capabilities []string
+		unbacked     bool
+	}{{nil, true}, {[]string{}, true}, {[]string{"ui"}, true}, {[]string{"resource"}, false}, {[]string{"resource", "ui"}, false}} {
+		pm := newTestManager(t)
+		pm.recordsMu.Lock()
+		pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: tc.capabilities}}
+		pm.recordsMu.Unlock()
+		require.Equal(t, tc.unbacked, pm.HasUnbackedUI(), "%v", tc.capabilities)
+		require.Equal(t, tc.unbacked || len(tc.capabilities) == 2, ShowsPages(pm, "script"), "%v", tc.capabilities)
+	}
+}
+
+// hearing calls what a window would do when it hears an event: it reads the plugin there and then.
+type hearing func(event string)
+
+func (h hearing) Emit(event string, _ ...any) { h(event) }
+
+// A window reads the plugins when it hears of one that stops. It is told before the stop, so what it reads must already say that the plugin is switched off.
+func TestAPluginThatIsBeingSwitchedOffReadsAsOffWhileItStillRuns(t *testing.T) {
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Shutdown: func() error { return nil }}), nil
+		},
+	}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+
+	var heard []string
+	pm.emitter = hearing(func(event string) {
+		if event == EventUnloaded || event == EventStateChange {
+			info, readErr := pm.GetPlugin("native")
+			require.NoError(t, readErr)
+			heard = append(heard, fmt.Sprintf("%s: %s, enabled %t", event, info.Phase, info.Enabled))
+		}
+	})
+	_, err = pm.SetPluginEnabled("native", false)
+	require.NoError(t, err)
+	require.NotEmpty(t, heard)
+	t.Log(strings.Join(heard, "\n"))
+	require.Equal(t, "plugin/unloaded: Running, enabled false", heard[0])
+	for _, each := range heard {
+		require.Contains(t, each, "enabled false")
+	}
 }

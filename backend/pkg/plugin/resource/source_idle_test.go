@@ -387,6 +387,51 @@ func TestSourceCancellationAfterPublicationReturnsWindowSlot(t *testing.T) {
 	require.NoError(t, err, "the next open can use the returned slot")
 }
 
+func TestTenReloadsOfAWindowLeaveItsViewsAsAtTheStartAndThoseOfAnotherWindowAlone(t *testing.T) {
+	ctrl, _, _, target := sourceTestFixture(t)
+	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+	window, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	t.Cleanup(func() {
+		ctrl.RetireSourceOwner(window.Principal().Owner())
+		ctrl.RetireSourceOwner(other.Principal().Owner())
+	})
+	page := func(scope *invocation.Scope) []string {
+		var ids []string
+		for range 6 {
+			opened, err := ctrl.openView(scope.Context(t.Context()), "p1", request)
+			require.NoError(t, err)
+			ids = append(ids, opened.ViewID)
+		}
+		return ids
+	}
+	held := func() (int, int) {
+		ctrl.sources.mu.Lock()
+		defer ctrl.sources.mu.Unlock()
+		return len(ctrl.sources.views), len(ctrl.sources.interests)
+	}
+	kept, last := page(other), page(window)
+	views, interests := held()
+	require.Equal(t, 12, views)
+
+	for range 10 {
+		ctrl.EndSourcePage(window.Principal().Owner())
+		last = page(window)
+	}
+
+	viewsNow, _ := held()
+	require.Equal(t, views, viewsNow)
+	require.Eventually(t, func() bool { _, now := held(); return now == interests }, 10*time.Second, time.Millisecond, "what held them goes after the answer")
+	for _, id := range append(kept, last...) {
+		require.Contains(t, ctrl.sources.views, id, "a view of a living page")
+	}
+	// The window could be loaded again for ever: every place that a page took is given back.
+	ctrl.EndSourcePage(window.Principal().Owner())
+	for range viewdata.MaxWindowViews {
+		require.NoError(t, ctrl.sources.delivery.TakeView(window.Principal().Owner()))
+	}
+	require.Error(t, ctrl.sources.delivery.TakeView(window.Principal().Owner()))
+}
+
 func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefusedForIt(t *testing.T) {
 	ctrl, _, _, target := sourceTestFixture(t)
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
@@ -406,4 +451,111 @@ func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefuse
 
 	_, err = ctrl.openView(other.Context(context.Background()), "p1", request)
 	require.NoError(t, err, "the limit is the window's own")
+}
+
+// openedOne opens the one widget by the object that the binding names, and by a list whose scope names its ID.
+func openedOne(ctx context.Context, t *testing.T, ctrl *controller, target ResolvedTarget, byScope bool, id string) viewdata.Opened {
+	t.Helper()
+	if !byScope {
+		return openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, id))
+	}
+	narrow := target
+	narrow.Target.Scope = pointWidgetScope(id)
+	return openBinding(ctx, t, ctrl, resourcesBindingOf(narrow))
+}
+
+func TestAnIdleSessionOfOneObjectClosesAfterItsLifetimeAndAListDoesNot(t *testing.T) {
+	for name, byScope := range map[string]bool{"object": false, "list of one ID": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+				_, ctx := windowScope(t, ctrl)
+				read := func(id string) scriptedSourceOpen {
+					open := sourceNextOpen(t, provider)
+					sourceSend(open.stream, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: open.request.Mode, Point: open.request.Point != nil}})
+					sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: pointWidgetObservations(open.request.Target, "first", id)}})
+					sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+					synctest.Wait()
+					return open
+				}
+				leave := func(view viewdata.Opened) {
+					require.NoError(t, ctrl.ViewArm().Close(ctx, view.ViewID))
+					synctest.Wait()
+				}
+				view := openedOne(ctx, t, ctrl, target, byScope, "w1")
+				one := read("w1")
+				leave(view)
+
+				time.Sleep(idleObjectLifetime - time.Second)
+				returned := openedOne(ctx, t, ctrl, target, byScope, "w1")
+				noOpens(t, provider, "a page that returns in time")
+				time.Sleep(2 * idleObjectLifetime)
+				synctest.Wait()
+				require.False(t, streamClosed(one), "a session that is read is never closed for its age")
+
+				leave(returned)
+				time.Sleep(idleObjectLifetime - time.Second)
+				synctest.Wait()
+				require.False(t, streamClosed(one), "each time that its last reader leaves, its lifetime begins again")
+				time.Sleep(time.Second)
+				synctest.Wait()
+				require.True(t, streamClosed(one))
+
+				list := openBinding(ctx, t, ctrl, resourcesBindingOf(target))
+				all := read("w2")
+				leave(list)
+				time.Sleep(24 * time.Hour)
+				synctest.Wait()
+				require.False(t, streamClosed(all), "a list stays warm for as long as the host has the memory")
+				openBinding(ctx, t, ctrl, resourcesBindingOf(target))
+				noOpens(t, provider, "the list, a day later")
+			})
+		})
+	}
+}
+
+func TestAnIdleSessionOfOneObjectLeavesNoTimerBehind(t *testing.T) {
+	ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+	clock := new(lingerClock)
+	ctrl.sources.runAfterFunc = clock.afterFunc
+	_, ctx := windowScope(t, ctrl)
+	view := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+	readPoint(t, provider)
+	s := viewOf(ctrl, view.ViewID).session
+	require.Eventually(t, s.warm.Load, 5*time.Second, time.Millisecond)
+	require.NoError(t, ctrl.ViewArm().Close(ctx, view.ViewID))
+	require.Equal(t, 1, clock.held())
+	returned := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+	require.Zero(t, clock.held(), "a reader that returns ends the wait")
+	require.NoError(t, ctrl.ViewArm().Close(ctx, returned.ViewID))
+	require.Equal(t, 1, clock.held())
+
+	ctrl.sources.closeIdle("p1", "conn-1")
+	require.Zero(t, clock.held(), "so does the end of the connection")
+}
+
+// A timer that fired while a reader joined and left again is late: the session waits anew, and only the new wait ends it.
+func TestALateIdleTimerDoesNotEndTheWaitThatFollowedIt(t *testing.T) {
+	ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+	var ends []func()
+	ctrl.sources.runAfterFunc = func(wait time.Duration, end func()) func() bool {
+		if wait == idleObjectLifetime {
+			ends = append(ends, end)
+		}
+		return func() bool { return false } // Too late to stop it.
+	}
+	_, ctx := windowScope(t, ctrl)
+	view := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+	open := readPoint(t, provider)
+	require.Eventually(t, viewOf(ctrl, view.ViewID).session.warm.Load, 5*time.Second, time.Millisecond)
+	require.NoError(t, ctrl.ViewArm().Close(ctx, view.ViewID))
+	returned := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+	ends[0]()
+	require.False(t, streamClosed(open), "a session that is read")
+	require.NoError(t, ctrl.ViewArm().Close(ctx, returned.ViewID))
+	require.Len(t, ends, 2)
+	ends[0]()
+	require.False(t, streamClosed(open), "a session that waits anew")
+	ends[1]()
+	require.True(t, streamClosed(open))
 }

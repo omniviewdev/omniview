@@ -188,12 +188,22 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
     return { state, result: { status: 'window', route: resolved.route } };
   }
 
+  const link = how === 'smart' ? options.follow : undefined;
+  // The place a slow link was pressed on is no longer on screen: what the person looks at stays, and a place that is open is not opened twice.
+  const left = link !== undefined && (current?.id !== link.tab || current.location.key !== link.key);
+  if (left && resolved.face.identity !== 'none') {
+    const hit = findByKey(state, resolved.key, resolved.route.kind);
+    if (hit) {
+      return done(state, hit.id, 'activated', false);
+    }
+  }
+
   if (how === 'here') {
     return current ? navigateTab(state, plan, current, 'push') : createTab(state, plan, {});
   }
 
-  if (how === 'new' || how === 'background') {
-    return createTab(state, plan, { background: how === 'background' });
+  if (how === 'new' || how === 'background' || left) {
+    return createTab(state, plan, { background: how === 'background' || left });
   }
 
   if (resolved.face.identity !== 'none') {
@@ -202,7 +212,8 @@ export function open(state: TabsState, ctx: Context, destination: TabDestination
       return activateExisting(state, plan, hit);
     }
 
-    if (current?.location.route.plugin === resolved.route.plugin && sameScope(current.face.scope, resolved.face.scope)) {
+    const followed = link !== undefined && current?.face.scope === undefined;
+    if (current?.location.route.plugin === resolved.route.plugin && (followed || sameScope(current.face.scope, resolved.face.scope))) {
       return navigateTab(state, plan, current, 'push');
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ActivityStore, connectActivityStore } from './store';
+import { ActivityStore, connectActivityStore, isActiveTask } from './store';
 import type { ActivityAction, ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
 
 function record(
@@ -42,6 +42,17 @@ function streamingAttempt(attempt: 1 | 2) {
 }
 
 describe('revisioned activity read model', () => {
+  it('takes a newer run of the same record revision, and never an older one', () => {
+    const store = new ActivityStore();
+    const at = (revision: number): ActivityRecord => ({ ...record('import', 2), run: { revision } });
+    const run = () => store.getSnapshot().records[0]?.run?.revision;
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    store.applyChange({ revision: 2, records: [at(6)] });
+    expect(run()).toBe(6);
+    store.applySnapshot({ revision: 2, records: [at(5)] });
+    expect(run()).toBe(6);
+  });
+
   it.each(['event before hydration', 'event after hydration'] as const)(
     'permanently withdraws same-revision alert fixes (%s)',
     (order) => {
@@ -420,6 +431,42 @@ describe('revisioned activity read model', () => {
     ]);
   });
 
+  it('keeps the order and the untouched records through changes, additions, removals and a later creation time', () => {
+    const store = new ActivityStore();
+    const at = (id: string, revision: number, second: number): ActivityRecord => ({
+      ...record(id, revision), createdAt: `2026-11-03T00:00:0${second}Z`,
+    });
+    store.applySnapshot({ revision: 5, records: [at('a', 1, 1), at('c', 2, 3), at('b', 3, 3), at('d', 4, 5)] });
+    const before = store.getSnapshot().records;
+    expect(before.map((item) => item.id)).toEqual(['d', 'b', 'c', 'a']);
+
+    store.applyChange({ revision: 8, records: [at('c', 6, 3), at('e', 7, 4), at('a', 8, 6)], removedIds: ['b'] });
+    const after = store.getSnapshot().records;
+    expect(after.map((item) => [item.id, item.revision])).toEqual([['a', 8], ['d', 4], ['e', 7], ['c', 6]]);
+    expect(after[1]).toBe(before[0]);
+    expect(before.map((item) => item.id)).toEqual(['d', 'b', 'c', 'a']);
+  });
+
+  it.each(['snapshot', 'change', 'receipt'] as const)('reads a state of a newer host in a %s as unknown', (frame) => {
+    const store = new ActivityStore();
+    const task = record('task', 1);
+    // A newer host is not bound by this window's types.
+    const queued = { ...task, task: { ...task.task!, state: 'queued' } } as unknown as ActivityRecord;
+    const alert = {
+      ...record('alert', 2), kind: 'alert', task: undefined, alert: { key: 'pressure', state: 'muted', occurrences: 1 },
+    } as unknown as ActivityRecord;
+    if (frame === 'snapshot') store.applySnapshot({ revision: 2, records: [queued, alert] });
+    else if (frame === 'change') store.applyChange({ revision: 2, records: [queued, alert] });
+    else [queued, alert].forEach(store.applyRecord);
+
+    const states = () => store.getSnapshot().records.map((item) => item.task?.state ?? item.alert?.state);
+    expect(states()).toEqual(['unknown', 'unknown']);
+    expect(store.getSnapshot().records.filter(isActiveTask)).toEqual([]);
+
+    store.applyChange({ revision: 3, records: [record('task', 3)] });
+    expect(states()).toEqual(['unknown', 'running']);
+  });
+
   it('publishes one coherent view for a batch with both records and removals', () => {
     const store = new ActivityStore();
     store.applyRecord(record('removed', 1));
@@ -520,5 +567,88 @@ describe('revisioned activity read model', () => {
     controller.abort();
     expect(stop).toHaveBeenCalledOnce();
     expect(client.unsubscribe).toHaveBeenCalledWith('view');
+  });
+});
+
+describe('the texts of messages that a call did not bring', () => {
+  const told = (revision: number, title: string, id = 'told'): ActivityRecord => ({ ...record(id, revision), kind: 'message', task: undefined, presentation: { title } });
+  const connected = async (attachText: () => Promise<ActivitySnapshot>) => {
+    const store = new ActivityStore();
+    let change = (_: ActivityChange): void => undefined;
+    const asked = vi.fn(attachText);
+    const bare = { revision: 1, records: [told(1, '')] };
+    await connectActivityStore(store, {
+      subscribe: vi.fn().mockResolvedValue({ id: 'view', snapshot: bare }),
+      listen: vi.fn((_id: string, apply: (next: ActivityChange) => void) => {
+        change = apply;
+        return vi.fn();
+      }),
+      attach: vi.fn().mockResolvedValue(bare),
+      attachText: asked,
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }, new AbortController().signal);
+    const settled = async () => {
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    };
+    return {
+      store, asked,
+      push: async (next: ActivityChange) => {
+        change(next);
+        await settled();
+      },
+      open: async () => {
+        store.readTexts();
+        await settled();
+      },
+      titles: () => store.getSnapshot().records.map(({ presentation }) => presentation.title),
+    };
+  };
+
+  it('are asked for again at the next change, and then no more', async () => {
+    const f = await connected(async () => ({ revision: 2, records: [told(1, 'Feed closed'), told(2, 'Sync failed', 'next')] }));
+    expect([f.asked.mock.calls, f.titles()]).toEqual([[], ['']]);
+    await f.push({ revision: 2, records: [told(2, '', 'next')] });
+    expect(f.titles().sort()).toEqual(['Feed closed', 'Sync failed']);
+    await f.push({ revision: 3, records: [told(3, 'With its text', 'last')] });
+    await f.open();
+    expect(f.asked.mock.calls).toEqual([['view']]);
+  });
+
+  it('are asked for when a list is opened, also after a call that failed', async () => {
+    let answers = false;
+    const f = await connected(async () => {
+      if (!answers) throw new Error('no answer');
+      return { revision: 1, records: [told(1, 'Feed closed')] };
+    });
+    await f.open();
+    expect(f.titles()).toEqual(['']);
+    answers = true;
+    await f.open();
+    expect(f.titles()).toEqual(['Feed closed']);
+  });
+
+  it('are asked for again after a call that nobody answers', async () => {
+    vi.useFakeTimers();
+    try {
+      let answers = false;
+      const f = await connected(async () => (answers ? { revision: 1, records: [told(1, 'Feed closed')] } : new Promise(() => undefined)));
+      await f.open();
+      answers = true;
+      await f.open();
+      expect(f.titles()).toEqual(['']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await f.open();
+      expect(f.titles()).toEqual(['Feed closed']);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are asked for more and more seldom where they are refused', async () => {
+    const f = await connected(async () => Promise.reject(new Error('refused')));
+    for (let revision = 2; revision < 102; revision += 1) await f.push({ revision, records: [told(revision, '')] });
+    expect(f.asked.mock.calls.length).toBeGreaterThan(2);
+    expect(f.asked.mock.calls.length).toBeLessThan(10);
   });
 });

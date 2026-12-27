@@ -198,6 +198,281 @@ async function exerciseOuterScroll(browser, url, verify) {
   }
 }
 
+// A watched object: its text is replaced from outside while the person reads, selects, folds or composes.
+const watched = (revision, { added = 0, below = 0, phase = 'Pending' } = {}) => `apiVersion: v1
+kind: Pod
+metadata:
+  name: watched
+  resourceVersion: "${revision}"
+${Array.from({ length: added }, (_, i) => `  generated-${i}: added\n`).join('')}  managedFields:
+    - manager: probe
+      time: "${revision}"
+      operation: Update
+spec:
+  containers:
+    - name: api
+      image: example.test/api:1
+      env:
+${Array.from({ length: 80 }, (_, i) => `        - name: SETTING_${i}\n          value: "${i}"\n`).join('')}status:
+  phase: ${phase}
+${Array.from({ length: below }, (_, i) => `  below-${i}: added\n`).join('')}`;
+
+async function exerciseUpdates(browser, engine, url, verify) {
+  const open = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    const editor = page.locator(editorSelector);
+    await editor.locator('.view-line').first().waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 2);
+    return { page, editor };
+  };
+  const set = async (page, text) => {
+    await page.evaluate((next) => window.editorUpdate.set(next), text);
+    await frames(page, 3);
+  };
+  const value = (page) => page.evaluate(() => window.editorUpdate.value);
+  const lineOf = (editor, pattern) => editor.locator('.view-line').filter({ hasText: pattern }).first();
+
+  // The caret on line 10, then a selection, while 3 lines are added above and 1 below.
+  {
+    const { page, editor } = await open('update');
+    await set(page, watched(1));
+    const tenth = watched(1).split('\n')[9];
+    await lineOf(editor, /^\s*spec:\s*$/).click();
+    await page.keyboard.press('End');
+    for (let line = watched(1).split('\n').indexOf('spec:') + 1; line > 10; line--) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('End');
+    await set(page, watched(2, { added: 3, below: 1 }));
+    await page.keyboard.type('Z');
+    await frames(page, 2);
+    verify('the caret stays on line 10 while lines are added above and below', (await value(page)).split('\n')[12] === `${tenth}Z`);
+
+    await lineOf(editor, /image:/).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Home');
+    await set(page, watched(3, { added: 6, below: 2, phase: 'Running' }));
+    await page.keyboard.type('Q');
+    await frames(page, 2);
+    verify('the selection is kept', (await value(page)).split('\n').includes('      Q'));
+    await page.context().close();
+  }
+
+  // Scrolled to the middle with a fold, through 20 updates, writable and read-only.
+  for (const query of ['update', 'update&read-only']) {
+    const { page, editor } = await open(query);
+    await set(page, watched(1));
+    await foldManagedFields(page, editor);
+    const box = await editor.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // The engines scale a wheel step differently: turn until the middle of the list is in view.
+    for (let turn = 0; turn < 40 && !await lineOf(editor, /SETTING_30$/).count(); turn++) {
+      await page.mouse.wheel(0, 300);
+      await frames(page, 6);
+    }
+    await frames(page, 30);
+    const shown = () => editor.evaluate((root) => {
+      const top = root.getBoundingClientRect().top;
+      return [...root.querySelectorAll('.view-line')].map((line) => ({ text: line.textContent, y: line.getBoundingClientRect().top - top }))
+        .filter((line) => line.y >= -1 && line.y < root.clientHeight - 20).sort((a, b) => a.y - b.y);
+    });
+    const before = JSON.stringify(await shown());
+    verify(`${query}: the editor is scrolled to the middle`, !before.includes('apiVersion') && before.includes('SETTING_'));
+    let still = 0;
+    for (let revision = 2; revision <= 21; revision++) {
+      await set(page, watched(revision, { added: revision >> 1, below: revision % 3, phase: `Running-${revision}` }));
+      if (JSON.stringify(await shown()) === before) still++;
+    }
+    verify(`${query}: the visible lines stay through 20 updates (${still} of 20)`, still === 20);
+    for (let turn = 0; turn < 40 && !await lineOf(editor, /apiVersion:/).count(); turn++) {
+      await page.mouse.wheel(0, -1_000);
+      await frames(page, 6);
+    }
+    await lineOf(editor, /resourceVersion:\s*"21"/).waitFor();
+    await frames(page, 6);
+    verify(`${query}: the fold stays closed`, await lineOf(editor, /managedFields:/).locator('.inline-folded').count() === 1);
+    await page.context().close();
+  }
+
+  // A last line without a line break, under the caret, when a line is added after it; then a text of 1 MB.
+  {
+    const { page, editor } = await open('update');
+    await set(page, 'first: 1\r\nlast: "😀"');
+    await lineOf(editor, /last:/).click();
+    await page.keyboard.press('End');
+    await set(page, 'first: 2\r\nlast: "😀"\r\nadded: 3');
+    await page.keyboard.type('Z');
+    await frames(page, 2);
+    verify('the caret stays at the end of a last line that had no line break', await value(page) === 'first: 2\r\nlast: "😀"Z\r\nadded: 3');
+
+    const large = (changed) => Array.from({ length: 32_000 }, (_, i) => `key_${i}: ${i === 3 ? changed : 'a value of some length'}`).join('\n');
+    verify('the large text is 1 MB', large('a').length >= 1_000_000);
+    await set(page, large('a'));
+    await lineOf(editor, /key_8:/).click();
+    await page.keyboard.press('End');
+    await set(page, large('b'));
+    await page.keyboard.type('Z');
+    await frames(page, 2);
+    verify('an update of one line in 1 MB keeps the caret', (await value(page)).includes('key_8: a value of some lengthZ\nkey_9:'));
+    await page.context().close();
+  }
+
+  // What the caller is told of typing, a paste, Undo, Redo and a text that arrives.
+  {
+    const { page, editor } = await open('update');
+    await set(page, watched(1));
+    await lineOf(editor, /image:/).click();
+    await page.keyboard.press('End');
+    const told = () => page.evaluate(() => window.editorUpdate.history);
+    const step = async (act) => {
+      const from = (await told()).length;
+      await act();
+      await frames(page, 3);
+      return JSON.stringify([...new Set((await told()).slice(from))]);
+    };
+    verify('typing is not history', await step(() => page.keyboard.type('a')) === '[false]');
+    // A paste made here, so that the machine's clipboard is neither read nor written.
+    verify('a paste is not history', await step(() => editor.locator('textarea.inputarea').evaluate((area) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'PASTED');
+      area.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    })) === '[false]' && (await value(page)).includes('PASTED'));
+    verify('Undo is history', await step(() => page.keyboard.press('ControlOrMeta+z')) === '[true]' && !(await value(page)).includes('PASTED'));
+    verify('Redo is history', await step(() => page.keyboard.press('ControlOrMeta+Shift+z')) === '[true]' && (await value(page)).includes('PASTED'));
+    verify('a text that arrives is not told', await step(async () => set(page, (await value(page)).replace('phase: Pending', 'phase: Running'))) === '[]');
+    await page.context().close();
+  }
+
+  // Playwright can only compose through Chromium's protocol.
+  if (engine === 'chromium') {
+    const { page, editor } = await open('update');
+    await set(page, watched(1));
+    const session = await page.context().newCDPSession(page);
+    const compose = (text) => session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+    await lineOf(editor, /image:/).click();
+    await page.keyboard.press('End');
+    await compose('に');
+    await frames(page, 2);
+    const composing = await value(page);
+    await set(page, composing.replace('resourceVersion: "1"', 'resourceVersion: "2"'));
+    const drawn = await lineOf(editor, /resourceVersion:/).textContent();
+    verify('an update waits while the person composes', drawn.includes('"1"') && (await value(page)).includes('resourceVersion: "2"'));
+    await compose('にほ');
+    await session.send('Input.insertText', { text: '日本' });
+    await frames(page, 3);
+    verify('what is composed after an update is kept whole', (await value(page)).includes('image: example.test/api:1日本\n'));
+    await page.context().close();
+  }
+}
+
+// What a caller puts in the lane (its commands, and the problem indicator) stands at the end of it, whether or not the lane draws an identity.
+async function exerciseLane(browser, url, verify) {
+  const measure = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1440x900'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    await page.locator(editorSelector).locator('.view-line').first().waitFor();
+    // The caller's part is what stands between the editor's own Symbols and its menu: a problem indicator, or the caller's command.
+    const gaps = await (await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('[data-ov-editor-toolbar] button')].filter((button) => button.getClientRects().length);
+      const symbols = buttons.findIndex((button) => button.getAttribute('aria-label') === 'Symbols');
+      const more = buttons.findIndex((button) => button.getAttribute('aria-label') === 'More editor actions');
+      if (symbols < 0 || more < symbols + 2) return null;
+      const box = (index) => buttons[index].getBoundingClientRect();
+      return { before: box(symbols + 1).left - box(symbols).right, after: box(more).left - box(more - 1).right };
+    }, null, { timeout: 10_000 })).jsonValue();
+    await page.context().close();
+    return gaps;
+  };
+  const named = await measure('');
+  verify(`beside an identity the caller's part follows the editor's own commands at the end (${Math.round(named.before)} px, ${Math.round(named.after)} px)`, named.before <= 9 && named.after <= 9);
+  const unnamed = await measure('commands');
+  verify(`without an identity the caller's commands stand at the end (${Math.round(unnamed.before)} px, ${Math.round(unnamed.after)} px)`, unnamed.before > 100 && unnamed.after <= 9);
+}
+
+// A folded region that grows, by a save or by another writer, moves nothing the person sees: the line of the caret stays at its height.
+async function exerciseGrowth(browser, url, verify) {
+  for (const [where, turns, marked] of [['before the region', 0, /labels:/], ['after the region', 0, /image:/], ['with the region out of view above', 1, /SETTING_20$/]]) {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?stored`);
+    const editor = page.locator(editorSelector);
+    await editor.locator('.inline-folded').waitFor({ state: 'attached' });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 4);
+    const line = editor.locator('.view-line').filter({ hasText: marked }).first();
+    const box = await editor.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Down to the marked line, or a few lines from the top so that the view is not held by the document's first line.
+    for (let turn = 0; turn < 80 && (turns ? !await line.count() : turn < 1); turn++) {
+      await page.mouse.wheel(0, turns ? 120 : 40);
+      await frames(page, 6);
+    }
+    await frames(page, 30);
+    await line.click();
+    await frames(page, 4);
+    const height = async () => Math.round((await line.boundingBox()).y);
+    const rest = await height();
+    const moved = [];
+    for (let writer = 1; writer <= 4; writer++) {
+      const entry = `    - manager: writer-${writer}\n      operation: Apply\n      apiVersion: v1\n      fieldsType: FieldsV1\n      fieldsV1:\n        f:data: {}\n      subresource: status\n      time: "${writer}"\n`;
+      await page.evaluate(([added]) => window.editorStored.save(window.editorStored.value.replace('\nspec:\n', `\n${added}spec:\n`)), [entry]);
+      // At once, and after the language has read the text again.
+      for (const wait of [2, 40]) {
+        await frames(page, wait);
+        moved.push(await height() - rest);
+      }
+    }
+    verify(`${where}, the caret's line stays at its height as the region grows (moved ${[...new Set(moved)].join(', ')} px)`, moved.every((by) => by === 0));
+    await page.context().close();
+  }
+}
+
+// What a caller that saves relies on: the stored text is where undo begins, its folded region stays folded as it grows, and a comparison opens at its change.
+async function exerciseStored(browser, url, verify) {
+  const open = async (query) => {
+    const page = await browser.newPage({ viewport: viewports['1280x800'], deviceScaleFactor: 1 });
+    page.on('pageerror', (error) => verify(error.message, false));
+    await page.goto(`${new URL(fixture, url).href}?${query}`);
+    await page.locator('.monaco-editor .view-line').first().waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(page, 4);
+    return page;
+  };
+  const page = await open('stored');
+  const editor = page.locator(editorSelector);
+  const value = () => page.evaluate(() => window.editorStored.value);
+  const save = async (text) => {
+    await page.evaluate((next) => window.editorStored.save(next), text);
+    await frames(page, 3);
+  };
+  const folded = () => editor.locator('.inline-folded').count();
+  const seen = () => editor.innerText();
+  await editor.locator('.inline-folded').waitFor({ state: 'attached' });
+  // A newer stored text: two lines above the region, and another writer's entry at the end of it.
+  const next = (await value()).replace('  managedFields:\n', '  generation: 2\n  revision: 2\n  managedFields:\n').replace('\nspec:\n', '\n    - manager: other\n      operation: Apply\nspec:\n');
+  await save(next);
+  verify('the region is folded as soon as it has grown', await folded() === 1 && !(await seen()).includes('other'));
+  await frames(page, 40);
+  verify('the region stays folded once the language has read it again', await folded() === 1 && !(await seen()).includes('other'));
+  await editor.locator('.view-line').filter({ hasText: /image:/ }).first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Z');
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+z');
+  await frames(page, 3);
+  verify('undo goes no further back than the stored text', await value() === next);
+  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+Shift+z');
+  await frames(page, 3);
+  verify('redo brings back what was typed', (await value()).includes('example.test/api:1Z'));
+  await page.context().close();
+
+  const compared = await open('diff');
+  await compared.locator('.monaco-diff-editor .editor.modified .view-line').filter({ hasText: /changed/ }).first().waitFor({ state: 'visible', timeout: 5000 })
+    .then(() => verify('a comparison opens at its first change', true), () => verify('a comparison opens at its first change', false));
+  await compared.context().close();
+}
+
 const rounded = (n) => Math.round(n * 10) / 10;
 const span = (points) => [Math.min(...points), Math.max(...points)].map(rounded);
 
@@ -416,6 +691,22 @@ try {
           if (!pass) failures.push(`${key}: ${message}`);
         });
         console.log(key, JSON.stringify(report[key]));
+        await exerciseGrowth(browser, url, (message, pass) => {
+          console.log(`${engine}/growth ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/growth: ${message}`);
+        });
+        await exerciseStored(browser, url, (message, pass) => {
+          console.log(`${engine}/stored ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/stored: ${message}`);
+        });
+        await exerciseLane(browser, url, (message, pass) => {
+          console.log(`${engine}/lane ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/lane: ${message}`);
+        });
+        await exerciseUpdates(browser, engine, url, (message, pass) => {
+          console.log(`${engine}/update ${pass ? 'ok' : 'FAILED'}: ${message}`);
+          if (!pass) failures.push(`${engine}/update: ${message}`);
+        });
       }
     } finally {
       await browser.close();

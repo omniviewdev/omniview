@@ -1,4 +1,4 @@
-import { Heatmap, type HeatmapCell, type HeatmapRow } from '@omniviewdev/kit';
+import { Disclosure, Heatmap, SectionCard, Stack, Text, type HeatmapCell, type HeatmapRow } from '@omniviewdev/kit';
 import styles from './Heatmap.examples.module.css';
 
 /** A smooth, repeatable value for the cell at `index`, so the example is the same every time it is drawn. */
@@ -20,6 +20,45 @@ export const Members = () => (
         return { label: `task-${String(index + 1).padStart(2, '0')}: ${state?.word ?? ''}`, tone: state?.tone };
       })}
     />
+  </div>
+);
+
+const UNITS = [
+  { label: 'checkout-01: Ready', tone: 'success' },
+  { label: 'checkout-02: Ready', tone: 'success' },
+  { label: 'checkout-03: Ready', tone: 'success' },
+  { label: 'checkout-04: Ready', tone: 'success' },
+  { label: 'checkout-05: Ready', tone: 'success' },
+  { label: 'checkout-06: Ready', tone: 'success' },
+  { label: 'checkout-07: Ready', tone: 'success' },
+  { label: 'checkout-08: Ready', tone: 'success' },
+  { label: 'checkout-09: Pending', tone: 'warning' },
+  { label: 'checkout-10: Pending', tone: 'warning' },
+  { label: 'checkout-11: Failed', tone: 'error' },
+  { label: 'checkout-12: Unavailable', tone: 'muted' },
+  { label: 'checkout-13: Excess', tone: 'info' },
+] as const;
+const SUMMARY = '8 of 12 ready, 1 failed, 1 excess';
+
+function UnitStates() {
+  return (
+    <ul aria-label="Unit states" role="list" className={styles.states}>
+      {UNITS.map(({ label }) => <li key={label}><Text>{label}</Text></li>)}
+    </ul>
+  );
+}
+
+/** A rollout can have more units than its target. Keep the reported summary and let readers inspect each state without relying on colour or hover. */
+export const Rollout = () => (
+  <div className={styles.frame}>
+    <SectionCard title="Checkout" meta="v2.14.0" pad>
+      <Stack gap={8}>
+        <Heatmap label={`Checkout: ${SUMMARY}`} cells={UNITS} />
+        <Disclosure title={SUMMARY}>
+          <UnitStates />
+        </Disclosure>
+      </Stack>
+    </SectionCard>
   </div>
 );
 

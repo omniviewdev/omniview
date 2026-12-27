@@ -123,6 +123,54 @@
       "load": "chosen",
       "orderable": false,
       "hideable": false
+    },
+    {
+      "placement": "resource-tab",
+      "kind": "view",
+      "hostPoint": { "id": "resource-tab", "protocol": "host/resource-tab@1" },
+      "facts": { "plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string" },
+      "optional": ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"],
+      "actions": [],
+      "linked": true,
+      "scoped": true,
+      "names": "resource",
+      "connection": true,
+      "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
+      "load": "visible",
+      "orderable": true,
+      "hideable": true
+    },
+    {
+      "placement": "resource-item",
+      "kind": "menu",
+      "hostPoint": { "id": "resource-item", "protocol": "host/resource-item@1" },
+      "facts": { "plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string" },
+      "optional": ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"],
+      "actions": ["info", "openView", "openLinked", "command", "action"],
+      "linked": false,
+      "scoped": true,
+      "names": "resource",
+      "connection": true,
+      "caps": { "surface": 12, "contributor": 3, "edgeWindow": 32 },
+      "load": "chosen",
+      "orderable": false,
+      "hideable": false
+    },
+    {
+      "placement": "resource-section",
+      "kind": "section",
+      "hostPoint": { "id": "resource-section", "protocol": "host/resource-section@1" },
+      "facts": { "plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string" },
+      "optional": ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"],
+      "actions": [],
+      "linked": true,
+      "scoped": true,
+      "names": "resource",
+      "connection": true,
+      "caps": { "surface": 6, "contributor": 2, "edgeWindow": 32 },
+      "load": "visible",
+      "orderable": false,
+      "hideable": false
     }
   ]
 }

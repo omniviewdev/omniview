@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn(), metadata: vi.fn(), refreshMetadata: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
 vi.mock('../resource/v2/plugin-graph-client', () => ({ Open: mocks.openHandle }));
-vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
+vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn(), GetConnectionMetadata: mocks.metadata, RefreshConnectionMetadata: mocks.refreshMetadata }));
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
 vi.mock('./graph', () => ({ openGraphView: graphView.open }));
@@ -20,7 +20,10 @@ vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn()
 import { invalidateConnectionReadiness, resetConnectionReadinessForTests } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
+import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useResources } from '../hooks/resource/useResources';
+import { useConnectionMetadata } from '../hooks/connection/useConnectionMetadata';
+import { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
@@ -28,6 +31,7 @@ import type { GraphFeed, HandleBinding, ObjectBinding, PluginGraphBinding, Resou
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
+import { LiveSignalsScope } from '../signals/live';
 import { useBinding, type BindingResult } from './useBinding';
 
 const route = { connection: 'c' };
@@ -88,6 +92,81 @@ afterEach(async () => {
   await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS + 1);
   client.clear();
   vi.useRealTimers();
+});
+
+describe('what a page shows of a server that does not answer', () => {
+  it('keeps the rows through the loss of the connection, and tells the page since when they are old until the server answers', async () => {
+    const said: number[] = [];
+    const onOld = vi.fn((since: number) => {
+      said.push(since);
+      return () => { said.splice(said.indexOf(since), 1); };
+    });
+    const scoped = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LiveSignalsScope, { cadence: 'normal', onOld }, children) });
+    const view = renderHook(() => useBinding(binding), { wrapper: scoped });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    expect(said).toEqual([]);
+    const published = view.result.current.publication;
+    expect(published).toBeDefined();
+
+    const unanswered: DataState = { ...live, phase: 'unavailable', freshness: 'stale', asOf: '2026-12-16T01:05:00Z', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: following, state: unanswered });
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' } }); });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('unavailable');
+    expect(said).toEqual([Date.parse('2026-12-16T01:05:00Z')]);
+
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'CONNECTED' } }); });
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: following, state: live });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('ready');
+    expect(said).toEqual([]);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    // The host vouches for the rows again, under a new name: a list that gave the old one up when nothing answered takes them as current.
+    const renewed = view.result.current.publication;
+    expect(renewed).toBeDefined();
+    expect(renewed).not.toBe(published);
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes', upserts: [row('b')], state: live });
+    expect(view.result.current.publication).toBe(renewed);
+  });
+});
+
+describe('once a server that did not answer answers again', () => {
+  const connection = async (data: Record<string, unknown>) => {
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', ...data } }); });
+    await advance(20);
+  };
+  const silent = () => connection({ status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' });
+  const back = () => connection({ status: 'CONNECTED' });
+
+  it('reads again what failed meanwhile, which asks only once', async () => {
+    const view = renderHook(() => ({ readiness: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }), target: useResolvedResourceTarget({ pluginID: 'plugin', route, type: 'items' }) }), { wrapper });
+    await waitFor(() => { expect(view.result.current.target.data).toBeDefined(); });
+    mocks.resolveTarget.mockRejectedValue(new Error('no answer'));
+    await act(async () => { await view.result.current.target.refetch(); });
+    await silent();
+    expect(view.result.current.target.isError).toBe(true);
+
+    mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
+    await back();
+    await waitFor(() => { expect(view.result.current.target.data?.targetId).toBe('target'); });
+  });
+
+  it('reads again what it read only once, and the facts of the connection, and nothing that the host keeps current', async () => {
+    mocks.metadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    mocks.refreshMetadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    const once: ResourcesBinding = { ...binding, updates: 'none' };
+    renderHook(() => ({ kept: useBinding(binding), read: useBinding(once), facts: useConnectionMetadata('plugin', 'c') }), { wrapper });
+    await advance(20);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await silent();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await back();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refreshMetadata).toHaveBeenCalledWith('plugin', 'c');
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('what the host is told of the panel', () => {
@@ -941,6 +1020,17 @@ describe('an object binding by the handle of a row', () => {
     expect(mocks.openHandle).toHaveBeenCalledTimes(2);
   });
 
+  it('reads nothing by the handle of another plugin’s resource, and says that it is refused', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockResolvedValue({ pluginID: 'lender', route, reference: object.subject.reference });
+
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('denied'); });
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.resolveTarget).not.toHaveBeenCalled();
+  });
+
   it('opens nothing for a handle that does not open, and says why', async () => {
     owner = 'plugin';
     mocks.openHandle.mockRejectedValue(new Error(JSON.stringify({ code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' })));
@@ -949,5 +1039,16 @@ describe('an object binding by the handle of a row', () => {
 
     await waitFor(() => { expect(view.result.current.state.phase).toBe('not-found'); });
     expect(mocks.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('a retry of a failed read', () => {
+  it('asks whether the connection is still there, so that a page whose connection ended unheard can connect again', async () => {
+    mocks.open.mockRejectedValue(new Error('the route is gone'));
+    const view = renderHook(() => ({ read: useBinding(binding), connection: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }) }), { wrapper });
+    await waitFor(() => { expect(view.result.current.read.state.phase).toBe('failed'); });
+    mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
+    await act(async () => { await expect(view.result.current.read.refresh()).rejects.toThrow(); });
+    expect(view.result.current.connection.phase).toBe('disconnected');
   });
 });

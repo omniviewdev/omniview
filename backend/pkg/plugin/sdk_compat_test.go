@@ -135,7 +135,7 @@ func TestARetiredManifestKeyWithAValueIsRefusedWithItsSentence(t *testing.T) {
 				{name: "assets/entry.js", mode: 0644, body: "export default {}"},
 			})
 			_, err := pm.InstallPluginFromPath(archive)
-			requireIncompatibleManifest(t, err, tc.sentence)
+			requireOlderManifest(t, err, tc.sentence)
 			require.NoDirExists(t, pm.pluginsRoot.ResolvePath("fixture-plugin"))
 
 			installPluginFixture(t, pm, "other-plugin", []string{"ui"}, false)
@@ -173,6 +173,17 @@ func requireIncompatibleManifest(t *testing.T, err error, sentence string) {
 	require.Contains(t, problem.Detail, sentence)
 }
 
+// requireOlderManifest asserts the host's refusal of a package with a key that the format no longer has: it was built for an older Omniview, and the sentence of
+// the key is the detail.
+func requireOlderManifest(t *testing.T, err error, sentence string) {
+	t.Helper()
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", problem.Code)
+	require.Equal(t, "No version for Omniview 0.37 yet", problem.Title)
+	require.Contains(t, problem.Detail, sentence)
+}
+
 // requireLoadRefusal asserts the failed load of an installed plugin, with the loader's sentence in what the host says.
 func requireLoadRefusal(t *testing.T, err error, sentence string) {
 	t.Helper()
@@ -196,7 +207,9 @@ func TestAProcessThatAnnouncesToolsFailsItsStart(t *testing.T) {
 
 	err := pm.startPlugin(record, &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource", "tools"}})
 
-	require.EqualError(t, err, "detect plugin capabilities: unknown capability reported by the plugin")
+	facts, refused := plugintypes.IncompatibilityOf(err)
+	require.True(t, refused, "a process that reports `tools` is of an earlier host: the plugin needs an update")
+	assert.True(t, facts.Wire)
 	assert.Empty(t, record.Capabilities)
 	assert.Empty(t, resources.startCalls, "no controller starts for a plugin that is refused")
 }

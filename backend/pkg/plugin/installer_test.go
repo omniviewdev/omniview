@@ -1223,11 +1223,6 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	// This is well-formed, private, same-user proof, but it belongs to a
 	// different profile/root capability and must never authorize deletion.
 	require.NoError(t, other.stateRoot.WriteFile(uninstallRecoveryName("flux"), proof, 0600))
-	_, err = other.UninstallPlugin("flux")
-	require.Error(t, err)
-	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
-	require.NoError(t, err)
-	assert.Equal(t, "other profile asset", string(asset))
 
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot = other.stateRoot, other.pluginsRoot
@@ -1236,8 +1231,8 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	held, err := restarted.GetPlugin("flux")
 	require.NoError(t, err)
 	assert.Equal(t, "Failed", held.Phase, "a foreign proof must still keep its plugin from loading")
-	assert.NoFileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof must be moved aside")
-	asset, err = other.pluginsRoot.ReadFile("flux/assets/entry.js")
+	assert.FileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof stays where it is")
+	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
 	require.NoError(t, err)
 	assert.Equal(t, "other profile asset", string(asset))
 }

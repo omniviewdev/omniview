@@ -151,14 +151,17 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 		recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	}
 	args := []byte(`{"input":"immutable"}`)
+	next := args
 	call, endCall := context.WithCancel(session)
 	t.Cleanup(endCall)
 	return relayRig{
 		ask: func() <-chan string {
-			bound, err := a.Bind(call, tool, "", args)
+			sent := next
+			next = []byte(`{"input":"another"}`) // the same again would take the place of the first
+			bound, err := a.Bind(call, tool, "", sent)
 			require.NoError(t, err)
 			return goRelayOutcome(func() string {
-				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
+				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, sent)
 				return relayOutcome(runErr)
 			})
 		},
@@ -190,6 +193,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 				SessionID: agentSession, PolicyRevision: a.policy, CatalogRevision: a.catalog,
 				Target:        invocation.Target{Provider: tool.PluginID, Connection: "", ResourceType: "", Object: "", Action: tool.Name, Scope: nil},
 				ArgumentsJSON: string(args), Stage: "exact", Title: tool.MCPName, Label: "Run", Effect: "write", ProviderDeclared: true, DescriptorDigest: tool.descriptorDigest,
+				Parameters: []access.Given{{Name: "input", Value: "immutable"}},
 			}
 		},
 		effects: hub.callCount,
@@ -241,7 +245,7 @@ func openSettingsRig(t *testing.T, person *relayApprover) relayRig {
 			return access.Confirmation{
 				MCPName: "relay.settings.apply-preset", Kind: string(invocation.KindWindow), SessionID: owner, PolicyRevision: started,
 				Target:        invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: "", Action: "relay.settings.apply-preset", Scope: details},
-				ArgumentsJSON: string(arguments), Stage: "settings", Title: "Change MCP tool preset",
+				ArgumentsJSON: string(arguments), Stage: "settings", Title: "Change agent tool preset",
 				Message: "This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
 				Label:   "Apply preset", Effect: "write",
 			}
@@ -274,9 +278,10 @@ func openCredentialRig(t *testing.T, person *relayApprover) relayRig {
 			return access.Confirmation{
 				MCPName: "relay.settings.copy-credential", Kind: string(invocation.KindWindow), SessionID: owner, PolicyRevision: started,
 				Target:        invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: "", Action: "relay.settings.copy-credential", Scope: details},
-				ArgumentsJSON: string(arguments), Stage: "credential", Title: "Copy MCP relay credential",
-				Message: "The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy.",
-				Label:   "Copy credential", Effect: "write",
+				ArgumentsJSON: string(arguments), Stage: "credential", Title: "Copy agent server credential",
+				Message: "Anyone with the copied credential can use the agent server as its policy allows.\n\n" +
+					"The clipboard will contain it. It is taken off the clipboard after a minute, if it is still there.",
+				Label: "Copy credential", Effect: "write",
 			}
 		},
 		effects: func() int { return int(copied.Load()) },

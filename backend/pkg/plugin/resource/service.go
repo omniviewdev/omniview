@@ -27,6 +27,7 @@ type Service interface {
 	Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 	ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error)
 	ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error)
+	ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) (Concealed, error)
 	Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)
@@ -38,7 +39,13 @@ type Service interface {
 	CheckProviderAccess(ctx context.Context, pluginID string, request resourcev2.ActionRequest) error
 
 	StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
+	// AcceptConnectionTarget is a person's answer to the notice that a connection reaches another system: the move it named, and no other.
+	AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
+	// HoldConnection keeps every start of the connection from being made until ReleaseConnection (connection_held.go). It answers the
+	// function that takes this hold back.
+	HoldConnection(pluginID, connectionID string) func()
+	ReleaseConnection(pluginID, connectionID string)
 	CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
@@ -78,6 +85,7 @@ type Service interface {
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
 	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	GetBorrowedActions(ctx context.Context, pluginID, owner string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, error)
 	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
 	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
@@ -88,6 +96,7 @@ type Service interface {
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
 	PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error)
 	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
+	RunPageAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, string, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

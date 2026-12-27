@@ -189,27 +189,51 @@ func TestThePageAndItsBounds(t *testing.T) {
 	}
 }
 
-func TestFacetsCountTheWholeMatch(t *testing.T) {
+// A chip counts what its click lists: the matches that were evaluated, on every page. What could not be evaluated is counted apart, in Unsure.
+func TestFacetsCountTheEvaluatedMatches(t *testing.T) {
 	r := fixture(t)
 	q, err := Parse("severity:>=info", now, time.UTC)
 	require.NoError(t, err)
 	answer, err := Search(r.Snapshot(), all(), q, "", 1)
 	require.NoError(t, err)
 	assert.Equal(t, 4, answer.Total)
-	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}, {"warning", 1}, {"info", 1}}, answer.Facets.Severity)
-	assert.Equal(t, []Count{{"Availability", 1}, {"capacity", 1}, {"coverage", 1}}, answer.Facets.Category)
-	assert.Equal(t, []Count{{"c1", 3}}, answer.Facets.Connection)
-	assert.Len(t, answer.Facets.Class, 3)
-	assert.Equal(t, []Count{{"scope.zone:a", 1}, {"scope.zone:b", 1}}, answer.Facets.Scope)
-	// The alert is a fatal that is suppressed: only the open, confirmed error counts.
-	assert.Equal(t, 1, answer.Badge)
-	// And the open, confirmed warning, whatever the query asks for: the stale one of the fixture does not count.
+	assert.Equal(t, 2, answer.Unsure)
+	assert.Equal(t, []Count{{"fatal", 1}, {"error", 1}}, answer.Facets.Severity)
+	assert.Equal(t, []Count{{"Availability", 1}}, answer.Facets.Category)
+	assert.Equal(t, []Count{{"c1", 1}}, answer.Facets.Connection)
+	assert.Equal(t, []Count{{"fixture.widget.crash", 1}}, answer.Facets.Class)
+	assert.Equal(t, []Count{{"scope.zone:a", 1}}, answer.Facets.Scope)
+	// The alert is a fatal that is suppressed, and two could not be confirmed: only the error counts.
+	assert.Equal(t, 1, answer.Open)
+	assert.Equal(t, severity.Error, answer.Worst)
+	// And the warning, whatever the query asks for.
 	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{{Key: "w", Severity: severity.Warning, Title: "A warning."}}, nil)
 	narrow, err := Parse("severity:fatal", now, time.UTC)
 	require.NoError(t, err)
 	answer, err = Search(r.Snapshot(), all(), narrow, "", 1)
 	require.NoError(t, err)
-	assert.Equal(t, 1, answer.Warnings)
+	assert.Equal(t, 2, answer.Open)
+	assert.Equal(t, severity.Error, answer.Worst)
+}
+
+// One number for the tab and the foot of the tool: what the unsearched list has, whatever is asked for beside it.
+func TestTheOpenOnesAreThoseThatTheUnsearchedListHas(t *testing.T) {
+	r := fixture(t)
+	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{
+		{Key: "w", Severity: severity.Warning, Title: "A warning."}, {Key: "i", Severity: severity.Info, Title: "A note."},
+		{Key: "c", Severity: severity.Warning, Title: "It clears.", State: problems.StateResolving},
+	}, nil)
+	for _, text := range []string{"-is:snoozed -is:suppressed", "severity:info", "is:suppressed", "nothing-has-this"} {
+		q, err := Parse(text, now, time.UTC)
+		require.NoError(t, err)
+		answer, err := Search(r.Snapshot(), all(), q, "", 0)
+		require.NoError(t, err)
+		assert.Equal(t, 4, answer.Open, text)
+		if text == "-is:snoozed -is:suppressed" {
+			assert.Equal(t, answer.Total-answer.Unsure, answer.Open)
+		}
+		assert.Equal(t, text == "is:suppressed", answer.PutAway == 1, text)
+	}
 }
 
 // What was evaluated is listed before what was not, whatever its severity, so that a page full of the latter never hides
@@ -318,7 +342,8 @@ func TestSearchAnswersOnlyWhatTheCallerSees(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, answer.Total)
 	assert.Len(t, answer.Rows, 1)
-	assert.Zero(t, answer.Badge)
+	assert.Zero(t, answer.Open)
+	assert.Empty(t, answer.Worst)
 	assert.Zero(t, answer.LeftOut)
 	assert.Equal(t, []Count{{"fatal", 1}}, answer.Facets.Severity)
 	assert.Empty(t, answer.Facets.Connection)

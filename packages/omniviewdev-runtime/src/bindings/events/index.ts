@@ -19,9 +19,19 @@ export const ActionHostCatalogChanged = "action/host-catalog/changed";
 export const AppearanceChanged = "appearance/changed";
 
 /**
+ * Name of the custom event "connection/held".
+ */
+export const ConnectionHeld = "connection/held";
+
+/**
  * Name of the custom event "connection/status".
  */
 export const ConnectionStatus = "connection/status";
+
+/**
+ * Name of the custom event "core/networker/portforward/changed".
+ */
+export const CoreNetworkerPortforwardChanged = "core/networker/portforward/changed";
 
 /**
  * Name of the custom event "core/networker/portforward/closed".
@@ -32,6 +42,11 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
  * Name of the custom event "core/networker/portforward/created".
  */
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
+
+/**
+ * Name of the custom event "core/networker/portforward/ended".
+ */
+export const CoreNetworkerPortforwardEnded = "core/networker/portforward/ended";
 
 /**
  * Name of the custom event "crash/notice".
@@ -289,9 +304,19 @@ export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed
 export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
 
 /**
+ * Name of the custom event "resource/linked/changed".
+ */
+export const ResourceLinkedChanged = "resource/linked/changed";
+
+/**
  * Name of the custom event "resource/scope-values/changed".
  */
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";
+
+/**
+ * Name of the custom event "resource/shown/changed".
+ */
+export const ResourceShownChanged = "resource/shown/changed";
 
 /**
  * Name of the custom event "settings/changed".

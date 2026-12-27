@@ -18,7 +18,7 @@ describe('the snapshot', () => {
       recent: [],
       counts: { all: 0, active: 0, attention: 0, unread: 0 },
       bell: { dot: '', unread: 0, errors: 0, warnings: 0, attention: 0, active: 0, label: 'Notifications' },
-      activity: { count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Operations', tooltip: 'Nothing is running', bar: undefined, cancel: undefined },
+      activity: { count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Activity', tooltip: 'Nothing is running', bar: undefined, cancel: undefined },
       toasts: { items: [], paused: false, suspended: false },
       muted: [],
       undo: undefined,

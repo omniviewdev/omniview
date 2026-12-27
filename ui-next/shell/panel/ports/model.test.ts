@@ -160,8 +160,8 @@ describe('the row the window draws of a forward', () => {
   it.each([
     ['running', 'Running'],
     ['paused', 'Paused'],
-    ['stopped', 'Stopped'],
-    ['failed', 'Failed'],
+    ['stopped', 'Ended'],
+    ['failed', 'Ended'],
   ] as const)('says the state %s as %s', (state, word) => {
     const row = rowOf(forward({ state }), NOTHING);
     expect(row.state).toBe(state);
@@ -191,20 +191,87 @@ describe('the row the window draws of a forward', () => {
     expect(row).toMatchObject({ kind: 'static', resource: 'db.internal:5432', connection: '', plugin: '' });
   });
 
+  it.each([
+    ['failed', undefined, undefined],
+    ['failed', false, undefined],
+    ['stopped', false, 'Its connection is not connected.'],
+    ['stopped', true, undefined],
+    ['stopped', undefined, undefined],
+  ] as const)('says why a forward that is %s ended, where something says it (connected: %s)', (state, connected, reason) => {
+    expect(rowOf(forward({ state }), facts({ connected })).reason).toBe(reason);
+  });
+
+  describe('what the plugin says of the tunnel', () => {
+    const stands = (patch: Record<string, unknown>, more: Partial<Facts> = {}) => {
+      const read = readForward(session({ local_host: '127.0.0.1', ...patch }));
+      return rowOf(read ?? forward(), facts(more));
+    };
+
+    it('is Reconnecting while it looks for it, in the window\'s words for the reason, and nothing answers at the port', () => {
+      const row = stands({ reconnecting: true, reason: 'UNREACHABLE' });
+      expect(row).toMatchObject({ state: 'reconnecting', stateWord: 'Reconnecting', reason: 'Its connection cannot be reached.' });
+      expect(availabilityOf(row)).toEqual({ stop: undefined, open: 'The forward must be running.', copy: 'The forward must be running.', again: undefined });
+      expect(stands({ reconnecting: true, reason: 'LOGIN_PENDING' }).reason).toBe('Logging in.');
+      expect(stands({ reconnecting: true }).reason).toBeUndefined();
+    });
+
+    it('has words of its own for each reason of the SDK, and says nothing for one that it does not know', () => {
+      const why = (reason: unknown) => stands({ state: 'FAILED', reason }).reason;
+      const known = ['TARGET_DELETED', 'TARGET_FINISHED', 'TARGET_NOT_RUNNING', 'TARGET_SCALED_TO_ZERO', 'TARGET_STARTING', 'PORT_REMOVED', 'LOGIN_FAILED', 'LOGIN_PENDING', 'ACCESS_DENIED', 'UNREACHABLE', 'TUNNEL_LOST'];
+      expect(new Set(known.map(why)).size).toBe(known.length);
+      expect(known.map(why)).not.toContain(undefined);
+      expect(why('TARGET_SCALED_TO_ZERO')).toBe('It is scaled to 0.');
+      // A plugin has no way to have its words shown here.
+      expect(['LATER', 'Enter WDJB-MJHT', 'constructor', { code: 'LOGIN_FAILED', text: 'Enter WDJB-MJHT' }, {}, undefined].map(why)).toEqual(Array.from({ length: 6 }, () => undefined));
+      expect(stands({ state: 'FAILED', reason: 'LATER' }).stateWord).toBe('Ended');
+    });
+
+    it('is not said while the forward is started again: it is of the one that ended, and could be read of the new one', () => {
+      const ended = { state: 'FAILED', reason: 'TARGET_SCALED_TO_ZERO' };
+      expect(stands(ended, { starting: true }).reason).toBeUndefined();
+      expect(stands(ended).reason).toBe('It is scaled to 0.');
+      expect(stands({ state: 'STOPPED' }, { starting: true, connected: false }).reason).toBeUndefined();
+    });
+
+    it('stays when the plugin stops after it: it is why the forward ended', () => {
+      expect(stands({ state: 'FAILED', reason: 'LOGIN_FAILED' }, { pluginStopped: true })).toMatchObject({ state: 'failed', reason: 'The login failed.', pluginStopped: true });
+      expect(stands({ state: 'FAILED', reason: 'LATER' }, { pluginStopped: true })).toMatchObject({ reason: PLUGIN_STOPPED });
+    });
+
+    it('gives way to what the window knows: a stop, a plugin that is gone, and a stop that failed', () => {
+      const looks = { reconnecting: true, reason: 'UNREACHABLE' };
+      expect(stands(looks, { stopping: true })).toMatchObject({ state: 'stopping', reason: undefined });
+      expect(stands(looks, { pluginStopped: true })).toMatchObject({ state: 'stopped', reason: PLUGIN_STOPPED });
+      expect(stands(looks, { failure: 'Couldn\'t stop it.' })).toMatchObject({ state: 'reconnecting', reason: 'Couldn\'t stop it.' });
+    });
+
+    it('counts for a session that is active alone', () => {
+      expect(stands({ state: 'FAILED', reconnecting: true }).state).toBe('failed');
+      expect(stands({ state: 'ACTIVE', reason: 'TUNNEL_LOST' }).reason).toBeUndefined();
+    });
+  });
+
+  it('can start one that ended again, and no other', () => {
+    const again = (state: Forward['state'], patch: Partial<Facts> = {}) => availabilityOf(rowOf(forward({ state }), facts(patch))).again;
+    expect([again('running'), again('paused'), again('running', { stopping: true })]).toEqual([undefined, undefined, undefined]);
+    expect([again('failed'), again('stopped')]).toEqual([{ blocked: undefined }, { blocked: undefined }]);
+    expect([again('failed', { starting: true }), again('running', { pluginStopped: true })]).toEqual([{ blocked: 'Waiting for the start.' }, { blocked: PLUGIN_STOPPED }]);
+  });
+
   describe('when the plugin stopped', () => {
-    it.each(['running', 'paused', 'stopped'] as const)('is Stopped, with the two facts the window has in the second line, for a forward the host said was %s', (state) => {
+    it.each(['running', 'paused', 'stopped'] as const)('is Ended, with the two facts the window has in the second line, for a forward the host said was %s', (state) => {
       const row = rowOf(forward({ state }), facts({ pluginStopped: true }));
       expect(row.state).toBe('stopped');
-      expect(row.stateWord).toBe('Stopped');
+      expect(row.stateWord).toBe('Ended');
       expect(row.reason).toBe(PLUGIN_STOPPED);
       expect(row.pluginStopped).toBe(true);
       expect(PLUGIN_STOPPED).toBe('Its plugin stopped.');
     });
 
-    it('is still Failed for a forward the host had said failed: the producer\'s word is the more exact, and no cause is made up for it', () => {
+    it('says that its plugin stopped for a forward the host had said failed too: why it failed is not known', () => {
       const row = rowOf(forward({ state: 'failed' }), facts({ pluginStopped: true }));
       expect(row.state).toBe('failed');
-      expect(row.reason).toBeUndefined();
+      expect(row.reason).toBe(PLUGIN_STOPPED);
       expect(row.pluginStopped).toBe(true);
     });
 
@@ -280,7 +347,7 @@ describe('what a person can do with a row, and why not', () => {
   });
 
   it.each(['paused', 'stopped', 'failed'] as const)('can stop a forward that is %s, which removes it (the host closes the session), and can neither open nor copy it', (state) => {
-    expect(availabilityOf(row({ state }))).toEqual({ stop: undefined, open: 'The forward must be running.', copy: 'The forward must be running.' });
+    expect(availabilityOf(row({ state }))).toMatchObject({ stop: undefined, open: 'The forward must be running.', copy: 'The forward must be running.' });
   });
 
   it('can do nothing while a Stop is on its way, and says why for Stop: it waits', () => {
@@ -288,7 +355,7 @@ describe('what a person can do with a row, and why not', () => {
   });
 
   it('cannot stop a forward whose plugin stopped, which is the only one that can end it, and says so with the words of the row', () => {
-    expect(availabilityOf(row({}, { pluginStopped: true }))).toEqual({ stop: PLUGIN_STOPPED, open: 'The forward must be running.', copy: 'The forward must be running.' });
+    expect(availabilityOf(row({}, { pluginStopped: true }))).toMatchObject({ stop: PLUGIN_STOPPED, open: 'The forward must be running.', copy: 'The forward must be running.' });
   });
 
   it('cannot open or copy a forward that has no local port yet, though it runs: there is no address', () => {
@@ -445,7 +512,7 @@ describe('where a forward listens', () => {
     });
 
     it.each(['paused', 'stopped', 'failed'] as const)('is not said of a forward that is %s: nothing is reachable at it', (state) => {
-      expect(exposed({ state }).reason).toBeUndefined();
+      expect(exposed({ state }).reason).not.toBe(EVERY);
     });
 
     it('is not said while a Stop is on its way', () => {
@@ -456,7 +523,7 @@ describe('where a forward listens', () => {
 
     it('gives way to the plugin that stopped, and to a Stop that could not end the forward', () => {
       expect(exposed({}, { pluginStopped: true }).reason).toBe(PLUGIN_STOPPED);
-      expect(exposed({ state: 'failed' }, { pluginStopped: true }).reason).toBeUndefined();
+      expect(exposed({ state: 'failed' }, { pluginStopped: true }).reason).toBe(PLUGIN_STOPPED);
       expect(exposed({}, { failure: 'Couldn\'t stop it. The plugin is busy.' }).reason).toBe('Couldn\'t stop it. The plugin is busy.');
     });
 
@@ -482,7 +549,7 @@ describe('where a forward listens', () => {
   });
 
   it('says that a forward beyond this computer is not opened from here whatever its state, and keeps Copy as the state allows', () => {
-    expect(availabilityOf(rowOf(forward({ host: '0.0.0.0', state: 'failed' }), facts()))).toEqual({
+    expect(availabilityOf(rowOf(forward({ host: '0.0.0.0', state: 'failed' }), facts()))).toMatchObject({
       stop: undefined,
       open: 'This forward listens beyond this computer, so it is not opened from here.',
       copy: 'The forward must be running.',

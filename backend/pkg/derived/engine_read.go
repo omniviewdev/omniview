@@ -44,6 +44,9 @@ func (e *Engine) bindingLocked(key string) *VisualStyle {
 		}
 		return n.style
 	}
+	if n := e.entities[key]; n != nil && n.described {
+		return n.style
+	}
 	if named := e.named[key]; named != nil {
 		return named.style
 	}
@@ -198,6 +201,7 @@ func factsOf(n *entity, labels map[string]string, hasLabels bool) EntityFacts {
 			out.Facts[f.name] = f.value
 		}
 	}
+	forgetHostSaid(out.Facts)
 	return out
 }
 
@@ -208,6 +212,7 @@ func summaryOf(part *PartFacts) PartSummary {
 		for _, f := range part.facts {
 			out.Facts[f.name] = f.value
 		}
+		forgetHostSaid(out.Facts)
 	}
 	return out
 }
@@ -343,7 +348,9 @@ func (e *Engine) Preview(draft visuals.Rule) PreviewResult {
 			continue
 		}
 		for n := range members {
-			matched = append(matched, n)
+			if !n.described {
+				matched = append(matched, n)
+			}
 		}
 	}
 	e.mu.RUnlock()
@@ -394,7 +401,7 @@ func (p *previewer) entity(n *entity, category string) {
 		}
 		rules := e.rulesFor(n.typeOf())
 		user := p.classify(rules.user, n, n)
-		value := resolveEntity(user, n.pack, e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
+		value := resolveEntity(user, n.pack, e.art[e.logoOf(n, user, n.pack, n.parentInherited())], e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
 		p.matched(n.visualKey, entityLabel(n), value)
 		return
 	}
@@ -563,6 +570,10 @@ func catalogTarget(info *typeInfo) CatalogTarget {
 		target.Facts = append(target.Facts, resourcev2.FactField{Name: dimension, Kind: resourcev2.FactKindString, Description: ""})
 	}
 	target.Facts = append(target.Facts, info.facts...)
+	//nolint:exhaustruct // The host records no history of either.
+	target.Facts = append(slices.DeleteFunc(target.Facts, func(field resourcev2.FactField) bool { return hostSaid(field.Name) }),
+		resourcev2.FactField{Name: worstFact, Kind: resourcev2.FactKindString, Description: "Severity of the worst open finding."},
+		resourcev2.FactField{Name: countFact, Kind: resourcev2.FactKindNumber, Description: "Open findings."})
 	return target
 }
 

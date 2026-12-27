@@ -1,6 +1,9 @@
+import type { HomeProblems } from './homePage';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
+import type { Operations } from '../../shell/panel/operations';
+import type { OpenSubject } from '../../shell/panel/subject';
 import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
 import type { HostConnections } from './connections';
 import type { PluginSource } from './contributions';
@@ -33,8 +36,12 @@ export type HostPageProps = {
   readonly connections?: HostConnections | undefined;
   /** The window's slot overlay switch (EX5b): the Extensions page turns it on and off. Absent: the window has none, and a page that offers it offers none. */
   readonly slots?: SlotSwitch | undefined;
+  /** The window's operations, and the way to what one is about. Absent: the window has none. */
+  readonly runs?: { readonly model: Operations; readonly open: OpenSubject } | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
+  /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /** What a page says of the things behind its rail entry that only a person can end: how many, and in words (`3 need your action`), which the entry's name and tip carry. Never for work under way. */
@@ -68,6 +75,8 @@ export type HostPageDefinition = {
   /** What the tab and the palette call it. */
   readonly title: string;
   readonly icon: IconName;
+  /** Other words the palette finds the page by, such as a name it had. */
+  readonly keywords?: string | undefined;
   /** The page, drawn in the tab. */
   readonly Page: (props: HostPageProps) => ReactNode;
   /**

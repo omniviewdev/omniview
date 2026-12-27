@@ -140,12 +140,21 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			require.Zero(t, dispatches)
 			require.Empty(t, presented)
 
-			out, err := run(owner, request)
-			require.NoError(t, err)
-			require.Equal(t, actions.RunResult{Value: &result}, out)
-			require.Equal(t, 1, dispatches)
-			require.Len(t, presented, 1)
-			require.Equal(t, invocation.Target{Provider: plugin, Connection: tc.route.Connection, Action: descriptor.ID}, (<-presented).Target)
+			// A read that needs a yes is asked in the host's own window, never by the window's dialog, and a call that says it was approved is asked too.
+			for run, call := range []func() (actions.RunResult, error){
+				func() (actions.RunResult, error) {
+					return service.RunAsking(owner, plugin, "unary", encodeActionBaselineWails(t, request))
+				},
+				func() (actions.RunResult, error) {
+					return service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), "")
+				},
+			} {
+				out, runErr := call()
+				require.NoError(t, runErr)
+				require.Equal(t, actions.RunResult{Value: &result}, out)
+				require.Equal(t, run+1, dispatches)
+				<-presented
+			}
 		})
 	}
 }

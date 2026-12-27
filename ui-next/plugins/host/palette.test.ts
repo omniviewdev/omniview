@@ -1,8 +1,10 @@
+import type { PageLayoutStore } from '../../page/columnLayout';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZOOM_COMMANDS } from '../../TextZoom';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
 import { PAGE_SEARCH_KEY } from '../../shell/core/keymap/keymap';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
@@ -166,6 +168,7 @@ type Setup = {
   readonly platform?: 'mac' | 'other';
   readonly panel?: PanelStore;
   readonly onCloseWindow?: () => void;
+  readonly onQuit?: () => void;
   /** Where each plugin was last shown, as the host remembers it: what a page of a plugin that is not on screen opens at. */
   readonly remembered?: (plugin: string) => Route | undefined;
   /** Replaces what the palette is given as the tab store: a test that needs an answer the real one cannot give. */
@@ -188,6 +191,8 @@ type Setup = {
   readonly terminalPanes?: boolean;
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
+  /** Present, the palette offers the layouts of pages. */
+  readonly pageLayouts?: PageLayoutStore;
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
   readonly bindings?: HostPaletteDeps['bindings'];
@@ -236,7 +241,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, onQuit: setup.onQuit, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -324,6 +329,8 @@ describe('foreground actions in the Commands source', () => {
         return items;
       }),
       current: item => origins.get(item) === focused && catalog.current(item),
+      gone: () => false,
+      pin: () => () => true,
       snapshot: () => revision, runner,
       subscribe: listener => {
         listeners.add(listener);
@@ -558,6 +565,39 @@ describe('foreground actions in the Commands source', () => {
     }
   });
 
+  it('closes at another pick while the host\'s question is open, and says nothing: the question is what the press is for', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      // The runtime's call, which the window cancels when it ends.
+      // oxlint-disable-next-line typescript/promise-function-async -- The call retains its own cancel method.
+      startPaletteAction.mockImplementation((_request: unknown, _observe: unknown, approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> }) => Object.assign(
+        approval.ask({ id: 'q-1', title: 'Review alpha?', label: 'Review' }).then(() => ({ id: 'admitted' })),
+        { cancel: () => undefined },
+      ));
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      form.submit({ kind: 'map', value: { note: { kind: 'string', value: 'n' } } });
+      await vi.waitFor(() => {
+        expect(w.runner.getSnapshot()).toMatchObject({ kind: 'question' });
+      });
+      const open = w.runner.getSnapshot();
+      w.store.open({ kind: 'commands' });
+      w.store.setQuery('Preview focused item');
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot()).toMatchObject({ open: false });
+      expect(w.runner.getSnapshot()).toBe(open);
+    } finally {
+      startPaletteAction.mockReset();
+      w.dispose();
+    }
+  });
+
   it('rechecks focus before accepting an old pick and before submitting parameters', async () => {
     const w = fixture();
     try {
@@ -577,14 +617,11 @@ describe('foreground actions in the Commands source', () => {
         throw new Error('Missing parameter form');
       }
 
-      // A visit that leaves and returns to the same resource does not revive the draft.
+      // The draft belongs to the object: while another is in its place nothing is sent, and the form stays.
       w.focus('three', false);
-      w.focus('two', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({
-        kind: 'failure', message: 'This action is no longer available for the current target.',
-      });
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Another resource is in focus now. Go back to this one to continue.' });
     } finally {
       w.dispose();
     }
@@ -982,7 +1019,7 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.open({ kind: 'goto' });
 
       expect(titlesOf(w, 'goto')).toEqual(['Acme', 'Gadgets']);
-      expect(problems).toEqual(['sidebar entry "gadgets": keywords could not be read: it is left out']);
+      expect(problems).toEqual(['sidebar entry "gadgets": keywords is not a list of words: it is left out']);
     });
   });
 
@@ -1629,6 +1666,9 @@ describe('the host\'s sources', () => {
   it('are named for the status band as the host\'s own, and a source that fails takes none of the others with it', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const w = build({
+      entries: [ready('acme', 'Acme plugin', { sidebar: { label: 'Acme', title: 'Acme', nodes: [], get panes(): never {
+        throw new Error('The panes could not be read.');
+      } } })],
       tabs: (real) => ({
         ...real,
         selectors: {
@@ -1640,8 +1680,6 @@ describe('the host\'s sources', () => {
       }),
     });
     w.open(at('acme', 'widgets'));
-    // A hook that answered something that is not a list of nodes.
-    w.nodes.publish('acme', 'not a list' as unknown as readonly SidebarNodeV1[]);
     w.store.open();
     w.store.setQuery('tab');
 
@@ -1693,6 +1731,28 @@ describe('the commands', () => {
       ['Close tab', 'Ctrl+W'],
       ['Toggle panel', 'Ctrl+J'],
     ]);
+  });
+
+  it('offers Quit where there is no application menu: the app\'s own window on Windows and Linux, not a Mac', () => {
+    const quit = vi.fn();
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const windows = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    windows.store.open({ kind: 'commands' });
+    windows.store.setQuery('quit');
+    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', undefined]]);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+    const w = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('quit');
+    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', 'Ctrl+Q']]);
+    expect(titlesOf(w, 'commands')).toEqual(['Quit']);
+    expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(quit).toHaveBeenCalledOnce();
+
+    const mac = build({ platform: 'mac', onCloseWindow: vi.fn(), onQuit: quit });
+    mac.store.open({ kind: 'commands' });
+    mac.store.setQuery('quit');
+    expectNoResults(mac, 'quit');
   });
 
   it('says the chords the shell binds with Control Option where the window is a browser tab and not the app\'s own, because a browser keeps Command and Control W and J for itself', () => {
@@ -2171,9 +2231,12 @@ describe('running a command by its id: what the app menu does', () => {
     const w = build({ panel: createPanelStore(), newTerminal: vi.fn() });
 
     expect(ids.length).toBeGreaterThan(0);
-    for (const id of ids) {
+    // The zoom items are no command of this palette: `TextZoom` runs them in every window.
+    for (const id of ids.filter((named) => !Object.hasOwn(ZOOM_COMMANDS, named))) {
       expect(w.palette.run({ id }), id).not.toEqual(UNKNOWN);
     }
+
+    expect(ids.filter((named) => Object.hasOwn(ZOOM_COMMANDS, named))).toEqual(Object.keys(ZOOM_COMMANDS));
   });
 });
 
@@ -3111,7 +3174,7 @@ describe('the update commands', () => {
   const at = (state: string, main = true) => {
     const request = vi.fn();
     const snapshot: UpdatesSnapshot = {
-      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, restart: { phase: 'none', work: [] }, error: '', open: false,
+      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: { phase: 'none', work: [] }, error: '', open: false,
     };
     const w = build({ updates: { request, getSnapshot: () => snapshot } });
     w.store.open({ kind: 'commands' });
@@ -3131,5 +3194,35 @@ describe('the update commands', () => {
     await vi.waitFor(() => {
       expect(request).toHaveBeenCalledExactlyOnceWith({ restart: true });
     });
+  });
+});
+
+describe('the layouts of pages', () => {
+  const offered = (w: World) => w.palette.commands().filter(({ id }) => id.startsWith('host.layout.'));
+
+  it('offers one command for each layout that is not on, and choosing it keeps the layout', () => {
+    let stored: string | undefined;
+    const pageLayouts: PageLayoutStore = {
+      subscribe: () => () => undefined,
+      waiting: () => false,
+      unreadable: () => false,
+      snapshot: () => ({ layout: stored, writable: true }),
+      write: (_page, layout) => {
+        stored = layout;
+      },
+    };
+    const w = build({ pageLayouts });
+    // Data sources has its own: the stored word is none of its layouts, so it stays on its default.
+    const sources = { id: 'host.layout.host/data-sources.workbench', title: 'Data sources: show as Workbench' };
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }, sources]);
+    void w.palette.run({ id: 'host.layout.host/relationships.graph' });
+    expect(stored).toBe('graph');
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }, sources]);
+  });
+
+  it('offers none while the choice cannot be kept, and none in a window with no store', () => {
+    const pageLayouts: PageLayoutStore = { subscribe: () => () => undefined, waiting: () => true, unreadable: () => false, snapshot: () => ({ layout: undefined, writable: false }), write: () => undefined };
+    expect(offered(build({ pageLayouts }))).toEqual([]);
+    expect(offered(build())).toEqual([]);
   });
 });

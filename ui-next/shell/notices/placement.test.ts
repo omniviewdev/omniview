@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { decide, HOME, PLACE, samePlace, WIDTHS, type Box, type Control, type Place, type Situation } from './placement';
+import { decide, HOME, PLACE, WIDTHS, type Box, type Control, type Place, type Situation } from './placement';
 
 // Where the stack stands (the mock's rule, shell-notify.js P7: home, where it stands, the nearest clear spot at 420 to 240 px, yield). A 1440 x 900 window: home is the box 1008..1428 wide, its bottom at 856 (12 px
 // from the right edge, 44 above the bottom: the 32 px status bar and 12 px), and one toast is 86 px tall (a failure with its Retry, as the mock draws it).
@@ -74,6 +74,15 @@ describe('where it stands', () => {
     expect(decide(situation({ controls: [blocker], current: stands }))).toBe(stands);
   });
 
+  it.each([
+    ['the right edge', 1100, 300],
+    ['the bottom', 300, 800],
+    ['the left edge', -40, 300],
+    ['the top', 300, -20],
+  ])('is not kept past %s of the window, though no control is near it', (_, x, y) => {
+    expect(decide(situation({ controls: [blocker], current: { mode: 'moved', x, y, w: 420 } }))).toEqual({ mode: 'moved', x: 1008, y: 686, w: 420 });
+  });
+
   it('goes back home as soon as home is clear', () => {
     const stands: Place = { mode: 'moved', x: 1008, y: 686, w: 420 };
     expect(decide(situation({ controls: [], current: stands }))).toBe(HOME);
@@ -129,16 +138,5 @@ describe('narrower', () => {
   it('yields in a window narrower than home when a control covers it: home is 300 wide there (the window less 12 px at each side) and nothing wider is tried', () => {
     const covered = situation({ viewport: 324, home: { right: 312, bottom: 856, width: 300 }, controls: [at(0, 0, 324, 900)] });
     expect(decide(covered)).toEqual({ mode: 'yield' });
-  });
-});
-
-describe('samePlace', () => {
-  it('compares what stands, member for member', () => {
-    expect(samePlace(HOME, { mode: 'default' })).toBe(true);
-    expect(samePlace({ mode: 'yield' }, { mode: 'yield' })).toBe(true);
-    expect(samePlace({ mode: 'moved', x: 1, y: 2, w: 3 }, { mode: 'moved', x: 1, y: 2, w: 3 })).toBe(true);
-    expect(samePlace({ mode: 'moved', x: 1, y: 2, w: 3 }, { mode: 'moved', x: 1, y: 2, w: 4 })).toBe(false);
-    expect(samePlace(HOME, { mode: 'yield' })).toBe(false);
-    expect(samePlace({ mode: 'moved', x: 1, y: 2, w: 3 }, HOME)).toBe(false);
   });
 });

@@ -296,12 +296,10 @@ describe('the NavList stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('gives a row the density row height, and paints a selected row with the tab roles', () => {
+  it('gives a row the density row height, and paints a selected row with the selection roles and no edge', () => {
     expect(declarationsOf(css, '.item')).toMatchObject({ 'min-block-size': 'var(--ov-row-height)' });
-    expect(declarationsOf(css, '.item[data-ov-selected=\'true\']')).toMatchObject({
-      'border-color': 'var(--ov-tab-border)',
-      'background-color': 'var(--ov-tab-bg)',
-    });
+    expect(declarationsOf(css, '.item[data-ov-selected=\'true\']')).toEqual({ 'background-color': 'var(--ov-selection-inactive)' });
+    expect(declarationsOf(css, '.root:focus-within .item[data-ov-selected=\'true\']')).toEqual({ 'background-color': 'var(--ov-selection-active)' });
     expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
   });
 

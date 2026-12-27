@@ -151,9 +151,27 @@ Each mark: where its drawing is, where the brand states how it may be used, the 
 - `vault-light.svg`, sha256 `7d49e12288f774e94b3557e2c52829b79360e19717868b5a5453806b71bb7174`.
 - `vault-dark.svg`, sha256 `a610d1e25a5d6ff4a373d079a93f8501aa968bfc4a7e72201811ff8dd13c0b7d`.
 
+## Marks of one page
+
+A mark that only one page draws is not part of the kit, which every start of the window loads. It is a file of that page (`ui-next/shell/data-sources-page/parts/marks/`), fetched when the mark is drawn, found by the name a plugin writes for its icon, and pinned by the test beside it. One colour serves every theme: the brand's own.
+
+### Grafana
+
+- Manifest icon `SiGrafana`, colour #F46800.
+- Drawing: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/grafana.svg (Simple Icons 16.41.0), `pathSha` `4cfc13e9da711c4e1e010e8ce599bce72f5833396b83a68a4fa2725a5550cf71`.
+- Guideline: https://grafana.com/trademark-policy/
+- `grafana.svg`, sha256 `199f0070a0dcbc303859df756295e029886ca3b5f80e02370ff9b3544a3a87be`.
+
+### Prometheus
+
+- Manifest icon `SiPrometheus`, colour #E6522C.
+- Drawing: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/prometheus.svg (Simple Icons 16.41.0), `pathSha` `c6f8c57d2c2979379475418ad735f9e34bf3b16ecb5c83333b9e99484b647eff`.
+- Guideline: https://www.linuxfoundation.org/legal/trademark-usage
+- `prometheus.svg`, sha256 `29cc5c6fd8edbe14f3c3fb3b443b72d18b9485f83099e5e026458aabb38e8341`.
+
 ## Rules followed
 
-- The path is never edited, redrawn, cropped or combined: a test holds the sha256 of every file, and the kit draws the file as an image (`BrandMark`); nothing recolours it at run time.
+- The path is never edited, redrawn, cropped or combined: a test holds the sha256 of every file, and the kit (`BrandMark`) or the page that holds the file draws it as an image; nothing recolours it at run time.
 - A mark is drawn only for a credential kind or a plugin that is the brand's product (the kind table of the Credentials page, `core/brands.ts`; the `icon` of a plugin's manifest), beside its name, at 16 or 20 px, as decoration hidden from assistive technology.
 - It is never Omniview's own mark, never part of a product, business or domain name, and never next to another mark in one box.
 - The attribution of each trademark is in `packages/kit/NOTICE`.

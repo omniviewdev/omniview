@@ -9,7 +9,7 @@ import type { Operation } from './core/types';
 // cleans it (`backend/pkg/plugin`, `docs/ui-next/status/PL1.md` PLB-04, PLB-20), and a plain Go error carries no class at all. So the words here are chosen by the CLASS of the error, the one thing of it that is the host's
 // (`parseAppError(error).type`, a closed set of constants), and nothing of its text is read.
 
-const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall' };
+const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall', restore: 'put back', remove: 'remove' };
 
 const GENERIC = 'The host couldn\'t finish it. Try again.';
 
@@ -25,12 +25,13 @@ const SENTENCES: Readonly<Record<string, string>> = {
 /** What a failed uninstall leaves: the host keeps the plugin listed and finishes the uninstall when it is asked again (`backend/pkg/plugin/installer.go`). */
 const UNINSTALL_LEFT = 'Some of its files may be left. It is still listed: uninstall it again to finish.';
 
-const CANCELLED = 'omniview:cancelled';
+/** What the person took back: the call itself, or its question in the host's own window. */
+const TAKEN_BACK: readonly string[] = ['omniview:cancelled', 'omniview:action/declined'];
 
-/** The title and the one sentence of a failure, or `undefined` for a cancellation. Nothing of the error's own text is in it. */
+/** The title and the one sentence of a failure, or `undefined` for what the person took back. Nothing of the error's own text is in it. */
 export function describeFailure(operation: Operation, name: string, error: unknown): { readonly title: string; readonly detail: string } | undefined {
   const { type } = parseAppError(error);
-  if (type === CANCELLED) {
+  if (TAKEN_BACK.includes(type)) {
     return undefined;
   }
 

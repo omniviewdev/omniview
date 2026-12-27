@@ -167,9 +167,15 @@ func TestALinkedBindingIsToldWhenAConnectionThatWasBeingIndexedIsIndexed(t *test
 		opened := rig.open(reader, rig.linkedBinding())
 		require.Contains(t, viewAnswerOf(t, firstTold(reader, opened)), `"indexing"`)
 
+		// The new member is told and read while the list is under way, so the end of the list is the second change of links in the interval.
 		rig.quietHolds("vpc-1")
-		index.End(source, "", true, time.Unix(2, 0))
 		rig.settle()
+		require.Contains(t, viewAnswerOf(t, lastTold(reader, opened)), `"indexing"`)
+		index.End(source, "", true, time.Unix(2, 0))
+		// It is held until that interval, a second, is over, which one turn of the watches does not reach, and told then.
+		synctest.Wait()
+		rig.clock.advance(time.Second)
+		synctest.Wait()
 
 		last := viewAnswerOf(t, lastTold(reader, opened))
 		assert.Contains(t, last, "pod-quiet")

@@ -51,11 +51,35 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.InstallInDevMode(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
-	_, err = wrapper.PickNewLocalPlugin(ctx, false)
+	_, err = wrapper.PickNewLocalPlugin(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	require.ErrorIs(t, wrapper.InstallNewLocalPlugin(ctx, "token"), errLocalInstallOnly)
 	for _, options := range []*LoadPluginOptions{{DevMode: true}, {DevModePath: "local-path"}} {
 		_, err = wrapper.LoadPlugin(ctx, "windward", options)
 		require.ErrorIs(t, err, errLocalInstallOnly)
 	}
+}
+
+// The old UI's build tells no caller apart, and a window's page names no path there either: its page uses the host's dialog.
+func TestAWindowCannotNameAPathToInstallInTheOldBuild(t *testing.T) {
+	var wrapper ServiceWrapper
+	_, err := wrapper.InstallPluginFromPath(t.Context(), "path")
+	require.ErrorIs(t, err, errPathInstall)
+	_, err = wrapper.InstallDevPluginFromPath(t.Context(), "path")
+	require.ErrorIs(t, err, errPathInstall)
+}
+
+// A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give.
+func TestAWindowCannotNameAPathToInstall(t *testing.T) {
+	wrapper := ServiceWrapper{
+		AuthorizePrivateRegistry: func(context.Context) bool { return true },
+		AuthorizeLocalInstall:    func(context.Context) bool { return false },
+	}
+	ctx := t.Context()
+	_, err := wrapper.InstallPluginFromPath(ctx, "path")
+	require.ErrorIs(t, err, errPathInstall)
+	_, err = wrapper.InstallDevPluginFromPath(ctx, "path")
+	require.ErrorIs(t, err, errPathInstall)
+	_, err = wrapper.LoadPlugin(ctx, "windward", &LoadPluginOptions{DevModePath: "local-path"})
+	require.ErrorIs(t, err, errPathInstall)
 }

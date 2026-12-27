@@ -80,6 +80,8 @@ type sourceSet struct {
 	dropped   map[string]map[string]bool
 	// vendored is the accepted tarballs, for the policy merge.
 	vendored []VendoredTarball
+	// publishedHost is the importers that take a host package from the registry, for the policy merge.
+	publishedHost map[string]bool
 	// scan reads a vendored tarball: the name its package.json gives it, or what is wrong with it (scanTarball; a test may stand in for it).
 	scan func(raw []byte) (string, string)
 }
@@ -771,6 +773,7 @@ func compose(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]s
 		return Plan{}, err
 	}
 	plan.Vendored, sources.vendored = vendored, vendored
+	sources.publishedHost = publishedHostRoots(plan, sources.manifests)
 	if err := validateManifestDependencies(w, plan, sources.manifests); err != nil {
 		return Plan{}, err
 	}
@@ -1033,6 +1036,7 @@ func CheckInputs(plan Plan) error {
 		}
 	}
 	current.vendored = plan.Vendored
+	current.publishedHost = publishedHostRoots(plan, current.manifests)
 	reconciled, err := reconcile(workspace, current)
 	if err != nil {
 		return err

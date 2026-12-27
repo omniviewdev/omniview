@@ -10,14 +10,19 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
-// newCrashFlow builds the next-start crash flow (plans/05 section 2.5) over the host's telemetry service. telemetryDir is
-// <state>/telemetry and crashDir the host's crash directory. The gateway address is the build's, or OMNIVIEW_INGEST_URL for a
-// local run; without one nothing is uploaded.
-func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir string) *crashsend.Service {
-	gateway := os.Getenv(crashsend.GatewayEnv)
-	if gateway == "" {
-		gateway = crashsend.DefaultGatewayURL
+// crashGateway is where crash reports go: the build's address, or OMNIVIEW_INGEST_URL for a local run; empty where nothing is uploaded.
+func crashGateway() string {
+	if gateway := os.Getenv(crashsend.GatewayEnv); gateway != "" {
+		return gateway
 	}
+	return crashsend.DefaultGatewayURL
+}
+
+// newCrashFlow builds the next-start crash flow (plans/05 section 2.5) over the host's telemetry service. telemetryDir is
+// <state>/telemetry and crashDir the host's crash directory. The gateway address is [crashGateway]; without one nothing is
+// uploaded.
+func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir string) *crashsend.Service {
+	gateway := crashGateway()
 	var store crashsend.Identity
 	if s, err := svc.Identity(); err == nil {
 		store = s

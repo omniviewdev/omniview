@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -134,4 +135,24 @@ func TestACloseThatIsTheFirstFrameOfAStreamEndsNothing(t *testing.T) {
 		assert.False(t, s.settled().set)
 		assert.False(t, gone(info.PID))
 	})
+}
+
+// Once a close is ordered the shell is read, whether or not the page takes what it reads: a program with something to write as it
+// ends cannot exit before that is read, and on macOS no program can exit while its pty has output nobody reads.
+func TestACloseIsNotHeldByAPageThatTakesNoMoreOutput(t *testing.T) {
+	m, _ := newChannelManager(t, smallChannel)
+	withFakeClock(m) // the stall never passes: only the close can end the wait for the page
+	info := m.startChannel(t, `exec perl -e '$SIG{HUP} = sub { syswrite(STDOUT, "x" x 65536) for 1..16; exit 0 }; syswrite(STDOUT, "y" x 4096) while 1'`, Options{})
+	s := m.chanOf(t, info)
+	f := newFakeChannel(t)
+	page := m.attachOn(t, f, info.Cap, nil, 0)
+	page.waitReady()
+	// The first acknowledgement, of nothing, turns the window on; the page acknowledges nothing after it.
+	require.Eventually(t, func() bool { return f.recvWaiting() == 1 }, settle, time.Millisecond, "the host is not waiting for the page's next frame")
+	before := f.recvCalls()
+	page.ack(0)
+	require.Eventually(t, func() bool { return f.recvCalls() > before }, settle, time.Millisecond, "the host never took the first acknowledgement")
+	require.Eventually(t, func() bool { return s.channelStats().waits > 0 }, settle, time.Millisecond, "the shell was never held for the page")
+
+	require.NoError(t, m.CloseChannel(info.Cap))
 }

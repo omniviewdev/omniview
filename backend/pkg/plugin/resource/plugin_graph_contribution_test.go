@@ -308,7 +308,7 @@ func TestPluginGraphContributionIsNotToldWhetherAnotherPluginHoldsAKind(t *testi
 			rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p2", connection: "cloud"}, holdsOne("p2"))
 		},
 		"by a configured connection": func(rig *graphArmRig) {
-			rig.ingest.ruleSet.replaceConfigured("p2", map[ingestConnectionKey][]string{{pluginID: "p2", connection: "closed"}: {link.KindAWSVPCID}})
+			rig.ingest.ruleSet.replaceConfigured("p2", map[ingestConnectionKey]configuredKinds{{pluginID: "p2", connection: "closed"}: holding(link.KindAWSVPCID)})
 		},
 	}
 	for how, comes := range others {

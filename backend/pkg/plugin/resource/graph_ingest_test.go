@@ -900,15 +900,7 @@ func TestIngestListsAgainWhenTheSessionCannotNameTheChanges(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	_, pods := ingestBaselineOfBoth(t, rig)
 	// The interest was last acknowledged at another place than the one the source remembers: the session cannot say what changed.
-	rig.ctrl.sources.mu.Lock()
-	for _, interest := range rig.ctrl.sources.interests {
-		if interest.read != nil && interest.session != nil && interest.session.target.Type == "pods" {
-			interest.session.mu.Lock()
-			interest.read.baseline = sourceReadWatermark{epoch: "another", revision: 7}
-			interest.session.mu.Unlock()
-		}
-	}
-	rig.ctrl.sources.mu.Unlock()
+	ingestLosePlace(t, rig, "pods")
 
 	next := ingestObservation(pods, "pod-2", "", ingestNodeName("node-1"), nil)
 	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &next}}}})

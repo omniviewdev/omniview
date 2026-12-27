@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource, type ExtensionSwitches } from './extensionAuthority';
 
 // The host is a source of what the window can offer, through the same authority as a plugin: it declares the points the placement catalogue gives it, and an offer of a plugin is admitted there as it is at the point of another plugin. Everything
-// here is held to every host point the catalogue has, so that a point added to it is covered without a test written for it.
+// here is held to every item point of the host the catalogue has, so that one added to it is covered without a test written for it.
 
-const hostEntries = Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry);
+// The items of the host's bars: what the window places of its points today.
+const hostEntries = Object.values(PLACEMENTS).filter((entry) => entry.kind === 'item');
 type HostEntry = (typeof hostEntries)[number];
 const targetOf = (entry: HostEntry) => `${HOST_OWNER}/${entry.hostPoint.id}`;
 const ON: ExtensionSwitches = { enabled: true, disabled: new Set() };

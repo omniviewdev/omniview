@@ -55,13 +55,15 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	}, nil
 }
 
-// unrecordedCatalog answers [CatalogRequest.Type] of a connection that the history holds nothing of: an empty catalog with the types that can link to it. Where no type is asked about, or the caller is told of none, the answer is `none`.
+// unrecordedCatalog answers [CatalogRequest.Type] of a connection that the history holds nothing of: an empty catalog with the types that can link to it, for a caller that is told of any.
+// A window that follows no link (the page of a browser) asks too, for every list it shows, and gets the empty catalog alone, which is what it gets once something is recorded.
+// Where no type is asked about, or a caller other than a window is told of none, the answer is `none`.
 func (c *call) unrecordedCatalog(ctx context.Context, request CatalogRequest, of string, none error) (CatalogResult, error) {
 	linked, err := c.linkedTypes(ctx, request.Target, request.Type, of)
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	if linked == nil {
+	if linked == nil && (request.Type == "" || c.principal.Kind() != invocation.KindWindow) {
 		return CatalogResult{}, none
 	}
 	// The history was asked nothing, so there is nothing of it to tell.

@@ -43,6 +43,10 @@ func (w signInWindows) prompted(prompt SignInPrompt) {
 }
 
 func (w signInWindows) ended(end SignInEnded, err error) {
+	// Before the windows are told, so that what they read next is not what was read before.
+	if err == nil {
+		w.service.connectionSignedIn(context.Background(), end.PluginID, end.ConnectionID)
+	}
 	var app *apperror.AppError
 	if errors.As(frontendError(err), &app) {
 		end.Code, end.Detail = app.Code, app.Detail

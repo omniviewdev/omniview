@@ -219,4 +219,13 @@ describe('RailItem badge', () => {
     render(<RailItem icon="key-round" label="Credentials" problem="The store is locked." badge={{ count: 1, label: '1 needs your action' }} />);
     expect(screen.getByRole('button').getAttribute('data-ov-tip')).toBe('Credentials, 1 needs your action\nThe store is locked.');
   });
+
+  it('draws the state badge over a visual too, and keeps the visual', () => {
+    const { container, rerender } = render(<RailItem icon="layers" visual={{ fallback: 'box' }} label="Orders" status="attention" problem="2 late" />);
+    expect(container.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    expect(container.querySelector('[data-ov-role="attention"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Orders' }).getAttribute('data-ov-tip')).toBe('Orders\n2 late');
+    rerender(<RailItem icon="layers" visual={{ fallback: 'box' }} label="Orders" />);
+    expect(container.querySelector('[data-ov-role]')).toBeNull();
+  });
 });

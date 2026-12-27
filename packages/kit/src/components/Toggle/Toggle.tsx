@@ -34,6 +34,7 @@ export function Toggle({ checked, onCheckedChange, label, readOnly, disabledReas
       {...dataAttributes(rest)}
       id={control.id}
       type="button"
+      tabIndex={0}
       role="switch"
       className={styles.root}
       aria-checked={checked}

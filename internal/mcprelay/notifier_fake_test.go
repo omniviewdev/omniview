@@ -17,6 +17,9 @@ type recordingNotifier struct {
 	mu        sync.Mutex
 	events    []recordedEvent
 	clipboard func(text string) bool
+	cleared   []string
+	// onClear runs before a removal is recorded, on the caller's goroutine.
+	onClear func()
 }
 
 func (n *recordingNotifier) Emit(name string, payload any) {
@@ -30,6 +33,21 @@ func (n *recordingNotifier) CopyText(text string) bool {
 	write := n.clipboard
 	n.mu.Unlock()
 	return write != nil && write(text)
+}
+
+func (n *recordingNotifier) ClearCopied(text string) {
+	if n.onClear != nil {
+		n.onClear()
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.cleared = append(n.cleared, text)
+}
+
+func (n *recordingNotifier) clearedTexts() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.cleared...)
 }
 
 func (*recordingNotifier) NativeWindowCall(ctx context.Context) bool {

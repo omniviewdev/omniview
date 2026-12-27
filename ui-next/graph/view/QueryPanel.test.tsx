@@ -78,7 +78,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
           data-markers={JSON.stringify(props.markers ?? null)}
           data-wrap={String(props.wrap ?? false)}
           onChange={(event) => {
-            props.onChange?.(event.target.value);
+            props.onChange?.(event.target.value, { history: false });
           }}
           onSelect={(event) => {
             props.onSelectionChange?.({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd });

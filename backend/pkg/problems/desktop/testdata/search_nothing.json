@@ -1,0 +1,20 @@
+{
+  "rows": [],
+  "cursor": "",
+  "facets": {
+    "severity": [],
+    "category": [],
+    "connection": [],
+    "class": [],
+    "scope": []
+  },
+  "total": 0,
+  "unsure": 0,
+  "putAway": 0,
+  "open": 0,
+  "worst": "",
+  "leftOut": 0,
+  "revision": 0,
+  "reads": null,
+  "checking": false
+}

@@ -109,7 +109,7 @@ func TestTheActionPlaceholderIsNotASentence(t *testing.T) {
 // Whatever a plugin says, these classes speak with the host's words and nothing of
 // the plugin's reaches the envelope.
 func TestHostOwnedClassesNeverShowProviderText(t *testing.T) {
-	for _, code := range []string{"FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE", "OWNER_UNAVAILABLE", "CONNECTION_NOT_STARTED", "A_CLASS_THAT_DOES_NOT_EXIST"} {
+	for _, code := range []string{"FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeConfirmationUnavailable, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE", "OWNER_UNAVAILABLE", "CONNECTION_NOT_STARTED", "A_CLASS_THAT_DOES_NOT_EXIST"} {
 		t.Run(code, func(t *testing.T) {
 			for name, err := range map[string]error{
 				"the SDK client": grpcplugin.ResourceDomainError(pluginStatus(t, codes.Internal, code, "PLUGIN-SENTENCE")),
@@ -191,5 +191,13 @@ func TestHostAuthoredDetailIsHeldToTheSameGate(t *testing.T) {
 	fine := New(TypeConnectionFailed, 503, "Source unavailable", "The connection is not started.")
 	if got := ForResource(fine, "req-1"); got.Detail != "The connection is not started." {
 		t.Fatalf("detail %q", got.Detail)
+	}
+}
+
+// Only the host says that it could not ask: an AppError that a provider in the host's process built with the code carries no mark of the host's, and is a fault of the provider's.
+func TestAProviderCannotSayThatTheHostCouldNotAskWithAnAppError(t *testing.T) {
+	got := ForResource(&AppError{Code: CodeConfirmationUnavailable, Title: "PLUGIN-TITLE", Detail: "PLUGIN-SENTENCE"}, "request-1")
+	if got.Code != "INTERNAL" || strings.Contains(got.Title+got.Detail, "PLUGIN") {
+		t.Fatalf("published %q: %q %q", got.Code, got.Title, got.Detail)
 	}
 }

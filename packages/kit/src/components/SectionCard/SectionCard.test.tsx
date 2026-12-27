@@ -315,11 +315,13 @@ describe('the SectionCard stylesheet', () => {
     }
   });
 
-  it('has no box and no fill: transparent, no border, no radius, no padding of its own', () => {
+  it('is a bounded panel: the content cover, a 1 px popup edge and the popup radius, with no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
     const root = rule('.root');
-    expect(root.background).toBe('transparent');
+    expect(root.background).toBe('var(--ov-surface-content-cover)');
+    expect(root.border).toBe('1px solid var(--ov-border-popup)');
+    expect(root['border-radius']).toBe('var(--ov-radius-popup)');
     expect(root['min-width']).toBe('0');
-    for (const property of ['border', 'border-radius', 'padding', 'box-shadow']) {
+    for (const property of ['padding', 'box-shadow', 'overflow']) {
       expect(root[property], property).toBeUndefined();
     }
 
@@ -327,7 +329,7 @@ describe('the SectionCard stylesheet', () => {
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
   });
 
-  it('makes the lane 28 px at the least, 6 px above and below, with a 1 px subtle rule under it, and lets it wrap: the commands go under the title when the lane has no room for both', () => {
+  it('makes the lane 28 px at the least, 6 px above and below and 12 px in, on the inline fill, with a 1 px subtle rule under it, and lets it wrap: the commands go under the title when the lane has no room for both', () => {
     expect(rule('.lane')).toMatchObject({
       display: 'flex',
       'flex-wrap': 'wrap',
@@ -336,10 +338,15 @@ describe('the SectionCard stylesheet', () => {
       gap: 'var(--ov-spacing-8)',
       'min-width': '0',
       'min-height': '28px',
-      padding: 'var(--ov-spacing-6) 0',
+      padding: 'var(--ov-spacing-6) var(--ov-spacing-12)',
+      'background-color': 'var(--ov-bg-inline)',
       'border-bottom': '1px solid var(--ov-border-subtle)',
     });
     expect(rule('.lane')).not.toHaveProperty('justify-content');
+  });
+
+  it('draws no rule under the lane of a section that is closed or empty: the lane is the whole panel', () => {
+    expect(rule('.lane:last-child')).toEqual({ 'border-bottom': '0', 'border-radius': 'calc(var(--ov-radius-popup) - 1px)' });
   });
 
   it('gives the title and what follows it the room that is left, and the commands wrap under them only when less than 12 rem is left for them', () => {
@@ -379,13 +386,14 @@ describe('the SectionCard stylesheet', () => {
       'align-items': 'center',
       gap: 'var(--ov-spacing-8)',
       'min-width': '0',
+      'justify-content': 'flex-end',
       'margin-inline-start': 'auto',
       'margin-block': 'calc(-1 * var(--ov-row-pad))',
     });
   });
 
-  it('gives a padded body 12 px above and below and a flush body nothing', () => {
-    expect(rule('.body')).toEqual({ 'min-width': '0' });
-    expect(rule('.body[data-ov-pad=\'true\']')).toEqual({ padding: 'var(--ov-spacing-12) 0' });
+  it('gives a padded body 12 px on every side and a flush body nothing, and clips the body to the corners of the panel', () => {
+    expect(rule('.body')).toEqual({ 'min-width': '0', overflow: 'clip', 'border-radius': '0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px)' });
+    expect(rule('.body[data-ov-pad=\'true\']')).toEqual({ padding: 'var(--ov-spacing-12)' });
   });
 });

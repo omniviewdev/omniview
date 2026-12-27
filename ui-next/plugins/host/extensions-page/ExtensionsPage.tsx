@@ -187,7 +187,7 @@ function ExtensionsView({ store, overlay, columns }: { readonly store: Extension
           data-ext-part="view"
           header={
             <>
-              <PageHeader title="Extensions" subtitle="Where plugins may extend this window, who does, and why an extension is not showing." tile={{ icon: 'puzzle' }} />
+              <PageHeader title="Extensions" tile={{ icon: 'puzzle' }} />
               <div className={styles.switches}>
                 <Field
                   layout="row"

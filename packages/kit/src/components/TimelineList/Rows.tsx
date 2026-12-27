@@ -130,7 +130,7 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
           <div className={styles.head}>
             {dense || row.visual === undefined ? null : (
               <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-                <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} />
+                <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} marked={row.visual.marked} size={16} />
               </span>
             )}
             <span className={styles.what} data-ov-part="headline" data-ov-clip="">

@@ -35,7 +35,7 @@ func TestFailedProducerRetirementWithdrawsAlertFixesWithoutEditingDisk(t *testin
 	other, err := live.UpsertAlert(t.Context(), input)
 	require.NoError(t, err)
 	require.Len(t, nativeActionView(t, s.Snapshot(), first.ID).Presentation.Actions, 2)
-	before, err := root.ReadFile("activities.json")
+	before, err := root.ReadFile("activity-history.json")
 	require.NoError(t, err)
 	changes = nil
 
@@ -43,7 +43,7 @@ func TestFailedProducerRetirementWithdrawsAlertFixesWithoutEditingDisk(t *testin
 	err = s.RetireProducer("alpha", "retiring")
 	restore()
 	require.Error(t, err)
-	after, err := root.ReadFile("activities.json")
+	after, err := root.ReadFile("activity-history.json")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 	require.Len(t, changes, 1)

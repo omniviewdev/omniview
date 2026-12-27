@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
-import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arrangement, type Ranked } from './extensionOrder';
+import { OFFER_ORDER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arrangement, type Ranked } from './extensionOrder';
 
 // The order of offers at one place: the host's, and what a person did to it. What the authority does with it is in `extensionAuthority.arrangement.test.ts`; this is the part that no placement of the catalogue can show alone, because the catalogue has no placement
 // that is orderable and not hideable, or the other way about.
@@ -27,6 +27,13 @@ describe('the host\'s order', () => {
     const offers = [{ id: 'aaa/x', hint: 90 }, { id: 'zzz/x', hint: 10 }, { id: 'mmm/x', hint: OFFER_ORDER.default }, { id: 'bbb/x', hint: 10 }];
     expect(offers.sort(hostOrder).map(({ id }) => id)).toEqual(['bbb/x', 'zzz/x', 'mmm/x', 'aaa/x']);
     expect(hostOrder({ id: 'b', hint: OFFER_ORDER.min }, { id: 'a', hint: OFFER_ORDER.max })).toBeLessThan(0);
+  });
+});
+
+describe('the hint of an offer', () => {
+  it.each(['view', 'menu', 'section', 'item'] as const)('is the order a %s at a point of the host gives, and the default where it gives none', (kind) => {
+    expect(hintOf({ kind, order: 10 } as ExtensionOffer)).toBe(10);
+    expect(hintOf({ kind } as ExtensionOffer)).toBe(OFFER_ORDER.default);
   });
 });
 

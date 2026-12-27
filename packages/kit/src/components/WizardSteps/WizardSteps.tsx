@@ -63,6 +63,7 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
             {reachable ? (
               <button
                 type="button"
+                tabIndex={0}
                 className={styles.face}
                 onClick={() => {
                   opened.current = step.id;

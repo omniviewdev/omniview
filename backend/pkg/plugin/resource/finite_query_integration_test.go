@@ -78,7 +78,7 @@ func (s finiteFixtureSlowCloseStream) Close() {
 
 type finiteQueryFixture struct {
 	ctrl    *controller
-	wrapper ServiceWrapper
+	wrapper *ServiceWrapper
 	ctx     context.Context
 	spec    query.QuerySpec
 	pages   *atomic.Int32
@@ -152,7 +152,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 		transport = finiteFixtureSlowCloseClient{Client: client, beforeClose: hook.beforeClose}
 	}
 	registerMockPlugin(ctrl, finiteFixturePlugin, transport)
-	wrapper := ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewWindowRealm(ctrl.RetireSourceOwner)}
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewWindowRealm(ctrl.RetireSourceOwner)}
 	ctx := context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: 1})
 	route := resourcev2.AccessRoute{Connection: "fixture-route"}
 	representation := catalog.Types[0].Representations[0]

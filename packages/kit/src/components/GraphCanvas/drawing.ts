@@ -9,7 +9,7 @@ import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
 import { patientSetter, type Patience } from './patientSetter';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
-import { isOverloaded, openedIds, orderedGroups, shapeOpened, type OpenedInput, type OpenedShape, type ShapeInput, type ShapedGraph } from './shape';
+import { isOverloaded, mergedLabel, openedIds, orderedGroups, shapeOpened, type OpenedInput, type OpenedShape, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
 import { useNodeIcons } from './useNodeIcons';
@@ -274,8 +274,9 @@ function repaintProjection(previous: Projection, input: OpenedInput): Projection
           return line;
         }
 
-        const count = shaped.bundles.get(line.id)!.length;
-        const label = count === 1 ? edge.label : `${edge.label ? `${edge.label} ` : ''}×${String(count)}`;
+        const ids = shaped.bundles.get(line.id)!;
+        const count = ids.length;
+        const label = count === 1 ? edge.label : mergedLabel(ids.every((id) => current.get(id)!.label === edge.label) ? edge.label : undefined, count);
         const next = count === 1 && edge.from === line.from && edge.to === line.to ? edge : { ...edge, from: line.from, to: line.to, label };
         return sameInk(line, next) ? line : next;
       });

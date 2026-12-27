@@ -3,6 +3,7 @@
 package devsession
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -25,20 +26,83 @@ func openWindowsProcess(pid int, access uint32) (windows.Handle, error) {
 	return handle, nil
 }
 
-func inspectWindowsHandle(handle windows.Handle) (string, string, error) {
-	state, err := windows.WaitForSingleObject(handle, 0)
+func processStartIdentity(pid int) (string, error) {
+	handle, err := openWindowsProcess(pid, 0)
 	if err != nil {
-		return "", "", fmt.Errorf("inspect process state: %w", err)
+		return "", err
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	return windowsHandleStart(handle)
+}
+
+func awaitProcessEnd(ctx context.Context, pid int, start string) error {
+	handle, err := openWindowsProcess(pid, 0)
+	if errors.Is(err, ErrProcessGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	current, err := windowsHandleStart(handle)
+	if errors.Is(err, ErrProcessGone) || (err == nil && current != start) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cancelled, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		_ = windows.SetEvent(cancelled)
+	})
+	defer func() {
+		if !stop() {
+			<-done
+		}
+		_ = windows.CloseHandle(cancelled)
+	}()
+	state, err := windows.WaitForMultipleObjects([]windows.Handle{handle, cancelled}, false, windows.INFINITE)
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
 	}
 	if state == windows.WAIT_OBJECT_0 {
-		return "", "", ErrProcessGone
+		return nil
+	}
+	return ctx.Err()
+}
+
+// windowsHandleStart is when the process of the handle was made, or ErrProcessGone when it has ended.
+func windowsHandleStart(handle windows.Handle) (string, error) {
+	state, err := windows.WaitForSingleObject(handle, 0)
+	if err != nil {
+		return "", fmt.Errorf("inspect process state: %w", err)
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return "", ErrProcessGone
 	}
 	if state != uint32(windows.WAIT_TIMEOUT) {
-		return "", "", fmt.Errorf("%w: unexpected process wait state", ErrUnsupportedIdentity)
+		return "", fmt.Errorf("%w: unexpected process wait state", ErrUnsupportedIdentity)
 	}
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
-		return "", "", fmt.Errorf("inspect process start: %w", err)
+		return "", fmt.Errorf("inspect process start: %w", err)
+	}
+	start := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime) //nolint:mnd // The two halves of a FILETIME.
+	if start == 0 {
+		return "", fmt.Errorf("%w: Windows creation time unavailable", ErrUnsupportedIdentity)
+	}
+	return "windows:" + strconv.FormatUint(start, 10), nil
+}
+
+func inspectWindowsHandle(handle windows.Handle) (string, string, error) {
+	start, err := windowsHandleStart(handle)
+	if err != nil {
+		return "", "", err
 	}
 	for size := uint32(256); size <= 32768; size *= 2 {
 		path := make([]uint16, size)
@@ -50,11 +114,7 @@ func inspectWindowsHandle(handle windows.Handle) (string, string, error) {
 		if err != nil {
 			return "", "", fmt.Errorf("inspect process executable: %w", err)
 		}
-		start := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
-		if start == 0 {
-			return "", "", fmt.Errorf("%w: Windows creation time unavailable", ErrUnsupportedIdentity)
-		}
-		return "windows:" + strconv.FormatUint(start, 10), windows.UTF16ToString(path[:length]), nil
+		return start, windows.UTF16ToString(path[:length]), nil
 	}
 	return "", "", fmt.Errorf("%w: Windows executable path too long", ErrUnsupportedIdentity)
 }

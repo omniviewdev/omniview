@@ -117,7 +117,7 @@ type poll struct {
 // idle interests have no goroutine and do not pin catalogs or completed samples.
 func (h *Hub) Observe(caller invocation.Principal, request ObserveRequest, sink Sink) (*Interest, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	r, err := h.openQuery(ctx, caller, request.QueryRequest)
+	r, err := h.openQuery(ctx, caller, &request.QueryRequest)
 	if err != nil {
 		cancel()
 		return nil, err

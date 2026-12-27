@@ -816,6 +816,33 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(help);
   });
 
+  it.each([
+    ['a switch', <button key="s" type="button" role="switch" aria-checked="true" aria-label="First" />],
+    ['a checkbox', <input key="c" type="checkbox" aria-label="First" />],
+    ['the chosen one of a set', <div key="r" role="radiogroup"><button type="button" role="radio" aria-checked="false" tabIndex={-1} aria-label="Other" /><button type="button" role="radio" aria-checked="true" tabIndex={0} aria-label="First" /></div>],
+  ])('enters a form on its first control in order, %s as much as a field to type in', (_, first) => {
+    render(
+      <Sheet title="Run" onClose={noop} data-ov-form="">
+        <button type="button">About</button>
+        {first}
+        <input aria-label="Later" />
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('First'));
+  });
+
+  it('enters the content, not a control of the head, and waits for content that is on its way', async () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form="" actions={<button type="button" role="radio" aria-checked="true">Form</button>}>
+        {ready ? <input aria-label="Draft" /> : <p>Loading</p>}
+      </Sheet>
+    );
+    const view = render(form(false));
+    view.rerender(form(true));
+    await act(async () => Promise.resolve());
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+  });
+
   it('keeps a deliberate return to Close while a form loads', () => {
     const form = (ready: boolean) => (
       <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>
@@ -889,5 +916,35 @@ describe('Sheet: the focus when it opens', () => {
       </Sheet>,
     );
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe('a sheet that holds its top edge', () => {
+  it('keeps the frame where its top stands from then on, so that what it gains it gains downwards', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const sheet = (holdTop: boolean) => <Sheet title="Scale" onClose={() => undefined} holdTop={holdTop}>Body</Sheet>;
+    const view = render(sheet(false));
+    const frame = () => document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    expect(frame().hasAttribute('data-ov-held')).toBe(false);
+    view.rerender(sheet(true));
+    expect([frame().hasAttribute('data-ov-held'), frame().style.marginBlockStart]).toEqual([true, '214px']);
+    vi.restoreAllMocks();
+  });
+
+  // The edge was measured in a window of another size: held there, the frame of a smaller one has its footer under the window.
+  it('takes the edge anew, from where the sheet is centred, when the window is resized', () => {
+    const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const view = render(<Sheet title="Scale" onClose={() => undefined} holdTop>Body</Sheet>);
+    // Held is held until the sheet goes: a caller that no longer asks for it leaves a frame that still hangs from its edge.
+    view.rerender(<Sheet title="Scale" onClose={() => undefined} holdTop={false}>Body</Sheet>);
+    const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    top.mockImplementation(function measured(this: Element) {
+      // Held, it says where it hangs; let go, where it is centred.
+      const box: Partial<DOMRect> = { top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214 };
+      return box as DOMRect;
+    });
+    fireEvent(window, new Event('resize'));
+    expect([frame.hasAttribute('data-ov-held'), frame.style.marginBlockStart]).toEqual([true, '40px']);
+    vi.restoreAllMocks();
   });
 });

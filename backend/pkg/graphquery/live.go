@@ -48,11 +48,18 @@ type LiveRequest struct {
 	CountBy    string
 	// Keys asks a linked walk for the keys of its roots, which the hub joins with the live key index: a neighbourhood walk reads them whatever it says.
 	Keys bool
+	// Exact asks a linked walk for the edges whose declarations name their other end: no selector chooses one.
+	Exact bool
+	// Declarations is what the walks of one call have read of what each type declares, which a linked walk adds to and does not ask the plugin for again. Nil shares nothing.
+	Declarations LiveDeclarations
 	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
 	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
 }
+
+// LiveDeclarations are what a plugin said that types declare, under keys that the walk makes of the catalog's revision and the type.
+type LiveDeclarations map[string][]resourcev2.RelationshipDescriptor
 
 // LiveLinked is what a live walk found of the first hop of each root of a batch.
 type LiveLinked struct {

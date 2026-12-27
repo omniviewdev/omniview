@@ -1,6 +1,9 @@
 package resourcecatalog
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // PointerPrivacy says, one record pointer at a time from the root down, whether a value there may be shown. It is the scope that hint privacy reads
 // (navigate.go): every schema that applies to the pointer, each token tried as a name and as an index, closed over references and composition. A
@@ -11,6 +14,15 @@ type PointerPrivacy struct {
 	// closed says the scope does not model the document, or the budget is spent: no pointer is known to be safe, and none asked after it is.
 	closed bool
 	root   NodeID
+}
+
+// NewDeclaredNames reads which names the schema declares for the parts of a record, for saying them: it decides nothing of
+// what may be shown. A keyword the privacy does not model, as one object that keeps unknown fields anywhere in the
+// document, leaves a part free and takes no declared name away. Ask it [PointerPrivacy.Declares] alone.
+func NewDeclaredNames(ctx context.Context, schema *Schema, policy Policy) *PointerPrivacy {
+	names := NewPointerPrivacy(ctx, schema, policy)
+	names.closed = false
+	return names
 }
 
 // PrivacyScope is the privacy of one pointer.
@@ -52,6 +64,14 @@ func (p *PointerPrivacy) Child(parent PrivacyScope, token string) PrivacyScope {
 		return sensitiveScope()
 	}
 	return p.answer(p.n.childScope(parent.s, scopeKey{token: token, any: ""}))
+}
+
+// Declares says that a schema of parent declares a member of this name: the name is the type's own, and no key of a value.
+func (p *PointerPrivacy) Declares(parent PrivacyScope, name string) bool {
+	return !p.closed && slices.ContainsFunc(parent.s.nodes, func(id NodeID) bool {
+		_, declared := propertyNode(&p.n.doc.Nodes[id], name)
+		return declared
+	})
 }
 
 // Sensitive says that the value at the pointer, and everything beneath it, is never shown.

@@ -14,6 +14,9 @@ const prefer = (wanted: string, fallback: IconName): IconName => (isIconName(wan
 export const PORTS_ICON: IconName = prefer('cable', 'network');
 /** Stop: the mock's `LuSquare`; the registry's nearest is the cross. */
 export const STOP_ICON: IconName = prefer('square', 'close');
+/** Remove, for a forward that ended. */
+export const REMOVE_ICON: IconName = 'close';
+export const AGAIN_ICON: IconName = prefer('rotate-cw', 'refresh');
 /** Open in browser: the registry has no arrow out of a box yet; its nearest is the globe. */
 export const OPEN_ICON: IconName = prefer('external-link', 'globe');
 

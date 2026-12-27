@@ -18,6 +18,7 @@ export {
     OpenRequest,
     ReportLaunch,
     SettingsState,
+    UnsavedTab,
     WindowClosedEvent,
     WindowsChangedEvent
 } from "./models.js";

@@ -8,7 +8,35 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// A stream that let the terminal go is told no applied either. Nothing displaced it, so its sender, when it looks before the
+// stream is stopped, finds the count with the input of the next holder in it, which has the same writer.
+func TestAStreamThatLetTheTerminalGoIsToldNothingOfTheNextHoldersInput(t *testing.T) {
+	m, _ := newChannelManager(t, smallChannel)
+	info := m.startChannel(t, `stty -echo -opost; exec sleep 600`, Options{})
+	s := m.chanOf(t, info)
+	s.useDevice(&countingDevice{})
+	f := newFakeChannel(t)
+	gone := newChannelConn(f, m.clock)
+	gone.writerID = writerID(0)
+	_, err := s.claim(gone, nil)
+	require.NoError(t, err)
+	m.release(s, gone)
+
+	next := m.attach(t, info.Cap, nil)
+	next.waitReady()
+	next.input("y")
+	next.waitFor("the input applied", func(st pageState) bool { return len(st.applied) == 1 })
+
+	goesOn := (&sender{m: m, s: s, c: gone, reported: gone.reported}).step()
+
+	guarded(t, "storm-applied", func() {
+		assert.Zero(t, f.sends, "it does not hold the terminal, so it is sent no applied")
+		assert.False(t, goesOn, "and its sender has nothing left to do")
+	})
+}
 
 // A displaced stream is told no applied, also when the takeover and a write of the new holder, which has the same writer, land
 // between the two looks of its sender: whether it still holds the terminal, and what the writer has had applied.

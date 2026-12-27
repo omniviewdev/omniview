@@ -421,7 +421,7 @@ func TestEstateNamesTheReferencesThatNothingHoldsAndTheLinksThatAreUndecided(t *
 		assert.NotEmpty(t, reference.Note, reference.From)
 		assert.False(t, held[reference.Kind+"\x00"+reference.Value], "an unmatched reference is held by nothing: "+reference.Value)
 	}
-	// The digest of the image of the Pod is the one that nothing of the estate holds: it lists no ECR image.
+	// The Pod refers to the digest of its image, and nothing of the estate holds it: it lists no ECR image.
 	digests := 0
 	for _, reference := range estate.Unmatched {
 		if reference.Kind == "oci.digest" {

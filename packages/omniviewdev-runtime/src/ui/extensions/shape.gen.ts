@@ -58,12 +58,14 @@ const actionShape: Shape = {
     offer: { kind: 'string', max: 128 },
     id: { kind: 'string', max: Number.POSITIVE_INFINITY },
     confirm: confirmShape,
+    fill: { kind: 'map', max: 8, key: 128, of: { kind: 'string', max: 134 } },
   },
 };
 
 const linkedShape: Shape = {
   kind: 'object',
   members: {
+    of: { kind: 'string', max: 128 },
     kinds: { kind: 'list', max: 16, of: { kind: 'string', max: 256 } },
     relationships: { kind: 'list', max: 16, of: { kind: 'string', max: 128 } },
     includeWeak: { kind: 'boolean' },
@@ -99,6 +101,7 @@ const comparisonShape: Shape = {
   kind: 'object',
   members: {
     linked: { kind: 'string', max: 256 },
+    of: { kind: 'string', max: 128 },
     field: { kind: 'string', max: 128 },
     equals: { kind: 'scalar', max: 256 },
     includes: { kind: 'string', max: 256 },

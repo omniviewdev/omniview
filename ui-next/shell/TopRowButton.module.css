@@ -5,6 +5,7 @@
   /* stylelint-disable property-disallowed-list */
   .button {
     --wails-draggable: no-drag;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -32,5 +33,32 @@
   .button:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* Something that the button opens needs the person: a dot on the glyph's corner. The button's name says how many. It stays a moment after the last is well again, so that a source that flaps does not blink it. */
+  .dot {
+    visibility: hidden;
+    transition: visibility 0s linear 5s;
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-error-fg);
+    box-shadow: 0 0 0 1px var(--ov-bg-window);
+  }
+
+  .dot[data-on] {
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  /* Forced colours paint the fill over and keep a border's: the dot is drawn as one. */
+  @media (forced-colors: active) {
+    .dot {
+      box-sizing: border-box;
+      border: 3px solid currentcolor;
+    }
   }
 }

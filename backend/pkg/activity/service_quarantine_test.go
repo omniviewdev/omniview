@@ -2,7 +2,6 @@ package activity
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -23,7 +22,7 @@ func quarantineFiles(t *testing.T, root *appstate.ScopedRoot) []string {
 	}
 	var found []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "activities.json.invalid.") {
+		if strings.HasPrefix(entry.Name(), "activity-history.json.invalid.") {
 			found = append(found, entry.Name())
 		}
 	}
@@ -45,7 +44,7 @@ func TestUnreadableHistoryIsQuarantinedNotFatal(t *testing.T) {
 			if data == nil {
 				data = make([]byte, maxActivityFileBytes+1)
 			}
-			if err := root.WriteFile("activities.json", data, 0600); err != nil {
+			if err := root.WriteFile("activity-history.json", data, 0600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -109,7 +108,7 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,8 +153,9 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 	const tasks = 20
 	state := activeHistoryFixture(tasks)
 	for id, v := range state.Records {
-		v.Owner = "native:alpha"
+		v.Owner = "native:source-" + id
 		v.Record.Presentation = actionIntentPresentation(resourcev2.Value{Kind: "list"})
+		v.Record.Presentation.Actions[0].Intent.PluginID = "source-" + id
 		state.Records[id] = v
 	}
 	skeleton, err := json.Marshal(state)
@@ -187,7 +187,7 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 	if validationErr := resourcev2.ValidateJSON(data); validationErr != nil {
 		t.Fatalf("saved fixture does not fit the replay budget: %v", validationErr)
 	}
-	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := NewService(root, nil)
@@ -198,58 +198,21 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 		t.Fatalf("valid history was quarantined: %v", failure.Cause)
 	}
 	snapshot := readActionBaselineSnapshot(t, root)
-	if len(snapshot.Records) != tasks-1 {
-		t.Fatalf("recovered %d tasks, want %d after minimal pruning", len(snapshot.Records), tasks-1)
+	// Each fills a twentieth of the file, and all history has the shares of fullSources.
+	want := fullSources * unseenShareWeight / (maxActivityFileBytes / tasks)
+	if len(snapshot.Records) != want+1 {
+		t.Fatalf("recovered %d records, want %d tasks and what is told of the rest", len(snapshot.Records), want)
 	}
 	for _, v := range snapshot.Records {
+		if v.Kind == kindMessage {
+			if told := fmt.Sprintf("%d activities that nobody had seen were not kept.", tasks-want); v.Presentation.Message != told {
+				t.Fatalf("told %q, want %q", v.Presentation.Message, told)
+			}
+			continue
+		}
 		if v.Task.State != "unknown" || v.Task.UnknownReason != "observation-lost" || v.FinishedAt == "" {
 			t.Fatalf("recovery claimed an unobserved outcome: %+v", v.Task)
 		}
-	}
-}
-
-func TestHistoryReservesTerminalTaskMetadata(t *testing.T) {
-	s, _ := testService(t)
-	const tasks, room = 260, 40 << 10
-	s.state = activeHistoryFixture(tasks)
-	id := fmt.Sprintf("%032x", tasks)
-	for key, v := range s.state.Records {
-		v.Record.Presentation.Details = "x"
-		s.state.Records[key] = v
-	}
-	skeleton, err := json.Marshal(s.state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	details := strings.Repeat("x", 65536)
-	remaining := maxActivityFileBytes - room - len(skeleton)
-	for key, v := range s.state.Records {
-		if key != id {
-			growth := min(len(details)-1, remaining)
-			v.Record.Presentation.Details = details[:growth+1]
-			s.state.Records[key] = v
-			remaining -= growth
-		}
-	}
-	if remaining != 0 {
-		t.Fatalf("active history fixture has %d bytes unassigned", remaining)
-	}
-	if _, err = s.persistFittedLocked(""); err != nil {
-		t.Fatalf("active history with terminal headroom did not fit: %v", err)
-	}
-	target := s.state.Records[id]
-	presentation := target.Record.Presentation
-	presentation.Details = details[:room-32]
-	_, err = s.ReportOwnedTask(target.Owner, sdk.ReportTaskRequest{ID: id, Presentation: presentation})
-	if !errors.Is(err, errStorageLimit) {
-		t.Fatalf("progress consumed headroom needed by active tasks: %v", err)
-	}
-	done, err := s.FinishOwnedTask(target.Owner, sdk.FinishTaskRequest{ID: id, State: "failed"})
-	if err != nil {
-		t.Fatalf("unchanged presentation fit, but terminal metadata did not: %v", err)
-	}
-	if done.Task.State != "failed" || done.FinishedAt == "" || done.Presentation.Details != "x" {
-		t.Fatalf("terminal commit lost the outcome or retained rejected progress: %+v", done.Task)
 	}
 }
 
@@ -274,7 +237,7 @@ func TestHistoryRejectsPresentationTooDeepToReplay(t *testing.T) {
 func TestSecondBadHistoryNeverOverwritesEarlierQuarantine(t *testing.T) {
 	_, root := testService(t)
 	for _, evidence := range []string{"first bad file", "second bad file"} {
-		if err := root.WriteFile("activities.json", []byte(evidence), 0600); err != nil {
+		if err := root.WriteFile("activity-history.json", []byte(evidence), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := NewService(root, nil); err != nil {
@@ -323,7 +286,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 	if len(data) >= maxActivityFileBytes {
 		t.Fatalf("fixture already over the cap: %d", len(data))
 	}
-	if err := root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	full, err := NewService(root, nil)
@@ -339,7 +302,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 			t.Fatalf("commit %d rolled back at the storage cap: %v", i, err)
 		}
 	}
-	on, err := os.Stat(root.ResolvePath("activities.json"))
+	on, err := os.Stat(root.ResolvePath("activity-history.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

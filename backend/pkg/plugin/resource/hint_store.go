@@ -5,9 +5,11 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"weak"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -30,6 +32,7 @@ type routeHints struct {
 	verdicts   map[string]hintVerdict
 	holders    map[string]application.Window // the windows served, by their owner
 	served     string                        // the revision of the catalog they were first served, or last told of
+	awaited    bool                          // a lent read did not find the catalog held, and is told once it is
 	vetting    map[string]*hintFlight        // the schema reads under way beside list opens, by type
 	ctx        context.Context               //nolint:containedctx // It ends the reads made for this catalog.
 	end        context.CancelFunc
@@ -52,7 +55,13 @@ type hintVerdict struct {
 	admitted           *resourcev2.TypePresentation
 	dropped            bool
 	writeOnly          resourcecatalog.WriteOnly
-	marked             bool // writeOnly is what a reading that answered said
+	sensitive          resourcecatalog.WriteOnly // every place the schema marks secret, which a page covers
+	marked             bool                      // writeOnly and sensitive are what a reading that answered said
+	// The schema the reading answered with, which says what names are the type's own. Its document is the catalog's, held
+	// weakly: a verdict keeps nothing that the catalog's budget does not count, and names are drawn as written once the
+	// document is gone.
+	document   weak.Pointer[resourcecatalog.Document]
+	schemaRoot resourcecatalog.NodeID
 }
 
 // decidedOf says that the verdict was made of the type as this catalog of this connection describes it.
@@ -86,7 +95,7 @@ func typeIndex(catalog *resourcev2.Catalog, typ string) int {
 
 // observeHintCatalog makes an admitted catalog the route's, unless a later read or a retirement is already. The
 // verdicts that were made of something else go.
-func (c *controller) observeHintCatalog(pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
+func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
 	if order == 0 || admission.generation == nil {
 		return
 	}
@@ -101,16 +110,41 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 		return
 	}
 	gone := record.dropUnmatched(connection, &catalog)
-	if record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider {
+	revised := record.catalog.Revision != catalog.Revision
+	if revised || record.catalog.Provider != catalog.Provider {
 		record.end()
 		record.ctx, record.end = context.WithCancel(context.Background())
 		record.vetting = nil
 	}
 	record.dropChangedFlights(&catalog)
+	moved := record.connection != connection || record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider
 	record.order, record.catalog, record.connection, record.retired = order, catalog, connection, false
 	windows := record.windows()
 	c.presentationMu.Unlock()
 	emitWithdrawn(windows, at, gone)
+	if moved {
+		c.heldChanged()
+		c.tellAwaited(pluginID, route.Connection)
+	}
+	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
+	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.
+	if revised && ctx.Value(planningReadKey{}) == nil {
+		c.graphIngest.Load().catalogKept(pluginID, route.Connection)
+	}
+}
+
+// observeReadCatalog makes a valid catalog that an operation asked the plugin for the route's, as routeCatalog does, also
+// when the operation is then refused: what the host says it holds of a type (HeldType) is then not of a catalog that the
+// plugin no longer answers. A catalog whose added kinds do not stand under the plugin's name is not held, as routeCatalog
+// holds none, and neither is one of a connection that has stopped or changed since it was asked for: no retirement would
+// drop it.
+func (c *controller) observeReadCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, read uint64) {
+	c.pluginsMu.RLock()
+	_, err := c.catalogStateLocked(ctx, pluginID, admission, nil)
+	c.pluginsMu.RUnlock()
+	if err == nil && graphextract.AdmitKeys(pluginID, catalog) == nil {
+		c.observeHintCatalog(ctx, pluginID, route, admission, catalog, read)
+	}
 }
 
 // dropUnmatched drops the verdicts that were made of something else than the catalog says, and names the types that
@@ -333,7 +367,8 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	verdict := hintVerdict{
 		connection: published.Key, revision: published.Revision, provider: published.Provider, authority: published.Authority,
 		descriptor: published.Descriptor, sequence: published.Sequence, failed: published.Err != nil,
-		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, marked: published.Err == nil,
+		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, sensitive: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, document: weak.Pointer[resourcecatalog.Document]{}, schemaRoot: 0,
+		marked: published.Err == nil,
 	}
 	if verdict.failed {
 		return verdict
@@ -344,7 +379,8 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, SensitiveType(descriptor))
 	}
 	if schema != nil {
-		verdict.writeOnly = schema.WriteOnly(ctx)
+		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Covered(ctx)
+		verdict.document, verdict.schemaRoot = weak.Make(schema.Document), schema.Root
 	}
 	return verdict
 }
@@ -396,7 +432,8 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 	}
 	old, known := record.verdicts[typ]
 	if next.failed {
-		next.writeOnly, next.marked = old.writeOnly, old.marked
+		next.writeOnly, next.sensitive, next.marked = old.writeOnly, old.sensitive, old.marked
+		next.document, next.schemaRoot = old.document, old.schemaRoot
 	}
 	if record.verdicts == nil {
 		record.verdicts = map[string]hintVerdict{}
@@ -415,7 +452,7 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 		change.Withdrawn = true
 	case served:
 		// What a window was served no longer holds if a value it was told it may draw is told otherwise.
-		change.Withdrawn = !reflect.DeepEqual(old.writeOnly, next.writeOnly) ||
+		change.Withdrawn = !reflect.DeepEqual(old.writeOnly, next.writeOnly) || !reflect.DeepEqual(old.sensitive, next.sensitive) ||
 			(namesValues(old.admitted) && !reflect.DeepEqual(old.admitted, next.admitted))
 		same := old.connection == next.connection && old.revision == next.revision && old.authority == next.authority &&
 			reflect.DeepEqual(old.admitted, next.admitted)
@@ -439,17 +476,39 @@ func (c *controller) readMarks(pluginID, connection, typ string) (resourcecatalo
 	defer c.presentationMu.Unlock()
 	var none resourcecatalog.WriteOnly
 	var unread resourcev2.Representation
-	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
-	if record == nil {
-		return none, unread, false
-	}
-	verdict, known := record.verdicts[typ]
-	i := typeIndex(&record.catalog, typ)
-	if !known || !verdict.marked || i < 0 || !verdict.decidedOf(record.connection, &record.catalog, &record.catalog.Types[i]) {
+	verdict, known := c.markedLocked(pluginID, connection, typ)
+	if !known {
 		return none, unread, false
 	}
 	read, ok := defaultRepresentation(&verdict.descriptor)
 	return verdict.writeOnly, read, ok
+}
+
+// sensitivePlaces is the places that the same reading marks secret.
+func (c *controller) sensitivePlaces(pluginID, connection, typ string) (resourcecatalog.WriteOnly, *resourcecatalog.Schema, bool) {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	verdict, known := c.markedLocked(pluginID, connection, typ)
+	if document := verdict.document.Value(); document != nil {
+		return verdict.sensitive, &resourcecatalog.Schema{Document: document, Root: verdict.schemaRoot}, known //nolint:exhaustruct // The names read the document alone.
+	}
+	return verdict.sensitive, nil, known
+}
+
+// markedLocked is the verdict of the type, where it was made of a schema that answered and of the type as the route has
+// it now. presentationMu is held.
+func (c *controller) markedLocked(pluginID, connection, typ string) (hintVerdict, bool) {
+	var none hintVerdict
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
+	if record == nil {
+		return none, false
+	}
+	verdict, known := record.verdicts[typ]
+	i := typeIndex(&record.catalog, typ)
+	if !known || !verdict.marked || i < 0 || !verdict.decidedOf(record.connection, &record.catalog, &record.catalog.Types[i]) {
+		return none, false
+	}
+	return verdict, true
 }
 
 // dropVerdicts drops the route's verdicts that drop says to, and tells its windows once.

@@ -136,8 +136,9 @@ function routeOf(raw: unknown, rules: RowRules, at: string): Route | string {
 
   const names = Object.keys(params);
   const shape = isRecord(found) ? found : undefined;
-  if (shape?.kind !== 'detail' && names.length > 0) {
-    // A list page is the page of a collection, an overview page the page of a scope and a custom page the plugin's own: none is the page of one object, so a route to it names the page and, as every route may, the connection, and nothing else.
+  const ofObject = shape?.kind === 'detail' || (shape?.kind === 'custom' && shape.definition !== undefined);
+  if (!ofObject && names.length > 0) {
+    // A list page is the page of a collection, an overview page the page of a scope and a custom page that names no object the plugin's own: none is the page of one object, so a route to it names the page and, as every route may, the connection, and nothing else.
     return `${at}: route.page "${page}" is ${shape?.kind === 'overview' ? 'an overview' : shape?.kind === 'custom' ? 'a custom' : 'a list'} page and takes no parameters`;
   }
 
@@ -167,11 +168,11 @@ function routeOf(raw: unknown, rules: RowRules, at: string): Route | string {
     copy[name] = value;
   }
 
-  // A detail page is the page of one object, and the route names it by the parameter its definition says holds it: a route without it opens a page of nothing.
+  // The route to the page of one object names it by the parameter its definition says holds it: a route without it opens a page of nothing.
   const definition = isRecord(shape?.definition) ? shape.definition : undefined;
   const identity = isRecord(definition?.identity) && typeof definition.identity.name === 'string' ? definition.identity.name : undefined;
-  if (shape?.kind === 'detail' && identity !== undefined && (copy[identity] ?? '') === '') {
-    return `${at}: route.page "${page}" is a detail page and needs the parameter "${identity}"`;
+  if (ofObject && identity !== undefined && (copy[identity] ?? '') === '') {
+    return `${at}: route.page "${page}" is ${shape?.kind === 'custom' ? 'a custom page of one object' : 'a detail page'} and needs the parameter "${identity}"`;
   }
 
   const one = connection === undefined ? '' : (oneLine(connection, PALETTE_LIMITS.connection) ?? '');

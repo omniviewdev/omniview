@@ -147,6 +147,19 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     expect(() => generate(replaced(pages, ready, "{ readonly kind: 'ready'; readonly message?: string }"))).not.toThrow();
   });
 
+  it('lets a union gain a branch with a required member of its own, and refuses the same member on a branch it had', () => {
+    const ready = /\{ readonly kind: 'ready' \}(?=\r?\n\/\*\*\r?\n\* A read failed)/;
+    const added = "{ readonly kind: 'added'; readonly addedMs: number }";
+    expect(() => generate(replaced(pages, ready, `$& | ${added}`))).not.toThrow();
+    expect(() => generate(replaced(pages, /^export type DetailSection = /m, `$&${added} | `))).not.toThrow();
+    // The new branch excuses its own member, and not the one an older branch takes on with it.
+    expect(() => generate(replaced(pages, ready, `{ readonly kind: 'ready'; readonly addedMs: number } | ${added}`)))
+      .toThrow(/New required member member:ListSourceState\S*\.addedMs/);
+    // A type that had no branches was one shape, which its plugins still build.
+    expect(() => generate(replaced(pages, /^export type DetailIdentity = \{[^}]*\}/m, "export type DetailIdentity = { readonly kind: 'a'; readonly name: string; readonly facets?: readonly string[] } | { readonly kind: 'b'; readonly name: string }")))
+      .toThrow('member:DetailIdentity.kind');
+  });
+
   it('lets the host supply more, and refuses only what a plugin must now supply', () => {
     const inHost = /^export type ColumnLayoutsHostV1 = \{\r?\n/m;
     expect(() => generate(replaced(pages, inHost, '$&    readonly added: () => void;\n'))).not.toThrow();

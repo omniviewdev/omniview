@@ -41,6 +41,14 @@ func newSettingsTestWindow(t testing.TB) (invocation.AuthenticatedWindows, conte
 	return invocation.NewAuthenticatedWindows(realm), invocation.WithNativeWindowID(ctx, window.ID()), closeWindow
 }
 
+// newStopWindow is a window of the host, and the realm that knows it.
+func newStopWindow(t testing.TB) (*invocation.WindowRealm, context.Context) {
+	t.Helper()
+	window := &settingsTestWindow{Window: nil, onClose: nil}
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { register(window) }))
+	return realm, invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
+}
+
 func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.Context) {
 	t.Helper()
 	windows, ctx, _ := newSettingsTestWindow(t)
@@ -78,7 +86,7 @@ func TestGetConfigDoesNotHandTheBearerTokenToJavaScript(t *testing.T) {
 	h.relay.mu.Unlock()
 	require.NotEmpty(t, token)
 
-	view := h.service.GetConfig()
+	view := h.service.configView()
 	wire, err := json.Marshal(view)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), token)
@@ -126,7 +134,7 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 	require.Equal(t, h.url, document["mcpServers"]["omniview"]["url"])
 
 	// A rotated token is what is copied next.
-	require.NoError(t, h.service.RotateToken())
+	require.NoError(t, h.service.RotateToken(h.settingsCtx))
 	rotated := copyOf(ClientSetupToken)
 	require.Equal(t, relayToken(h.relay), rotated)
 	require.NotEqual(t, token, rotated)

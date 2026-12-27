@@ -421,7 +421,7 @@ func TestAToolSaysThatASavedRuleDecidesIt(t *testing.T) {
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, alpha, "widgets_resource_read", ToolOverride{Confirm: new(true)}))
 	r.claim(t, "one<alpha")
 
-	views, err := r.service.ListTools(Scope{PluginID: "widgets", ConnectionID: "one"})
+	views, err := r.service.toolViews(Scope{PluginID: "widgets", ConnectionID: "one"})
 	require.NoError(t, err)
 	sources := map[string]ToolView{}
 	for _, view := range views {

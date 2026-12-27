@@ -158,6 +158,8 @@ export type WindowOptions = {
    * from a local time (`new Date(2026, 10, 14, 12).getTime()`, noon, after `vi.stubEnv('TZ', zone)`).
    */
   readonly at?: number;
+  /** The page's own timers stand still too, and go with `pass`: what is in sight for a second is read. */
+  readonly timers?: boolean;
 };
 
 const REGISTRATION: ShellRegistration = { plugin: { name: 'Acme' } };
@@ -169,7 +171,7 @@ const REGISTRATION: ShellRegistration = { plugin: { name: 'Acme' } };
 export function mountWindow(options: WindowOptions = {}): MountedWindow {
   installPopover();
   const clock = manualClock(options.at);
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({ toFake: options.timers === true ? ['Date', 'performance', 'setTimeout', 'clearTimeout'] : ['Date'] });
   vi.setSystemTime(clock.now());
   const announcer = createNoticesAnnouncer();
   const centre = createCentre();
@@ -202,7 +204,16 @@ export function mountWindow(options: WindowOptions = {}): MountedWindow {
   const user: UserEvent = {
     ...base,
     click: async (element) => {
-      await base.click(element);
+      if (options.timers === true && element instanceof HTMLElement) {
+        // The user of the library waits on the timers that stand still.
+        act(() => {
+          element.focus();
+          element.click();
+        });
+      } else {
+        await base.click(element);
+      }
+
       await flush();
     },
     keyboard: async (keys) => {
@@ -225,6 +236,10 @@ export function mountWindow(options: WindowOptions = {}): MountedWindow {
     pass: async (ms) => {
       await act(async () => {
         await clock.advance(ms);
+        if (options.timers === true) {
+          vi.advanceTimersByTime(ms);
+        }
+
         vi.setSystemTime(clock.now());
       });
     },

@@ -16,14 +16,24 @@ type Count struct {
 	Count int
 }
 
-// Facets count the whole match by what a person narrows by.
+// Facets count the evaluated matches by what a person narrows by: what a narrowed search lists.
 type Facets struct {
 	Severity, Category, Connection, Class, Scope []Count
 }
 
+// Fold is what one row of a folded search stands for: how many records, and where they stand. Records that stand
+// differently make an open row.
+type Fold struct {
+	Count int
+	State problems.State
+}
+
 // Answer is one page of a search.
+
 type Answer struct {
-	Rows []*problems.Record
+	// Rows are the records listed; of a folded search the first of each row, Folds saying beside each what it stands for.
+	Rows  []*problems.Record
+	Folds []Fold
 	// Cursor asks for the next page, and is "" when there is none.
 	Cursor string
 	Facets Facets
@@ -31,10 +41,11 @@ type Answer struct {
 	Total int
 	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
 	Unsure int
-	// Badge counts the open errors and fatals of the whole list that are confirmed.
-	Badge int
-	// Warnings counts the open warnings of the whole list that are confirmed.
-	Warnings int
+	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+	PutAway int
+	// Open counts the open records of the whole list, whatever was asked for, and Worst is the worst severity among them.
+	Open  int
+	Worst severity.Severity
 	// LeftOut counts the records that the bounds of the list left out.
 	LeftOut  int
 	Revision uint64
@@ -82,50 +93,92 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	var seen facets
 	// The list has what was evaluated first and then what was not, each in the order of the records: a place in it is the
 	// group and the order.
-	var evaluated, unsure []*problems.Record
+	var evaluated, unsure section
 	following := 0
 	for _, record := range snapshot.Records {
 		// What the caller may not see is in nothing of the answer.
 		if !access.Record(record) {
 			continue
 		}
-		switch {
-		case !confirmed(record):
-		case record.Severity.Rank() >= severity.Error.Rank():
-			out.Badge++
-		case record.Severity == severity.Warning:
-			out.Warnings++
+		if isOpen(record) {
+			out.Open++
+			if out.Worst == "" || record.Severity.Rank() > out.Worst.Rank() {
+				out.Worst = record.Severity
+			}
 		}
-		if !q.Match(record) {
+		if (q.Group != "" && record.Group != q.Group) || !q.Match(record) {
 			continue
 		}
 		out.Total++
-		seen.add(record)
 		group, page := placeEvaluated, &evaluated
 		if record.Stale || record.Unknown {
 			out.Unsure++
 			group, page = placeUnsure, &unsure
+		} else {
+			seen.add(record)
+			if !isOpen(record) {
+				out.PutAway++
+			}
 		}
 		if !isAfter(group, record.Order, after) {
 			continue
 		}
-		following++
-		if len(*page) < limit {
-			*page = append(*page, record)
+		if page.add(record, q.Fold, limit) {
+			following++
 		}
 	}
-	out.Rows = append(out.Rows, evaluated...)
-	out.Rows = append(out.Rows, unsure[:min(len(unsure), limit-len(out.Rows))]...)
+	rest := min(len(unsure.rows), limit-len(evaluated.rows))
+	out.Rows = append(append(out.Rows, evaluated.rows...), unsure.rows[:rest]...)
+	if q.Fold {
+		out.Folds = append(append(make([]Fold, 0, len(out.Rows)), evaluated.folds...), unsure.folds[:rest]...)
+	}
 	if following > len(out.Rows) {
 		last := out.Rows[len(out.Rows)-1]
 		group := placeEvaluated
 		if last.Stale || last.Unknown {
 			group = placeUnsure
 		}
-		out.Cursor = base64.RawURLEncoding.EncodeToString(append([]byte{group}, last.Order...))
+		order := last.Order
+		// Past every member of a folded row, those among them that join later.
+		if q.Fold && last.Group != "" {
+			order = order[:strings.Index(order, last.Group)+len(last.Group)] + "\xff"
+		}
+		out.Cursor = base64.RawURLEncoding.EncodeToString(append([]byte{group}, order...))
 	}
 	out.Facets = seen.facets()
 	return out, nil
+}
+
+// section is the rows of a page that are of one of the two parts of the list.
+type section struct {
+	rows  []*problems.Record
+	folds []Fold
+	// last is the group of the row that was begun last, and held says that the row is on the page.
+	last string
+	held bool
+}
+
+// add takes one record, which follows in the order every one taken before, and says whether it begins a row. Folded, a
+// record of the group of the row before it is of that row: the order has the members of a group together.
+func (s *section) add(record *problems.Record, fold bool, limit int) bool {
+	if fold && record.Group != "" && record.Group == s.last {
+		if s.held {
+			row := &s.folds[len(s.folds)-1]
+			row.Count++
+			if record.State != row.State {
+				row.State = problems.StateOpen
+			}
+		}
+		return false
+	}
+	s.last, s.held = record.Group, len(s.rows) < limit
+	if s.held {
+		s.rows = append(s.rows, record)
+		if fold {
+			s.folds = append(s.folds, Fold{Count: 1, State: record.State})
+		}
+	}
+	return true
 }
 
 // The groups of the list, in their order.
@@ -147,7 +200,7 @@ func isAfter(group byte, order string, place []byte) bool {
 	}
 }
 
-// facets counts the matching records by what a person narrows by.
+// facets counts records by what a person narrows by.
 type facets struct{ severities, categories, connections, classes, scopes tally }
 
 func (f *facets) add(record *problems.Record) {
@@ -172,9 +225,9 @@ func (f *facets) facets() Facets {
 	}
 }
 
-// confirmed says that a record counts on the tool's tab: an open one that is neither stale nor unknown.
-func confirmed(r *problems.Record) bool {
-	return r.State == problems.StateOpen && !r.Stale && !r.Unknown
+// isOpen says that a record is one of those listed while nothing is searched: evaluated, and put away by nobody.
+func isOpen(r *problems.Record) bool {
+	return r.State != problems.StateSnoozed && r.State != problems.StateSuppressed && !r.Stale && !r.Unknown
 }
 
 // tally counts records by a value.

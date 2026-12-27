@@ -17,6 +17,7 @@
 - 2026-12-23: the rules of #1567 hold. A reader of a list is admitted for the list, so an object is read from it only for a reader that no policy can refuse the object (`invocation.Boundary.Unconditional`: the windows). Every other reader has a point read, admitted for the one record at every frame. A binding that requires a type that is not sensitive has a point read too. What a list says that it left out is told as the host's own sentence.
 - 2026-12-23: a list serves an object only while it holds it. Whether an object that a list lacks exists is asked of the plugin.
 - 2026-12-23: a point read is no longer of one window. The key named the window because a page could read the list of its window, and no page does that now.
+- 2026-12-24: a list that names its rows by their IDs (`name` of a Kubernetes type) lost the names when it joined a wider list, and was told every row of the namespace. The names are kept now (`namedRowKeys`): it joins a list that holds every row it names, is told those alone, and asks the plugin otherwise. The plugin has to read by the ID that its catalog says it reads by; a row that it answers besides is dropped, in a session of its own too.
 
 ## Costs
 

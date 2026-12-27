@@ -933,7 +933,7 @@ func TestABorrowedRunIsRecordedWithItsOwner(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, "gadgets", records[0].Source.PluginID)
 	require.Empty(t, records[0].Source.ConnectionID, "a connection id of the owner is no connection of the borrower")
-	require.Equal(t, "gadgets_borrow via widgets/Widgets one", records[0].Presentation.Title,
+	require.Equal(t, "Label borrow via widgets/Widgets one", records[0].Presentation.Title,
 		"the row names the owner and the person's name for the owner's connection")
 	mu.Lock()
 	defer mu.Unlock()
@@ -981,7 +981,18 @@ func TestADelegationRefusalReachesAnAgentAsTheClosedSentence(t *testing.T) {
 		"CONNECTION_NOT_STARTED": "CONNECTION_NOT_STARTED: The owner connection is not started.",
 		"DELEGATION_NOT_ACTIVE":  "DELEGATION_NOT_ACTIVE: The delegated tool call is not active.",
 	} {
-		result, err := toolResponse(t.Context(), nil, resourcev2.NewError(code, "private words of the owner plugin"))
+		// With the plugin's proof a write keeps the same sentence, which says what to do, and reads that nothing was written; a read does not.
+		proven := resourcev2.WriteRefused(resourcev2.NewError(code, "private words of the owner plugin"))
+		written, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, proven)
+		require.NoError(t, err)
+		said, _ := toolText(t, written, nil)
+		require.Equal(t, sentence+" Nothing was written.", said)
+		read, err := toolResponse(t.Context(), ToolInfo{ReadOnly: true}, nil, nil, proven)
+		require.NoError(t, err)
+		said, _ = toolText(t, read, nil)
+		require.Equal(t, sentence, said)
+
+		result, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, resourcev2.NewError(code, "private words of the owner plugin"))
 		require.NoError(t, err)
 		text, failed := toolText(t, result, nil)
 		require.True(t, failed)

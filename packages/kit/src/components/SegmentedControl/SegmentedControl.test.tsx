@@ -34,6 +34,16 @@ describe('SegmentedControl', () => {
     expect(screen.getAllByRole('radio').map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
+  it('counts what an option stands for, in its name too, and keeps the room of a count that is zero', () => {
+    render(<SegmentedControl label="State" value="a" onValueChange={vi.fn()} options={[{ value: 'a', label: 'All' }, { value: 'b', label: 'Failed', count: 0 }, { value: 'c', label: 'Running', count: 1200 }]} />);
+    const [all, failed, running] = screen.getAllByRole('radio');
+    expect(all?.querySelector('span')).toBeNull();
+    expect(failed?.querySelector('span')?.textContent).toBe('');
+    expect(screen.getByRole('radio', { name: 'Failed' })).toBe(failed);
+    expect(screen.getByRole('radio', { name: 'Running 1,200' })).toBe(running);
+    expect(running?.textContent).toBe('Running99+');
+  });
+
   it('inherits a Field’s name, description, error and lock without replacing the radio names', () => {
     const change = vi.fn();
     render(

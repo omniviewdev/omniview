@@ -28,7 +28,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     font-feature-settings: var(--ov-font-features);
-    cursor: pointer;
+    cursor: default;
   }
 
   .option:not([aria-disabled='true']):hover {

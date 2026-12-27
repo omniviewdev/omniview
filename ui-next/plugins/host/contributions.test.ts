@@ -701,6 +701,21 @@ describe('a plugin with a landing', () => {
   });
 });
 
+describe('a custom page of one object that is read in no connection', () => {
+  it('names the tab and the path by the object, leads back to its list, and says no connection, whatever the route carries', () => {
+    const everywhere = { kind: 'custom', scope: 'plugin', icon: 'package', Body: (): null => null } as const;
+    const part: CustomPageV1 = { ...everywhere, title: 'Part', definition: { kind: 'Part', tile: { icon: 'package', tone: 'blue' }, identity: { name: 'name', facets: ['source'] }, list: { page: 'parts', label: 'Parts' } } };
+    const { contributions } = world([ready('acme', 'Acme plugin', { pages: { ...acme().pages, parts: { ...everywhere, title: 'Parts' }, part } })]);
+
+    const read: ReadonlyArray<Record<string, string>> = [{}, { connection: 'north' }];
+    for (const connection of read) {
+      expect(contributions.describe(route('acme', 'part', { name: 'bolt', source: 'shelf', ...connection }))).toMatchObject({
+        title: 'bolt \u00B7 Part', path: ['Acme', { label: 'Parts', route: { contribution: 'parts', params: {} } }, 'bolt'], scope: undefined, facets: ['shelf'],
+      });
+    }
+  });
+});
+
 describe('a custom page about a connection of its plugin', () => {
   const Body = (): null => null;
   const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings-2', subject: 'id', Body };

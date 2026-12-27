@@ -1,5 +1,5 @@
 import { Icon, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
@@ -12,6 +12,9 @@ import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
 
+// The list of all tabs and its button, loaded once there are tabs that could be out of view.
+const AllTabs = lazy(async () => import('./AllTabs'));
+
 type TabStripProps = {
   readonly prefix: string;
   readonly panelId: string;
@@ -21,7 +24,7 @@ type TabStripProps = {
 
 /**
  * The strip of the top row (ch16 S4, S53, S54): the tabs in one scroller, then the new-tab control. The faces share the strip's width equally, 208 px at most, and give way together
- * down to 96 px before the scroller scrolls; the wheel scrolls it sideways and the tab on screen is always brought into view. It is a roving tablist with one tab stop: the arrows
+ * down to 136 px before the scroller scrolls; the wheel scrolls it sideways and the tab on screen is always brought into view. It is a roving tablist with one tab stop: the arrows
  * move the focus and never load a page, Home and End jump, Enter and Space select, Delete closes and puts the focus on the neighbour, Alt+Shift with those keys moves the tab (`useTablist`, the contract every strip of the shell
  * shares). A tab's context menu (S55) is one menu for the strip, resolved for the tab it opens on, and its rows are `commands.ts`'s, the palette's too. It reads the order and the tab on screen and nothing else: each `Tab` reads its own slice, so a change in one tab does not render the strip. Kit part it should become: TabStrip.
  */
@@ -95,12 +98,17 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
         ))}
       </div>
       {onNewTab === undefined ? null : (
-        <button type="button" className={styles.new} aria-label="New tab" {...tip('New tab')} onClick={() => {
+        <button type="button" tabIndex={0} className={styles.new} aria-label="New tab" {...tip('New tab')} onClick={() => {
           onNewTab();
         }}>
           <Icon name="plus" />
         </button>
       )}
+      {ids.length > 1 ? (
+        <Suspense fallback={null}>
+          <AllTabs scroller={ref} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

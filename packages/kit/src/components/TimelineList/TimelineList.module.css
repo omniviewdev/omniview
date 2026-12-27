@@ -104,7 +104,7 @@
   }
 
   .item[aria-selected] {
-    cursor: pointer;
+    cursor: default;
   }
 
   .item:hover {

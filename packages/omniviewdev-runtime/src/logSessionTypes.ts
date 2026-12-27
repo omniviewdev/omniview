@@ -137,6 +137,8 @@ export interface LogSessionOpenRequest {
   readonly sinceSeconds?: number | undefined;
   /** Start from this time. Not with `sinceSeconds`. */
   readonly sinceTime?: Date | undefined;
+  /** A line that the log begins with, in its own words and of no source: what a reader has to know of the lines that follow. */
+  readonly opening?: string | undefined;
   /** Read the previous instance of each source (for a container, the one that exited). */
   readonly previous?: boolean | undefined;
   /**
@@ -172,6 +174,14 @@ export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'conne
 
 /** Why a source waits: the session's limit on the sources that stream at once, or a breaker that holds promotions back after failures of one class. A reason this runtime does not know is none. */
 export type LogSessionWaitingReason = 'limit' | 'breaker';
+
+/** How a session is read on ({@link LogSession.continuation}). */
+export interface LogSessionContinuation {
+  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A resource that knows no Since is read from its own tail. */
+  readonly request: LogSessionOpenRequest;
+  /** A source was so far behind the others that the request does not reach back to its latest line, or had not come to its first. */
+  readonly missing: boolean;
+}
 
 /** A source of a session, as far as the host's listing and events tell. An object for a source is the same until something in it changes. */
 export interface LogSessionSource {
@@ -270,6 +280,17 @@ export interface LogSessionStalled {
 }
 
 /**
+ * Why nothing streams yet, or any more, while the session goes on trying: no source streams, and the sources that hold a slot failed for a reason that may pass and are opened again after a wait. It holds through each new attempt, and is
+ * gone as soon as a source streams or none is tried any more.
+ */
+export interface LogSessionRetrying {
+  /** The class of the failure, as the plugin gives it (`unavailable`, `deadline`, `internal`, ...). */
+  readonly failureClass: string;
+  /** One sentence to show: the class in words. */
+  readonly message: string;
+}
+
+/**
  * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the end message, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
  * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
@@ -290,6 +311,8 @@ export interface LogSessionSnapshot {
   readonly endMessage?: string | undefined;
   /** Why nothing streams while the session stays open, when every selected source failed; undefined otherwise. */
   readonly stalled?: LogSessionStalled | undefined;
+  /** Why nothing streams while the session opens its sources again after failures; undefined otherwise. */
+  readonly retrying?: LogSessionRetrying | undefined;
   /**
    * The sources the host listed, in the order the session heard of them: the whole catalog while it is small (50 sources), and otherwise the selected ones, which are those that hold a slot and then the rest in streaming order. A source
    * a line names that the host did not list is listed as streaming. To read the rest of a large catalog, page it with `sources.list`.
@@ -413,4 +436,9 @@ export interface LogSession {
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
+  /**
+   * How the session is read on in another one, as plain data that can be kept over a reload of the window. The record of a resource is not in it (it can hold what must not be kept), so there is none for a session with an origin that has no reference to read
+   * it by. Absent: the session cannot be read on.
+   */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 }

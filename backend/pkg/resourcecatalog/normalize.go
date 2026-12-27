@@ -353,11 +353,14 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 		return b.node, nil
 	}
 	m := raw.(map[string]any)
+	b.node.Unseen = n.unseen(m, pointer == "")
+	b.node.Embedded = m["x-kubernetes-embedded-resource"] == true
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
 	b.node.WriteOnly = m["writeOnly"] == true
 	format, _ := m["format"].(string)
-	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true || sensitiveFormat(format)
+	b.node.Secret = b.node.WriteOnly || m["x-sensitive"] == true || format == "password"
+	b.node.Sensitive = b.node.Secret || sensitiveFormat(format)
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err

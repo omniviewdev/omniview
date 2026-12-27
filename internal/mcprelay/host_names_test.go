@@ -262,7 +262,7 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 
 			checkRefused := func() {
 				t.Helper()
-				views, err := h.service.ListTools(Scope{})
+				views, err := h.service.toolViews(Scope{})
 				require.NoError(t, err)
 				i := slices.IndexFunc(views, func(v ToolView) bool { return v.PluginID == tc.plugin && v.Name == tc.local })
 				require.GreaterOrEqual(t, i, 0)
@@ -306,14 +306,14 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	session := h.connect(t, nil)
 	names := []string{"omniview_dev_list_connections", "omniview_dev_resource_read"}
-	require.ElementsMatch(t, names, toolNames(t, session))
+	require.ElementsMatch(t, slices.Concat(names, catalogToolNames()), toolNames(t, session))
 	for i, name := range names {
 		text, failed := callText(t, session, name, nil)
 		require.False(t, failed, text)
 		require.Equal(t, family.declared[i].ID, dataIn(t, text))
 	}
 	require.Zero(t, hub.callCount())
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	var refused []string
 	for _, view := range views {

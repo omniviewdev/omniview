@@ -194,7 +194,7 @@ export function ThemeRoles(data: RoleData) {
               const level = edits.invalid.has(`role:${variant.id}:${role}`) ? 'Invalid color' : levels.get(role);
               return (
                 <li key={role}>
-                  <button type="button" className={styles.role} aria-label={role} aria-describedby={mark} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => {
+                  <button type="button" tabIndex={0} className={styles.role} aria-label={role} aria-describedby={mark} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => {
                     setActiveRole(open ? undefined : role);
                   }}>
                     <svg aria-hidden="true" className={styles.swatch} viewBox="0 0 16 16"><rect width="16" height="16" fill={definition.colors[role]} /></svg>

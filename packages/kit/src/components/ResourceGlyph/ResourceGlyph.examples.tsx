@@ -35,3 +35,27 @@ export const Badged = () => (
     </Stack>
   </VisualSourceProvider>
 );
+
+/** What the glyph says (an upgrade) stays as a mark once the object's own visual takes its place. Until then it is drawn alone. */
+export const Marked = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={8}>
+      <ResourceGlyph visual="res:unmatched" fallback="arrow-up" marked size={32} />
+      <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked size={32} />
+    </Stack>
+  </VisualSourceProvider>
+);
+
+/** What a page does with the object, on a plate: in the accent, or in the error colour for what removes it. */
+export const MarkedWithPlate = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={16}>
+      {([20, 24, 32] as const).map((size) => (
+        <Stack key={size} direction="row" gap={16}>
+          <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked="accent" size={size} />
+          <ResourceGlyph visual="res:checkout" fallback="trash" marked="danger" size={size} />
+        </Stack>
+      ))}
+    </Stack>
+  </VisualSourceProvider>
+);

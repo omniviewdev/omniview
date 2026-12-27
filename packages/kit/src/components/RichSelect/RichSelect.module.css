@@ -15,7 +15,7 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's select insets: 9 px at the start and the 28 px arrow area at the end (`--int-select-arrow-area`): outside the spacing scale */
     padding-inline: 9px 28px;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .trigger[aria-disabled='true'] {

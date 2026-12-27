@@ -25,17 +25,25 @@
 //	SaveDatasource(request)   -> SaveAnswer
 //	DeleteDatasource(request)
 //	TestDatasource(request)   -> TestAnswer
+//	Refusal(request)          -> TestAnswer, or null: what a built-in refuses of typed settings, with no question and nothing sent
+//	TrySource(request)        -> TestAnswer
+//	SetUpSource(request)      -> SaveAnswer
 //	DiscoverLabels(request)   -> DiscoverAnswer
 //	PreviewRecipe(request)    -> QueryAnswer
 //
 //	ListBindings(request)     -> BindingsAnswer
 //	AddBinding(request)
 //	RemoveBinding(request)
-//	ListPreferences(request)  -> PreferencesAnswer
 //	SetPreference(request)
+//	ListSaved()               -> SavedAnswer
 //
-// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below) and what a person saved about a connection's signals (see
-// "Saved routes"). They are the host's own screens': the runtime does not export them to plugins.
+//	SourceHealth()            -> SourceHealthAnswer
+//	FoundSources(request)     -> FoundAnswer (request: the connection)
+//	HideFound(request)        -> nothing (request: the connection and found: [{type, where, id}], id where the source was said with one)
+//	ShowFound(request)        -> nothing (request: the connection): brings back what was hidden
+//
+// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below), what a person saved about a connection's signals (see
+// "Saved routes") and what was last heard of each source (see "Health"). They are the host's own screens': the runtime does not export them to plugins.
 //
 // Every time and step is in microseconds since the Unix epoch, as in a frame.
 //
@@ -239,15 +247,23 @@
 //
 // # Datasources
 //
-// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides:
+// Every request starts with the connection, {"pluginId": "…", "connection": "…"}, and has these members besides (ListSaved takes no request: it answers for every connection):
 //
 //	Settings, ListDatasources   none
 //	SaveDatasource              "datasource": {"id": "", "name": "…", "credentialSlot": "", "settings": [{"name": "…", "value": "…"}]}
 //	TestDatasource              "datasource": the same; an id alone tests the saved one, and anything more tests the settings given, with no credential
 //	DeleteDatasource            "id": "…"
+//	TrySource                   "datasource": with no "id", and with "type" when the form has types,
+//	                            "signIn": null, {"credential": "…"} of a saved one, or {"type": "…", "name": "…", "material": {…}} of a typed one
+//	SetUpSource                 the same, and "share": [{"about": {"pluginId": "…", "connection": "…"}, "values": [{"name": "…", "value": "…"}]}]
 //	DiscoverLabels              "datasource": "", "metric": "…", "label": "…", "matchers": [{"key": "…", "value": "…"}], "from": 0, "to": 0, "limit": 0
 //	PreviewRecipe               "datasource": "", "recipe": {"id": "…", "evaluator": "…", "expression": "…", "params": [{"name": "…", "value": "…"}]},
 //	                            "subject": <subject>, "window": <window>
+//
+// TrySource tests a source that is not saved. A sign-in is lent for that one test, to a plugin whose type says that it tries one; its credential slot is named in
+// the datasource. With a saved sign-in the person is asked to send it, and a yes holds ten minutes for the same window and values; a test with a typed one or
+// none asks each time, except as the press of the host's own form (below). SetUpSource asks at most one question and then saves the datasource, binds the sign-in (a typed one is kept as a credential) and shares it with
+// the connections of "share": all of it or none. A set-up that failed after its yes is refused with a sentence that says so.
 //
 // The host makes the id of a new datasource. An empty datasource of DiscoverLabels and PreviewRecipe is the connection's own source.
 //
@@ -256,24 +272,28 @@
 // names the subject's plugin and connection, and the frames come back on the subject's own route.
 //
 // Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
-// only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
-// the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A
-// window learns no more than that, except that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a
-// time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says
-// whether it is there.
+// only what the person allowed. TrySource, SetUpSource, TestDatasource, SaveDatasource and AddBinding take "front": true, which says that the call is the press of a
+// button of the host's own form. Where the calling window is the focused one and the rails of an unasked change hold, that press is the yes and no question is put,
+// unless the call would send a sign-in somewhere it was not allowed to: a sign-in is asked once for an address, for ten minutes, and a save that may move one is
+// asked. Every other call, and every Delete, Discover and Preview, is asked as above. A call that is asked is refused with "The change was not confirmed." when the
+// person says no and also when the host did not ask: a dialog was standing, the same question was refused within the last minute or two of the plugin's were, the
+// build has no native window, or nobody answered in two minutes. A window learns no more than that, except that a test says "Test cancelled." in place of the
+// sentence of a change, and that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a time: a
+// second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says whether it
+// is there.
 //
 // # Saved routes
 //
 // A binding lets another plugin's connection answer for a connection's resources, and so be told their names, kinds and scopes. A preference names the source of a signal
 // that two claim. Every request names the connection whose resources they are, "about": {"pluginId": "…", "connection": "…"}, and has these members besides:
 //
-//	ListBindings, ListPreferences    none
+//	ListBindings                     none
 //	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
 //	AddBinding                       "values": [{"name": "…", "value": "…"}], at most 16, for the inputs of the recipes that the
 //	                                 provider evaluates. Other values of a saved binding ask the person again and take their place.
 //	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
 //
-// AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
+// Of these, AddBinding alone asks the person, and not as the press of the host's own form. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
 // alone; a list holds only the records whose other connection the window may read. Adding or removing a binding ends the watches and sessions of the "about"
 // connection, which a window then opens again; a preference takes effect at the next read or watch and ends nothing. A source of a preference is a whole connection,
 // and only null removes the choice. Removing what is not there succeeds. A change that could not be saved fails, and so does every change until the store has caught
@@ -285,6 +305,37 @@
 // Limits. A binding is consulted only for a connection whose own plugin serves signals, and one for any other connection is refused without a question. A source file
 // that is edited so that an id it holds points somewhere else is not noticed: the connection keeps its records. So does a removal that the host did not live to erase,
 // between the controller's commit of it and the write here.
+//
+// # Health
+//
+// SourceHealth answers what the host has heard of each source, from the reads that anyone made of it and from the tests of a saved datasource. The host reads no
+// source to learn its health, saves none of this, and holds no text of a plugin or a server in it. A source is one datasource of a provider's connection (datasource),
+// or, for a source that has none, one provider of the connection (providerId, which is empty for a datasource).
+//
+//	SourceHealthAnswer: {sources: [{pluginId, connection, providerId, datasource, lastGood, since, class, failures,
+//	                     stopped: [{pluginId, connection}], stoppedCut, unansweredSince, unanswered}]}
+//
+// A source that is not listed is not read yet, which says nothing of whether it works; so is every source after a start, after its datasource is saved or deleted or
+// its sign-in changes, after a change of its connection, and after its plugin started, stopped or was uninstalled. lastGood is when it last answered, 0 when it has
+// not. since is the first failure after that, and is 0 while there is none. class is that of the last failure:
+//
+//	unavailable  it was not reached
+//	deadline     it did not answer in time
+//	denied       it refused the sign-in
+//	incomplete   it was not asked: its stored sign-in cannot be read, or a required setting is empty
+//	invalid      a test found that it does not take a setting
+//	failed       it answered, and not as a source does, or its plugin failed
+//
+// failures counts them. stopped are the connections whose reads of the source failed since since, at most 16; stoppedCut says that there were more. A failure that
+// is the caller's is not counted: a read that was given up, one that the rules refuse, and a query that the source refuses or does not serve.
+//
+// unansweredSince is the first answer after lastGood that held only rows that say "failed", and 0 while there is none; unanswered counts them. It is not a failure,
+// and not a sign that the source works: a page can say that reads give no answer, and offer a test. A source works as far as the host knows when lastGood is set and
+// since and unansweredSince are 0.
+//
+// A window is told only of a source whose connection its rules let it read, and only of the stopped connections that they do. The event "signals/health" is sent, at
+// most once a second, when a source appears or goes, or starts or stops failing or giving no answer; a count, a time or a class alone sends none. Its data is {} and
+// says nothing: ask again.
 //
 // # A session and its queue
 //

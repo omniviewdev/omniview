@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Editor completion fixture</title>
+    <style>
+      main {
+        width: 700px;
+        height: 500px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement, useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { CodeEditor, ThemeProvider } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+      import '../../../ui-next/global.css';
+
+      const params = new URLSearchParams(location.search);
+      const words = { id: 'probe-words', tokenizer: { start: 0, tokenize: () => ({ tokens: [], end: 0 }) }, tokens: {}, triggers: ['.'] };
+      const complete = ({ text, offset }) => {
+        const typed = /[a-z]*$/u.exec(text.slice(0, offset))[0];
+        return ['admin', 'another'].map((label) => ({ label, kind: 'constant', insert: label, start: offset - typed.length, end: offset }));
+      };
+      const schema = {
+        type: 'object',
+        properties: {
+          level: { type: 'string', default: 'high' }, fixed: { enum: ['only'] },
+          password: { type: ['string', 'null'] }, enabled: { type: 'boolean' }, user: { type: 'string', enum: ['admin', 'another'] },
+          auth: { type: 'object', required: ['method', 'size'], properties: { existing: { type: 'string' }, size: { type: 'integer', default: 5 }, method: { type: 'string', enum: ['basic', 'token'] } } },
+        },
+      };
+      function Probe() {
+        const [value, onChange] = useState('');
+        window.editorText = value;
+        const own = params.has('words') ? { language: words, completion: complete } : { language: 'yaml', schema };
+        return createElement(CodeEditor, { uri: 'editor-suggest', accessibleLabel: 'Editor fixture', value, onChange, autoFocus: true, ...own, suggestions: params.get('suggestions') ?? undefined });
+      }
+      createRoot(document.getElementById('root')).render(createElement(ThemeProvider, null, createElement(Probe)));
+    </script>
+  </body>
+</html>

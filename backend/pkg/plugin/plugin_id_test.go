@@ -31,6 +31,7 @@ const (
 func refusedPluginIDs() []struct{ id, sentence string } {
 	return []struct{ id, sentence string }{
 		{"omniview", reservedSentence},
+		{"host", reservedSentence},
 		{"acme_widgets", underscoreSentence},
 		{"omniview_dev", underscoreSentence},
 		{strings.Repeat("a", 64), lengthSentence},
@@ -131,7 +132,7 @@ func TestInstalledPluginWithARefusedIDIsRefusedAndKept(t *testing.T) {
 			require.True(t, strings.HasPrefix(info.LastError, idRefusedSentence+tc.sentence), "the last error is the host's sentence and the rule's: %q", info.LastError)
 			require.NotNil(t, info.IDRefused, "the record says it was refused for its id")
 			require.Contains(t, info.IDRefused.Rule, tc.sentence)
-			require.NotContains(t, info.LastError, tc.id, "the sentence holds no text of the id")
+			require.NotContains(t, strings.ReplaceAll(info.LastError, tc.sentence, ""), tc.id, "the sentence holds no text of the id")
 			content, err := os.ReadFile(dataFile)
 			require.NoError(t, err, "its files are untouched")
 			require.Equal(t, "installed bundle", string(content))

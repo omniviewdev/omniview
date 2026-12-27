@@ -57,11 +57,16 @@ func control(master *os.File, fn func(fd int) error) error {
 // ptyDevice is a session's input as the input queue sees it. applied is told of every size the terminal took,
 // once it has, so that the replay can say which size each of its bytes was written for.
 type ptyDevice struct {
-	master  *os.File
-	applied func(rows, cols uint16)
+	master *os.File
+	// entering is told what is about to be written, before it is.
+	entering func([]byte)
+	applied  func(rows, cols uint16)
 }
 
-func (d ptyDevice) Write(p []byte) (int, error) { return d.master.Write(p) }
+func (d ptyDevice) Write(p []byte) (int, error) {
+	d.entering(p)
+	return d.master.Write(p)
+}
 
 func (d ptyDevice) Resize(rows, cols uint16) error {
 	err := control(d.master, func(fd int) error {

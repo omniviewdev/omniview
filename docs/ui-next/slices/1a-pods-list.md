@@ -61,7 +61,7 @@ Column widths as fitted by the mock (they sum to the content width): 1440 wide s
 | Sidebar: header `Resources`; tree with the one group `Workloads` expanded and the one entry `Pods` (selected, live count) | A | shell | the collection's count |
 | Scope lane: connection name and `All namespaces`, as text | A | shell | `Connection.name`; 1a acquires all namespaces (2.2) |
 | Status bar: the path `Kubernetes > connection > Pods` | A | shell | the same |
-| Page header: title and the Refresh utility | A | `PageHeader` | `refetch()` of the collection |
+| Page header: the glyph of the page's tab (the list's own tile where it names one), title and the Refresh utility | A | `PageHeader` | `refetch()` of the collection |
 | Quick filters `All / Running / Pending / Failed / Completed` with counts | A | `QuickFilters` | rows, definition below |
 | Search over the acquired rows, 500 ms debounce | A | `SearchField` | rows |
 | Table: Name over namespace, Ready, Status, Restarts, Age; sortable; live | A | `DataTable` | 1.3 |

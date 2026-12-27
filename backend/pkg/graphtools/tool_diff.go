@@ -57,7 +57,7 @@ func prepareDiff(arguments json.RawMessage) (prepared, error) {
 		return prepared{}, err
 	}
 	depth := orDefault(args.Depth, diffDepth)
-	// The runs of an agent are always the trimmed ones: no session label, no parameter hash and no identifier of the record the host keeps, and only runs whose original targets the hub proved readable.
+	// The runs of an agent are always the trimmed ones: no session label and no identifier of the record the host keeps, and only runs whose original targets the hub proved readable.
 	request := graphquery.DiffRequest{Target: args.Target.hub(), Up: depth, Down: depth, Relationships: args.Relationships, From: from, To: to, Runs: true, TrimRuns: true}
 	return prepared{
 		targets:   []invocation.Target{args.Target.admission()},

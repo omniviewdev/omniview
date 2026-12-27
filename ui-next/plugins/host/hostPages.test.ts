@@ -3,7 +3,7 @@ import { createTabsStore, type Contributions, type Route, type TabsStore } from 
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
 import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type RailBadge, type RailBadgeSource } from './hostPages';
-import { createHostPalette, type HostPalette } from './palette';
+import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -46,8 +46,8 @@ function commandsOf(palette: HostPalette): Array<{ readonly title: string; reado
   return (section?.rows ?? []).map((row) => ({ title: row.title.text, context: row.context.text, icon: row.tile?.icon, command: row.action.type === 'run' ? row.action.command.id : undefined }));
 }
 
-function paletteOver(tabs: TabsStore, contributions: Contributions, plugins: PluginSource): HostPalette {
-  return createHostPalette({ tabs, plugins, contributions, nodes: new Published(), panel: undefined, platform: 'mac', onCloseWindow: undefined });
+function paletteOver(tabs: TabsStore, contributions: Contributions, plugins: PluginSource, sourceNeeds?: HostPaletteDeps['sourceNeeds']): HostPalette {
+  return createHostPalette({ tabs, plugins, contributions, nodes: new Published(), panel: undefined, platform: 'mac', onCloseWindow: undefined, sourceNeeds });
 }
 
 describe('with no host page registered', () => {
@@ -415,6 +415,20 @@ describe('the commands the top row draws a button for', () => {
       const shown = tabs.getSnapshot().tabs[id]?.location.route;
       return shown?.kind === undefined ? shown?.contribution : undefined;
     })).toEqual(['home', 'plugins']);
+  });
+
+  it('has Data sources after Plugins, with what says that a source needs the person', () => {
+    const needs = () => () => undefined;
+    registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
+    registerHostPage(page('plugins', 'Plugins', 'puzzle'));
+    registerHostPage(page('data-sources', 'Data sources', 'cable'));
+    const { plugins, contributions, tabs } = world();
+
+    expect(paletteOver(tabs, contributions, plugins, needs).windowCommands?.items).toEqual([
+      { id: 'host.home', title: 'Home', icon: 'house' },
+      { id: 'host.plugins', title: 'Plugins', icon: 'puzzle' },
+      { id: 'host.data-sources', title: 'Data sources', icon: 'cable', needs },
+    ]);
   });
 
   it('opens the page of a button in a tab of its own: Plugins does not replace the Home tab the person just opened, and Home is shown again from Plugins', () => {

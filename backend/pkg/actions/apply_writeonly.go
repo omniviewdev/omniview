@@ -47,6 +47,25 @@ func WriteOnlyRefusal(places resourcecatalog.WriteOnly, stored resourcev2.Value,
 	return ""
 }
 
+// setsWriteOnly says that a write puts a value where the type keeps one that can only be written. The host reads no such value, so it cannot say of
+// another version of the object that the place still holds what it held when the person was asked.
+func setsWriteOnly(places resourcecatalog.WriteOnly, write resourcev2.MutationRequest) bool {
+	root := places.Root()
+	if write.Patch == nil {
+		return holdsWriteOnly(root, write.Input)
+	}
+	for _, change := range write.Patch {
+		place := root
+		for _, name := range change.Path {
+			place = place.Member(name, false)
+		}
+		if change.Value != nil && holdsWriteOnly(place, *change.Value) {
+			return true
+		}
+	}
+	return false
+}
+
 // holdsWriteOnly says that a write-only value is stored at or beneath the place.
 func holdsWriteOnly(place resourcecatalog.WriteOnlyPlace, value resourcev2.Value) bool {
 	if value.Kind == valueKindNull || !place.Within() {

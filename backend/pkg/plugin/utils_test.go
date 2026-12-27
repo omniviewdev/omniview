@@ -181,8 +181,9 @@ func TestLocalInstallManifestRefusal(t *testing.T) {
 	const invalid = "id: flux\nauthor:\n  nick: private-value\n"
 	folder := devSourceFixture(t, invalid)
 	archive := writeTestTarball(t, []tarEntry{{name: pluginMetaFile, mode: 0644, body: invalid}})
-	for _, path := range []string{folder, archive} {
-		_, err := pm.previewLocalPlugin(path, path == folder)
+	_, folderErr := pm.previewLocalPlugin(folder)
+	_, fileErr := pm.installPickedFile(t.Context(), archive, nil)
+	for _, err := range []error{folderErr, fileErr} {
 		var problem *apperror.AppError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, "INVALID_PLUGIN_MANIFEST", problem.Code)
@@ -202,7 +203,7 @@ func TestInstallPluginFromPath_ManifestErrorIsNotCorruption(t *testing.T) {
 		name, archive, title, detail, suggestion string
 	}{
 		{
-			name: "manifest uses a retired key", archive: retiredKey, title: "Incompatible plugin manifest",
+			name: "manifest uses a retired key", archive: retiredKey, title: "No version for Omniview 0.37 yet",
 			detail: `plugin manifest key "theme" has been renamed to "accent"`, suggestion: "built for this Omniview release",
 		},
 		{

@@ -573,9 +573,9 @@ func (b *Builder) apply(route resourceRoute, next *routeState, stamp fillStamp) 
 	return marked || !reflect.DeepEqual(&was, next)
 }
 
-// differs says that what a type declares moved.
+// differs says that what a type declares, or whether its actions can be run, moved.
 func differs(old, next *typeState) bool {
-	return old.digest != next.digest || old.opsKey != next.opsKey || old.within != next.within
+	return old.digest != next.digest || old.opsKey != next.opsKey || old.within != next.within || old.actionable != next.actionable
 }
 
 // moved says that a type of old is gone or differs in next, or that next has one more.

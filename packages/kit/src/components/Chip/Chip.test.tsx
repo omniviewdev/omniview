@@ -70,7 +70,8 @@ describe('Chip', () => {
       expect(chip.getAttribute('type')).toBe('button');
       expect(chip.getAttribute('aria-pressed')).toBe('false');
       expect(chip).toHaveProperty('dataset.ovShape', 'action');
-      for (const attribute of ['title', 'style', 'tabindex', 'disabled', 'aria-disabled', 'aria-label']) {
+      expect(chip.getAttribute('tabindex')).toBe('0');
+      for (const attribute of ['title', 'style', 'disabled', 'aria-disabled', 'aria-label']) {
         expect(chip.hasAttribute(attribute), attribute).toBe(false);
       }
 
@@ -371,7 +372,7 @@ describe('the Chip stylesheet', () => {
       expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
     }
 
-    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'pointer' });
+    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'default' });
     // the Remove button sits at the edge, so the chip keeps no side of its own there
     expect(rule('.root[data-ov-shape=\'removable\']')['padding-inline']).toBe('var(--ov-spacing-8) 0');
   });
@@ -429,7 +430,7 @@ describe('the Chip stylesheet', () => {
       border: '0',
       background: 'transparent',
       color: 'var(--ov-icon)',
-      cursor: 'pointer',
+      cursor: 'default',
     });
     expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
   });

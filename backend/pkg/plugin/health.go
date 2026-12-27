@@ -558,6 +558,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		if err != nil {
 			telemetryutil.LogError(hc.pm.ctx, hc.logger, logging.LevelError, "crash recovery attempt failed", err,
 				"pluginID", pluginID, "attempt", attempt, "errorClass", telemetryutil.ErrorClass(err))
+			hc.pm.loadWaiting() // The attempt may have started an owner on its way.
 			if hc.refusedForGood(pluginID, err) {
 				return
 			}
@@ -569,6 +570,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 			"pluginID", pluginID, "attempts", attempt)
 
 		hc.pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
+		hc.pm.loadWaiting(pluginID)
 		return
 	}
 }

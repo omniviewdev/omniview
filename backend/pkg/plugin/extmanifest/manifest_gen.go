@@ -50,6 +50,7 @@ type Binding struct {
 // Comparison is a comparison of a manifest.
 type Comparison struct {
 	Linked   *string        `json:"linked"`
+	Of       *string        `json:"of"`
 	Field    *string        `json:"field"`
 	Equals   jsontext.Value `json:"equals"`
 	Includes *string        `json:"includes"`
@@ -73,6 +74,7 @@ type Contract struct {
 
 // Linked is a linked of a manifest.
 type Linked struct {
+	Of            *string  `json:"of"`
 	Kinds         []string `json:"kinds"`
 	Relationships []string `json:"relationships"`
 	IncludeWeak   *bool    `json:"includeWeak"`
@@ -86,11 +88,12 @@ type Schema struct {
 
 // Action is a action of a manifest.
 type Action struct {
-	Kind    string   `json:"kind"`
-	Point   *string  `json:"point"`
-	Offer   *string  `json:"offer"`
-	ID      *string  `json:"id"`
-	Confirm *Confirm `json:"confirm"`
+	Kind    string            `json:"kind"`
+	Point   *string           `json:"point"`
+	Offer   *string           `json:"offer"`
+	ID      *string           `json:"id"`
+	Confirm *Confirm          `json:"confirm"`
+	Fill    map[string]string `json:"fill"`
 }
 
 // Confirm is a confirm of a manifest.
@@ -144,6 +147,7 @@ var bindingShape = objectShape(map[string]*shape{
 
 var comparisonShape = objectShape(map[string]*shape{
 	"linked":   stringShape(kindString, 256),
+	"of":       stringShape(kindString, 128),
 	"field":    stringShape(kindString, 128),
 	"equals":   stringShape(kindScalar, 256),
 	"includes": stringShape(kindString, 256),
@@ -164,6 +168,7 @@ var contractShape = objectShape(map[string]*shape{
 })
 
 var linkedShape = objectShape(map[string]*shape{
+	"of":            stringShape(kindString, 128),
 	"kinds":         listShape(16, stringShape(kindString, 256)),
 	"relationships": listShape(16, stringShape(kindString, 128)),
 	"includeWeak":   plainShape(kindBoolean),
@@ -180,6 +185,7 @@ var actionShape = objectShape(map[string]*shape{
 	"offer":   stringShape(kindString, 128),
 	"id":      stringShape(kindString, 0),
 	"confirm": confirmShape,
+	"fill":    mapShape(8, 128, stringShape(kindString, 134)),
 })
 
 var confirmShape = objectShape(map[string]*shape{

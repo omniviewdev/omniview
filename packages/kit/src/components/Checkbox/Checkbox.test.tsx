@@ -50,3 +50,11 @@ describe('Checkbox', () => {
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
 });
+
+// WebKit leaves a checkbox with no tabindex out of the Tab order (decision A14: every control is a Tab stop).
+describe('Checkbox in WebKit', () => {
+  it('is a Tab stop by its own tabindex', () => {
+    render(<Checkbox label="Wrap" checked={false} onCheckedChange={() => undefined} />);
+    expect(screen.getByRole('checkbox', { name: 'Wrap' }).getAttribute('tabindex')).toBe('0');
+  });
+});

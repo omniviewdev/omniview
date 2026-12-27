@@ -531,7 +531,7 @@ func TestSameConnectionStartsStaySerialized(t *testing.T) {
 	}
 	require.Equal(t, 1, entries, "the connection has one cache entry")
 	require.True(t, connectionStarted(ctrl, "p1", "same"))
-	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2)
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 1, "the second start joined the client that the windows were told of")
 }
 
 // Starts and stops of one connection never overlap, whichever came first, and
@@ -904,6 +904,10 @@ func TestConnectionHookReleaseEndsBeforeTheNextCallOnTheConnectionBegins(t *test
 			}
 			first := scope.goCall(call)
 			awaitSignal(t, hold.entered, "the first call to reach its hook release")
+			if kind == "start" {
+				// A second start would join the client and begin no pair: a stop is the next call that does.
+				call = stopCall(ctrl, "p1", "route")
+			}
 			second := scope.goCall(call)
 			requireStillWaiting(t, second, "a call on a connection whose earlier call is still in its hook release")
 			require.EqualValues(t, 1, begins.Load(),

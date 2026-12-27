@@ -135,6 +135,17 @@ test('different known CPU identities cannot be compared', (t) => {
   assert.match(result.stderr, /CPU identity mismatch: baseline CI CPU, candidate Different CPU/);
 });
 
+test('a row the baseline does not have yet is new and not compared, and the others still are', (t) => {
+  const result = invocation(t, { baseline: output({ host: [] }), candidate: output({ sdk: repeat('9000') }) })();
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(result.stdout.includes(`${HOST} ${LEAF}: new, no baseline to compare with`), result.stdout);
+  assert.ok(result.stderr.includes(`${SDK} ${LEAF}: median ns/op 4000 -> 9000`), result.stderr);
+  assert.ok(!result.stderr.includes(HOST), result.stderr);
+
+  const alone = invocation(t, { baseline: output({ host: [] }), candidate: baselineOutput })();
+  assert.equal(alone.status, 0, alone.stderr);
+});
+
 test('a required leaf missing from both logs still fails', (t) => {
   const result = invocation(t, { baseline: output({ host: [] }) })();
   assert.equal(result.status, 1, result.stderr);

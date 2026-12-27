@@ -41,6 +41,8 @@ export type FitColumnDeclaration = {
    * measured: there is no text to sample.
    */
   readonly user?: number | undefined;
+  /** The column draws its own header (a time axis) and has no text to measure: a flexible one takes its declared width when nothing presses it. */
+  readonly draws?: boolean | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
   readonly lead?: number | undefined;
   /** A flexible column: what sits after the text beyond the cell inset (a copy button, a trailing chip), in px. */
@@ -79,7 +81,7 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
-    const natural = Math.min(FIT_CAP, Math.max(header, lead + sample.textWidth + trail));
+    const natural = column.draws && column.width ? Math.max(header, column.width) : Math.min(FIT_CAP, Math.max(header, lead + sample.textWidth + trail));
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));

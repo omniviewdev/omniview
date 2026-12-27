@@ -3,6 +3,7 @@
 package consent
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
 	"encoding/json"
@@ -28,6 +29,7 @@ type prompt struct {
 	Request   access.Confirmation `json:"request"`
 	Challenge string              `json:"challenge"`
 	Deadline  time.Time           `json:"deadline"`
+	Theme     Theme               `json:"theme"`
 }
 
 // promptFrame is the one frame a child receives. Anchor is the host window the
@@ -36,7 +38,29 @@ type prompt struct {
 type promptFrame struct {
 	prompt
 	Anchor *application.Rect `json:"anchor,omitempty"`
+	// Followed says that packets with an access.EndChange come after this one, and that the child says that its window lives, with beats.
+	Followed bool `json:"followed,omitempty"`
 }
+
+// raise begins the one message that may come after a prompt that is not followed, as often as the person asks for its window: the byte, and the digest of the id of
+// the question that is meant. It is no part of a decision, and no packet starts with it: the length that begins one starts with a zero.
+const raise = 'R'
+
+// raiseOf is the wish to see the window of a question.
+func raiseOf(question string) []byte {
+	meant := sha256.Sum256([]byte(question))
+	return append([]byte{raise}, meant[:]...)
+}
+
+// readRaise reads the rest of a wish whose first byte came, and says whether it means question.
+func readRaise(input io.Reader, question string) (bool, error) {
+	var meant [sha256.Size]byte
+	_, err := io.ReadFull(input, meant[:])
+	return meant == sha256.Sum256([]byte(question)), err
+}
+
+// beat is a packet of no length, which the child of a followed prompt writes before its proof: its window shows the question and answers.
+var beat [frameHeaderBytes]byte //nolint:gochecknoglobals // Never written.
 
 // valid rejects a frame the child must not show: nothing identifies or
 // authenticates it, or it is already out of time.

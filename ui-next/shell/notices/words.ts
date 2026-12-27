@@ -1,5 +1,5 @@
 import { isIconName, type IconName } from '@omniviewdev/kit';
-import type { ActionView, RecordView, Severity } from '../core/notices';
+import type { ActionView, RecordView, Severity, ToastSummary } from '../core/notices';
 
 // The words and glyphs of a toast (ch16 S79, S83, S86; the mock's `WORD`, `GLYPH`, `glyphOf` and `present`, shell-notify.js). The model makes the words of a record, once, for every surface (`RecordView`); what is
 // here is the little that is the toast's own: the word a severity is read as, the glyph it is drawn with, the name of the control that dismisses it, and which of the record's actions a toast has room for.
@@ -38,7 +38,7 @@ export function glyphOf(record: Pick<RecordView, 'kind' | 'severity' | 'state' |
 export const toastLabel = (severity: Severity, title: string): string => `${SEVERITY_WORD[severity]}: ${title}`;
 
 /** What the summary toast says: how many records wait behind the toasts that are drawn (S79). */
-export const summaryTitle = (count: number): string => `${String(count)} more notification${count === 1 ? '' : 's'}`;
+export const summaryTitle = ({ count, asks }: Pick<ToastSummary, 'count' | 'asks'>): string => `${String(count)} more ${asks ? 'question' : 'notification'}${count === 1 ? '' : 's'}`;
 
 /** What names the control that dismisses a toast: the toast it dismisses. */
 export const dismissLabel = (title: string): string => `Dismiss: ${title}`;

@@ -1114,6 +1114,17 @@ describe('when nothing streams', () => {
     expect(within(empty!).getByRole('button', { name: 'Choose sources' })).toBeTruthy();
   });
 
+  it('says why, and that it tries again, where it said "Connecting…" while every source is opened again after a failure', () => {
+    const { feed } = setFeed(SOURCES, undefined, summaryOf({ total: 2, selected: 2, streaming: 2, failureClass: 'unavailable' }));
+    mount(feed);
+    act(() => {
+      feed.set({ state: 'starting', retrying: { failureClass: 'unavailable', message: 'The source could not be reached' } });
+    });
+    frames();
+    expect(screen.getByText('The source could not be reached. Retrying…')).toBeTruthy();
+    expect(screen.queryByText('Connecting…')).toBeNull();
+  });
+
   it('opens the picker when "Choose sources" is pressed and the strip is the summary', async () => {
     const { feed } = setFeed(SOURCES, undefined, summaryOf({ total: 340, streaming: 0, selected: 20, failed: 20 }));
     mount(feed);

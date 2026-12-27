@@ -273,7 +273,8 @@ func testSupervisorFrontendReplacementRetry(t *testing.T, failStart, failPlugins
 	change := WatchChange{Nodes: []string{"host-backend"}, RestartHostVite: failStart}
 	err = s.watchHooks().RefreshConsumers(ctx, change)
 	if failStart {
-		if !errors.Is(err, os.ErrNotExist) || s.children["host"] != nil {
+		var failed *devcontract.Error
+		if !errors.As(err, &failed) || failed.Details["role"] != "host" || failed.Details["exitKind"] != "start-failed" || s.children["host"] != nil {
 			t.Fatalf("A-to-B replacement did not reach host launch after disposal: %v", err)
 		}
 	} else if failPlugins {

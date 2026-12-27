@@ -1,0 +1,321 @@
+import { Fragment, useContext, type MouseEvent } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { countsByState, rankOf, worstLast } from '../../shared/severity';
+import { clearSlot, refreshSlot, showSlot, slotAt } from '../../shared/slotTip';
+import slotStyles from '../../shared/slotTip.module.css';
+import { lanes, type LaneReader } from '../AxisHead/lanes';
+import { CellColumn, ColumnWidths } from '../DataTable/columnWidth';
+import type { TimelineMark, TimelineSpan } from '../Timeline';
+import { Icon } from '../Icon';
+import { endsOf } from '../Timeline/Timeline';
+// A `Timeline`'s own rules: a span, a wait, a window and a mark look the same in a cell as in a timeline row.
+import lane from '../Timeline/Timeline.module.css';
+import { tip } from '../TooltipHost';
+import { laneRuns } from './aggregate';
+import styles from './LaneCell.module.css';
+
+export type LaneSpan = TimelineSpan & {
+  /** Words inside the span, shown when they fit whole. `label` is still the span's name and tip. */
+  readonly text?: string | undefined;
+};
+
+export type LaneCellProps = {
+  /** What the lane is of ("parse"): the start of its accessible name. */
+  readonly label: string;
+  /** The start and the end of the lane, in the unit of the spans and marks: the axis of the column (`useAxisCursor`). */
+  readonly domain: readonly [number, number];
+  /** Work and waits (`shape: 'hatch'`), as a `Timeline` draws them. With more of them than `width` has pixels, they are drawn by pixel. */
+  readonly spans?: readonly LaneSpan[] | undefined;
+  readonly marks?: readonly TimelineMark[] | undefined;
+  /**
+   * The width of the lane in px. In a column with a `head` the column's drawn width is the one width, and this is not read. Elsewhere, without it,
+   * the lane fills its place.
+   */
+  readonly width?: number | undefined;
+  /** Takes a span, by a click or by Enter on the column's axis at its time. */
+  readonly onSelect?: ((span: LaneSpan) => void) | undefined;
+} & DataAttributes;
+
+/** A lane with this many spans or marks, or fewer, names each; with more it says how many. */
+const NAMED = 6;
+/** Marks nearer than this are drawn as one. */
+const MARK_ROOM = 8;
+/** What a cell's padding takes of its column, in px. */
+const CELL_INSETS = 20;
+/** The pixels a lane is drawn by when nothing says how wide it is. */
+const UNMEASURED = 200;
+
+/** A wait is under all work; a mark without a tone is a plain one. */
+const spanRank = (span: LaneSpan) => (span.shape === 'hatch' ? rankOf('neutral') + 1 : rankOf(span.tone));
+const markRank = (mark: TimelineMark) => rankOf(mark.tone ?? 'neutral');
+
+const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`;
+
+function words(spans: readonly LaneSpan[], marks: readonly TimelineMark[]): string {
+  const named = spans.length + marks.length;
+  if (named === 0) {
+    return 'nothing';
+  }
+
+  if (named <= NAMED) {
+    return [...spans, ...marks].map((item) => item.label).join('; ');
+  }
+
+  const states = countsByState([...spans.map((span) => (span.shape === 'hatch' ? undefined : span.tone)), ...marks.map((mark) => mark.tone)]);
+  return `${plural(spans.length, 'span')}, ${plural(marks.length, 'mark')}${states === '' ? '' : `: ${states}`}`;
+}
+
+/** One mark for each room of `MARK_ROOM` px, the worst of those in it, so that a lane holds no more marks than it has room for. */
+function thinned(marks: readonly TimelineMark[], [start, end]: readonly [number, number], width: number): readonly TimelineMark[] {
+  if (marks.length <= width / MARK_ROOM) {
+    return marks;
+  }
+
+  const rooms = new Map<number, { mark: TimelineMark; more: number }>();
+  for (const mark of marks) {
+    const room = Math.floor((((mark.at - start) / (end - start)) * width) / MARK_ROOM);
+    const held = rooms.get(room);
+    if (held === undefined) {
+      rooms.set(room, { mark, more: 0 });
+    } else {
+      held.more += 1;
+      if (markRank(mark) < markRank(held.mark)) {
+        held.mark = mark;
+      }
+    }
+  }
+
+  return Array.from(rooms.values(), ({ mark, more }) => (more === 0 ? mark : { ...mark, label: `${mark.label} and ${String(more)} more` }));
+}
+
+const scaleOf = ([start, end]: readonly [number, number]) =>
+  end > start ? (value: number) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / (end - start)) * 100))) : () => 0;
+
+/** What stands at a time of a lane, `near` to either side: the spans and marks there, the worst first. */
+function standing(spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number) {
+  const here = spans.filter((span) => time >= Math.min(span.from, span.to) - near && (span.open === true || time <= Math.max(span.from, span.to) + near));
+  return {
+    spans: here.sort((a, b) => spanRank(a) - spanRank(b)),
+    marks: marks.filter((mark) => Math.abs(mark.at - time) <= near).sort((a, b) => markRank(a) - markRank(b)),
+  };
+}
+
+/** The span a click or a key takes: the worst of those at the time itself, else of those near it. */
+const taken = (spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number): LaneSpan | undefined =>
+  standing(spans, marks, time, 0).spans[0] ?? standing(spans, marks, time, near).spans[0];
+
+/** What the axis of a column asks of the lanes under it: half a step of its keys reaches the shortest span, and so do 2 px. */
+function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly TimelineMark[], [start, end]: readonly [number, number], onSelect: ((span: LaneSpan) => void) | undefined): LaneReader {
+  const near = () => Math.max(0.005, 2 / (element.getBoundingClientRect().width || UNMEASURED)) * (end - start);
+  return {
+    label,
+    row,
+    at(time) {
+      const here = standing(spans, marks, time, near());
+      const said = [...here.spans, ...here.marks].map((item) => item.label);
+      return said.length === 0 ? 'nothing here' : said.length > 3 ? `${said.slice(0, 3).join('; ')} and ${String(said.length - 3)} more` : said.join('; ');
+    },
+    select(time) {
+      const span = taken(spans, marks, time, near());
+      if (span !== undefined) {
+        onSelect?.(span);
+      }
+    },
+  };
+}
+
+/** Words only in a span that no other span crosses: two spans over one another would print their words over one another. */
+function readable(spans: readonly LaneSpan[]): readonly LaneSpan[] {
+  const sorted = spans.map((span) => ({ span, from: Math.min(span.from, span.to), to: span.open ? Infinity : Math.max(span.from, span.to) })).sort((a, b) => a.from - b.from);
+  const crossed = new Set<LaneSpan>();
+  let reach = -Infinity;
+  let furthest: LaneSpan | undefined;
+  for (const { span, from, to } of sorted) {
+    if (from < reach) {
+      crossed.add(span).add(furthest!);
+    }
+
+    if (to > reach) {
+      reach = to;
+      furthest = span;
+    }
+  }
+
+  return crossed.size === 0 ? spans : spans.map((span) => (crossed.has(span) ? { ...span, text: undefined } : span));
+}
+
+/** A span or a mark that the domain does not reach is not drawn: a cell has no tick that would say where it is. */
+const inside = (domain: readonly [number, number], from: number, to: number, open?: boolean) => from <= domain[1] && (open === true || to >= domain[0]);
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The spans, their tails and the marks of one lane, placed by their share of it: what a `Timeline` row draws, less what only a timeline has. */
+function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[]; readonly marks: readonly TimelineMark[]; readonly scale: (value: number) => number }) {
+  const ends = endsOf({ spans, marks }, scale);
+  return (
+    <>
+      {spans.map((span, index) => {
+        const start = scale(Math.min(span.from, span.to));
+        const end = scale(Math.max(span.from, span.to));
+        return (
+          <Fragment key={index}>
+            <span
+              {...dataAttributes(tip(span.label))}
+              className={lane.span}
+              data-ov-part="span"
+              data-ov-shape={span.shape ?? 'bar'}
+              data-ov-tone={span.tone}
+              data-ov-open={span.open === true ? 'true' : undefined}
+              data-ov-capped={ends?.caps[index]}
+              data-ov-text={span.text === undefined ? undefined : ''}
+              style={{ '--_from': round(start), '--_size': round(end - start) }}
+            >
+              {span.text === undefined ? null : (
+                // The words wrap under the box when they are wider than it: a span holds all of them or none.
+                <span className={styles.words} data-ov-part="span-text">
+                  <span>{span.text}</span>
+                </span>
+              )}
+            </span>
+            {span.open === true && end < 100 ? <span className={lane.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} /> : null}
+          </Fragment>
+        );
+      })}
+      {marks.map((mark, index) => (
+        <span key={index} {...dataAttributes(tip(mark.label))} className={lane.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
+          {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
+ * One lane of work, waits and marks on a shared axis, in a table cell: what one row of a `Timeline` draws, at the width of its column. A
+ * span that no other span crosses shows its `text` inside itself when the whole of it fits. Where spans or marks cover one another, the worst is on top. A lane with more spans than pixels is drawn by pixel, the worst tone of
+ * each, with one element for each tone; its tip counts the spans under the pointer. It is one image named by `label` and what it holds.
+ * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
+ * @icon calendar-clock
+ */
+export function LaneCell({ label, domain, spans = [], marks = [], width, onSelect, ...rest }: LaneCellProps) {
+  const [column, row] = useContext(CellColumn) ?? [];
+  const widths = useContext(ColumnWidths);
+  const drawn = column === undefined ? undefined : widths?.get(column);
+  const pixels = Math.max(1, Math.floor(drawn === undefined ? (width ?? UNMEASURED) : drawn - CELL_INSETS));
+  const fills = drawn !== undefined || width === undefined;
+  const shownMarks = worstLast(thinned(marks.filter((mark) => inside(domain, mark.at, mark.at)), domain, pixels), markRank);
+  const scale = scaleOf(domain);
+  const dense = spans.length > pixels;
+  const runs = dense ? laneRuns(spans, domain, pixels) : undefined;
+  const counted = (at: number) => (runs === undefined || runs.counts[at] === 0 ? undefined : `${plural(runs.counts[at]!, 'span')} here`);
+  const hit = slotStyles.hit ?? '';
+  const shown = runs === undefined ? worstLast(readable(spans.filter((span) => inside(domain, Math.min(span.from, span.to), Math.max(span.from, span.to), span.open))), spanRank) : undefined;
+  const ref = (element: HTMLSpanElement | null) => {
+    if (element !== null) {
+      lanes.set(element, readerOf(label, row, element, spans, marks, domain, onSelect));
+      refreshSlot(element, pixels, counted, undefined, hit);
+    }
+  };
+
+  const onClick = onSelect === undefined
+    ? undefined
+    : (event: MouseEvent<HTMLSpanElement>) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      const time = domain[0] + ((event.clientX - box.left) / box.width) * (domain[1] - domain[0]);
+      const span = taken(spans, marks, time, (2 / box.width) * (domain[1] - domain[0]));
+      if (span !== undefined) {
+        // Not also the row's click.
+        event.preventDefault();
+        onSelect(span);
+      }
+    };
+
+  return (
+    <span
+      {...dataAttributes(rest)}
+      ref={ref}
+      className={styles.root}
+      role="img"
+      aria-label={`${label}: ${words(spans, marks)}`}
+      data-ov-part="lane-cell"
+      data-ov-dense={dense ? '' : undefined}
+      style={{ '--_width': fills ? '100%' : `${String(pixels)}px` }}
+      onClick={onClick}
+      onPointerMove={dense ? (event) => {
+        const element = event.currentTarget;
+        showSlot(element, slotAt(element, event.clientX, pixels, undefined), pixels, counted, undefined, hit);
+      } : undefined}
+      onPointerLeave={dense ? (event) => {
+        clearSlot(event.currentTarget);
+      } : undefined}
+    >
+      {runs === undefined ? null : (
+        <svg className={styles.runs} width="100%" height={8} viewBox={`0 0 ${String(pixels)} 8`} preserveAspectRatio="none" aria-hidden="true">
+          {runs.work.map(([tone, d]) => (
+            <path key={tone} className={styles.run} data-ov-tone={tone} d={d} />
+          ))}
+          {runs.waits === '' ? null : <path className={styles.waits} data-ov-part="waits" d={runs.waits} />}
+        </svg>
+      )}
+      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} />
+    </span>
+  );
+}
+
+export type SpanCellProps = {
+  /** What the row is ("parse"): the start of the accessible name. */
+  readonly label: string;
+  /** The whole the span is a part of, in the span's unit: a run, a day. */
+  readonly domain: readonly [number, number];
+  /** The part; nothing when the row has none. */
+  readonly span?: LaneSpan | undefined;
+  /** The figure in words ("3 min"), printed after the lane. */
+  readonly value?: string | undefined;
+  /** The width of the lane in px, the figure not counted. Without it the lane fills what the figure leaves. */
+  readonly width?: number | undefined;
+  /** Takes the span, by a click or by Enter on a column's axis at its time. */
+  readonly onSelect?: ((span: LaneSpan) => void) | undefined;
+} & DataAttributes;
+
+/**
+ * Where one span stands in a whole, on a track, with its figure after it: the share a step has of its run. The same drawing as a
+ * `LaneCell`, for a row that has one span and no shared axis. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
+ * @icon chart-column
+ */
+export function SpanCell({ label, domain, span, value, width, onSelect, ...rest }: SpanCellProps) {
+  const [, row] = useContext(CellColumn) ?? [];
+  const scale = scaleOf(domain);
+  // A span the domain does not reach, or with a time that is none, has no place.
+  const shown = span !== undefined && inside(domain, Math.min(span.from, span.to), Math.max(span.from, span.to), span.open) ? span : undefined;
+  const said = [span?.label, value].filter((part) => part !== undefined);
+  return (
+    <span
+      {...dataAttributes(rest)}
+      className={styles.pair}
+      role="img"
+      aria-label={`${label}: ${said.length === 0 ? 'nothing' : said.join(', ')}`}
+      data-ov-part="span-cell"
+      data-ov-fill={width === undefined ? '' : undefined}
+    >
+      <span
+        ref={(element) => {
+          if (element !== null) {
+            lanes.set(element.parentElement!, readerOf(label, row, element, shown === undefined ? [] : [shown], [], domain, onSelect));
+          }
+        }}
+        className={styles.root}
+        data-ov-track=""
+        style={{ '--_width': width === undefined ? '100%' : `${String(Math.max(1, Math.floor(width)))}px` }}
+        onClick={onSelect === undefined || shown === undefined ? undefined : (event) => {
+          event.preventDefault();
+          onSelect(shown);
+        }}
+      >
+        <Drawing spans={shown === undefined ? [] : [shown]} marks={[]} scale={scale} />
+      </span>
+      {value === undefined ? null : <span className={styles.value}>{value}</span>}
+    </span>
+  );
+}

@@ -1097,7 +1097,7 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	stamp := rig.ref.Clock()
 	digest := strings.Repeat("a", 64)
 	require.NoError(t, rig.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: rig.env, RunID: "run-1", PluginID: rigPlugin, ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Environment: rig.env, RunID: "run-1", PluginID: rigPlugin, ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Outcome: "succeeded", Started: stamp, Finished: stamp,
 		Links: []graphhistory.ActionLink{{Node: graphhistory.Ref{Environment: rig.env, Type: "pods", Scope: namespaceDefault, Name: "web-0"}, Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
@@ -1109,7 +1109,6 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	require.Len(t, short.Runs, 1)
 	assert.Equal(t, "restart", short.Runs[0].ActionID)
 	assert.Empty(t, short.Runs[0].SessionLabel, "a watch that was not taken with the full projection is told no session label")
-	assert.Empty(t, short.Runs[0].ParamsHash, "and no parameter hash")
 	assert.NotEqual(t, "run-1", short.Runs[0].RunID, "and no identifier of the run that names its record")
 	require.Len(t, short.Runs[0].Links, 1)
 	assert.Equal(t, "web-0", short.Runs[0].Links[0].Resource.Reference.Address.ID)
@@ -1119,7 +1118,6 @@ func TestWatchRunsAreToldInTheProjectionTheWatchWasTakenWith(t *testing.T) {
 	require.Len(t, whole.Runs, 1)
 	assert.Equal(t, "run-1", whole.Runs[0].RunID)
 	assert.Equal(t, "a1b2c3d4", whole.Runs[0].SessionLabel)
-	assert.Equal(t, digest, whole.Runs[0].ParamsHash)
 	assert.True(t, rig.next(window, ctx, trimmed, short.Cursor).quiet(), "a run is told once")
 }
 
@@ -1144,7 +1142,7 @@ func TestAgentWatchDoesNotRevealRunsOnHiddenTargets(t *testing.T) {
 			action, links = "restart", []graphhistory.ActionLink{pod}
 		}
 		require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
-			Environment: rig.env, RunID: "run-" + string(stamp), PluginID: rigPlugin, ActionID: action, DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+			Environment: rig.env, RunID: "run-" + string(stamp), PluginID: rigPlugin, ActionID: action, DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 			Outcome: "succeeded", Started: stamp, Finished: stamp, Links: links,
 		}))
 	}
@@ -1200,7 +1198,7 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			stamp := rig.ref.Clock()
 			digest := strings.Repeat("b", 64)
 			require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
-				Environment: rig.env, RunID: "run-1", PluginID: rigPlugin, ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+				Environment: rig.env, RunID: "run-1", PluginID: rigPlugin, ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 				Outcome: "succeeded", Started: stamp, Finished: stamp,
 				Links: []graphhistory.ActionLink{{Node: podRef(rig.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
 			}))
@@ -1216,7 +1214,6 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			run := runs.Runs[0]
 			assert.Equal(t, tc.full, run.RunID == "run-1")
 			assert.Equal(t, tc.full, run.SessionLabel != "")
-			assert.Equal(t, tc.full, run.ParamsHash != "")
 			if p.Kind() == invocation.KindPluginUI {
 				return
 			}
@@ -1226,7 +1223,6 @@ func TestGraphPrivateHistoryRequiresAnAuthenticatedHostWindow(t *testing.T) {
 			change := delta.Runs[0]
 			assert.Equal(t, run.RunID, change.RunID)
 			assert.Equal(t, run.SessionLabel, change.SessionLabel)
-			assert.Equal(t, run.ParamsHash, change.ParamsHash)
 			if tc.full {
 				less, readErr := rig.hub.Next(plain, p, watched.Token, watched.Cursor, 0, DetailFull)
 				require.NoError(t, readErr)

@@ -1,8 +1,9 @@
+import * as AppService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/appservice';
 import * as TelemetryBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/telemetrybinding';
 import { runtimeClient } from '../settings/runtime';
 import { HOST_SCOPE } from '../settings/model/types';
 import { LEVEL_FIELD } from '../settings/view/PrivacySettings';
-import { consentRecordOf, type ConsentRecord } from './consentRules';
+import { consentRecordOf, type ConsentRecord, type Sends } from './consentRules';
 
 /** The levels the sheet offers, least shared first. `off` is not one: the sheet is for people who record on this computer. */
 export const CHOICES = ['local', 'crash', 'error', 'all'] as const;
@@ -12,6 +13,8 @@ export type ConsentChoice = (typeof CHOICES)[number];
 export type ConsentHost = {
   /** What the host recorded, or nothing when it cannot say (then the sheet stays away). */
   readonly read: () => Promise<ConsentRecord | undefined>;
+  /** What this build can send, or nothing when it cannot say (then the sheet stays away). */
+  readonly sends: () => Promise<Sends | undefined>;
   /** Saves `level` as the telemetry level setting, so the hub and the plugins follow it as they do for a change in Settings, then records the answer. Rejects when either step failed. */
   readonly answer: (level: ConsentChoice) => Promise<void>;
   /** Records "Not now". */
@@ -23,6 +26,13 @@ export const hostConsent: ConsentHost = {
   read: async () => {
     try {
       return consentRecordOf(await TelemetryBinding.ConsentSheet());
+    } catch {
+      return undefined;
+    }
+  },
+  sends: async () => {
+    try {
+      return await AppService.GetSharing();
     } catch {
       return undefined;
     }

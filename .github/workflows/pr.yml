@@ -45,21 +45,25 @@ jobs:
           GOWORK: "off"
           GOFLAGS: ""
       - name: Test plugin archive and startup validation on Windows
+        if: ${{ !cancelled() }}
         run: go test ./backend/pkg/plugin -run '^(TestCheckTarball|TestValidateHasBinary|TestValidateForStart|TestValidateForPhase)'
         env:
           GOWORK: "off"
           GOFLAGS: ""
       - name: Test native output ownership and handle observations
+        if: ${{ !cancelled() }}
         run: go test ./internal/devoutputs -count=1
         env:
           GOWORK: "off"
           GOFLAGS: ""
       - name: Test exclusive private directory creation
+        if: ${{ !cancelled() }}
         run: go test ./internal/devsession -run '^TestCreatePrivateDirectoryAt' -count=1
         env:
           GOWORK: "off"
           GOFLAGS: ""
       - name: Test Windows channel profile deletion
+        if: ${{ !cancelled() }}
         run: go test . -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
         env:
           GOWORK: "off"
@@ -67,12 +71,14 @@ jobs:
       # CI5 (docs/ui-next/status/CI5.md): packages whose behaviour differs on Windows. A test that cannot pass there is skipped in the test with its reason (`WINDOWS DEFECT <id>` for a
       # product defect, a plain reason when the test is Unix-only by nature); the step after them lists every skip with its reason in the job summary, so a skip is never silent.
       - name: Test cached plugin roots, the settings file and plugin settings on Windows
+        if: ${{ !cancelled() }}
         shell: bash
         run: go test -v -count=1 ./internal/appstate ./internal/settings/store ./backend/pkg/plugin/settings 2>&1 | tee "$RUNNER_TEMP/windows-packages.log"
         env:
           GOWORK: "off"
           GOFLAGS: ""
       - name: Test plugin uninstall, reinstall and update, and the channel mTLS tests, on Windows
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           go test -v -count=1 ./backend/pkg/plugin \
@@ -81,6 +87,13 @@ jobs:
         env:
           GOWORK: "off"
           GOFLAGS: ""
+      - name: Test the key custody in Windows Credential Manager
+        if: ${{ !cancelled() }}
+        run: go test ./internal/keycustody -run '^(TestWindows|TestTheCredentialManager|TestForProduction)' -count=1 -v
+        env:
+          GOWORK: "off"
+          GOFLAGS: ""
+          OMNIVIEW_TEST_CREDENTIAL_MANAGER: "1"
       - name: List the tests Windows skipped, with their reasons
         if: ${{ !cancelled() }}
         shell: bash
@@ -199,6 +212,28 @@ jobs:
       - name: Test (every test, no -short)
         run: task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -count=1
 
+      # What a plain `go test ./...` does not run: the tests behind a build tag, and those that a variable switches on.
+      - name: Test the build tags
+        if: ${{ !cancelled() }}
+        run: scripts/ci/tagged-tests.sh
+
+      - name: Test the Secret Service custody on a bus and a keyring of the test's own
+        if: ${{ !cancelled() }}
+        env:
+          OMNIVIEW_TEST_SECRET_SERVICE: "1"
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends gnome-keyring >/dev/null
+          modfile="$(task --silent host:prepare)"
+          go test -count=1 -modfile="$modfile" ./internal/keycustody
+
+      - name: Test the Vite plugin's feedback against the built supervisor
+        if: ${{ !cancelled() }}
+        run: |
+          modfile="$(task --silent host:prepare)"
+          go build -modfile="$modfile" -o "$RUNNER_TEMP/omniview-dev" ./cmd/omniview-dev
+          pnpm install --frozen-lockfile --filter @omniviewdev/vite-plugin
+          OMNIVIEW_TEST_VITE_FEEDBACK_EXECUTABLE="$RUNNER_TEMP/omniview-dev" pnpm --filter @omniviewdev/vite-plugin exec tsx --test --test-name-pattern="real supervisor authority" scripts/feedback.test.ts
+
   cache-primer-ui:
     name: pnpm store primer
     if: ${{ !inputs.action_benchmarks_only }}
@@ -277,8 +312,8 @@ jobs:
   # Build Artifacts: compile gate, one build per OS. Nothing downloads or
   # consumes the built binaries (N24 M1), so nothing is uploaded.
   # There is no macOS build on a pull request (N30): the thin arm64 build here was 435 s on a macOS runner for a break that only a darwin-only file or a cgo setting of that
-  # platform causes, and the universal (arm64+amd64) build that contains it runs on every push to main (main-macos-universal.yml) and in desktop-build.yml (nightly, release
-  # tags, feature channel). A break that is darwin only is first seen on main, in the run that opens the `ci-main-red` issue, not on the pull request.
+  # platform causes, and the universal (arm64+amd64) build that contains it runs in desktop-build.yml (nightly, release tags, feature channel).
+  # A break that is darwin only is first seen there, not on the pull request; a red Nightly Build opens the `ci-main-red` issue.
   # There is no Windows build on a pull request either (N31): main-windows.yml builds it on every push to main and at night; the Windows tests of a pull request stay in pr-checks.yml.
   # ─────────────────────────────────────────────────────────────────────────────
   build-artifacts:
@@ -370,10 +405,6 @@ jobs:
       run:
         shell: bash
     env:
-      # Reviewed source snapshot, not timings from another machine. Refresh these pins together: the baseline host must accept the catalog the baseline plugin exports.
-      BASELINE_HOST_SHA: dc4e25ebbeac890318f5be5a65b2a4daf39cb531
-      BASELINE_KUBERNETES_SHA: a728803e7b5ae2ee4f6cf160010db30d84ed6c1e
-      BASELINE_SDK_VERSION: v0.46.0
       CGO_ENABLED: "1"
       GOWORK: "off"
       GOTOOLCHAIN: local
@@ -386,8 +417,6 @@ jobs:
           mkdir -p "$out"
           printf 'ACTION_RESULTS=%s\n' "$out" >> "$GITHUB_ENV"
           {
-            printf 'baseline_host=%s\nbaseline_kubernetes=%s\nbaseline_sdk_version=%s\n' \
-              "$BASELINE_HOST_SHA" "$BASELINE_KUBERNETES_SHA" "$BASELINE_SDK_VERSION"
             printf 'candidate_host=%s\nrunner=ubuntu-24.04\nrunner_image=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
             uname -srm
             uptime
@@ -404,9 +433,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: omniviewdev/omniview
-          ref: ${{ env.BASELINE_HOST_SHA }}
+          ref: main
+          fetch-depth: 0
           path: action-sources/baseline/host
           persist-credentials: false
+
+      # The baseline is what `main` and the plugin's branch were a day before this run, measured on this runner: nothing is pinned, and nothing has to be moved.
+      - name: Take the baseline host as of a day ago
+        run: git -C action-sources/baseline/host checkout --quiet --detach "$(git -C action-sources/baseline/host rev-list -1 --before='24 hours ago' HEAD)"
 
       - uses: actions/setup-go@v7
         with:
@@ -415,7 +449,6 @@ jobs:
           cache-dependency-path: |
             action-sources/baseline/host/go.sum
             action-sources/candidate/host/go.sum
-            action-sources/candidate/host/.github/workflows/ui-next-pods.yml
             action-sources/candidate/host/.github/workflows/pr.yml
 
       - uses: actions/setup-node@v4
@@ -445,19 +478,6 @@ jobs:
       - name: Resolve and checkout each snapshot's plugin sources
         working-directory: action-sources/candidate/host
         run: |
-          candidate_kube="$(node --input-type=module - <<'JS'
-          import { readFileSync } from 'node:fs';
-          import { parse } from 'yaml';
-
-          const { KUBERNETES_PLUGIN_REPOSITORY: repo, KUBERNETES_PLUGIN_REF: pin } =
-            parse(readFileSync('.github/workflows/ui-next-pods.yml', 'utf8')).env;
-          if (repo !== 'omniviewdev/omniview-plugin-kubernetes' || !/^[a-f0-9]{40}$/.test(pin)) {
-            throw new Error('Expected an exact Kubernetes source commit in ui-next-pods.yml');
-          }
-          console.log(pin);
-          JS
-          )"
-
           checkout() {
             local repo=$1 revision=$2 root=$3
             git init --quiet "$root"
@@ -468,20 +488,18 @@ jobs:
 
           for variant in baseline candidate; do
             root="$GITHUB_WORKSPACE/action-sources/$variant"
-            host_sha="$GITHUB_SHA"
-            host_repo="$GITHUB_REPOSITORY"
-            kube_sha="$candidate_kube"
+            git clone --quiet --single-branch --branch feature/ui-next https://github.com/omniviewdev/omniview-plugin-kubernetes.git "$root/kubernetes"
             if [[ $variant == baseline ]]; then
-              host_sha="$BASELINE_HOST_SHA"
+              git -C "$root/kubernetes" checkout --quiet --detach "$(git -C "$root/kubernetes" rev-list -1 --before='24 hours ago' HEAD)"
+            fi
+            kube_sha="$(git -C "$root/kubernetes" rev-parse HEAD)"
+            host_repo="$GITHUB_REPOSITORY"
+            if [[ $variant == baseline ]]; then
               host_repo=omniviewdev/omniview
-              kube_sha="$BASELINE_KUBERNETES_SHA"
             fi
-            test "$(git -C "$root/host" rev-parse HEAD)" = "$host_sha"
+            host_sha="$(git -C "$root/host" rev-parse HEAD)"
+            printf -- '- %s: %s@%s, omniviewdev/omniview-plugin-kubernetes@%s\n' "$variant" "$host_repo" "$host_sha" "$kube_sha" | tee -a "$GITHUB_STEP_SUMMARY"
             sdk_version="$(cd "$root/host" && go list -m -f '{{.Version}}' github.com/omniviewdev/plugin-sdk)"
-            if [[ $variant == baseline && $sdk_version != "$BASELINE_SDK_VERSION" ]]; then
-              echo "::error::Baseline host selects SDK $sdk_version, not $BASELINE_SDK_VERSION"
-              exit 1
-            fi
             sdk_sha="$(node "$root/host/e2e/scripts/sdk-source.mjs" print)"
             mkdir -p "$ACTION_RESULTS/$variant"
             {
@@ -490,7 +508,6 @@ jobs:
               printf 'kubernetes=omniviewdev/omniview-plugin-kubernetes@%s\n' "$kube_sha"
             } > "$ACTION_RESULTS/$variant/source-manifest.txt"
             checkout omniviewdev/plugin-sdk "$sdk_sha" "$root/sdk"
-            checkout omniviewdev/omniview-plugin-kubernetes "$kube_sha" "$root/kubernetes"
             # Hash committed inputs, not files the SDK resolver or pnpm has already touched.
             for input in {host,sdk,kubernetes}/go.{mod,sum} host/pnpm-lock.yaml; do
               hash="$(git -C "$root/${input%/*}" show "HEAD:${input##*/}" | sha256sum)"

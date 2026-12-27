@@ -271,7 +271,7 @@ func factRig(t *testing.T, step *func()) (*checkRig, *checkPopulation, *checks.F
 	t.Helper()
 	rig := newCheckRig(t)
 	loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
-	rig.start(t, "p1", checkRigConnection)
+	rig.again(t, "p1", checkRigConnection)
 	rig.list(t, "pods", resourcev2.EnumerationExhausted)
 	require.Equal(t, 1, rig.findings().Len())
 	f, _ := rig.host.follower(checkRigKey(), "pods")

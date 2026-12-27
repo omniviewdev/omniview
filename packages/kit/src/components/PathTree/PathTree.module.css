@@ -57,11 +57,40 @@
     min-block-size: var(--ov-row-height);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact); the bottom gives back the pixel of the baseline shift, as a key-value row does, so that the line is exactly a row high */
     padding-block: var(--ov-row-pad) calc(var(--ov-row-pad) - 1px);
-    padding-inline: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-12);
   }
 
   .row:hover {
     background-color: var(--ov-hover-row);
+  }
+
+  /* The names of the columns, once, over the tracks of their cells: a line of its own, muted as a table's heads are. The words are the stylesheet's, from the cell's data: the cells are named for a screen reader by their groups. Where the cells
+     stand under their name (below) there is no line of heads, and each cell says its own column. */
+  .head {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    box-sizing: border-box;
+    align-items: baseline;
+    min-block-size: var(--ov-row-height);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact) */
+    padding-block: var(--ov-row-pad) calc(var(--ov-row-pad) - 1px);
+    padding-inline: var(--ov-spacing-12);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .headCell {
+    grid-column: var(--_at, 2);
+  }
+
+  .headCell::before {
+    content: attr(data-ov-label) / '';
+  }
+
+  .headCell[data-ov-align='end'] {
+    justify-self: end;
   }
 
   /* Each child draws one segment on its parent's disclosure axis. Only siblings
@@ -74,7 +103,7 @@
     content: '';
     position: absolute;
     inset-block: 0;
-    inset-inline-start: calc(var(--ov-spacing-8) + (var(--_depth, 0) - 0.5) * var(--_step) - 1px);
+    inset-inline-start: calc(var(--ov-spacing-12) + (var(--_depth, 0) - 0.5) * var(--_step) - 1px);
     inline-size: 1px;
     background-color: var(--_guide);
     pointer-events: none;
@@ -132,7 +161,7 @@
     color: inherit;
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .toggle > svg {
@@ -193,6 +222,7 @@
   }
 
   .cell::before {
+    display: var(--_cell-label, none);
     content: attr(aria-label) / '';
     flex: none;
     min-inline-size: var(--_label-width, 0);
@@ -214,24 +244,29 @@
     justify-self: end;
   }
 
-  /* What is under a row once it is opened: after its line, as wide as the list, from the place of the name (the room of its depth, 8 px of inset and the toggle's glyph), with a little air above and below. */
+  /* What is under a row once it is opened: after its line, as wide as the list, from the place of the name (the room of its depth, 12 px of inset and the toggle's glyph), with a little air above and below. */
   .details {
     grid-column: 1 / -1;
     min-inline-size: 0;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the place of the name: the line's 8 px of inset, the room of its depth and the toggle's glyph */
-    padding-inline-start: calc(var(--ov-spacing-8) + (var(--_depth, 0) + 1) * var(--_step));
-    padding-inline-end: var(--ov-spacing-8);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the place of the name: the line's 12 px of inset, the room of its depth and the toggle's glyph */
+    padding-inline-start: calc(var(--ov-spacing-12) + (var(--_depth, 0) + 1) * var(--_step));
+    padding-inline-end: var(--ov-spacing-12);
     padding-block: var(--ov-spacing-4);
   }
 
   /* Switch tracks on the row, not the list. Every continuation starts
      under its own path, including sparse rows and multi-line values. */
   @container (max-inline-size: 68em) {
+    .root[data-ov-facts='many'] > .head {
+      display: none;
+    }
+
     .root[data-ov-facts='many'] .row {
       grid-template-columns: minmax(0, 1fr) auto;
       row-gap: var(--ov-spacing-4);
       --_fact-column: 1 / -1;
       --_label-width: 4em;
+      --_cell-label: inline;
       --_fact-inset: calc((var(--_depth, 0) + 1) * var(--_step));
       --_status-column: 2;
       --_status-row: 1;
@@ -239,11 +274,16 @@
   }
 
   @container (max-inline-size: 44em) {
+    .root[data-ov-facts='few'] > .head {
+      display: none;
+    }
+
     .root[data-ov-facts='few'] .row {
       grid-template-columns: minmax(0, 1fr) auto;
       row-gap: var(--ov-spacing-4);
       --_fact-column: 1 / -1;
       --_label-width: 4em;
+      --_cell-label: inline;
       --_fact-inset: calc((var(--_depth, 0) + 1) * var(--_step));
       --_status-column: 2;
       --_status-row: 1;
@@ -282,7 +322,7 @@
       content: '';
       position: absolute;
       inset-block-start: 0;
-      inset-inline-start: calc(var(--ov-spacing-8) + var(--_depth, 0) * var(--_step));
+      inset-inline-start: calc(var(--ov-spacing-12) + var(--_depth, 0) * var(--_step));
       block-size: calc(var(--ov-row-height) + 2 * var(--_touch-pad));
       inline-size: 36px;
     }

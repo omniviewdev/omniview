@@ -1,0 +1,38 @@
+/* The body and the footer of a finding's sheet. The kit's sheet frames them and scrolls the body. */
+@layer ov.shell {
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .content h3 {
+    margin-block: 0 var(--ov-spacing-4);
+    font-size: var(--ov-fs-12);
+  }
+
+  .content p {
+    margin: 0;
+  }
+
+  /* The check's description and its documentation are apart. */
+  .content p + section {
+    margin-block-start: var(--ov-spacing-8);
+  }
+
+  .history {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The commands wrap in a narrow window rather than leave the sheet. */
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+  }
+}

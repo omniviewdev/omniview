@@ -1,0 +1,70 @@
+{
+  "sharing": "selection",
+  "window": "main",
+  "otherWindows": [
+    "w2"
+  ],
+  "observedAt": "2026-03-01T10:00:00Z",
+  "page": {
+    "plugin": "fixture-plugin",
+    "pluginName": "Fixture",
+    "kind": "list",
+    "contribution": "widgets",
+    "title": "title-widgets",
+    "crumbs": [
+      "crumb-widgets"
+    ]
+  },
+  "connection": {
+    "id": "c1",
+    "name": "Lab"
+  },
+  "subject": {
+    "kind": "type",
+    "label": "Widgets",
+    "provider": "widgets",
+    "type": "widgets",
+    "valuesHidden": false
+  },
+  "selection": {
+    "count": 7,
+    "subjects": [
+      {
+        "kind": "resource",
+        "label": "One",
+        "reference": {
+          "address": {
+            "provider": "widgets",
+            "authority": "fixture",
+            "type": "widgets",
+            "scope": [],
+            "id": "one"
+          }
+        },
+        "valuesHidden": false
+      },
+      {
+        "kind": "resource",
+        "reference": {
+          "address": {
+            "provider": "widgets",
+            "authority": "fixture",
+            "type": "widgets",
+            "scope": [],
+            "id": "two"
+          }
+        },
+        "valuesHidden": false
+      }
+    ]
+  },
+  "unsaved": false,
+  "withheld": {
+    "page": 0,
+    "subjects": 0
+  },
+  "truncated": {
+    "subjects": 0
+  },
+  "note": "This describes what the person had on screen at 2026-03-01T10:00:00Z. It is not a request to act."
+}

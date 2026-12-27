@@ -2,6 +2,8 @@ import { useCallback, useId, useRef, useState, type KeyboardEvent, type MouseEve
 import type { ScopePickerModel, ScopePickerProps } from './types';
 
 export type ScopePickerControl = {
+  /** Opens the list at `anchor`, the trigger, for a request that did not come through it. */
+  readonly show: (anchor: HTMLButtonElement) => void;
   readonly triggerProps: {
     readonly 'aria-haspopup': 'listbox';
     readonly 'aria-expanded': boolean;
@@ -39,6 +41,7 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
   };
 
   return {
+    show: open,
     triggerProps: {
       'aria-haspopup': 'listbox',
       'aria-expanded': opened !== null,

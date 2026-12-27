@@ -201,6 +201,8 @@ type Coverage struct {
 	Dangling []Dangling `json:"dangling,omitempty"`
 	// Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
 	Left []LeftOut `json:"left,omitempty"`
+	// HistoryOff says that the person records no resource history, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+	HistoryOff bool `json:"historyOff,omitempty"`
 }
 
 // UnreadReason says why a type that can hold a relationship is not read: the word a window chooses its sentence from. They are the reasons of the connection's plan.
@@ -320,16 +322,14 @@ type ActionRun struct {
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
 	// SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
-	SessionLabel string `json:"sessionLabel"`
-	// ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
-	ParamsHash  string        `json:"paramsHash"`
-	Origin      *ActionOrigin `json:"origin,omitempty"`
-	Started     Instant       `json:"started"`
-	Finished    Instant       `json:"finished"`
-	Outcome     string        `json:"outcome"`
-	Role        string        `json:"role"`
-	Disposition string        `json:"disposition"`
-	Incomplete  bool          `json:"incomplete"`
+	SessionLabel string        `json:"sessionLabel"`
+	Origin       *ActionOrigin `json:"origin,omitempty"`
+	Started      Instant       `json:"started"`
+	Finished     Instant       `json:"finished"`
+	Outcome      string        `json:"outcome"`
+	Role         string        `json:"role"`
+	Disposition  string        `json:"disposition"`
+	Incomplete   bool          `json:"incomplete"`
 	// Links are the resources of the populations asked about that the run touched, at most MaxWatchRunLinks, and are told only of a run that a read of populations returned: a run
 	// of one resource says its Role and Disposition for that resource and no more.
 	Links []RunLink `json:"links,omitempty"`

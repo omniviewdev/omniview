@@ -198,6 +198,14 @@ test('negative control: a probe that runs twice, a control in two units or twice
   assert.equal(first[0].file, A);
   assert.match(first[0].message, /packages\/kit\/probes\/a-probe\.mjs runs twice as a probe: the units "a" and "a-again"/);
 
+  // Split by engine, and one engine by viewport, is one run; an engine that no share runs is named.
+  const shares = small().filter((entry) => entry.id !== 'a');
+  const share = (id, env) => unit(id, A, { env });
+  assert.deepEqual(check({ units: [...shares, share('a', { ENGINES: 'webkit', VIEWPORTS: '1440x900' }), share('a-2', { ENGINES: 'webkit', VIEWPORTS: '1030x720' }), share('a-3', { ENGINES: 'chromium' })] }), []);
+  const half = check({ units: [...shares, share('a', { ENGINES: 'webkit' })] });
+  assert.equal(half.length, 1);
+  assert.match(half[0].message, /a-probe\.mjs is not probed in chromium/);
+
   const control = small();
   control.push(unit('a-controls-again', A, { controls: ['y', 'q'], plants: 'page' }));
   const second = check({ units: control });
@@ -421,9 +429,13 @@ test('the real table loads without a problem and the real check passes: every pr
   for (const file of ['packages/kit/probes/kit-probe.mjs', 'ui-next/shell/probes/palette-probe.mjs', 'ui-next/page/probes/detail-probe.mjs', 'ui-next/page/probes/page-probe.mjs']) {
     assert.ok(FOUND_ON_DISK.includes(file), `the scan of the probe directories found ${FOUND_ON_DISK.length} scripts and not ${file}`);
   }
+  // The one probe split by viewport too: a share that is dropped would leave a viewport unprobed without a word of the check.
+  const bc = UNITS.filter((entry) => entry.script === 'packages/kit/probes/kit-probe-bc.mjs').map((entry) => `${entry.env.ENGINES} ${entry.env.VIEWPORTS ?? 'all'}`);
+  assert.deepEqual(bc.toSorted(), ['chromium all', 'webkit 1030x720', 'webkit 1440x900']);
   for (const file of FOUND_ON_DISK) {
     const runs = UNITS.filter((entry) => entry.script === file);
-    assert.equal(runs.filter((entry) => entry.controls === undefined).length <= 1, true, `${file} runs twice as a probe`);
+    const pairs = runs.filter((entry) => entry.controls === undefined).flatMap((entry) => (entry.env?.ENGINES ?? 'webkit,chromium').split(',').flatMap((engine) => (entry.env?.VIEWPORTS ?? '*').split(',').map((viewport) => `${engine} ${viewport}`)));
+    assert.equal(new Set(pairs).size, pairs.length, `${file} runs twice as a probe`);
     assert.ok(runs.length > 0 || BY_HAND.some((entry) => entry.script === file), `${file} runs in no unit`);
   }
 });
@@ -476,7 +488,6 @@ test('negative control: a probe script that only a unit of its controls runs is 
 // that says a probe left CI, and a reviewer reads it. Since N25 a probe's controls are several units, so a step is its probe's unit and the union of the controls of its units.
 const STEPS_AT_THE_SPLIT = [
   { script: 'packages/kit/probes/kit-probe.mjs', env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/kit-probe.json' } },
-  { script: 'packages/kit/probes/table-probe.mjs', env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/table-probe.json' } },
   { script: 'packages/kit/probes/fonts-probe.mjs', env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/fonts-probe.json' } },
   { script: 'packages/kit/probes/tooltip-probe.mjs', env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/tooltip-probe.json' } },
   { script: 'ui-next/shell/probes/shell-probe.mjs', env: { REPORT: '$RUNNER_TEMP/shell-probe.json' } },
@@ -888,8 +899,8 @@ test('negative control: a unit that failed, that ran twice, that lacked a contro
     return verify({ reports });
   };
   const holding = (reports, id) => reports.flatMap((report) => report.units).find((entry) => entry.id === id);
-  assert.deepEqual(edit((reports) => { holding(reports, 'panel').ok = false; }).map((message) => message.replace(/ in shard \d+/, '')), ['the unit "panel" did not pass']);
-  assert.match(edit((reports) => { reports[0].units.push(structuredClone(holding(reports, 'panel'))); })[0], /^the unit "panel" ran in 2 shards \(\d+ and \d+\): a unit runs once$/);
+  assert.deepEqual(edit((reports) => { holding(reports, 'panel-webkit').ok = false; }).map((message) => message.replace(/ in shard \d+/, '')), ['the unit "panel-webkit" did not pass']);
+  assert.match(edit((reports) => { reports[0].units.push(structuredClone(holding(reports, 'panel-webkit'))); })[0], /^the unit "panel-webkit" ran in 2 shards \(\d+ and \d+\): a unit runs once$/);
   assert.match(edit((reports) => { holding(reports, 'panel-controls-twins').controls.pop(); })[0], /^the unit "panel-controls-twins" ran in shard \d+ without the control late-early$/);
   assert.match(edit((reports) => { holding(reports, 'panel-controls-frame').controls = []; })[0], /without the controls panel-height, session-gap, toggle, tab-padding, shift, root-write$/);
   assert.ok(edit((reports) => { holding(reports, 'kit').runs = 2; }).some((message) => /^the unit "kit" made 2 runs in shard \d+ and the table has 1$/.test(message)));
@@ -1053,13 +1064,13 @@ test('the run command exits 1 when a probe of the shard fails and 0 when every p
   const root = scratch(files);
   const summary = path.join(root, 'summary.md');
   const env = { RUNNER_TEMP: root, PROBE_DIST: path.join(root, 'dist'), GITHUB_STEP_SUMMARY: summary };
-  const failing = cli(root, ['run', '1', 'panel,rail'], env);
+  const failing = cli(root, ['run', '1', 'panel-webkit,rail'], env);
   assert.equal(failing.status, 1, failing.stdout + failing.stderr);
   assert.match(readFileSync(summary, 'utf8'), /### Kit probes shard 1: 2 runs, 1 failed/);
   assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'ran-1-probe.json'), 'utf8')), {
     shard: 1,
     units: [
-      { id: 'panel', ok: false, runs: 1, controls: [] },
+      { id: 'panel-webkit', ok: false, runs: 1, controls: [] },
       { id: 'rail', ok: true, runs: 1, controls: [] },
     ],
   });
@@ -1285,7 +1296,7 @@ test('negative control: the verdict step fails for a shard that never reported, 
   failing[0].units[0].ok = false;
   const failed = verdict({ reports: failing });
   assert.equal(failed.status, 1, failed.output);
-  assert.match(failed.output, /the unit "[a-z-]+" did not pass in shard 1/);
+  assert.match(failed.output, /the unit "[a-z0-9-]+" did not pass in shard 1/);
 
   for (const shards of ['', '0', 'many']) {
     const unreadable = verdict({ shards });

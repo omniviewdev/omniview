@@ -365,7 +365,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: auto;
-    cursor: pointer;
+    cursor: default;
   }
 
   .waiting[data-ov-waiting=''] {

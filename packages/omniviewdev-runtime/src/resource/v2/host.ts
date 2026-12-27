@@ -25,6 +25,8 @@ export interface HostRecord {
   /** The label of the target the record is keyed by. A view tells it once, and the store gives it to each record it holds. */
   targetId: string;
   record: PlainRecord;
+  /** The RFC 6901 pointers of the values of the body that the host left out because they may be secret, for a reader whose projection asked (`conceal`). */
+  covered?: readonly string[];
   /** The route the record was read through. A view tells it once, and the store gives it to each record it holds. */
   route: AccessRoute;
   /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */
@@ -99,10 +101,13 @@ export interface HostSourceStatus {
   count: Count;
   error?: { code: string; title: string; message: string; suggestions?: string[] };
   /**
-   * The host tells this window the view's events later than usual: the window is over its budget for bytes (4 MiB in a second after a burst of 16 MiB), so the host holds events back and
-   * tells them in larger batches further apart. Nothing is dropped. Only the status a view is told carries it, for the window's own views; the state of a session never does.
+   * The rows of a view that follows its source are not kept current now. The window is over its budget for bytes (4 MiB in a second after a burst of 16 MiB), so the host holds events back and
+   * tells them in larger batches further apart, and drops nothing; or the server behind the source does not answer. Only the status a view is told carries it, for the window's own views; the
+   * state of a session never does.
    */
   degraded?: boolean;
+  /** The mark of the last refresh of the view's reader that this verdict (following, finished, failed) answers. A status told before the host took that refresh carries an earlier mark, or none. */
+  answers?: number;
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
 export interface HostSourceViewReset {

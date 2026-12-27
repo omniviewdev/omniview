@@ -182,9 +182,8 @@ type RunChange struct {
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
-	// SessionLabel and ParamsHash are empty for a caller that is not shown the whole of a run.
+	// SessionLabel is empty for a caller that is not shown the whole of a run.
 	SessionLabel string  `json:"sessionLabel"`
-	ParamsHash   string  `json:"paramsHash"`
 	Started      Instant `json:"started"`
 	Finished     Instant `json:"finished"`
 	Outcome      string  `json:"outcome"`

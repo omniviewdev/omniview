@@ -61,7 +61,7 @@ function Row({ group, item, onChange }: RowProps) {
             onChange(group, item.id, next);
           }}
         />
-        {visual === undefined ? null : <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} size={16} />}
+        {visual === undefined ? null : <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} marked={visual.marked} size={16} />}
         <span className={styles.name} data-ov-part="name">
           {item.label}
         </span>

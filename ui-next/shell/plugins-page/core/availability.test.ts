@@ -87,7 +87,7 @@ describe('a plugin the host refused for the protocol it speaks (S4)', () => {
 
   it('is not retried and is not reloaded, and says why: the same process would say the same number, so asking again cannot help', () => {
     expect(refused()).toMatchObject({
-      retry: { available: false, reason: 'The host will not run it, and asking again cannot help.' },
+      retry: { available: false, reason: 'The host will not run it.' },
       reload: { available: false, reason: 'It is not running.' },
     });
   });
@@ -104,7 +104,7 @@ describe('a plugin the host refused for its id', () => {
   };
 
   it('is not retried, and says why: the same id would be refused again', () => {
-    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.' });
+    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused. Uninstall it, or install a release whose id follows the rule.' });
     expect(refused().reload).toMatchObject({ available: false });
   });
 
@@ -133,7 +133,7 @@ describe('a plugin the host or this page is working on', () => {
   });
 
   it.each<Operation>(['reload', 'enable', 'disable', 'uninstall'])('cannot be changed while this page is running %s on it', (op) => {
-    const reason = 'Wait for the running operation to finish.';
+    const reason = 'Wait for the running activity to finish.';
     const result = actions(plugin({ enabled: op !== 'disable' }), op);
 
     expect(result.reload).toEqual({ available: false, reason });
@@ -145,5 +145,13 @@ describe('a plugin the host or this page is working on', () => {
 describe('a plugin the product ships', () => {
   it('can be turned off and reloaded and cannot be uninstalled, and says why', () => {
     expect(actions(plugin({ builtin: true }))).toMatchObject({ reload: can, disable: can, uninstall: { available: false, reason: 'Built into Omniview. Disable it instead.' } });
+  });
+});
+
+describe('a plugin held back on an installation that was cut off', () => {
+  const no = { available: false, reason: 'It is held back.' };
+
+  it('can only be ended: nothing else starts, stops or retries it', () => {
+    expect(actions(plugin({ phase: 'Failed', interrupted: 'remove' }))).toEqual({ uninstall: can, retry: no, reload: no, enable: no, disable: no });
   });
 });

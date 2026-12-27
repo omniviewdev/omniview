@@ -4,7 +4,8 @@ import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
-import { carryOutCommand, COMMAND_DEADLINE_MS, commandsOf, noticeTitle, runExtensionCommand, type CommandHost } from './extensionCommand';
+import { commandsOf, noticeTitle, type CommandHost } from './extensionCommand';
+import { carryOutCommand, COMMAND_DEADLINE_MS, runExtensionCommand } from './extensionCommandRun';
 
 // The real authority and role loader run over an asset supplied by the test. Only the native consent transport is stubbed; no renderer can answer a question.
 const confirmation = vi.hoisted(() => vi.fn());
@@ -116,11 +117,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a command whose run is told of by the notice of runs', () => {
+  it.each([[true, 0], [false, 1]] as const)('told: %s, toasts: %i', async (isTold, toasts) => {
+    const h = await host();
+    invoke.mockReturnValueOnce({ ok: false, reason: 'exit status 1' });
+    const tells = vi.fn(async () => isTold);
+    await carryOutCommand(h.choice({ host: { name: id => id, openPage: h.openPage, tells } }), h.demand('run'));
+    expect(tells).toHaveBeenCalledWith('peer', expect.any(Number));
+    expect(h.told()).toHaveLength(toasts);
+    expect(h.released).toHaveBeenCalled();
+  });
+});
+
 describe('a command at each placement of the catalogue', () => {
   const taking = (entry: (typeof PLACEMENTS)[Placement]) => (entry.actions as readonly string[]).includes('command');
 
   // Where the owner's menu point is placed is the catalogue's to say, and so is whether a command runs there: the same offer, at each placement of the menu kind.
-  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'menu'))('runs the code of a command chosen at $placement exactly where the catalogue lists the command action, and says nothing where it does not', async (entry) => {
+  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'menu' && !('hostPoint' in entry)))('runs the code of a command chosen at $placement exactly where the catalogue lists the command action, and says nothing where it does not', async (entry) => {
     const h = await host(peer, entry.placement);
     await carryOutCommand(h.choice(), h.demand('run'));
     expect(invoke).toHaveBeenCalledTimes(taking(entry) ? 1 : 0);
@@ -701,16 +714,17 @@ describe('a command requiring native consent', () => {
     expect(h.told()).toEqual([['peer', 'Ask first', 'Done', 'info', 'user']]);
   });
 
+  // A question that could not be asked is not a no of the person's: they are told that nothing ran.
   it.each([
-    ['denies', async () => Promise.resolve(false)],
-    ['rejects', async () => Promise.reject(new Error('Native consent unavailable'))],
-    ['returns a truthy value other than true', async () => Promise.resolve({ approved: true })],
-  ] as const)('runs no code and releases the item when native consent %s', async (_what, reply) => {
+    ['denies', async () => Promise.resolve(false), []],
+    ['rejects', async () => Promise.reject(new Error('Native consent unavailable')), ['This was not confirmed, so it did not run.']],
+    ['returns a truthy value other than true', async () => Promise.resolve({ approved: true }), []],
+  ] as const)('runs no code and releases the item when native consent %s', async (_what, reply, said) => {
     const h = await host();
     const d = h.demand('ask');
     confirmation.mockImplementationOnce(async () => Object.assign(reply(), { cancel: async () => undefined }));
     await carryOutCommand(h.choice(), d);
-    expect([native.mock.calls.length, invoke.mock.calls.length, h.told(), h.failures(), h.a.current(d)]).toEqual([0, 0, [], [], false]);
+    expect([native.mock.calls.length, invoke.mock.calls.length, h.told().map(notice => notice[2]), h.failures(), h.a.current(d)]).toEqual([0, 0, said, [], false]);
     expect(h.released).toHaveBeenCalledOnce();
   });
 
@@ -887,8 +901,8 @@ describe('the title of the notice that tells what a chosen item came to', () => 
 
   it('keeps the subject when the label leaves no room for it: the item is cut, and two subjects of one long label are two titles', () => {
     expect(LONG).toHaveLength(78);
-    expect(noticeTitle(LONG, 'web')).toBe('Describe everything the contributor knows about this one thing, in full d… · web');
-    expect(noticeTitle(LONG, 'api')).toBe('Describe everything the contributor knows about this one thing, in full d… · api');
+    expect(noticeTitle(LONG, 'web')).toBe('Describe everything the contributor knows about this one thing, in full… · web');
+    expect(noticeTitle(LONG, 'api')).toBe('Describe everything the contributor knows about this one thing, in full… · api');
   });
 
   it('gives a subject up to 40 characters and the rest of the room to the item when both are long, and the subject what the item leaves when the item is short', () => {

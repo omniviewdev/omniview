@@ -1,9 +1,13 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
-import type { Contributions, Description, Route, RouteInput } from '../../shell';
+import type { IconName } from '@omniviewdev/kit';
+import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { clipText } from '../../page/sectionClip';
+import { line } from '../../shell/core/notices/text';
 import { CELL_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
@@ -142,6 +146,8 @@ export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: strin
 export type PluginSource = {
   readonly getSnapshot: () => readonly PluginEntry[];
   readonly subscribe: (listener: () => void) => () => void;
+  /** What an installed plugin is called, whether or not it is on. */
+  readonly nameOf?: ((id: string) => string | undefined) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
@@ -159,7 +165,7 @@ export type PluginChoice = {
 
 /** What a mounted page publishes: the frame its hook answered, and what the host read off its view of the resource it is about (`PageAbout`), which the tab's context says (`TabContext.resourceType`, `resourceKey`). */
 /** What a page published of itself. `list` is where the part of the path before the page's own name leads. */
-export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined };
+export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined; /** The visual that the header of the page names (`RouteTile`): the tab of a page that the plugin draws whole has it. */ readonly drawn?: string | undefined; /** What that header says to tell the page from another (`qualifier`); `''` once it says none any more. */ readonly qualifier?: string | undefined };
 
 export type ContributionsDeps = {
   readonly plugins: PluginSource;
@@ -176,10 +182,20 @@ export type ContributionsDeps = {
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
 };
 
+/** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
+export const iconOfPage = (contribution: ContributionV1, page: string): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? 'box';
+
 /** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
 function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {
   for (const node of nodes) {
-    const found = node.children === undefined ? (node.id === page ? node : undefined) : openerOf(node.children, page);
+    let found: SidebarNodeV1 | undefined;
+    if (node.children === undefined) {
+      const opens = readTarget(node);
+      found = 'target' in opens && opens.target.kind === 'page' && opens.target.page === page ? node : undefined;
+    } else {
+      found = openerOf(node.children, page);
+    }
+
     if (found !== undefined) {
       return found;
     }
@@ -194,6 +210,9 @@ function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 
  */
 const homeOf = (entry: PluginEntry): RouteInput => ({ plugin: entry.id, contribution: entry.phase === 'ready' ? (entry.contribution.landing ?? entry.contribution.home) : HOME_PAGE });
 
+/** What names the object of a page of ONE object: a detail page's definition, and a custom page's that has one. Such a page needs its object, so it does not follow the tab to another connection, and its list is the current entry of the sidebar. */
+export const objectOf = (page: PageV1 | undefined): Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined => (page?.kind === 'detail' || page?.kind === 'custom' ? page.definition : undefined);
+
 /** Whether a page is read in no connection (KL2): a custom page of scope `plugin`, such as a plugin's landing. No connection is carried to it, no lane says one for it, and the panel handle it is given has none. */
 export const readsNoConnection = (page: PageV1 | undefined): boolean => page?.kind === 'custom' && page.scope === 'plugin';
 
@@ -203,7 +222,7 @@ export const readsNoConnection = (page: PageV1 | undefined): boolean => page?.ki
  * is known: the key a route carries is the scope's id and the parameter of the list crumb's route, and is drawn nowhere. Its subject is the visual of the object (`visual`, once its page has published it) over its type's
  * and the kind's glyph. It reads the route, the definition, the name and that key, and nothing else.
  */
-export function describeDetail(pluginName: string, route: Route, definition: DetailPageDefinition, connectionName?: string, visual?: string): Description {
+export function describeDetail(pluginName: string, route: Route, definition: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'>, connectionName?: string, visual?: string): Description {
   const connection = connectionOf(route);
   const name = nameOf(definition, route.params);
   const { list, tile } = definition;
@@ -253,13 +272,20 @@ export function describeOverview(pluginName: string, route: Route, definition: O
  * What a custom page's route says about its tab (KL2): the page's title and glyph, the path `Plugin › connection › title` (the plugin and the title alone for a page read in no connection, and the plugin alone when the page is called as the plugin is), the scope for a page of a
  * connection, and the connection's name as the qualifier that tells two of its tabs apart. The Body draws the whole page, so the face is the definition's, the plugin's and the connection's NAME alone, the same before the Body has run (a tab restored in the background) and after it. A page
  * read in no connection has no scope, whatever its route carries: the lane never claims a connection for it. One that declares its `subject` (LH8) is about a connection of its plugin, and `connectionName` is that connection's name: said in the path and the qualifier as a page's own connection is, and in no scope.
+ * One that declares the object it is about (`definition`) is described as a detail page is. Its subject is the visual its header names (`visual`, once the Body has drawn it) over the page's glyph.
  */
-export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string): Description {
+export function describeCustom(pluginName: string, route: Route, page: CustomPageV1, connectionName?: string, visual?: string): Description {
+  if (page.definition !== undefined) {
+    const { connection: _unread, ...params } = route.params;
+    return describeDetail(pluginName, page.scope === 'plugin' ? { ...route, params } : route, page.definition, connectionName, visual);
+  }
+
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
   const named = connection === undefined && page.scope !== 'plugin' ? undefined : connectionName;
   return {
     title: page.title,
     icon: page.icon,
+    ...(visual === undefined ? {} : { subject: { visual, type: undefined, fallback: page.icon } }),
     pluginName,
     path: [pluginName, ...(named === undefined ? [] : [named]), ...(page.title.trim().toLowerCase() === pluginName.trim().toLowerCase() ? [] : [page.title])],
     scope: connection === undefined ? undefined : { id: connection, label: named ?? '' },
@@ -348,8 +374,13 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         const key = found.scope === 'plugin' && typeof found.subject === 'string' ? route.params[found.subject] : undefined;
         const about = typeof key === 'string' ? names.named(route.plugin, key) : undefined;
         const face = {
-          ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name),
-          context: tabContextOf({ entry, connection: found.scope === 'plugin' ? undefined : connection, connectionName: name }),
+          ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name, frame?.drawn),
+          // A plugin's words, one clean line: only what tells the tab apart is made of them, never its title.
+          ...(frame?.qualifier === undefined ? {} : { qualifier: line(frame.qualifier, LIMITS.qualifier) }),
+          context: tabContextOf({
+            entry, connection: found.scope === 'plugin' ? undefined : connection, connectionName: name,
+            ...(found.definition === undefined ? {} : { resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) } }),
+          }),
         };
         return typeof key === 'string' && about === undefined ? { ...face, provisional: true } : face;
       }
@@ -357,10 +388,10 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       // A schema page has no definition of the plugin's: until it has published its own words, it is called by what its route names (a type, or an object).
       const named = isSchemaPage(page) ? (route.params.id ?? route.params.type) : undefined;
       const title = frame?.tab.title ?? found?.definition.title ?? (typeof named === 'string' && named !== '' ? clipText(named, CELL_LIMITS.word) : entry.name);
-      const opener = openerOf(contribution.sidebar.nodes, page);
+      const opener = openerOf(skeletonOf(contribution.sidebar), page);
       const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
       const visual = frame?.tab.visual ?? opener?.visual;
-      const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;
+      const type = found?.kind === 'list' || found?.kind === 'filter-list' ? (found.definition.tile?.type ?? found.resourceType) : undefined;
       const said = pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined);
       // Only a page of the host's says where a part of its path leads: what a plugin's page publishes is its own.
       const list = isSchemaPage(page) ? frame?.list : undefined;

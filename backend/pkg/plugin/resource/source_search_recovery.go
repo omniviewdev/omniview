@@ -35,20 +35,80 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 		if sc.ctrl.guardCatalogAuthority(refresh.admission.generation.ctx, pluginID, refresh.admission, refresh.stamp) != nil {
 			return
 		}
+		s.describeFromCatalog(refresh)
 		s.refreshSearchCatalog(refresh)
 	}
 }
 
 // adoptSearchCatalogLocked takes the catalog that a reader joins the session under as the one its rows are evidence of, when no window's search has read them yet: refreshSearchCatalog
-// passed the session by. The reader's binding is of the same contract. The session's and the coordinator's locks are held.
-func (s *sourceSession) adoptSearchCatalogLocked(binding sourceBinding) {
+// passed the session by. The reader's binding is of the same contract. The session's and the coordinator's locks are held. It reports whether the views are to be told their
+// rows again, once no lock is held (tellAgain).
+func (s *sourceSession) adoptSearchCatalogLocked(binding sourceBinding) bool {
 	if len(s.searchActors) != 0 || s.searchCatalog.revision == "" || s.status.State == sourceStateOpening {
-		return
+		return false
 	}
 	stamp := s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route)
 	if stamp.revision == binding.CatalogRevision {
 		s.searchCatalog = stamp
-		s.describeSearchLocked(binding.Descriptor)
+		return s.describeCatalogLocked(binding.Descriptor)
+	}
+	return false
+}
+
+// describeFromCatalog takes what may be named from a new catalog, for every session of its type: whether a search reads it, its source only lists or its contract changed.
+func (s *sourceSession) describeFromCatalog(refresh *catalogSearchRefresh) {
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if s.closed || s.pluginGeneration != refresh.admission.generation || !s.ofCatalogTypeLocked(refresh) {
+		return
+	}
+	for _, descriptor := range refresh.catalog.Types {
+		if descriptor.Type == s.target.Type {
+			if s.describeCatalogLocked(descriptor) {
+				s.tellAgainLocked()
+			}
+			return
+		}
+	}
+}
+
+// ofCatalogTypeLocked says that the catalog's type is the one the session reads. The same native connection does not imply that the old type authority survived.
+func (s *sourceSession) ofCatalogTypeLocked(refresh *catalogSearchRefresh) bool {
+	return s.target.Provider == refresh.catalog.Provider && s.target.Authority == refresh.resolutions[s.target.Type].Authority
+}
+
+// describeCatalogLocked describes the session by a catalog that is newer than the one its stream was opened under: what the stream says of the type is not taken over it.
+// It reports whether the views hold rows that were told otherwise than they may be now.
+func (s *sourceSession) describeCatalogLocked(descriptor resourcev2.ResourceType) bool {
+	named := s.searchNamed
+	s.catalogDescribed = true
+	s.describeSearchLocked(descriptor)
+	if named == s.searchNamed {
+		return false
+	}
+	// What the derived store was given of the members is given again, by the names they may now be told by.
+	s.visualRenameLocked()
+	return named || s.hasSnapshot
+}
+
+// tellAgainLocked tells the views all the rows of the session again. The caller holds the lock with the host's answers (lockAdmitted).
+func (s *sourceSession) tellAgainLocked() {
+	for _, v := range s.views {
+		v.resetLocked("sourceReset", "Source refreshed.")
+	}
+	s.deliverSnapshotLocked("")
+}
+
+// tellAgain is tellAgainLocked for a caller that holds no lock.
+func (s *sourceSession) tellAgain() {
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if !s.closed {
+		s.tellAgainLocked()
 	}
 }
 
@@ -65,8 +125,7 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	if !s.searchResnapshot && s.status.State != sourceStateFollowing && s.status.State != sourceStateSnapshotting && s.status.State != sourceStateOpening {
 		return
 	}
-	if s.target.Provider != refresh.catalog.Provider || s.target.Authority != refresh.resolutions[s.target.Type].Authority {
-		// Same native connection does not imply the old type authority survived.
+	if !s.ofCatalogTypeLocked(refresh) {
 		return
 	}
 	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
@@ -80,7 +139,6 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 			if s.recordedLocked() {
 				// The stream goes on under the same contract, so the members it holds are evidence under this catalog too.
 				s.searchCatalog = refresh.stamp
-				s.describeSearchLocked(descriptor)
 				s.coordinator.ctrl.pluginsMu.RLock()
 				s.publishSearchSnapshotLocked(s.ctx, s.ticket.search, false, nil)
 				s.coordinator.ctrl.pluginsMu.RUnlock()

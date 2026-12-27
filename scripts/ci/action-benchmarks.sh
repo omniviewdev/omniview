@@ -173,11 +173,12 @@ prepare_snapshot "$candidate" "$host" "$sdk" "$kubernetes"
 run_probes "$candidate" "$host" || probe_status=1
 
 expected="$work/expected"
+# With `new_ok`, a benchmark that printed nothing is one the snapshot does not have yet.
 validate_samples() {
-  local import_path=$1 raw=$2 report
+  local import_path=$1 raw=$2 new_ok=$3 report
 
   if ! report=$(awk -v package="$import_path" -v samples="$samples" -v procs="$GOMAXPROCS" \
-    -v p95_limit="$query_p95_limit_ns" '
+    -v p95_limit="$query_p95_limit_ns" -v new_ok="$new_ok" '
     NR == FNR { counts[$1] = 0; next }
     /^pkg: / { actual = $2 }
     /^cpu: / { cpu = substr($0, 6) }
@@ -221,12 +222,12 @@ validate_samples() {
         print package ": expected one successful test executable summary"
         invalid = 1
       }
-      if (actual != package) {
+      if (actual != package && !(new_ok && actual == "")) {
         print package ": missing or mismatched Go package header"
         invalid = 1
       }
       for (name in counts) {
-        if (counts[name] != samples) {
+        if (counts[name] != samples && !(new_ok && counts[name] == 0)) {
           printf "%s %s: got %d samples, want %d\n", package, name, counts[name], samples
           invalid = 1
         }
@@ -278,10 +279,15 @@ measure_package() {
   if [[ -s $stderr ]]; then
     cat -- "$stderr" >&2
   fi
-  cpu=$(validate_samples "$import_path" "$raw")
+  # Measured for the baseline alone, a row may be new: the candidate's own run has to have it.
+  local new_ok=0
+  if [[ $# -eq 1 && $1 == "$baseline" ]]; then new_ok=1; fi
+  cpu=$(validate_samples "$import_path" "$raw" "$new_ok")
 
   for evidence; do
     record "$evidence" "cpu.$import_path" "$cpu"
+    # A package all of whose rows are new printed no sample: it is no block of the report.
+    grep -q '^Benchmark' "$raw" || continue
     cat -- "$raw" >> "$evidence/benchmarks.txt"
     # The binary prints PASS; go test normally adds this package summary.
     printf 'ok\t%s\t%ss\n' "$import_path" "$elapsed" >> "$evidence/benchmarks.txt"
@@ -320,15 +326,20 @@ bench_package() {
       record "$evidence" "benchmark_skip.$import_path" "$skip"
     fi
   done
-  if [[ -n $baseline ]]; then
+  local in_baseline=
+  # A package the candidate has and the baseline does not is new as a whole.
+  if [[ -n $baseline && ( -d $base_root/$package || ! -d $root/$package ) ]]; then
+    in_baseline=1
     compile_package "$baseline" "$base_root" "$package" "$base_exe"
     record_command "$baseline" "executable_sha256.$import_path" sha256_file "$base_exe"
+  elif [[ -n $baseline ]]; then
+    record "$baseline" "measurement.$import_path" 'new: the baseline has no such package'
   fi
   compile_package "$candidate" "$root" "$package" "$candidate_exe"
   candidate_digest=$(sha256_file "$candidate_exe")
   record "$candidate" "executable_sha256.$import_path" "$candidate_digest"
 
-  if [[ -n $baseline ]]; then
+  if [[ -n $in_baseline ]]; then
     if ! cmp -s "$base_exe" "$candidate_exe"; then
       state='measured; executable differs'
     elif [[ -n $fixture ]] && ! cmp -s "$base_fixture" "$candidate_fixture"; then
@@ -361,10 +372,6 @@ BenchmarkActionBaselineKubernetesRBACPageLatency/page-size=32
 BenchmarkActionBaselineKubernetesRBACPageLatency/page-size=64
 BenchmarkRBACPermissionsProjection/32-rules
 BenchmarkRBACPermissionsProjection/256-rules
-BenchmarkWorkloadRBACFilterWindows/all-targets-cached
-BenchmarkWorkloadRBACFilterWindows/search-group-state-cached
-BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-cached
-BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-fresh
 CASES
 
 bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/action <<'CASES'
@@ -411,9 +418,6 @@ CASES
 # exclude the unlisted experimental variants of the checks rows.
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/checks '' \
   '^BenchmarkIncremental$/^checks=.*$/^prefilter=off$|^BenchmarkFullPass$/^objects=.*$/^workers=.*$/^(prefilter=off|turn=.*)$' <<'CASES'
-BenchmarkCompilePack/load
-BenchmarkEvaluateSubject/facts-warm
-BenchmarkEvaluatePack
 BenchmarkIncremental/checks=50
 BenchmarkFullPass/objects=100000/workers=2
 BenchmarkRelist

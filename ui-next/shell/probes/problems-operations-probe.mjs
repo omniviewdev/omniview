@@ -23,8 +23,8 @@
 //   tick.commits     one task of 200 ticks (its progress), or one condition of 200 changes its words (every other condition is said again as a new object, as a producer does): ONE commit, in the body of that tool alone
 //   tick.cells       the cells the table rendered, counted by the key of their row (the kit's table calls a column's `cell` to render a row): the ONE row that changed and no other, and every column of it ONCE (as many calls as the probe wrapped columns)
 //   tick.dom         the other rows' elements are the very elements they were (none was replaced), and no node changed outside the row that did (not the footer, the header, the tab strip)
-//   hidden.cost      a tool that is not on screen (another tool is, or the panel is closed) costs nothing when its feed goes on: no commit and no DOM change for 200 tasks and a tick (and for 200 conditions that no tab counts); for 200
-//                    errors the one commit and the one change are the tab's count and none is in the tool's body; the body is never in the document. The model holds every row all the while (the feed went on)
+//   hidden.cost      a tool that is not on screen (another tool is, or the panel is closed) costs nothing when its feed goes on: no commit and no DOM change for 200 tasks and a tick (and for 200 conditions that say other words); for 200
+//                    conditions that arrive the one commit and the one change are the tab's count and none is in the tool's body; the body is never in the document. The model holds every row all the while (the feed went on)
 //   hidden.back      the tool that comes back on screen says what arrived while it was hidden
 //   subscribers.body a body listens to its model while it is on screen and only then: one subscription more while it is shown, none more after it was hidden, however often it goes and comes
 //   unmount.held     when the window goes (its tree unmounted, the window's own attachment released) nothing is held: every subscription to a model and to the feed was stopped
@@ -33,11 +33,12 @@
 //   virtual.last     with the keyboard on the table's region, End shows the last row and Home the first
 //   geometry.row     a row is the mock's 24 px, and rows are 24 px apart
 //   geometry.head    the header row is the mock's 25 px
-//   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer at its bottom (it was below it, out of the panel, with 200 rows)
-//   geometry.foot    the footer is the mock's 33 px, says `N problems` / `N operations`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
+//   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer (Operations has none: the table) at its bottom (it was below it, out of the panel, with 200 rows)
+//   geometry.whole   a scrolled list of Operations rests on a whole row: the header cuts none
+//   geometry.foot    the footer is the mock's 33 px, says `N problems`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
-//   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's warning and error roles (the mock's recorded error red predates the contrast change)
+//   geometry.tab     a count on a tab is plain text 4 px after the label, in the mock's size and in the role of the worst it counts; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's error role (the mock's recorded error red predates the contrast change)
 //   layout.fit       with the column of tools the table of each tool still fits the room it has at the sizes of the window (1440 x 900 and 1280 x 800, decision A15): the table's region does not scroll sideways. At 800 x 600, which is no size
 //                    of the window, the Operations table is wider than its room and scrolls with its identity column pinned, as it did before the column; the scene says so in the report and asserts nothing there
 //   layout.clip      a word that does not fit its cell is cut WITH an ellipsis (a cell says "..." where it cuts), at 1440 x 900, 1280 x 800 and 800 x 600, in every column of both tools
@@ -47,10 +48,14 @@
 //   layout.premise   the scene did what it says: words that are longer than their cell were in the table, in EACH column the premise names (the Condition, Source and Target of Problems; the Operation, Source, Target and Progress of
 //                    Operations), counted in the cells of the body, a header is none: a column with no long word in it is a column where a clipping defect would not be seen
 //   a11y             axe-core on the panel: no violation (the violations axe RETURNS; a scene that could not run axe is a failure of `scene`) with rows, with nothing to list, and with the dot of a failure nobody read (the tab's name carries the count and the dot's words)
-//   keys.stops       every control of the body is a Tab stop and nothing else is: the table's region, then each button of each row in the order of the rows (Cancel, Open), a button with no page (aria-disabled) among them; no row is a stop
-//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
-//   keys.cancel      Enter on a row's Cancel calls the host's cancel once, for that task
+//   keys.stops       the Tab stops of the body are its filters, the table's region and the rows' controls as one stop (the arrows move between them); no row is a stop
+//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; in Problems a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
+//   keys.cancel      Enter on a row's Stop asks, and its answer calls the host's cancel once, for that task
+//   keys.run         Enter on a run shows it beside the list, and Escape closes it and gives the focus back
 //   keys.scroll      PageDown on the table's region scrolls it (its rows are reachable by the arrows' own scrolling)
+//   bar.place        the popover of the status bar, open under a pointer that does not move: when a failure arrives or running work fails, the same press clears, or opens, the row it was aimed at; a double click clears one; the row keeps its place
+//   bar.focus        the focused control of a row is still there after a push, and the focus is in the popover, not on the body
+//   bar.words        with five classes in the bar no count is cut
 //   scene            every scene did what it set out to do: its page opened, its setup ran, its waits came, axe loaded. What throws in a scene is a failure of THIS and of no other assertion (the line says which one did not get to look): a setup that
 //                    failed has seen nothing, and an error recorded under an assertion would be a detection of the control of that assertion that nothing detected, and would go when the assertion is removed (AGENTS 28)
 //   settle           the page comes to rest: what a scene waits on (the commits of the window and the size of the document) stops moving, within the overall wait; a body that renders again for ever never does
@@ -67,13 +72,13 @@ import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 }, '800x600': { width: 800, height: 600 } };
-const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'rail', 'layout', 'a11y', 'keyboard'];
+const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'rail', 'layout', 'a11y', 'keyboard', 'bar'];
 /** The sections that count commits: they read React's development build (its Profiler calls nothing in a production build). Every other section reads the production build. */
 const DEV_SECTIONS = ['commits', 'hidden', 'subscribers'];
 /** The sections whose numbers do not depend on the size of the window: they run at the first viewport of the run (the counts of commits are the same at every viewport). */
-const FIRST_VIEWPORT_ONLY = ['commits', 'hidden', 'subscribers', 'keyboard'];
+const FIRST_VIEWPORT_ONLY = ['commits', 'hidden', 'subscribers', 'keyboard', 'bar'];
 const KINDS = ['problems', 'operations'];
-const LABEL = { problems: 'Problems', operations: 'Operations' };
+const LABEL = { problems: 'Problems', operations: 'Activity' };
 const OTHER = { problems: 'operations', operations: 'problems' };
 /** The longest a wait for a condition may take: a bound against a page that never gets there. Nothing is judged by how long a wait took. */
 const WAIT = 30_000;
@@ -153,7 +158,7 @@ const MOCK = (() => {
     row: rows.firstRow.rect[3],
     head: rows.headRow[3],
     foot: { height: footer.rect[3], dx: footer.count.rect[0] - footer.rect[0], dy: footer.count.rect[1] - footer.rect[1], textHeight: footer.count.rect[3], paint: mock.styles[rows.paint.footerCount] },
-    dot: { width: dw, height: dh, top: round(dy - ty), end: round(tx + tw - dx - dw), error: paint('ops-error', 'dotError'), warning: paint('dot-warnings', 'dotWarning') },
+    dot: { width: dw, height: dh, top: round(dy - ty), end: round(tx + tw - dx - dw), error: paint('ops-error', 'dotError') },
     count: { gap: round(cx - lx - lw), height: ch, top: round(cy - ly), paint: paint('count-errors', 'countPill') },
   };
 })();
@@ -185,8 +190,6 @@ const PERTURBATIONS = {
   // The words of a cell: an ellipsis taken away from every cell that draws one, and the cut of the fixed columns taken away (their words run under the next cell).
   'clip-off': { sections: ['layout'], css: 'td, td * { text-overflow: clip !important; }', expected: /^layout\.clip\b/ },
   'spill': { sections: ['layout'], css: 'td:not([data-ov-flexible]) > span, td:not([data-ov-flexible]) [data-ov-clip] { overflow: visible !important; }', expected: /^layout\.overlap\b/ },
-  // A pinned column with no cover: the words that pass under it show through. Only at 800 x 600 is the Operations table wider than its room, so that its commands lie over other cells.
-  'clear-cover': { sections: ['layout'], viewports: ['800x600'], css: 'td[data-ov-pin="end"] { background: transparent !important; }', expected: /^layout\.overlap\b/ },
   // The column of tools: a command 4 px out of its place (the toolbar moved), and a table with more columns than its room (a table too wide for the window).
   'rail-moved': { sections: ['rail'], css: '[role="toolbar"][aria-label$=" tools"] { transform: translate(4px, 4px); }', expected: /^geometry\.rail\b/ },
   'fit-overflow': { sections: ['rail'], css: '[role="region"] > table { min-width: 2400px !important; }', expected: /^layout\.fit\b/ },
@@ -229,6 +232,8 @@ const url = (origin, query) => {
 async function openPage(browser, origin, viewport, query) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
+  // A run says how long it goes on, by the second: the clock of the page stands still, so that a commit is one of what the scene does.
+  await page.clock.setFixedTime(new Date());
   const errors = [];
   page.on('pageerror', (error) => errors.push(`page error: ${error.message.slice(0, 200)}`));
   page.on('console', (message) => {
@@ -341,10 +346,10 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
         await until(page, ([name, total]) => window.__po.rows(name).length >= total, [kind, SEED + BULK]);
         await quiet(page, SETTLED, 500);
         const after = await page.evaluate(READ_COMMITS);
-        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent ?? null, mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
+        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
         const total = SEED + BULK;
         report.commits[`${where} ${kind}`] = { arrive: { root: after.root - before.root, body: after[kind] - before[kind], other: after[OTHER[kind]] - before[OTHER[kind]], phases: read.phases, footer: read.footer, mounted: read.mounted } };
-        check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the footer says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);
+        check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the tool says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);
         check('commits.arrive', where, after.root - before.root === 1 && after[kind] - before[kind] === 1 && after[OTHER[kind]] === before[OTHER[kind]], () => `${String(BULK)} ${kind} arrived at a table of ${String(SEED)} rows that was on screen: ${String(after.root - before.root)} commits of the window (${read.phases.join(', ') || 'none'}) and ${String(after[kind] - before[kind])} of the body, wanted ONE of each`);
         await tick(page, kind, where);
       },
@@ -382,7 +387,7 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
 /** One row of 230 changes, in a page where the list has arrived: the commits, the cells that rendered, the nodes that changed. */
 async function tick(page, kind, where) {
   const target = await page.evaluate(([name]) => {
-    const rows = window.__po.rows(name);
+    const rows = window.__po.drawn(name);
     const at = rows.findIndex((row, index) => index >= 3 && row.key.startsWith('bulk'));
     return { key: rows[at].key, index: at };
   }, [kind]);
@@ -451,14 +456,15 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
         body: async (page) => {
           await quiet(page, SETTLED, 500);
           await plant(page, 'hidden');
-          // What each event is, what the tab may say of it (a count of errors is on the tab: ONE commit, in the tab), and what the model must hold after it (the feed went on).
+          // What each event is, what the tab may say of it (the number of problems is on the tab: ONE commit, in the tab), and what the model must hold after it (the feed went on).
           const events = kind === 'operations'
             ? [
               { what: '200 tasks arrive', run: () => window.__po.arrive('operations', 200), tab: false, held: () => window.__po.rows('operations').length === 200 },
               { what: 'one task ticks', run: () => window.__po.tick('bulk005', 9), tab: false, held: () => window.__po.operations.getSnapshot().rows.find((row) => row.id === 'bulk005')?.progress?.text === '9 of 200 files' },
             ]
             : [
-              { what: '200 conditions that no tab counts arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: false, held: () => window.__po.rows('problems').length === 200 },
+              { what: '200 infos arrive', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' })), tab: true, held: () => window.__po.rows('problems').length === 200 },
+              { what: 'the 200 say other words', run: () => window.__po.problems.say('info', window.__po.conditions(200, { prefix: 'info', severity: 'info' }).map((row) => ({ ...row, label: 'Other words' }))), tab: false, held: () => window.__po.problems.getSnapshot().rows.every((row) => row.label === 'Other words') },
               { what: '200 errors arrive', run: () => window.__po.arrive('problems', 200), tab: true, held: () => window.__po.rows('problems').length === 400 },
             ];
           for (const event of events) {
@@ -482,8 +488,8 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               regions: document.querySelectorAll(`[role="region"][aria-label="${label}"]`).length,
               held: new Function(`return (${held})()`)(),
             }), [LABEL[kind], event.held.toString()]);
-            const inTab = read.changes.filter((part) => part === 'panelTools').length;
-            const elsewhere = read.changes.filter((part) => part !== 'panelTools');
+            const inTab = read.changes.filter((part) => part === 'panelTools' || part === 'toolBadge').length;
+            const elsewhere = read.changes.filter((part) => part !== 'panelTools' && part !== 'toolBadge');
             const wantRoot = event.tab ? 1 : 0;
             report.hidden[`${where} ${name} ${event.what}`] = { root: after.root - before.root, body: after[kind] - before[kind], changes: read.changes.length, inTab, elsewhere: elsewhere.length, regions: read.regions, held: read.held };
             check('premise', where, read.held, () => `${name}: ${event.what}: the model does not hold what the feed said (the feed did not go on, or the model did not listen): the zeros below are the zeros of a quiet feed`);
@@ -497,8 +503,8 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
           }, kind);
           await page.waitForSelector(regionOf(kind), { timeout: WAIT });
           const total = await page.evaluate((k) => window.__po.rows(k).length, kind);
-          const said = await until(page, ([text]) => document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')?.textContent === text, [`${String(total)} ${kind}`]);
-          check('hidden.back', where, said, () => `${name}: back on screen the footer does not read "${String(total)} ${kind}"`);
+          const said = await until(page, ([text, name]) => window.__po.said(name) === text, [`${String(total)} ${kind}`, kind]);
+          check('hidden.back', where, said, () => `${name}: back on screen the tool does not say "${String(total)} ${kind}"`);
         },
       });
     }
@@ -579,7 +585,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
         await quiet(page, SETTLED, 500);
         await plant(page, 'read');
         await quiet(page, SETTLED, 500);
-        const rows = await page.evaluate((name) => window.__po.rows(name), kind);
+        const rows = await page.evaluate((name) => window.__po.drawn(name), kind);
         const read = () => page.evaluate((label) => {
           const region = document.querySelector(`[role="region"][aria-label="${label}"]`);
           const names = [...document.querySelectorAll('tbody > tr:not([aria-hidden])')].map((row) => row.getAttribute('data-ov-index'));
@@ -587,7 +593,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
         }, LABEL[kind]);
         const top = await read();
         report.virtual[`${where} ${kind}`] = { rows: rows.length, top };
-        check('premise', where, rows.length === BULK && top.rowcount === String(BULK + 1), () => `${kind} virtual: the model holds ${String(rows.length)} rows and the table says aria-rowcount ${String(top.rowcount)}, wanted ${String(BULK)} and ${String(BULK + 1)}`);
+        check('premise', where, rows.length === BULK + (kind === 'operations' ? 1 : 0) && top.rowcount === String(rows.length + 1), () => `${kind} virtual: ${String(rows.length)} rows are to be drawn and the table says aria-rowcount ${String(top.rowcount)}, wanted ${String(BULK)} (Operations: and one heading) and one more`);
         check('virtual.rows', where, top.mounted > 0 && top.mounted <= MAX_MOUNTED, () => `${kind}: ${String(top.mounted)} of ${String(BULK)} rows are mounted at the top (wanted 1 to ${String(MAX_MOUNTED)}): the table is not windowed`);
 
         // The keyboard on the region: End shows the last row, Home the first; the mounted rows stay a few.
@@ -622,6 +628,7 @@ async function virtualSection({ browser, engine, vpName, viewport, production })
 // geometry: the rectangles of the mock the reading can be trusted for.
 /** The height of the search row of Problems: the kit's search field and 4 px of the pane's spacing around it. */
 const SEARCH_ROW = 36;
+/** The height of the filters of Operations. */
 
 const READ_BODY = () => {
   const round2 = (value) => Math.round(value * 100) / 100;
@@ -649,7 +656,10 @@ const READ_BODY = () => {
     panel: rect(document.querySelector('[data-shell-part="panel"]')),
     deck: rect(deck),
     search: rect(deck.querySelector('[data-shell-part="problemsSearch"]')),
+    // Operations' filters: one line where there is room, else two (#2045).
+    filters: rect(deck.querySelector('[role="group"][aria-label="Filters"]')),
     region: rect(table?.parentElement),
+    view: rect(table?.closest('[data-ov-view]')),
     head: rect(table?.querySelector('thead tr')),
     rows: [...(table?.querySelectorAll('tbody > tr:not([aria-hidden])') ?? [])].map(rect),
     footer: rect(footer),
@@ -670,12 +680,13 @@ const READ_TABS = () => {
   for (const tab of document.querySelectorAll('[data-shell-part="panelTools"] [role="tab"]')) {
     const badge = tab.querySelector('[data-shell-part="toolBadge"]');
     const label = tab.querySelector('span');
-    const style = badge === null ? null : getComputedStyle(badge);
+    // The ink a person sees is that of the element the number is in, whatever the badge around it says.
+    const style = badge === null ? null : getComputedStyle(badge.firstElementChild ?? badge);
     out[tab.getAttribute('data-tab-id')] = {
       name: tab.getAttribute('aria-label') ?? tab.textContent,
       tab: rect(tab),
       label: label === null ? null : rect(label),
-      badge: badge === null ? null : { kind: badge.getAttribute('data-kind'), tone: badge.getAttribute('data-tone'), rect: rect(badge), color: style.color, background: style.backgroundColor, radius: style.borderRadius, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight },
+      badge: badge === null ? null : { kind: badge.getAttribute('data-kind'), tone: badge.getAttribute('data-tone'), rect: rect(badge), color: style.color, background: getComputedStyle(badge).backgroundColor, radius: style.borderRadius, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight },
     };
   }
 
@@ -711,13 +722,32 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         // The lanes tile the body: the header at its top, the first row under the header, the footer at its bottom and under the table.
         const [, deckTop, , deckHeight] = read.deck;
         // Problems has its search row above the table (PT1 has none; C4): it is the pane's first lane, and the header is under it.
-        const above = kind === 'problems' ? SEARCH_ROW : 0;
+        const above = kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0);
         if (kind === 'problems') {
           near('geometry.fill', where, `${kind} search row top against the body's`, deckTop, read.search?.[1]);
           near('geometry.fill', where, `${kind} search row height`, SEARCH_ROW, read.search?.[3]);
         }
         near('geometry.fill', where, `${kind} header top against the body's and what is above the table`, deckTop + above, read.head?.[1]);
         near('geometry.fill', where, `${kind} first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), rows[0]?.[1]);
+        // Operations has no footer: its headings count, and the view of its table is the last lane.
+        if (kind === 'operations') {
+          const box = await page.locator(regionOf(kind)).boundingBox();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          for (const by of [35, 61, 100]) {
+            await page.mouse.wheel(0, by);
+            await quiet(page, () => document.querySelector('[role="region"][aria-label="Activity"]').scrollTop, 500);
+            const cut = await page.evaluate(() => {
+              const table = document.querySelector('[data-shell-part="panelDeck"] table');
+              const under = table.querySelector('th').getBoundingClientRect().bottom;
+              return { top: table.parentElement.scrollTop, off: Math.min(...[...table.querySelectorAll('tbody > tr:not([aria-hidden])')].map((row) => Math.abs(row.getBoundingClientRect().top - under))) };
+            });
+            check('geometry.whole', where, cut.top > 0 && cut.off <= 1, () => `operations: after a wheel of ${String(by)} px the list is at ${String(cut.top)} and the header cuts the row under it by ${String(round(cut.off))} px`);
+          }
+
+          near('geometry.fill', where, 'operations view bottom against the body\'s bottom', deckTop + deckHeight, (read.view?.[1] ?? 0) + (read.view?.[3] ?? 0), 1);
+          return;
+        }
+
         near('geometry.fill', where, `${kind} footer bottom against the body's bottom (the footer is the pane's last lane)`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         near('geometry.fill', where, `${kind} footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
         near('geometry.foot', where, `${kind} footer height`, MOCK.foot.height, read.footer?.[3]);
@@ -752,8 +782,13 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           await plant(page, 'read');
           const read = await page.evaluate(READ_BODY);
           const [, deckTop, , deckHeight] = read.deck;
-          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : 0), read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's and what is above the table`, deckTop + (kind === 'problems' ? SEARCH_ROW : (read.filters?.[3] ?? 0)), read.head?.[1]);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
+          if (kind === 'operations') {
+            near('geometry.fill', where, `operations, one row, panel ${String(size)}: view bottom against the body's`, deckTop + deckHeight, (read.view?.[1] ?? 0) + (read.view?.[3] ?? 0), 1);
+            continue;
+          }
+
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
           near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer bottom against the body's`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
         }
@@ -833,7 +868,7 @@ async function railSection({ browser, engine, vpName, viewport, production }) {
   }
 }
 
-/** The tab strip in the states of the mock's `tab-badges`: a count of errors, a dot for warnings, a dot for a failure nobody read. */
+/** The tab strip in the states of the mock's `tab-badges`: a count of what is open in the colour of the worst, a dot for a failure nobody read. */
 async function tabs(page, where) {
   const settle = () => quiet(page, SETTLED, 300);
   await page.evaluate(() => window.__po.clear());
@@ -843,12 +878,12 @@ async function tabs(page, where) {
   const counted = await page.evaluate(READ_TABS);
   const count0 = counted.problems.badge;
   const label = counted.problems.label;
-  check('geometry.tab', where, count0 !== null && count0.kind === 'count' && counted.problems.name === 'Problems 2 errors', () => `the Problems tab with two errors is named ${JSON.stringify(counted.problems.name)} and draws ${JSON.stringify(count0)}, wanted a count, named "Problems 2 errors"`);
+  check('geometry.tab', where, count0 !== null && count0.kind === 'count' && counted.problems.name === 'Problems 2 problems, worst: error', () => `the Problems tab with two errors is named ${JSON.stringify(counted.problems.name)} and draws ${JSON.stringify(count0)}, wanted a count, named "Problems 2 problems, worst: error"`);
   if (count0 !== null) {
     near('geometry.tab', where, 'the count: the distance from the label', MOCK.count.gap, count0.rect[0] - label[0] - label[2]);
     near('geometry.tab', where, 'the count: its height', MOCK.count.height, count0.rect[3]);
     near('geometry.tab', where, 'the count: its top against the label\'s', MOCK.count.top, count0.rect[1] - label[1]);
-    for (const prop of ['color', 'fontSize', 'fontWeight', 'lineHeight']) check('geometry.tab', where, count0[prop] === MOCK.count.paint[prop], () => `the count's ${prop}: mock ${String(MOCK.count.paint[prop])} ours ${String(count0[prop])}`);
+    for (const prop of ['fontSize', 'fontWeight', 'lineHeight']) check('geometry.tab', where, count0[prop] === MOCK.count.paint[prop], () => `the count's ${prop}: mock ${String(MOCK.count.paint[prop])} ours ${String(count0[prop])}`);
   }
 
   await page.evaluate(() => {
@@ -857,13 +892,35 @@ async function tabs(page, where) {
   });
   await settle();
   const warned = await page.evaluate(READ_TABS);
-  const dots = [['the warning dot of Problems', warned.problems, '--ov-warning-fg', MOCK.dot.warning, 'Problems, 2 warnings']];
+  await page.locator('[data-shell-part="panelTools"] [data-tab-id="terminal"]').click();
+  await settle();
+  const aside = await page.evaluate(READ_TABS);
+  await page.locator('[data-shell-part="panelTools"] [data-tab-id="problems"]').click();
+  await settle();
+  // The count has the role of its tone on any tab; on the chosen one it stands on the ground of the panel, for the contrast.
+  for (const [which, tone, tab] of [['chosen', 'error', counted.problems], ['chosen', 'warning', warned.problems], ['other', 'warning', aside.problems]]) {
+    const ink = `var(--ov-${tone}-fg)`;
+    // A token that is empty or no colour has no paint: an element that is given it would answer with the inherited ink, which is this one.
+    const wanted = await page.evaluate((color) => {
+      const element = document.createElement('span');
+      element.style.color = 'rgb(1, 2, 3)';
+      const child = element.appendChild(document.createElement('span'));
+      child.style.color = color;
+      document.body.append(element);
+      const painted = getComputedStyle(child).color;
+      element.remove();
+      return painted;
+    }, ink);
+    check('geometry.tab', where, wanted !== 'rgb(1, 2, 3)' && tab.badge?.kind === 'count' && tab.badge.color === wanted && tab.name === `Problems 2 problems, worst: ${tone}`, () => `the count on the ${which} tab of Problems with the worst "${tone}" is named ${JSON.stringify(tab.name)}, in ${String(tab.badge?.color)}, wanted ${ink}, which is ${wanted}`);
+    const ground = which === 'chosen' ? await resolveColor(page, '--ov-surface-content-cover') : 'rgba(0, 0, 0, 0)';
+    check('geometry.tab', where, tab.badge?.background === ground, () => `the count on the ${which} tab of Problems stands on ${String(tab.badge?.background)}, wanted ${ground}`);
+  }
+
+  check('geometry.tab', where, counted.problems.badge?.color !== warned.problems.badge?.color, () => `the count has one colour for an error and for a warning: ${String(counted.problems.badge?.color)}`);
   await page.evaluate(() => window.__po.fail('failure'));
   await settle();
   const failed = await page.evaluate(READ_TABS);
-  dots.push(['the error dot of Operations', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Operations, 1 unread failure']);
-  const fills = new Set();
-  for (const [what, tab, token, paint, name] of dots) {
+  for (const [what, tab, token, paint, name] of [['the error dot of Activity', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Activity, 1 unread failure']]) {
     const dot = tab.badge;
     check('geometry.tab', where, dot !== null && dot.kind === 'dot' && tab.name === name, () => `${what}: the tab is named ${JSON.stringify(tab.name)} and draws ${JSON.stringify(dot)}, wanted a dot, named ${JSON.stringify(name)}`);
     if (dot === null) continue;
@@ -876,10 +933,7 @@ async function tabs(page, where) {
     const fill = defined ? await resolveColor(page, token) : undefined;
     check('geometry.tab', where, dot.background === fill, () => `${what}: fill ${dot.background}, ${token} ${fill ?? 'does not resolve to a colour'}`);
     check('geometry.tab', where, dot.radius === paint.borderRadius, () => `${what}: radius ${dot.radius}, mock ${paint.borderRadius}`);
-    fills.add(dot.background);
   }
-
-  check('geometry.tab', where, fills.size === dots.length, () => `the warning and error dots are not told apart: ${[...fills].join(', ')}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -1044,9 +1098,9 @@ async function layoutSection({ browser, engine, vpName, viewport, production }) 
         await quiet(page, SETTLED, 300);
         const read = await page.evaluate(READ_LAYOUT);
         report.layout[`${where} ${kind}`] = { rows: read.rows, texts: read.texts, heads: read.heads, long: read.long, cut: read.cut, widths: read.widths, region: read.region, cutNoEllipsis: read.cutNoEllipsis.length, spills: read.spills.length, overlaps: read.overlaps.length };
-        // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Source,
-        // Target and Progress of Operations. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
-        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Operation', 'Source', 'Target', 'Progress'];
+        // The words that are longer than their cell are in the body of EACH column that draws words (not in the table in all, where they could all be in one column): the Condition, Source and Target of Problems, the Operation, Connection,
+        // Plugin and Progress of Operations, where the width has room for them. A column with none is a column where `layout.clip` and `layout.overlap` have nothing to see.
+        const named = kind === 'problems' ? ['Condition', 'Source', 'Target'] : ['Activity', 'Connection', 'Plugin', 'Progress'].filter((column) => read.heads.includes(column));
         const longIn = (column) => read.long[read.heads.indexOf(column)] ?? 0;
         const lacking = named.filter((column) => longIn(column) === 0);
         check('layout.premise', where, lacking.length === 0 && read.rows >= 5, () => `${kind}: the cells of the body with a word longer than their cell, by column: ${named.map((column) => `${column} ${String(longIn(column))}`).join(', ')} (in ${String(read.rows)} rows), wanted at least one in each${lacking.length === 0 ? '' : ` (none in ${lacking.join(', ')})`} and 5 rows: the long words are not in each of those columns, so a clipping defect there would not be seen`);
@@ -1067,7 +1121,7 @@ async function a11ySection({ browser, engine, vpName, viewport, production, axe 
     ['Operations, with rows', 'operations', () => { window.__po.layout(); return window.__po.arrive('operations', 12); }],
     ['Operations, nothing to list', 'operations', () => undefined],
     ['Problems with rows, and the dot of a failure nobody read on the Operations tab', 'problems', () => { window.__po.layout(); window.__po.fail('failure'); return window.__po.arrive('problems', 12); }],
-    ['Operations with rows, and the dot of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
+    ['Operations with rows, and the count of warnings on the Problems tab', 'operations', () => { window.__po.problems.say('warnings', window.__po.conditions(2, { prefix: 'w', severity: 'warning' })); window.__po.layout(); return window.__po.arrive('operations', 12); }],
   ];
   for (const [name, tool, setup] of scenes) {
     await scene({
@@ -1124,11 +1178,11 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
         await page.waitForSelector(regionOf(kind), { timeout: WAIT });
         await quiet(page, SETTLED, 500);
         await plant(page, 'read');
-        const rows = await page.evaluate((name) => window.__po.rows(name), kind);
-        const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelDeck"] tbody button')].map((button) => ({ name: button.getAttribute('aria-label'), index: Number(button.closest('tr').getAttribute('data-ov-index')), disabled: button.getAttribute('aria-disabled') === 'true', tab: button.tabIndex })));
+        const rows = await page.evaluate((name) => window.__po.drawn(name), kind);
+        const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-shell-part="panelDeck"] tbody button')].map((button) => ({ name: button.getAttribute('aria-label') ?? (button.textContent ?? '').trim().slice(0, 40), index: Number(button.closest('tr').getAttribute('data-ov-index')), disabled: button.getAttribute('aria-disabled') === 'true', tab: button.tabIndex })));
 
         // The Tab stops of the body, from the tool's own tab to the end of the panel. Safari's default (macOS: "Press Tab to highlight each item" off) skips a button that has no `tabindex` attribute, and the kit's buttons carry none
-        // (the panel's own tabs and Hide do): WebKit on macOS reaches every control with Option+Tab, and that is the traversal read there; everywhere else Tab reaches each one (the notices and palette probes read it the same way). What does not depend on the engine is read for each button: it is a stop (`tabIndex` 0), whatever key reaches it.
+        // (the panel's own tabs and Hide do): WebKit on macOS reaches every control with Option+Tab, and that is the traversal read there; everywhere else Tab reaches each one (the notices and palette probes read it the same way).
         await page.locator(`[data-shell-part="panelTools"] [role="tab"][data-tab-id="${kind}"]`).focus();
         const stops = [];
         const key = engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
@@ -1139,10 +1193,10 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           if (stop.inBody) stops.push(stop);
         }
 
-        const want = [...(kind === 'problems' ? ['Search problems'] : []), 'region', ...buttons.map((button) => button.name)];
+        const want = [...(kind === 'problems' ? ['Search problems'] : ['All', 'Search activity', 'Plugin', 'Connection']), 'region', buttons[0]?.name];
         const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
-        check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row) && buttons.every((button) => button.tab >= 0), () => `${kind}: the Tab stops of the body (${buttons.filter((button) => button.tab < 0).length} of the buttons have a tabindex under 0) are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and the ${String(buttons.length)} buttons of its rows in order: ${JSON.stringify(want.slice(0, 8))}${want.length > 8 ? `... (${String(want.length)})` : ''}`);
+        check('keys.stops', where, JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row), () => `${kind}: the Tab stops of the body are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and one stop for the controls of its rows: ${JSON.stringify(want)}`);
 
         // Enter and Space on a row's Open button; a click on the row and a shift-click; a click on the button. Each opens ONCE, with the row's subject.
         const reset = () => page.evaluate(() => { window.__po.opened.length = 0; window.__po.cancelled.length = 0; });
@@ -1160,14 +1214,18 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
         check('keys.open', where, byEnter.length === 1 && same(byEnter[0].subject, rows[open[0].index].subject) && byEnter[0].modifiers === '', () => `${kind}: Enter on "${open[0].name}" called open ${String(byEnter.length)} times with ${JSON.stringify(byEnter)}, wanted once with ${JSON.stringify(rows[open[0].index].subject)}`);
         const bySpace = await press(open[1], ' ');
         check('keys.open', where, bySpace.length === 1 && same(bySpace[0].subject, rows[open[1].index].subject), () => `${kind}: Space on "${open[1].name}" called open ${String(bySpace.length)} times with ${JSON.stringify(bySpace)}, wanted once with ${JSON.stringify(rows[open[1].index].subject)}`);
-        await reset();
-        await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click();
-        const byRow = await opened();
-        check('keys.open', where, byRow.length === 1 && same(byRow[0].subject, rows[open[2].index].subject) && byRow[0].modifiers === '', () => `${kind}: a click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`);
-        await reset();
-        await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click({ modifiers: ['Shift'] });
-        const byShift = await opened();
-        check('keys.open', where, byShift.length === 1 && byShift[0].modifiers === 'shift' && same(byShift[0].subject, rows[open[2].index].subject), () => `${kind}: a shift-click on the row of "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`);
+        // A row of Problems is its page; a row of Operations is the run beside the list (below).
+        if (kind === 'problems') {
+          await reset();
+          await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click();
+          const byRow = await opened();
+          check('keys.open', where, byRow.length === 1 && same(byRow[0].subject, rows[open[2].index].subject) && byRow[0].modifiers === '', () => `${kind}: a click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`);
+          await reset();
+          await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`).click({ modifiers: ['Shift'] });
+          const byShift = await opened();
+          check('keys.open', where, byShift.length === 1 && byShift[0].modifiers === 'shift' && same(byShift[0].subject, rows[open[2].index].subject), () => `${kind}: a shift-click on the row of "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`);
+        }
+
         await reset();
         await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[0].index)}"] button[aria-label="${open[0].name}"]`).click();
         const byButton = await opened();
@@ -1175,7 +1233,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
 
         // A row with no page of its own (a button that says why it does nothing, or no button) opens nothing.
         const none = rows.findIndex((row) => row.subject === undefined);
-        if (none >= 0) {
+        if (kind === 'problems' && none >= 0) {
           const row = page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(none)}"]`);
           await reset();
           if ((await row.count()) === 1) {
@@ -1191,18 +1249,29 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
           }
         }
 
-        // Cancel.
+        // Stop asks, and a row is shown beside the list and closed by Escape, which gives the focus back.
         if (kind === 'operations') {
-          const cancel = buttons.find((button) => button.name.startsWith('Cancel ') && !button.disabled);
-          if (cancel === undefined) {
-            fail('premise', where, 'operations: no Cancel button is on screen');
+          const stop = buttons.find((button) => button.name.startsWith('Stop ') && !button.disabled);
+          if (stop === undefined) {
+            fail('premise', where, 'operations: no Stop button is on screen');
           } else {
             await reset();
-            await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(cancel.index)}"] button[aria-label="${cancel.name}"]`).focus();
+            await page.locator(`[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(stop.index)}"] button[aria-label="${stop.name}"]`).focus();
             await page.keyboard.press('Enter');
+            const before = await page.evaluate(() => window.__po.cancelled.slice());
+            await page.getByRole('dialog').getByRole('button', { name: 'Stop', exact: true }).click();
             const asked = await page.evaluate(() => window.__po.cancelled.slice());
-            check('keys.cancel', where, asked.length === 1 && asked[0] === rows[cancel.index].key, () => `operations: Enter on "${cancel.name}" asked the host to cancel ${JSON.stringify(asked)}, wanted ["${rows[cancel.index].key}"]`);
+            check('keys.cancel', where, before.length === 0 && same(asked, [rows[stop.index].key]), () => `operations: Enter on "${stop.name}" asked the host to stop ${JSON.stringify(before)} before the answer and ${JSON.stringify(asked)} after it, wanted [] and ["${rows[stop.index].key}"]`);
           }
+
+          await page.locator('[data-run="l7"]').press('Enter');
+          const beside = await page.getByRole('region', { name: 'Cleaning up' }).count();
+          await page.keyboard.press('Escape');
+          const back = await page.evaluate(() => document.activeElement?.getAttribute('data-run'));
+          check('keys.run', where, beside === 1 && back === 'l7' && (await page.getByRole('region', { name: 'Cleaning up' }).count()) === 0, () => `operations: Enter on a run showed ${String(beside)} of it, and after Escape the focus is on ${JSON.stringify(back)}, wanted 1 and "l7"`);
+          // Nobody in the list, so that what arrives is listed.
+          await page.mouse.move(4, 4);
+          await page.evaluate(() => document.activeElement?.blur());
         }
 
         // The arrows' own scrolling: the region is a stop and PageDown scrolls it.
@@ -1219,6 +1288,94 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// The popover of the status bar: what a press hits when the records change between the aim and the press. The presses are the mouse's own, at a point that was read before the change.
+async function barSection({ browser, engine, vpName, viewport, production }) {
+  const where = `${engine} ${vpName}`;
+  const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const tell = (page, tasks) => page.evaluate((list) => window.__po.tell(list), tasks);
+  const act = async (page, tasks, aim, change, press) => {
+    await tell(page, tasks);
+    await page.locator('button[data-shell-part="activity"]').click();
+    const target = page.getByRole('dialog', { name: /^Activity/ }).getByRole('button', { name: aim });
+    await target.waitFor({ timeout: WAIT });
+    const box = await target.boundingBox();
+    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...at);
+    if (change !== undefined) await tell(page, change);
+    await quiet(page, SETTLED, 300);
+    await press(at);
+    await quiet(page, SETTLED, 300);
+    return page.evaluate(() => ({ cleared: window.__po.cleared.slice(), opened: window.__po.opened.length }));
+  };
+  const run = (name, assertion, body) => scene({ browser, origin: production.origin, viewport, where, assertion, name, query: 'open=0&bar=1', body });
+  const eight = letters.map((id) => [id, 'failed']);
+  const cases = [
+    ['a ninth failure arrives', eight, [...eight, ['i', 'failed']], 'd'],
+    ['running work fails', [['a', 'running'], ['b', 'failed'], ['c', 'failed']], [['a', 'failed'], ['b', 'failed'], ['c', 'failed']], 'b'],
+    ['new work begins', [['a', 'failed'], ['b', 'failed']], [['a', 'failed'], ['b', 'failed'], ['c', 'running'], ['d', 'failed']], 'a'],
+  ];
+  for (const [name, before, after, id] of cases) {
+    await run(name, 'bar.place', async (page) => {
+      const { cleared } = await act(page, before, `Clear Work ${id}`, after, (at) => page.mouse.click(...at));
+      check('bar.place', where, JSON.stringify(cleared) === JSON.stringify([id]), () => `${name}: a press aimed at Clear of ${id} cleared ${JSON.stringify(cleared)}`);
+    });
+  }
+
+  await run('a double click', 'bar.place', async (page) => {
+    const { cleared } = await act(page, eight, 'Clear Work d', undefined, (at) => page.mouse.dblclick(...at));
+    const now = await page.evaluate(() => window.__po.feed.feed.getSnapshot().filter((record) => record.visibility.toastDismissed).map((record) => record.id));
+    check('bar.place', where, JSON.stringify(cleared) === '["d"]' && JSON.stringify(now) === '["d"]', () => `a double click on Clear of d cleared ${JSON.stringify(cleared)} and left ${JSON.stringify(now)} cleared`);
+    await page.mouse.move(4, 4);
+    await page.getByRole('button', { name: 'Undo clear Work d' }).click();
+    await quiet(page, SETTLED, 300);
+    const left = await page.evaluate(() => window.__po.feed.feed.getSnapshot().filter((record) => record.visibility.toastDismissed).length);
+    check('bar.place', where, left === 0, () => `Undo left ${String(left)} records cleared`);
+  });
+
+  await run('a press on the row', 'bar.place', async (page) => {
+    const row = /^Work d,/;
+    const subjectless = await act(page, eight, row, [...eight, ['i', 'failed']], async (at) => {
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('li')?.textContent ?? '', at);
+      check('bar.place', where, hit.includes('Work d'), () => `the point aimed at the row of d is on "${hit}" after a push`);
+      await page.mouse.click(...at);
+    });
+    check('bar.place', where, subjectless.opened === 1, () => `a press on a row opened ${String(subjectless.opened)} pages`);
+  });
+
+  await run('the focused row', 'bar.focus', async (page) => {
+    await act(page, eight, 'Clear Work a', undefined, () => page.getByRole('button', { name: 'Clear Work a' }).focus());
+    await tell(page, [...eight, ['i', 'failed']]);
+    await quiet(page, SETTLED, 300);
+    const kept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    check('bar.focus', where, kept === 'Clear Work a', () => `after a push the focus is on ${String(kept)}, wanted Clear Work a`);
+    await tell(page, eight.slice(1));
+    await quiet(page, SETTLED, 300);
+    const inside = await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null);
+    check('bar.focus', where, inside, () => 'the focus left the popover when the record of the focused row was dropped');
+    await page.keyboard.press('Escape');
+    check('bar.focus', where, (await page.getByRole('dialog', { name: /^Activity/ }).count()) === 0, () => 'Escape did not close the popover');
+  });
+
+  await run('five classes', 'bar.words', async (page) => {
+    await page.evaluate(() => window.__po.classes());
+    await quiet(page, SETTLED, 300);
+    if (SHOTS) {
+      await page.locator('button[data-shell-part="activity"]').click();
+      await page.screenshot({ path: path.join(SHOTS, `bar-${engine}-${vpName}.png`) });
+      await page.keyboard.press('Escape');
+    }
+
+    const cut = await page.evaluate(() => {
+      const bar = document.querySelector('button[data-shell-part="activity"]');
+      const edge = bar.getBoundingClientRect();
+      const parts = [...bar.children].filter((part) => part.getBoundingClientRect().bottom <= edge.bottom + 1);
+      return { shown: parts.length, cut: parts.flatMap((part) => [...part.querySelectorAll('span')]).filter((word) => word.scrollWidth > word.clientWidth || word.getBoundingClientRect().right > edge.right).map((word) => word.textContent) };
+    });
+    check('bar.words', where, cut.shown >= 4 && cut.cut.length === 0, () => `the bar shows ${String(cut.shown)} parts and cuts ${JSON.stringify(cut.cut)}`);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 const production = [...SECTION_NAMES].some((section) => wants(section) && !DEV_SECTIONS.includes(section)) ? await serveFixtures(buildFixtures('production')) : null;
 // React's development build is for the counts of commits (its Profiler calls nothing in a production build); every rectangle and every key is read from the production build.
 const development = DEV_SECTIONS.some((section) => wants(section)) ? await serveFixtures(buildFixtures('development')) : null;
@@ -1232,7 +1389,7 @@ for (const engine of engineNames) {
   for (const vpName of viewportNames) {
     const viewport = VIEWPORTS[vpName];
     const context = { browser, engine, vpName, viewport, production, dev: development, axe };
-    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, rail: railSection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection };
+    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, rail: railSection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection, bar: barSection };
     for (const [name, run] of Object.entries(sections)) {
       if (!wants(name) || (FIRST_VIEWPORT_ONLY.includes(name) && vpName !== viewportNames[0])) continue;
       const from = Date.now();

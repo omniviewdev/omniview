@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,7 +120,8 @@ func TestEstateRulesAreWhatTheHostDerivesFromTheDeclarationsOfBothPlugins(t *tes
 	}
 	committed, err := os.ReadFile(path)
 	require.NoError(t, err, "run the test with %s=1 to write the file", updateEstateRulesEnv)
-	require.Equal(t, string(committed), string(made), "the rules derived from the declarations of the estate are not the golden; rewrite it with %s=1", updateEstateRulesEnv)
+	// A Windows checkout ends the golden's lines with CRLF.
+	require.Equal(t, strings.ReplaceAll(string(committed), "\r\n", "\n"), string(made), "the rules derived from the declarations of the estate are not the golden; rewrite it with %s=1", updateEstateRulesEnv)
 
 	var golden []graphhistory.KeyLinkRule
 	require.NoError(t, json.Unmarshal(committed, &golden))

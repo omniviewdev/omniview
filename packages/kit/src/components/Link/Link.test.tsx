@@ -32,14 +32,16 @@ function renderLink(props: Partial<LinkProps> = {}) {
 }
 
 describe('Link', () => {
-  it('is one native anchor, whose address is the handler\'s, with no title, no target and no tab index of its own', () => {
+  it('is one native anchor, whose address is the handler\'s, a Tab stop, with no title and no target', () => {
     const { link, container, hrefOf } = renderLink();
     expect(link.tagName).toBe('A');
     expect(link.getAttribute('href')).toBe('#/items/orders-api');
     expect(hrefOf).toHaveBeenCalledWith(TARGET);
     expect(link.getAttribute('data-ov-part')).toBe('link');
     expect(link.textContent).toBe('orders-api');
-    for (const attribute of ['title', 'target', 'rel', 'tabindex', 'style', 'role', 'aria-label']) {
+    // WebKit leaves a link with no tabindex out of the Tab order.
+    expect(link.getAttribute('tabindex')).toBe('0');
+    for (const attribute of ['title', 'target', 'rel', 'style', 'role', 'aria-label']) {
       expect(link.hasAttribute(attribute), attribute).toBe(false);
     }
 
@@ -211,9 +213,11 @@ describe('Link', () => {
     const link = screen.getByTestId('probe');
     expect(link.getAttribute('class')).not.toContain('restyled');
     expect(link.getAttribute('href')).toBe('#/items/orders-api');
-    for (const attribute of ['style', 'id', 'title', 'target', 'role', 'tabindex']) {
+    for (const attribute of ['style', 'id', 'title', 'target', 'role']) {
       expect(link.hasAttribute(attribute), attribute).toBe(false);
     }
+
+    expect(link.getAttribute('tabindex')).toBe('0');
   });
 
   it('has closed props: a target, children, mono; no className, no style, no title, no href of its own', () => {
@@ -485,7 +489,7 @@ describe('Link intent', () => {
     });
     fireEvent.click(link, { button: 0 });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(link.getAttributeNames().sort()).toEqual(['class', 'data-ov-part', 'href']);
+    expect(link.getAttributeNames().sort()).toEqual(['class', 'data-ov-part', 'href', 'tabindex']);
   });
 
   describe('a link that goes away with the pointer or the focus on it sends no leave and no blur', () => {
@@ -728,5 +732,53 @@ describe('the Link stylesheet', () => {
     for (const token of ['--ov-link', '--ov-font-code']) {
       expect(css, token).toContain(`var(${token})`);
     }
+  });
+});
+
+describe('a link to a linked row', () => {
+  const onOpen = vi.fn<(activation: LinkActivation) => void>();
+  const handler: LinkHandler = { ...handlerOf().handler, linked: (handle) => (handle === 'h1' ? { href: '#/owner/item?name=second', open: onOpen } : handle === 'h2' ? 'No page shows it.' : undefined) };
+  const row = (handle: string) => render(<LinkProvider handler={handler}><Link to={{ linked: handle }}>second</Link></LinkProvider>);
+
+  it('is a native anchor at the address the host gives the row, and opens with what the person did', () => {
+    // No test makes a trusted event: the host of this one takes every press for a person's.
+    render(<LinkProvider handler={{ ...handler, trusts: () => true }}><Link to={{ linked: 'h1' }}>second</Link></LinkProvider>);
+    const link = screen.getByRole('link', { name: 'second' });
+    expect(link.getAttribute('href')).toBe('#/owner/item?name=second');
+    fireEvent.click(link, { metaKey: true });
+    expect(onOpen).toHaveBeenCalledWith({ ...FACTS, metaKey: true });
+  });
+
+  it('opens for a person\'s press alone: a script that presses it opens nothing and leaves the page where it is', () => {
+    onOpen.mockClear();
+    row('h1');
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'second' });
+    const scripted = [new MouseEvent('click', { bubbles: true, cancelable: true }), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })];
+    act(() => {
+      link.click();
+      for (const event of scripted) {
+        link.dispatchEvent(event);
+      }
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(scripted.map((event) => event.defaultPrevented)).toEqual([true, true]);
+  });
+  it('is its text, with why it opens nothing, where the host opens nothing', () => {
+    const { container } = row('h2');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toContain('second');
+    expect(screen.getByRole('img', { name: 'Link: No page shows it.' }).getAttribute('data-ov-tip')).toBe('No page shows it.');
+  });
+
+  it('is its text alone for a handle the host did not give', () => {
+    const { container } = row('invented');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second');
+  });
+
+  it('is its text alone under a host that hands out no rows', () => {
+    const { container } = render(<LinkProvider handler={handlerOf().handler}><Link to={{ linked: 'h1' }}>second</Link></LinkProvider>);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second');
   });
 });
