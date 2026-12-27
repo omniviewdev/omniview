@@ -80,3 +80,12 @@ What was refused is tried again. A metric signal is asked for in every round. A 
 ## When a fault began
 
 A check that explains others, or that can be explained, gives the time its fault began as the evidence `since`. A problem whose fault began more than a minute before its cause's is not put under it. A problem with no `since` counts from when it opened. Under a cause with no `since`, the time is not looked at.
+
+## What a finding names
+
+A check can say, in its evidence, what its finding hangs on. The list then draws those problems under it, with no read of the graph.
+
+- `causeType`, `causeName` and `causeState` name a thing that the subject names and that is not there: a type of the plugin, a name of at most 253 bytes, and `missing` or `incomplete`. The thing is in the scope of the subject. It becomes a head where two rows or more name it, and is named by the type's display name.
+- `ownerKind` and `ownerName` name what owns the subject. Where the owner has a problem of its own, the finding is under it. The owner is matched by scope, display name of the type and name: where two types of the connection have the display name, nothing is linked.
+
+A value that the host withholds names nothing.

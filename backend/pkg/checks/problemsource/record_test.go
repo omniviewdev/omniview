@@ -14,6 +14,8 @@ import (
 
 type names struct{ Host }
 
+func (names) TypeNamed(string, string, string) string { return "" }
+
 func (names) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
 func TestAFindingsTextIsDrawnAsOneCleanLine(t *testing.T) {
