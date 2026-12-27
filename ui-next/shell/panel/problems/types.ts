@@ -38,6 +38,8 @@ export type Condition = {
   readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined; readonly loading?: boolean | undefined } | undefined;
   /** What the problem is because of, or with `part` what it is part of. Said of a row that does not stand under it. `id` is of a cause that is a problem. */
   readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
+  /** Of a cause that draws nothing under it, how many problems of it are rows of the list. */
+  readonly inList?: number | undefined;
   /** A row listed two steps in: under a folded row that is itself under a head. */
   readonly deep?: boolean | undefined;
   /** A row listed under its group. */
@@ -154,6 +156,8 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Opens what is under a head from elsewhere than its row, folding the list anew where no row draws it. */
+  readonly showUnder: (group: string) => void;
   /** Lists the members of a group under its row, or stops listing them. */
   readonly toggle: (group: string) => void;
   /** Reads the list again. */

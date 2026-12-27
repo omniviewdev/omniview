@@ -58,6 +58,7 @@ const within = (connection: string | undefined): string => (connection === undef
 export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
 export const underIt = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
+export const inTheList = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} of it in the list`;
 export const headLabel = (condition: Condition, count: number): string =>
   `${String(count)} ${count === 1 ? 'problem' : 'problems'} under ${condition.label}${condition.target === undefined ? '' : ` (${condition.target})`}${within(condition.connection)}`;
 export const causeLabel = (cause: NonNullable<Condition['cause']>): string => `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
