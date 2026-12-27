@@ -79,19 +79,23 @@ func TestGraphHistoryAWarmReadAsksThePluginNothing(t *testing.T) {
 }
 
 func TestGraphHistoryAReadWithNothingToReachAsksThePluginNothing(t *testing.T) {
-	bench := smallReadBench(t)
-	bench.forgetBinding()
-	held := bench.ingest.connection("p1", reachFull)
-	require.NotNil(t, held)
-	held.mu.Lock()
-	revision := held.revision
-	held.mu.Unlock()
-	require.True(t, held.revisionChanged(revision+"-newer"), "the plan is outdated: the sources observe nothing")
+	synctest.Test(t, func(t *testing.T) {
+		bench := smallReadBench(t)
+		// A plan that the connection was still asked for would take the place of the outdated one.
+		synctest.Wait()
+		bench.forgetBinding()
+		held := bench.ingest.connection("p1", reachFull)
+		require.NotNil(t, held)
+		held.mu.Lock()
+		revision := held.revision
+		held.mu.Unlock()
+		require.True(t, held.revisionChanged(revision+"-newer"), "the plan is outdated: the sources observe nothing")
 
-	_, err := bench.reads()["find"](context.Background())
+		_, err := bench.reads()["find"](context.Background())
 
-	assert.Equal(t, "UNAVAILABLE", codeOf(t, err))
-	assert.Zero(t, bench.catalogReads.Load(), "a read that reaches nothing is refused before the plugin is asked for a catalog")
+		assert.Equal(t, "UNAVAILABLE", codeOf(t, err))
+		assert.Zero(t, bench.catalogReads.Load(), "a read that reaches nothing is refused before the plugin is asked for a catalog")
+	})
 }
 
 // Everything but what the plugin says of the route is read at every call: a read after one of these events reaches what it reaches

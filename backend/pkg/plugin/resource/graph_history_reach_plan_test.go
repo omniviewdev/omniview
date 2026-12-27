@@ -50,17 +50,7 @@ func TestGraphHistoryAPlanOpensTheReadsOnlyWhenItIsOfTheCatalogThatSessionsReadW
 			synctest.Test(t, func(t *testing.T) {
 				rig := newReachRig(t, resourcev2.QueryScope{})
 				var hold atomic.Pointer[chan struct{}]
-				relationships := rig.provider.GetRelationshipsFunc
-				rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
-					// The last type of the catalog.
-					if held := hold.Load(); held != nil && typ == "nodes" {
-						select {
-						case <-*held:
-						case <-ctx.Done():
-						}
-					}
-					return relationships(ctx, route, typ)
-				}
+				rig.holdPlans(&hold)
 				rig.recordFull(t)
 				rig.observes(t, reachFull, "pods")
 				synctest.Wait()
@@ -89,6 +79,45 @@ func TestGraphHistoryAPlanOpensTheReadsOnlyWhenItIsOfTheCatalogThatSessionsReadW
 				require.NoError(t, rig.findPods())
 			})
 		})
+	}
+}
+
+// No plan is in place to be marked while the first one is made.
+func TestGraphHistoryACatalogThatChangedDuringTheFirstPlanIsPlannedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReachRig(t, resourcev2.QueryScope{})
+		first, second := make(chan struct{}), make(chan struct{})
+		var hold atomic.Pointer[chan struct{}]
+		hold.Store(&first)
+		rig.holdPlans(&hold)
+		rig.ingest.connectionReady("p1", reachFull)
+		synctest.Wait()
+		rig.provider.revise("r2")
+		rig.sessionReadsCatalog(t)
+		hold.Store(&second)
+		close(first)
+		synctest.Wait()
+		held := rig.ingest.connection("p1", reachFull)
+		require.NotNil(t, held)
+		assert.True(t, held.planOutdated(), "the first plan was made from the catalog before the change")
+
+		close(second)
+		synctest.Wait()
+		assert.False(t, held.planOutdated())
+	})
+}
+
+// holdPlans has a plan wait, after it read its catalog, for the channel that hold has when the plan asks for the last type.
+func (r *reachRig) holdPlans(hold *atomic.Pointer[chan struct{}]) {
+	relationships := r.provider.GetRelationshipsFunc
+	r.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if held := hold.Load(); held != nil && typ == "nodes" {
+			select {
+			case <-*held:
+			case <-ctx.Done():
+			}
+		}
+		return relationships(ctx, route, typ)
 	}
 }
 

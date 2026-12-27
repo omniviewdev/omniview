@@ -39,7 +39,7 @@ type ingestConnection struct {
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
-	// from the new catalog has taken the place of the old since: what the sources of the old plan observe is not known to be what
+	// from the new catalog has taken the place of the old since, or that they read another one while the plan in place was made: what the sources of the old plan observe is not known to be what
 	// the catalog says now.
 	outdated bool
 	// read is the revision of the catalog that a session read last since the plan under way was begun, empty when none did, and readOthers says that they read
@@ -110,7 +110,7 @@ func (c *ingestConnection) wake() {
 }
 
 // revisionChanged says that a catalog of another revision than the planned one was read, and marks the plan outdated until a plan
-// replaces it.
+// replaces it. It keeps every revision that is told, the planned one too, for the plan that is being made.
 func (c *ingestConnection) revisionChanged(revision string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
