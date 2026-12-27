@@ -133,6 +133,9 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	if user {
 		r.service.StartedIn(started.ID, caller.Principal())
 	}
+	if automation && input.Scope() == sdkaction.ScopeInstance {
+		r.service.NameRunObject(started.ID, input.Reference.Address.ID)
+	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic, recording.title = diagnostic, via
 	if (user || automation) && r.history != nil {
@@ -538,7 +541,7 @@ func failedPresentation(p resourcev2.ActivityPresentation, last *resourcev2.Acti
 	if last != nil && last.Message != "" {
 		before = ""
 	}
-	note := isSaidYes(before)
+	note := hostactivity.SaidYes(before)
 	if note {
 		p.Message = ""
 	}

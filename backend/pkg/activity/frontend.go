@@ -46,6 +46,23 @@ const StopRequested = cancellationRequested
 // WorkGoesOn is what a run says at its end that a person only stopped following.
 const WorkGoesOn = "What it started goes on."
 
+// What the record of a change says of its yes where nobody was asked in a window apart: the window's dialog, a form's button, or a page.
+const (
+	ConfirmedInDialog = "Confirmed in the window"
+	StartedFromForm   = "Started from a form"
+	ConfirmedOnSheet  = "Confirmed on the page's sheet"
+	StartedFromPage   = "Started from the page"
+)
+
+// SaidYes reports whether a record's message is what the host wrote of the yes, and no words of anyone about the run.
+func SaidYes(message string) bool {
+	switch message {
+	case ConfirmedInDialog, StartedFromForm, ConfirmedOnSheet, StartedFromPage:
+		return true
+	}
+	return false
+}
+
 // Why nobody can say how a run ended.
 const (
 	PluginStopped = "The plugin stopped."

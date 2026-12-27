@@ -1253,6 +1253,7 @@ func main() {
 		return id
 	}
 	var alertProblems atomic.Pointer[problemsources.Alerts]
+	var runProblems atomic.Pointer[problemsources.Actions]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
 		TurnedOff: func(id string) (bool, bool) {
@@ -1267,6 +1268,9 @@ func main() {
 		Read: func() {
 			if alerts := alertProblems.Load(); alerts != nil {
 				alerts.Changed()
+			}
+			if runs := runProblems.Load(); runs != nil {
+				runs.Changed()
 			}
 		},
 	})
@@ -1288,10 +1292,35 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// The runs of actions that failed or are stalled. A row of a fix names its finding.
+	runs := problemsources.NewActions(problemsources.ActionsConfig{
+		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
+		Runs: activityService.TroubledRuns, TypeNames: checkHost.TypeNames,
+		Finding: func(pluginID, connection, finding string) (*problems.Record, bool) {
+			seen, ok := problemList.Seen(problems.Source{Name: problemsource.Name, Plugin: pluginID, Connection: connection}, problemsource.FindingKey+finding)
+			return seen.Record, ok && checkHost.Serves(pluginID, connection)
+		},
+		CheckTitle: func(id string) string {
+			for _, loaded := range checkHost.Engine().Checks() {
+				if loaded.Data.ID == id {
+					return loaded.Data.Title
+				}
+			}
+			return ""
+		},
+	})
+	defer runs.Close()
+	activityService.OnTroubleChange(runs.Changed)
+	defer problemList.Subscribe(func(uint64) { runs.ListChanged() })()
+	runProblems.Store(runs)
+	runs.Changed()
 	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
 	// its load has failed, which sends no state change.
 	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {
-		app.Event.On(event, func(*application.CustomEvent) { alerts.Changed() })
+		app.Event.On(event, func(*application.CustomEvent) {
+			alerts.Changed()
+			runs.Changed()
+		})
 	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
@@ -1400,7 +1429,11 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
-	pluginManager.SetCheckPacks(checkHost.Engine(), checkHost.PacksChanged)
+	// A run of a fix names its check by the title that its pack gives it.
+	pluginManager.SetCheckPacks(checkHost.Engine(), func(pluginID string) {
+		checkHost.PacksChanged(pluginID)
+		runs.Changed()
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
