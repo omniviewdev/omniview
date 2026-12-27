@@ -1631,6 +1631,7 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
       fireEvent.click(await screen.findByRole('button', { name }));
       await settle();
     };
+
     const see = async (hidden: boolean) => {
       Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
       act(() => {
