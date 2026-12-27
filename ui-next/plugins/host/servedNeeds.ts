@@ -46,6 +46,28 @@ function wantedBy(asking: Asking, resource: string): Array<readonly [contributor
   return AT_RESOURCE.flatMap(point => neededBy(asking, point, at));
 }
 
+/** The points of the host at a resource, whose offers may name a set of facts of its type. */
+const WITH_FACTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/resource-panel'];
+/** The most facts one ask of a resource names: the host takes no more. */
+const ASKED_FACTS = 64;
+
+/** The facts that offers request of the sets of one plugin, sorted, a line each: what the reading of its resources is asked to tell. */
+export function factsAsked(authority: ExtensionAuthority, plugin: string): string {
+  const [, , , , snapshot] = authority.asking();
+  const names = new Set<string>();
+  for (const point of WITH_FACTS) {
+    for (const { rule } of snapshot(point).list) {
+      if (rule.facts?.owner === plugin) {
+        for (const name of rule.effective.filter(name => Object.hasOwn(rule.facts!.fields, name))) {
+          names.add(name);
+        }
+      }
+    }
+  }
+
+  return [...names].sort().slice(0, ASKED_FACTS).join('\n');
+}
+
 /** Whether everything the offers at a wanted resource ask has an answer. */
 export function answered(authority: ExtensionAuthority, resource: string): boolean {
   const asking = authority.asking();

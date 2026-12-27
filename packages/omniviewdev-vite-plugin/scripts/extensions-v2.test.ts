@@ -800,3 +800,24 @@ test('the feature of a section that reads links is given what was read as its se
     [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
   ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
 });
+
+test('a set of facts that the owner publishes from its contract package is written whole where it is published and on each offer that names it', async () => {
+  const published = ownerProject(base), peer = peerProject(base);
+  const set = { protocol: `${OWNER}/thing-facts@1`, types: [{ provider: OWNER, type: 'things' }], fields: { phase: 'string', restarts: 'number' } };
+  write(path.join(published, 'src/extension.ts'), `import { definePlugin } from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${OWNER}', facts:[things]});`);
+  write(path.join(published, 'src/entry.ts'), `export const contributionV1 = { schemaVersion: 1 };`);
+  await compile(published);
+  assert.deepEqual(JSON.parse(read(path.join(assets(published), 'extensions.v2.json'))), { schemaVersion: 2, id: OWNER, points: [], offers: [], bindings: [], facts: [set] });
+
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['name','restarts'],when:[{field:'restarts',equals:0}]}) }});`);
+  write(path.join(peer, 'src/features.ts'), 'export {};');
+  write(path.join(peer, 'src/views.tsx'), `import type plugin from './extension.js'; import type {ViewProps} from '${SDK}';
+    export const tab = (props: ViewProps<typeof plugin.offers.tab>) => { const restarts: number | undefined = props.input.restarts; void restarts; return null; };`);
+  await compile(peer);
+  const manifest = JSON.parse(read(path.join(assets(peer), 'extensions.v2.json')));
+  assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: set }]);
+  assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
+  assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
+});

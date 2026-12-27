@@ -78,6 +78,18 @@ function written(test: Data): Data {
   return out;
 }
 
+/** A set of facts of types as the manifest writes it: its id is its protocol, and its types are a list. The decoder holds the rest. */
+function factSet(value: Data): DataObject {
+  const set = object(value, 'facts');
+  closed(set, 'facts', ['id', 'kind', 'published', 'types', 'fields']);
+  if (set.kind !== 'facts' || set.published !== false) {
+    fail('facts: expected a set that defineProtocol made with kind "facts"');
+  }
+
+  const { types } = set;
+  return { protocol: set.id, types: Array.isArray(types) ? types : [types], fields: set.fields };
+}
+
 /** Whether `requires` of `plugin.yaml` asks `get` for a type of another plugin: the one place that reads what `requires` says. */
 function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, type: string) => boolean {
   type Grant = { readonly operations?: unknown; readonly resource_types?: unknown };
@@ -128,7 +140,7 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
 export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
-  closed(descriptor, 'plugin', ['id', 'points', 'offers']);
+  closed(descriptor, 'plugin', ['id', 'points', 'offers', 'facts']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
   }
@@ -173,8 +185,11 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     return hostPointRef(object(value, 'point')) ?? point(value);
   }
 
+  // A contract package exports sets of facts beside its points: what names a kind of its own is no point.
   for (const imported of graph.importedPoints) {
-    point(imported);
+    if (imported.kind !== 'facts') {
+      point(imported);
+    }
   }
 
   if (Object.hasOwn(descriptor, 'points')) {
@@ -191,14 +206,14 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   for (const [id, value] of Object.entries(declared)) {
     const offer = object(value, 'offer');
     const shape = protocol(offer.protocol);
-    const { targets, protocol: _protocol, action, ...options } = offer;
+    const { targets, protocol: _protocol, action, facts: named, ...options } = offer;
     const expected = typeof shape.kind === 'string' ? BUILDERS[shape.kind] : undefined;
     if (expected === undefined || graph.built.get(offer) !== expected) {
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
-    const wire: DataObject = { id, ...options, ...shape };
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'facts', 'width', 'align', 'order', 'size', 'opens']);
+    const wire: DataObject = { id, ...options, ...shape, ...(named === undefined ? {} : { facts: factSet(named) }) };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
@@ -244,7 +259,8 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     offers.push(wire);
   }
 
-  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
+  const published = Object.hasOwn(descriptor, 'facts') ? list(descriptor.facts, 'facts').map(factSet) : [];
+  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings, ...(published.length > 0 ? { facts: published } : {}) });
   const manifest = decodeExtensionManifest(installedId, json, outlet);
   asked(manifest, requires, outlet);
   for (const offer of offers) {

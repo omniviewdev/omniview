@@ -6,7 +6,7 @@ import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedOf } from './servedCatalog';
-import { failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
+import { factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -57,10 +57,10 @@ function Held({ authority, need }: { readonly authority: ExtensionAuthority; rea
 }
 
 /**
- * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
+ * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it with the facts of its type that offers name (`facts`). It is asked while the connection is open and no more: neither is a reason to connect. A resource is
  * asked at most 64 tests, as many as the host takes; what is past them is answered as not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
  */
-function FollowResource({ authority, resource, lines, wanted, retries }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean; readonly retries: number }) {
+function FollowResource({ authority, resource, lines, wanted, facts, retries }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean; readonly facts: string; readonly retries: number }) {
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
   // Asks again what failed, when a person asked to have it read.
   const again = useRef<() => void>(undefined);
@@ -102,7 +102,7 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
         const [, , , label, equals] = JSON.parse(need) as LabelLine;
         return equals === null ? { label } : { label, equals };
       });
-      askShown(plugin, connection, key, turn, tests).then(({ labels: answers, resource: reading }) => {
+      askShown(plugin, connection, key, turn, tests, facts === '' ? [] : facts.split('\n')).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
           const before = readingHeld(authority, resource);
           const another = !!before && !!reading && before.reference.incarnation !== reading.reference.incarnation;
@@ -160,7 +160,7 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
       stop();
       releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };
-  }, [authority, resource, plugin, connection, key, lines, wanted, open, revision, isPending]);
+  }, [authority, resource, plugin, connection, key, lines, wanted, facts, open, revision, isPending]);
   const tried = useRef(retries);
   useEffect(() => {
     if (tried.current !== retries) {
@@ -180,6 +180,12 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
   const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const needs = useSyncExternalStore(subscribe, () => servedNeeds(authority));
   const retries = useSyncExternalStore(subscribe, () => authority.retries());
+  // What is asked of a resource's facts, by its plugin, as one text that is the same while they are.
+  const facts = useSyncExternalStore(subscribe, () => JSON.stringify([...new Set(needs.split('\n').flatMap(need => {
+    const parts = need === '' ? [] : JSON.parse(need) as string[];
+    return parts.length === 3 ? [parts[0]] : [];
+  }))].map(plugin => [plugin, factsAsked(authority, plugin)])));
+  const factsOf = new Map(JSON.parse(facts) as Array<[plugin: string, names: string]>);
   const catalogs: string[] = [];
   const resources = new Map<string, { readonly labels: string[]; wanted: boolean }>();
   for (const need of needs === '' ? [] : needs.split('\n')) {
@@ -201,6 +207,6 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
 
   return <>
     {catalogs.map(need => <Follow key={need} authority={authority} need={need} retries={retries} />)}
-    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} retries={retries} />)}
+    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} facts={wanted ? factsOf.get((JSON.parse(resource) as string[])[0]) ?? '' : ''} retries={retries} />)}
   </>;
 }

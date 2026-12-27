@@ -30,6 +30,13 @@ type OwnerDefinition =
   | { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] }
   | { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[] };
 type Definition = OwnerDefinition | { readonly kind: 'item' | 'cell'; readonly fields: Fields; readonly optional?: readonly string[] };
+/** What a plugin states of types of its own: the types, and the facts of them that others may test and read. A name is a fact that the plugin's catalog declares for those types. */
+type FactsDefinition = { readonly kind: 'facts'; readonly types: Selectors; readonly fields: Fields };
+/**
+ * A set of facts of types, made by `defineProtocol` and published by its plugin (`definePlugin({ facts })`). An offer at a point of the host that is at a resource names one (`facts: rowFacts`): it applies to the set's types of that
+ * plugin, and may request and test the set's fields. The host reads them from what it holds of the object, so they are the same on a page and in a row. Within a major of its id no key changes.
+ */
+export type TypeFactsV1 = FactsDefinition & { readonly id: string; readonly published: false };
 
 /** A protocol the host publishes (the catalogue is its definition), or the complete definition of a private protocol. Preserve literals in named point exports. */
 export type Protocol = PublishedProtocol | (OwnerDefinition & { readonly id: string; readonly published: false });
@@ -69,7 +76,12 @@ type CheckedDefinition<D extends Definition | PublishedProtocol, Extra extends P
 
 export function defineProtocol<const Id extends Versioned, const D extends OwnerDefinition>(
   id: Id, definition: D & CheckedDefinition<NoInfer<D>>,
-): D & { readonly id: Id; readonly published: false } {
+): D & { readonly id: Id; readonly published: false };
+/** A set of facts of types of the plugin's own (`TypeFactsV1`): the protocol of no point. */
+export function defineProtocol<const Id extends Versioned, const D extends FactsDefinition>(
+  id: Id, definition: D & Declaration<NoInfer<D>, keyof FactsDefinition> & { readonly fields: ClosedMap<D['fields']> },
+): D & { readonly id: Id; readonly published: false };
+export function defineProtocol(id: string, definition: object): object {
   return { ...definition, id, published: false };
 }
 
@@ -254,8 +266,33 @@ type HostBuilder<K extends Kind> = <const T extends HostPointOf<K>, const A exte
   point: T,
   options: A & Declaration<NoInfer<A>, keyof HostOptions<NoInfer<T>['protocol']>> & CheckHost<NoInfer<T>['protocol'], NoInfer<A>>,
 ) => HostOffer<T, A>;
-/** A builder of the offers of one kind: at a point the host declares, which it is given, or to a protocol of a plugin and the points it names. */
-type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & OfferBuilder<Extract<OwnerProtocol, { readonly kind: K }>>;
+// An offer that names a set of facts has the fields of its point and of the set, and is at a point whose facts say which resource it is at: a form of its own, so that the others are held as they were.
+type ResourcePointOf<K extends Kind> = Extract<HostPointOf<K>, { readonly protocol: { readonly fields: { readonly id: unknown } } }>;
+/** A test of a field before the set of facts is known. */
+type AnyFieldTest = { readonly field: string } & ({ readonly equals: string | number } | { readonly includes: string }) | LinkedConditionV2 | ServesConditionV2;
+type FactOptions<P extends PublishedProtocol> = {
+  readonly label: string;
+  readonly facts: TypeFactsV1;
+  readonly when?: OneToFour<AnyFieldTest | ResourceTest<P>>;
+  readonly order?: number;
+} & (P['id'] extends PanelProtocol ? { readonly requests?: readonly string[] } : { readonly requests: readonly string[] })
+  & (P['id'] extends 'host/resource-panel@1' ? { readonly when: readonly [TypeConditionV2, ...(AnyFieldTest | ResourceTest<P>)[]] } : unknown)
+  & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : P['id'] extends PanelProtocol ? PanelOptions : { readonly linked?: OfferLinkedV2 });
+/** The fields of the set of facts that an offer names. */
+type FactFields<O> = O extends { readonly facts: { readonly fields: infer F extends Fields } } ? F : Record<never, never>;
+type CheckFacts<P extends PublishedProtocol, A extends { readonly requests?: readonly string[] }, F extends Fields = P['fields'] & FactFields<A>> = Distinct<Requested<A>>
+  & { readonly requests?: readonly Key<F>[] }
+  & (A extends { readonly when: infer W extends readonly unknown[] }
+    ? { readonly when: Conditions<W> & OneToFour<Match<F, Extract<Requested<A>[number], Key<F>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
+    : unknown)
+  & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown)
+  & (A extends { readonly facts: infer S } ? { readonly facts: Declaration<S, keyof TypeFactsV1> } : unknown);
+type FactBuilder<K extends Kind> = <const T extends ResourcePointOf<K>, const A extends FactOptions<NoInfer<T>['protocol']>>(
+  point: T,
+  options: A & Declaration<NoInfer<A>, keyof FactOptions<NoInfer<T>['protocol']>> & CheckFacts<NoInfer<T>['protocol'], NoInfer<A>>,
+) => HostOffer<T, A>;
+/** A builder of the offers of one kind: at a point the host declares, which it is given, also with a set of facts of the resource's type, or to a protocol of a plugin and the points it names. */
+type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & FactBuilder<K> & OfferBuilder<Extract<OwnerProtocol, { readonly kind: K }>>;
 
 // A point of the host gives its offer the protocol and the one binding, so there is nothing to name twice.
 function atHost(point: HostPoint, { when, ...rest }: Readonly<Record<string, unknown>>): object {
@@ -352,7 +389,7 @@ export function defineCellOffer<const T extends CellPoint, const A extends Colum
 
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };
 type Offers = Readonly<Record<string, Offer>>;
-type Plugin = { readonly id: string; readonly points?: readonly PointRef[]; readonly offers?: Offers };
+type Plugin = { readonly id: string; readonly points?: readonly PointRef[]; readonly offers?: Offers; readonly facts?: readonly TypeFactsV1[] };
 type ViewKeys<R extends Offers> = { [K in keyof R]: R[K]['protocol']['kind'] extends 'view' ? K : never }[keyof R];
 // What a panel's heading opens is a view at a point of a plugin, which needs no resource; on the page of a resource it may be a tab the plugin adds to it.
 type TabFor<Opener, Opened> = Opener extends { readonly id: 'host/resource-panel@1' } ? Opened extends { readonly id: 'host/resource-tab@1' } ? true : false : false;
@@ -361,15 +398,18 @@ type OwnViewKeys<R extends Offers, Opener> = {
 }[keyof R];
 // openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
-  readonly [K in keyof R]: Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>>
-    & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>
+  // An offer that names a set of facts has its fields besides its protocol's: the builder that made it held it to both.
+  readonly [K in keyof R]: (R[K] extends { readonly facts: TypeFactsV1 } ? unknown
+    : Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>> & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>)
     & (R[K] extends { readonly action: { readonly kind: 'openView' } } ? { readonly action: { readonly offer: ViewKeys<R> } } : unknown)
     & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R, R[K]['protocol']> } : unknown)
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };
 type CheckPlugin<D extends Plugin> = { readonly id: Literal<D['id']> }
   & (D extends { readonly points: infer T extends readonly PointRef[] } ? { readonly points: PluginPoints<D['id'], T> } : unknown)
-  & (D extends { readonly offers: infer R extends Offers } ? { readonly offers: PluginOffers<R> } : unknown);
+  & (D extends { readonly offers: infer R extends Offers } ? { readonly offers: PluginOffers<R> } : unknown)
+  // A plugin states facts of its own types alone.
+  & (D extends { readonly facts: infer F extends readonly TypeFactsV1[] } ? { readonly facts: { readonly [I in keyof F]: { readonly id: `${D['id']}/${string}` } } } : unknown);
 
 export function definePlugin<const D extends Plugin>(descriptor: D & Declaration<NoInfer<D>, keyof Plugin> & CheckPlugin<NoInfer<D>>): D {
   return descriptor;
@@ -389,7 +429,9 @@ export type ItemWatchV1<O extends Offer> = (
 export type ItemCommandV1<O extends Offer> = (input: OfferInput<O>, context: CommandContextV1) => Promise<CommandResultV1>;
 
 /** The host can grant any subset of the requested fields. A match does not make a prop required. */
-export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>;
+export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>
+  // And those of the set of facts that the offer names.
+  & (O extends { readonly facts: { readonly fields: infer F extends Fields } } ? Partial<Pick<Values<F>, Extract<O['requests'][number], keyof F>>> : unknown);
 /** Only scalar features and commands return data. Views mount as components; openView and action have no executable export. */
 export type OfferResult<O extends Offer> = O extends { readonly protocol: { readonly kind: 'section' } } ? Values<FactSchema>
   : O extends { readonly protocol: { readonly kind: 'menu' }; readonly action: { readonly kind: 'info' } } ? { readonly text: string }

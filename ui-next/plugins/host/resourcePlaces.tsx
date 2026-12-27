@@ -37,10 +37,11 @@ import { ResourcePanels, type PanelsHeld, type PanelVisit, type ResourcePanelsPr
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
 
-/** The facts of a point of the host at a resource: the catalogue's (`facts` of `resource-tab`, `resource-item` and `resource-section`), each absent where the host has none of it. */
-export function resourceFacts(plugin: string, connection: string, key: string, { reference, name, scope, version }: ShownReading) {
+/** The facts of a point of the host at a resource: the catalogue's (`facts` of `resource-tab`, `resource-item` and `resource-section`), each absent where the host has none of it, and those of its type that offers name, none of which has a name of the catalogue's. */
+export function resourceFacts(plugin: string, connection: string, key: string, { reference, name, scope, version, facts }: ShownReading) {
   const { provider, type, id } = reference.address;
   return Object.freeze({
+    ...facts,
     plugin, connection, resourceType: typeVisualKey(provider, type), resourceKey: key, provider, type, id,
     ...(name ? { name } : {}), ...(scope ? { scope: Object.freeze([...scope]) } : {}), ...(version ? { version } : {}),
   });

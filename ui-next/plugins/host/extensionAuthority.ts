@@ -3,7 +3,7 @@ import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/act
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
-  prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
+  conditionsOf, factsKey, factsOf, prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionFactSet, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
   type SourceMark,
 } from './extensionContract';
@@ -259,6 +259,14 @@ const refusalOf = (source: Source): string | undefined => source.refusal;
 // The reader of a later manifest made these words, of plain names and positions; what was wrong at each place is for the author of a plugin in development.
 const leftOutOf = ({ prepared, row }: Source): string | undefined => prepared?.newer?.left(row.dev);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
+
+/** What an offer is projected by at a point. One that names a set of facts has its fields besides the point's, none of them certain to be there, and is at the set's plugin and types alone. */
+function ruleOf(protocol: PreparedPoint['protocol'], effective: readonly string[], offer: ExtensionOffer, when: PreparedEdge['edge']['when']): ProjectionRule {
+  const set = factsOf(offer);
+  return set
+    ? { fields: { ...protocol.fields, ...set.fields }, optional: [...protocol.optional, ...Object.keys(set.fields)], effective, when: conditionsOf(offer, when), facts: { owner: pluginOf(set.protocol), fields: set.fields } }
+    : { fields: protocol.fields, optional: protocol.optional, effective, when };
+}
 
 /**
  * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
@@ -1558,6 +1566,7 @@ export class ExtensionAuthority {
   /** Enters what a source declares and offers in the index of points and edges, and answers the points whose rows may have changed. */
   #index(source: Source, prepared: PreparedSource): Set<string> {
     const dirty = new Set<string>();
+    this.#factUsers(source.row.id, prepared, dirty);
     for (const point of prepared.points) {
       dirty.add(point.info.point);
       this.#points.set(point.info.point, { point, source });
@@ -1600,6 +1609,7 @@ export class ExtensionAuthority {
       return;
     }
 
+    this.#factUsers(source.row.id, source.prepared, dirty);
     for (const point of source.prepared.points) {
       dirty.add(point.info.point);
       this.#points.delete(point.info.point);
@@ -1615,6 +1625,24 @@ export class ExtensionAuthority {
     }
 
     source.prepared = undefined;
+  }
+
+  /** Marks the points where an offer names a set of facts of `owner`: what its load publishes decides whether the offer stands there. */
+  #factUsers(owner: string, prepared: PreparedSource, dirty: Set<string>): void {
+    if (prepared.facts.size === 0) {
+      return;
+    }
+
+    for (const [point, byOffer] of this.#edges) {
+      if ([...byOffer.values()].some(({ edge }) => factsOf(edge.offer)?.protocol.startsWith(`${owner}/`))) {
+        dirty.add(point);
+      }
+    }
+  }
+
+  /** Whether the plugin of a set of facts publishes it, as the offer that names it has it. */
+  #publishes(set: ExtensionFactSet): boolean {
+    return this.#sources.get(pluginOf(set.protocol))?.prepared?.facts.get(set.protocol) === factsKey(set);
   }
 
   #resolve(point: string, before: PointSnapshot): PointSnapshot {
@@ -1641,8 +1669,13 @@ export class ExtensionAuthority {
           continue;
         }
 
+        const set = factsOf(offer);
+        if (set && !this.#publishes(set)) {
+          continue; // What its owner does not give is not known, and nothing is drawn on what is not known.
+        }
+
         // The decoder and the exact protocol match already keep requests within the owner's fields; the filter is defence in depth.
-        const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key));
+        const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key) || (set && Object.hasOwn(set.fields, key)));
         if (edge.when?.some(test => test.field !== undefined && !effective.includes(test.field))) {
           continue;
         }
@@ -1666,8 +1699,7 @@ export class ExtensionAuthority {
           const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerGeneration: info.sourceGeneration,
             contributorGeneration: peer.source.row.generation, viewExports: views, featureExports: features, generation,
             declaration: offer, placement: info.declaration.placement, fields });
-          made.push([name, { binding, owner, peer,
-            rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } }]);
+          made.push([name, { binding, owner, peer, rule: ruleOf(protocol, fields, offer, edge.when) }]);
         }
       }
     }
@@ -2011,7 +2043,8 @@ export class ExtensionAuthority {
     const { offer } = peer.edge;
     const { declaration } = published.point.info;
     if (peer.edge.protocol.key === published.point.protocol.key) {
-      return undefined;
+      const facts = this.#unpublished(peer);
+      return facts?.state === 'refused' ? facts : undefined;
     }
 
     const contributor = nameOf(peer.source);
@@ -2025,6 +2058,38 @@ export class ExtensionAuthority {
       : {
         sentence: `${who} was built for ${offer.protocol}; ${owner} now declares ${declaration.protocol}.`,
         brief: { problem: `It was built for ${offer.protocol}; the owner now declares ${declaration.protocol}.` },
+      };
+  }
+
+  /** Why the set of facts that an offer names is not one its owner gives; nothing where the offer names none or the owner publishes it. */
+  #unpublished(peer: Offered): { readonly state: 'refused' | 'waiting'; readonly sentence: string; readonly brief: Brief } | undefined {
+    const set = factsOf(peer.edge.offer);
+    if (!set || this.#publishes(set)) {
+      return undefined;
+    }
+
+    const id = pluginOf(set.protocol);
+    const source = this.#sources.get(id);
+    const owner = source ? nameOf(source) : id;
+    const contributor = nameOf(peer.source);
+    const who = `${contributor} › ${said(peer.edge.offer.label)}`;
+    const named = set.protocol.slice(0, set.protocol.indexOf('@') + 1);
+    const published = [...source?.prepared?.facts.keys() ?? []].find(protocol => protocol.startsWith(named));
+    if (published === undefined) {
+      const local = set.protocol.slice(id.length + 1);
+      return { state: 'waiting', sentence: `${who} is waiting for ${owner} to publish ${local}.`, brief: { problem: `It is waiting for the owner to publish ${local}.` } };
+    }
+
+    return published === set.protocol
+      ? {
+        state: 'refused',
+        sentence: `${who} was built for a different definition of ${set.protocol} than ${owner} publishes. Rebuild ${contributor} against ${owner}'s current contract.`,
+        brief: { problem: `It was built for a different definition of ${set.protocol} than the owner publishes.`, remedy: 'Rebuild it against the owner\'s current contract.' },
+      }
+      : {
+        state: 'refused',
+        sentence: `${who} was built for ${set.protocol}; ${owner} now publishes ${published}.`,
+        brief: { problem: `It was built for ${set.protocol}; the owner now publishes ${published}.` },
       };
   }
 
@@ -2101,12 +2166,17 @@ export class ExtensionAuthority {
           sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.`;
           brief = { problem: `It is not looked at: it offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.` };
         } else if (row === undefined) {
-          continue; // The owner's own rules left it out: nothing is said of it.
+          const facts = this.#unpublished(peer);
+          if (!facts) {
+            continue; // The owner's own rules left it out: nothing is said of it.
+          }
+
+          ({ state, sentence, brief } = facts);
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = PLACEMENTS[declaration.placement].caps.contributor;
           const { offer } = peer.edge;
-          const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: peer.edge.edge.when,
+          const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: conditionsOf(offer, peer.edge.edge.when),
             sure: offer.kind !== 'menu' || (offer.action.kind !== 'openView' && offer.action.kind !== 'action') };
           let earlier = considered.get(peer.source);
           if (!earlier) {

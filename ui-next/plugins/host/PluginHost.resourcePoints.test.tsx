@@ -222,10 +222,10 @@ const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', ki
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly say: Awaited<ReturnType<typeof mount>>['say']; readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts, owned = owner }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[]; readonly owned?: ExtensionSource } = {}) {
   const authority = new ExtensionAuthority();
   const sidebar = contributors.includes(spanners);
-  await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
+  await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owned]);
   let record: HostRecord | undefined = recordOf('first');
   const listeners = new Set<() => void>();
   const subscribe = (notify: () => void) => {
@@ -2248,5 +2248,84 @@ describe('moving the host\'s panels', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More for a shows' }));
     expect(screen.getByRole('menuitem', { name: 'Move up' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('menuitem', { name: 'Move down' })).not.toHaveAttribute('aria-disabled');
+  });
+});
+
+// Facts of a type: the owner of the page states them once, and an offer at a point of the host names the set, tests its fields and is told them. The host reads the values with the object.
+const WHEEL_FACTS = { protocol: 'owner/wheel-facts@1', types: ITEMS, fields: { phase: 'string', turns: 'number' } } as const;
+const publisher = (...facts: ReadonlyArray<{ readonly protocol: string; readonly types: typeof ITEMS; readonly fields: Readonly<Record<string, string>> }>): ExtensionSource => ({
+  ...owner, name: 'Owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [], ...(facts.length > 0 ? { facts } : {}) }),
+});
+const gauges = contributor('gauges', [
+  { id: 'face', label: 'Gauge face', kind: 'view', protocol: 'host/resource-tab@1', facts: WHEEL_FACTS, requests: ['name', 'phase'] },
+  { id: 'tell', label: 'Describe turns', kind: 'menu', protocol: 'host/resource-item@1', facts: WHEEL_FACTS, requests: ['turns'], action: { kind: 'info' } },
+], [
+  { target: 'host/resource-tab', offer: 'face', when: [{ field: 'phase', equals: 'Running' }] },
+  { target: 'host/resource-item', offer: 'tell' },
+]);
+function holdFacts(name: string, facts: Readonly<Record<string, string | number>>): void {
+  hold(name);
+  host.held.set(`key-${name}`, { ...host.held.get(`key-${name}`) as Record<string, unknown>, facts });
+}
+
+/** The page of the fixture's owner beside the plugin that publishes its facts, or none of them. */
+const mountWithFacts = async (kind: 'detail' | 'list', published: ExtensionSource = publisher(WHEEL_FACTS)) => mount(kind, [gauges, bolts], { owned: published });
+
+describe('facts of a type at the host\'s points', () => {
+  it('shows a tab while the host reads the value it tests, tells it that value, and takes it away when the host reads another', async () => {
+    holdFacts('first', { phase: 'Running', turns: 3 });
+    await mountWithFacts('detail');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gauge face' }));
+    const face = await screen.findByText(/^Face /);
+    expect(JSON.parse(face.textContent.slice(5))).toEqual({ name: 'Held first', phase: 'Running' });
+    expect(host.asks.at(-1)![5]).toEqual(['phase', 'turns']);
+    holdFacts('first', { phase: 'Failed' });
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Gauge face' })).toBeNull();
+    });
+  });
+
+  it('draws nothing of an offer whose fact the object does not have, or has as another kind, and does not hold the rest of the page', async () => {
+    holdFacts('first', { phase: 7 });
+    await mountWithFacts('detail');
+    await screen.findByRole('tab', { name: 'Bolt face' });
+    expect(tabNames()).toEqual(['Overview', 'Bolt face']);
+    await openHeader();
+    expect(menuNames()).toEqual(['Describe bolt', 'Describe turns']);
+    holdFacts('first', { phase: 'Running' });
+    changed();
+    await userEvent.keyboard('{Escape}');
+    expect(await screen.findByRole('tab', { name: 'Gauge face' })).toBeTruthy();
+  });
+
+  it.each([
+    ['publishes nothing', publisher(), 'waiting', 'gauges › Gauge face is waiting for Owner to publish wheel-facts@1.'],
+    ['publishes another major', publisher({ ...WHEEL_FACTS, protocol: 'owner/wheel-facts@2' }), 'refused', 'gauges › Gauge face was built for owner/wheel-facts@1; Owner now publishes owner/wheel-facts@2.'],
+    ['publishes another definition', publisher({ ...WHEEL_FACTS, fields: { phase: 'string' } }), 'refused', 'gauges › Gauge face was built for a different definition of owner/wheel-facts@1 than Owner publishes. Rebuild gauges against Owner\'s current contract.'],
+  ])('leaves out every offer of a set where the owner %s, and says why', async (_name, published, state, sentence) => {
+    holdFacts('first', { phase: 'Running', turns: 3 });
+    const { authority } = await mountWithFacts('detail', published);
+    await screen.findByRole('tab', { name: 'Bolt face' });
+    await openHeader();
+    expect(menuNames()).toEqual(['Describe bolt']);
+    expect(tabNames()).not.toContain('Gauge face');
+    const entries = [...authority.catalogue().points.flatMap(point => point.entries), ...authority.catalogue().waiting];
+    expect(entries.find(entry => entry.offer === 'gauges/face')).toMatchObject({ state, sentence });
+  });
+
+  it('has the item of a set in the menu of a row, told the row\'s own facts', async () => {
+    for (const row of ROWS) {
+      holdFacts(row.name, { phase: 'Running', turns: 2 });
+    }
+
+    await mountWithFacts('list');
+    await waitFor(() => {
+      expect(host.asks.some(ask => (ask[5] as string[]).includes('turns'))).toBe(true);
+    });
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Describe turns');
+    });
   });
 });

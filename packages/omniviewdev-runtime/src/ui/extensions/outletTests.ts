@@ -3,7 +3,7 @@
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
 import { CELLS, IN_CONNECTION, NAMING_POINTS, PANELS } from './outlets.gen.js';
-import { HOST_OWNER, PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
+import { HOST_OWNER, PLACEMENTS_BY_KIND, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind } from './placements.js';
 import { matches, overlaps, valid, type Selector } from './typeselect.js';
 import { isExtensionOwnerId } from './wire.js';
 
@@ -266,4 +266,37 @@ export function panelBindingRefusal(offer: Test, target: string, when: readonly 
   }
 
   return when?.length ? undefined : [named, 'a test of the connections it is on'];
+}
+
+/** The facts of a point at a resource are the host's own reading of it: a set of facts may not take one of their names, nor the name of the labels, which are never given. */
+const HOST_FACTS: ReadonlySet<string> = new Set([...Object.keys(PUBLISHED_PROTOCOLS['host/resource-tab@1'].fields), 'labels']);
+/** A name that a catalog may declare a fact under. */
+const FACT_NAME = /^[a-z][a-zA-Z0-9.]{0,63}$/;
+const FACT_PROTOCOL = /^([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}@[1-9][0-9]{0,8}$/;
+
+/**
+ * Why a set of facts is refused, and nothing where it is taken: its protocol, the types it is of, and its fields, which are facts that a catalog declares. `owner` is the plugin that publishes it, where it is the manifest's own: one
+ * publishes facts of its own types alone.
+ */
+export function factSetRefusal(set: unknown, owner?: string): string | undefined {
+  if (typeof set !== 'object' || set === null || Array.isArray(set)) return 'an object';
+  const unknown = only(set, MEMBERS.factSet);
+  if (unknown) return unknown;
+  const { protocol, types, fields } = set as Test;
+  const published = typeof protocol === 'string' && protocol.length <= BOUNDS.factSet.protocol ? FACT_PROTOCOL.exec(protocol)?.[1] : undefined;
+  if (!isExtensionOwnerId(published) || (owner !== undefined && published !== owner)) return `protocol: owner/name@major${owner === undefined ? '' : ' of this plugin'}`;
+  const why = selectors(types);
+  if (why) return `types: ${why}`;
+  const named = typeof fields === 'object' && fields !== null && !Array.isArray(fields) ? Object.entries(fields) : [];
+  return named.length > 0 && named.length <= BOUNDS.factSet.fields && named.every(([name, tag]) => FACT_NAME.test(name) && !HOST_FACTS.has(name) && (tag === 'string' || tag === 'number' || tag === 'list'))
+    ? undefined : 'fields named as catalog facts, none a fact of the point, each a string, a number or a list';
+}
+
+/** Why the set of facts that an offer names is refused. Only a point of the host whose facts say which resource it is at takes one. */
+export function offerFactsRefusal(offer: Test): Refusal | undefined {
+  const at = `facts of offer "${String(offer.id)}"`;
+  const point = publishedProtocol(offer.protocol as string);
+  if (!point || !('id' in point.fields)) return [at, 'this member to be omitted: only an offer at a point of the host that is at a resource names facts'];
+  const why = factSetRefusal(offer.facts);
+  return why ? [at, why] : undefined;
 }
