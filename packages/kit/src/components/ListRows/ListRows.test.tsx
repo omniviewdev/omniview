@@ -617,3 +617,15 @@ describe('a row that the host named by a handle', () => {
     expect(screen.getByRole('img', { name: 'Link: No page' }).closest('[data-ov-part="title"]')?.textContent).toContain('disk-07');
   });
 });
+
+describe('a linked row with a value', () => {
+  // The link lies over the value: who hears the link hears the value too.
+  it('describes its link with the value at its end', () => {
+    render(
+      <LinkProvider handler={{ hrefOf: (target) => `#/${target.page}`, onOpen: () => undefined }}>
+        <ListRows label="Events" rows={[{ id: 'a', title: 'Disk full', meta: 'Warning, 3h', to: { page: 'item', params: {} } }]} />
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link', { name: 'Disk full' })).toHaveAccessibleDescription('Warning, 3h');
+  });
+});

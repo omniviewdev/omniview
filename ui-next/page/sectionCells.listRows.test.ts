@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { ageTip } from '@omniviewdev/kit';
+import { describe, expect, it, vi } from 'vitest';
 
 import { keyValueRows, listRows, tableColumns } from './sectionCells';
 
@@ -75,5 +76,23 @@ describe('a list row of a kind of thing', () => {
       expect(row.icon).toBeUndefined();
       expect(row.title).toBe('Instances');
     }
+  });
+});
+
+describe('a linked list row that ends in an age', () => {
+  // The link lies over the age, whose own tip the pointer then cannot reach.
+  it('says when it was in the row\'s tip, after the plugin\'s words', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-25T04:00:00Z') });
+    const at = Date.parse('2026-12-25T01:00:00Z');
+    const to = { page: 'item', params: { name: 'a' } };
+    const [plain, worded, text] = listRows([
+      { id: 'a', title: { kind: 'text', text: 't' }, meta: { kind: 'age', at }, to },
+      { id: 'b', title: { kind: 'text', text: 't' }, meta: { kind: 'age', at }, to, tip: 'Why' },
+      { id: 'c', title: { kind: 'text', text: 't' }, meta: { kind: 'text', text: '3' }, to },
+    ]);
+    expect(plain.tip).toBe(ageTip(new Date(at), Date.now()));
+    expect(worded.tip).toBe(`Why\n${ageTip(new Date(at), Date.now())}`);
+    expect(text.tip).toBeUndefined();
+    vi.useRealTimers();
   });
 });

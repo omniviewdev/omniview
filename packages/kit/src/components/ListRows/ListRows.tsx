@@ -118,6 +118,8 @@ function Item({ row }: { readonly row: ListRow }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const shut = useShut(row.to);
+  // A link lies over the value at the row's end: the value describes the link.
+  const metaId = useId();
   // The words of a row that is a link are the link. What may hold a control of its own stands beside it, never in it.
   const worded = typeof row.detail === 'string';
   const detail = drawn(row.detail) ? <div className={styles.detail} data-ov-part="detail" data-ov-clip="">{row.detail}</div> : null;
@@ -137,11 +139,11 @@ function Item({ row }: { readonly row: ListRow }) {
         </span>
       ) : null}
       <div className={styles.text} data-ov-part="text">
-        {row.to === undefined || shut ? lines : <Link to={row.to} data-ov-stretch="">{lines}</Link>}
+        {row.to === undefined || shut ? lines : <Link to={row.to} data-ov-stretch="" aria-describedby={drawn(row.meta) ? metaId : undefined}>{lines}</Link>}
         {worded ? null : detail}
       </div>
       {drawn(row.meta) ? (
-        <span className={styles.meta} data-ov-part="meta">
+        <span id={row.to === undefined ? undefined : metaId} className={styles.meta} data-ov-part="meta">
           {row.meta}
         </span>
       ) : null}
