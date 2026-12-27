@@ -53,7 +53,11 @@ type Held = {
   readonly values: Map<string, Kept>;
 };
 
-export type ContributedColumns<TRow> = LinkedColumns<TRow> & {
+export type ContributedColumns<TRow> = Omit<LinkedColumns<TRow>, 'columns'> & {
+  /**
+   * The list's columns, asked while it is drawn. `recordOf` is the page's as of that drawing: the table reads the keys of new rows to order them before anything that follows the drawing has run, and a page may vouch for the rows it has now alone.
+   */
+  readonly columns: (layout: DataTableLayout | undefined, recordOf?: ListPageViewV1<TRow>['record']) => ReturnType<LinkedColumns<TRow>['columns']>;
   /** Whether a list sorted by one of these columns holds its rows: its values are on their way, and not yet for longer than the layout is waited for. */
   readonly holds: (rows: readonly TRow[] | undefined) => boolean;
 };
@@ -144,8 +148,9 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
 export function followContributed<TRow>(authority: ExtensionAuthority, latest: RefObject<ContributedList<TRow>>, publish: (columns: ContributedColumns<TRow>) => void): ColumnsFollower {
   const { window, pluginID, readIn, resourceType = '', columnLayout, memory } = latest.current;
   const connection = readIn ?? '';
-  // A page may give a new function on every render: a cell reads the latest.
-  const recordOf = (row: TRow) => latest.current.recordOf?.(row);
+  // A page may give a new function on every render: the latest is read.
+  let vouched = latest.current.recordOf;
+  const recordOf = (row: TRow) => vouched?.(row);
   const type = resourceType.slice(resourceType.indexOf('/') + 1);
   const names = new WeakMap<WeakKey, Named>();
   const answers = new Map<string, Held>();
@@ -550,7 +555,8 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     return next;
   }
 
-  function columns(layout: DataTableLayout | undefined) {
+  function columns(layout: DataTableLayout | undefined, asDrawn?: ListPageViewV1<TRow>['record']) {
+    vouched = asDrawn ?? vouched;
     const hidden = new Set(layout?.hidden);
     const listed = layout?.order?.filter(id => id.startsWith(OFFERED_COLUMN)) ?? [];
     ticked = listed.filter(id => !hidden.has(id));
@@ -597,7 +603,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     publish({
       follower: <><Fragment key="linked">{mine?.follower}</Fragment>{follower}</>,
       holds,
-      columns: layout => [...mine?.columns(layout) ?? [], ...columns(layout)],
+      columns: (layout, now) => [...mine?.columns(layout) ?? [], ...columns(layout, now)],
       offered: () => [...mine?.offered() ?? [], ...[...eligible().values()].map((offer) => {
         const { id, header, group, mark } = column(offer);
         return { id, header, group, mark, defaultHidden: true as const };
@@ -654,16 +660,17 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     }
   });
   function update() {
-    const { linked: mine, rows: next, recordOf: vouched } = latest.current;
+    const { linked: mine, rows: next, recordOf: given } = latest.current;
+    vouched = given;
     if (linked !== mine) {
       linked = mine;
       tell();
     }
 
     // A page may give its `record` later than its rows, and a new function on every render: only that it came is followed.
-    if (seen !== next || vouches !== (vouched !== undefined)) {
+    if (seen !== next || vouches !== (given !== undefined)) {
       seen = next;
-      vouches = vouched !== undefined;
+      vouches = given !== undefined;
       setRows(next ?? []);
     }
   }

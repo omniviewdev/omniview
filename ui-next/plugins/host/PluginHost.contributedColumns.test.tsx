@@ -661,5 +661,28 @@ describe('with the module of the columns', () => {
     expect(wire.calls.map((call) => call.keys)).toEqual([['n24999']]);
     follower.stop();
   }, 20_000);
-});
 
+  it('keeps its order while rows change, on a page that vouches only for the rows it has now', async () => {
+    wire.held.set('alpha', { pool: 'spot' });
+    wire.held.set('beta', { pool: 'general' });
+    wire.held.set('delta', {});
+    // As a page whose `record` is made anew with each set of rows.
+    const fresh: ListPageV1<Row> = { ...page, usePage: (context) => {
+      const view = page.usePage(context);
+      const known = new Set(view.source.rows);
+      return { ...view, record: (row: Row) => (known.has(row) ? recordOf(row) : undefined as unknown as HostRecord) };
+    } };
+    const { user } = await mount({ ticked: [POOL], list: fresh });
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('spot');
+    });
+    await user.click(screen.getByRole('button', { name: 'Pool' }));
+    expect(names()).toEqual(['beta', 'alpha', 'gamma', 'delta']);
+
+    show([{ name: 'alpha', revision: '2' }, { name: 'beta', revision: '2' }, ...rows.slice(2)]);
+    await settle();
+
+    expect(names()).toEqual(['beta', 'alpha', 'gamma', 'delta']);
+    expect(cellOf('beta')).toHaveTextContent('general');
+  });
+});

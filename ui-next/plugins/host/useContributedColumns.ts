@@ -87,5 +87,7 @@ export function useContributedColumns<TRow>(list: ContributedList<TRow>) {
     },
     refreshing: read => linked?.refreshing(read) ?? read,
   } : linked), [active, authority, linked]);
-  return { columns: published ?? coming, waiting: active && ticked && (published === undefined || published?.holds(list.rows) === true) };
+  const { recordOf } = list;
+  const columns = useMemo<LinkedColumns<TRow> | undefined>(() => published ? { ...published, columns: layout => published.columns(layout, recordOf) } : coming, [published, coming, recordOf]);
+  return { columns, waiting: active && ticked && (published === undefined || published?.holds(list.rows) === true) };
 }
