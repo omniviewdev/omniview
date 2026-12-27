@@ -726,3 +726,18 @@ describe('causes in the list', () => {
     expect(store.getSnapshot().notRead).toEqual(['Causes not read: 40 problems, the type is denied']);
   });
 });
+
+describe('a cause that is no problem', () => {
+  it('says what is wrong with it, in its row and where it is the cause', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([
+      row('thing', { label: 'Secret', targetName: 'db-password', under: 2, group: 'thing:s', thing: { typeName: 'Secret', state: 'missing' } }),
+      row('a', { cause: { name: 'db-password', label: 'Secret', state: 'incomplete' } }),
+    ]));
+
+    const [thing, one] = store.getSnapshot().rows;
+    expect([thing.label, one.cause?.label]).toEqual(['Missing Secret', 'Incomplete Secret']);
+  });
+});

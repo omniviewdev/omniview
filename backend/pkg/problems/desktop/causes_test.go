@@ -59,6 +59,9 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		head := now.Rows[0]
 		assert.Equal(t, 2, head.Under)
 		assert.Equal(t, 2, now.UnderTotal)
+		searched, err := r.service.Search(t.Context(), `{"fold":true,"causes":true,"query":"web-a"}`)
+		require.NoError(t, err)
+		assert.Equal(t, 2, searched.OpenUnder, "what is under a head is of the whole list, whatever is searched for")
 		assert.Equal(t, 1, now.Total)
 		assert.Zero(t, head.Members)
 

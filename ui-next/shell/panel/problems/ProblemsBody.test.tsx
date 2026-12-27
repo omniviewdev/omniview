@@ -964,3 +964,26 @@ describe('causes', () => {
     expect(screen.getByText(/1 problem · 100 under them/)).toBeInTheDocument();
   });
 });
+
+describe('the foot beside causes', () => {
+  const SYMPTOM = (key: string) => condition(key, { cause: { name: 'node-9', probable: false, part: false } });
+
+  it('counts a search that lists symptoms out of all the problems, those under a head too', () => {
+    const { problems, view } = mount([SYMPTOM('a'), SYMPTOM('b'), condition('c')]);
+    act(() => {
+      problems.search('severity:error');
+      problems.answer({ total: 2, open: 2, openUnder: 40 });
+    });
+
+    expect(footer(view.container)).toContain('3 of 42 problems');
+  });
+
+  it('never counts more rows than there are problems', () => {
+    const { problems, view } = mount([SYMPTOM('a'), condition('b')]);
+    act(() => {
+      problems.answer({ total: 1, open: 1, under: 1, openUnder: 1 });
+    });
+
+    expect(footer(view.container)).not.toMatch(/2 of 1|2 problems/);
+  });
+});

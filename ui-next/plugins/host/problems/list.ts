@@ -146,6 +146,7 @@ export function createProblemsList(host: HostProblems): Problems {
       checking: checkingNow(),
       putAway: answer?.putAway ?? 0,
       open: answer?.open ?? 0,
+      openUnder: answer?.openUnder ?? 0,
       notes: answer?.notes ?? 0,
       off: unchanged(snapshot.off, (answer?.reads ?? []).filter((one) => one.off === true).map((one) => `${one.plugin}\n${one.connection}`), (a, b) => a === b),
     };

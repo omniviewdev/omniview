@@ -12,7 +12,7 @@ export const NOTES = `is:note ${NOT_PUT_AWAY}`;
 
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, under: 0, notRead: [], severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, notes: 0, off: [],
+  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, under: 0, openUnder: 0, notRead: [], severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, notes: 0, off: [],
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {

@@ -321,6 +321,11 @@ export class RowCause {
      */
     "reason"?: string;
 
+    /**
+     * State is that of a cause that is no problem: the word of the host for what it is in.
+     */
+    "state"?: string;
+
     /** Creates a new RowCause instance. */
     constructor($$source: Partial<RowCause> = {}) {
         if (!("name" in $$source)) {
@@ -388,6 +393,11 @@ export class SearchAnswer {
      * Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
      */
     "open": number;
+
+    /**
+     * OpenUnder counts those of the whole list that are under a cause, which Open does not.
+     */
+    "openUnder"?: number;
 
     /**
      * Worst is the worst severity of the open ones, and is empty when there is none.
@@ -483,8 +493,8 @@ export class SearchAnswer {
     static createFrom($$source: any = {}): SearchAnswer {
         const $$createField0_0 = $$createType9;
         const $$createField2_0 = $$createType10;
-        const $$createField11_0 = $$createType12;
-        const $$createField16_0 = $$createType14;
+        const $$createField12_0 = $$createType12;
+        const $$createField17_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -493,10 +503,10 @@ export class SearchAnswer {
             $$parsedSource["facets"] = $$createField2_0($$parsedSource["facets"]);
         }
         if ("reads" in $$parsedSource) {
-            $$parsedSource["reads"] = $$createField11_0($$parsedSource["reads"]);
+            $$parsedSource["reads"] = $$createField12_0($$parsedSource["reads"]);
         }
         if ("causesNotRead" in $$parsedSource) {
-            $$parsedSource["causesNotRead"] = $$createField16_0($$parsedSource["causesNotRead"]);
+            $$parsedSource["causesNotRead"] = $$createField17_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }

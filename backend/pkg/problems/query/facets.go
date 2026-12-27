@@ -61,8 +61,10 @@ type Answer struct {
 	PutAway int
 	// Open counts the open problems of the whole list, whatever was asked for, a cause with those under it as one, and
 	// Worst is the worst severity among them.
-	Open  int
-	Worst severity.Severity
+	Open int
+	// OpenUnder counts the open problems of the whole list that are under a cause, which Open does not.
+	OpenUnder int
+	Worst     severity.Severity
 	// Notes counts the rows that a search of the notes lists, the stale ones among them.
 	Notes int
 	// LeftOut counts the records that the bounds of the list left out.
@@ -264,12 +266,12 @@ func (s *search) raise(reached map[*problems.Record]severity.Severity, r *proble
 // countSearches counts the tab and the chip of a list with causes as the rows of the two searches that they stand for:
 // what is listed while nothing is searched, and what the chip lists.
 func (s *search) countSearches() {
-	s.out.Open, _ = s.rowsOfList(false)
+	s.out.Open, _, s.out.OpenUnder = s.rowsOfList(false)
 	// Most lists have no note, and are not arranged for their number.
 	if slices.ContainsFunc(s.snapshot.Records, func(r *problems.Record) bool {
 		return s.isNote(r) && !isPutAway(r) && s.access.Record(r)
 	}) {
-		evaluated, unsure := s.rowsOfList(true)
+		evaluated, unsure, _ := s.rowsOfList(true)
 		s.out.Notes = evaluated + unsure
 	}
 }
@@ -277,11 +279,12 @@ func (s *search) countSearches() {
 // isNote says that a record is a note that no problem stands under.
 func (s *search) isNote(r *problems.Record) bool { return s.joined[r] == nil && r.Note() }
 
-// rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others.
-func (s *search) rowsOfList(notes bool) (int, int) {
+// rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others,
+// and the records that are under one of them.
+func (s *search) rowsOfList(notes bool) (int, int, int) {
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && s.isNote(r) == notes }
 	arranged := s.whole.Search(s.snapshot, asked, 0)
-	var evaluated, unsure int
+	var evaluated, unsure, under int
 	count := func(in bool) {
 		if in {
 			unsure++
@@ -290,7 +293,11 @@ func (s *search) rowsOfList(notes bool) (int, int) {
 		}
 	}
 	for _, record := range s.snapshot.Records {
-		if !asked(record) || arranged.Under(record) != nil {
+		if !asked(record) {
+			continue
+		}
+		if arranged.Under(record) != nil {
+			under++
 			continue
 		}
 		if heading := arranged.Heading(record); heading != nil {
@@ -304,7 +311,7 @@ func (s *search) rowsOfList(notes bool) (int, int) {
 			count(group.Unsure)
 		}
 	}
-	return evaluated, unsure
+	return evaluated, unsure, under
 }
 
 // read takes one record, which follows in the order every one taken before.

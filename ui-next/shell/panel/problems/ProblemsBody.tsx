@@ -378,7 +378,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     run?.();
   } })));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, putAway, under: underHeads, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, under: underHeads, open: openTotal, openUnder, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
   // One that is open again, while what resolved was read before that, stands once: as open.
@@ -497,12 +497,15 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const found = total - unsureTotal;
   // Of the evaluated matches, those of severity `info` are the notes.
   const notesFound = severities.find((facet) => facet.value === 'info')?.count ?? 0;
-  const among = putAway > 0 || notesFound > 0 ? found : openTotal;
+  // A search lists a symptom whose cause it does not match as a row of its own, so its rows are counted out of all the problems, those under a head too.
+  const among = putAway > 0 || notesFound > 0 ? found : openTotal + (query === '' ? 0 : openUnder);
   const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
 
   const beneath = underHeads === 0 ? '' : ` \u00b7 ${String(underHeads)} under them`;
 
+  // Rows that a late cause took under its head stay where they are: the host's total does not count them, so neither does the foot.
   const held = problemCount(rows) > among;
+  const counted = held ? problemCount(rows.filter((row) => row.member === true || row.cause === undefined || row.cause.probable)) : problemCount(rows);
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -604,8 +607,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         onRowActivate: activate,
                       }}
                       footer={held
-                        // Rows that a late cause took under its head stay where they are: the host's counts are of the list folded, which is not this one.
-                        ? { shown: problemCount(rows), total: { kind: 'exact', value: problemCount(rows) }, noun: nouns.one, plural: nouns.other }
+                        ? { shown: counted, total: { kind: 'exact', value: counted }, noun: nouns.one, plural: nouns.other }
                         : { shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
