@@ -12,9 +12,8 @@ import (
 	"sort"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/machineclass"
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -141,13 +140,6 @@ type pluginStateRecord struct {
 	} `json:"metadata"`
 }
 
-// pluginManifest is the part of an installed plugin's plugin.yaml this item reads.
-type pluginManifest struct {
-	ID      string `yaml:"id"`
-	Name    string `yaml:"name"`
-	Version string `yaml:"version"`
-}
-
 // readPluginState reads the plugin manager's state file. A missing file is no records and no error.
 func readPluginState(path string) ([]pluginStateRecord, error) {
 	raw, err := os.ReadFile(path)
@@ -185,12 +177,9 @@ func (c *collector) plugins() (*Item, error) {
 		if !e.IsDir() {
 			continue
 		}
-		raw, readErr := os.ReadFile(filepath.Join(c.root, "plugins", e.Name(), "plugin.yaml"))
-		if readErr != nil {
-			continue
-		}
-		var m pluginManifest
-		if yaml.Unmarshal(raw, &m) != nil {
+		// As the host reads it: what the host would not load is not listed for its manifest.
+		m, loadErr := themepack.LoadInstalledMetadata(filepath.Join(c.root, "plugins", e.Name()))
+		if loadErr != nil {
 			continue
 		}
 		p := get(e.Name())
