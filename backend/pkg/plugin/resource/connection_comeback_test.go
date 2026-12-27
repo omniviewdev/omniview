@@ -447,3 +447,38 @@ func TestWhatAWindowShowsComesBackFirst(t *testing.T) {
 	}
 	require.Equal(t, []string{"b", "d", "a", "c"}, order)
 }
+
+// From the word that a start follows until that start is over nobody hears that the connection is stopped: a page would start it itself.
+func TestAStartThatFollowsIsNeverReadAsStoppedBeforeItBegins(t *testing.T) {
+	ctrl, _, plugin := newClientNaming(t)
+	for range 200 { // The reader has to meet the instant in which the one word takes the place of the other.
+		begun, goOn, over := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		plugin.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+			close(begun)
+			<-goOn
+			return answeredBy("1"), nil
+		}
+		expected := ctrl.expectStart("p1", "a", false)
+		go func() {
+			_, err := ctrl.StartConnection(testInvocationContext(), "p1", "a")
+			over <- err
+		}()
+		stopped := 0
+		for reads := true; reads; {
+			select {
+			case <-begun:
+				reads = false
+			default:
+				if !ctrl.FirstStartRuns("p1", "a") {
+					stopped++
+				}
+			}
+		}
+		close(goOn)
+		require.NoError(t, <-over)
+		expected.end()
+		require.Zero(t, stopped, "it was read as stopped")
+		_, err := ctrl.StopConnection(testInvocationContext(), "p1", "a")
+		require.NoError(t, err)
+	}
+}
