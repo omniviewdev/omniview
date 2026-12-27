@@ -5,9 +5,10 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/require"
+
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 // refused has each connection refused by a press of a person, under the sign-in the plugin says of it.
@@ -21,7 +22,7 @@ func refused(t *testing.T, signIns map[string]string, ids ...string) *mortal {
 	require.NoError(t, err)
 	m.answers(refusesLogin)
 	for _, id := range ids {
-		_, err := m.wrap.ConnectConnection(testInvocationContext(), comebackPlugin, id)
+		_, err = m.wrap.ConnectConnection(testInvocationContext(), comebackPlugin, id)
 		require.Error(t, err)
 	}
 	m.took()
