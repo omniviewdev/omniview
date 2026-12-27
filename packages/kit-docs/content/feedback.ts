@@ -240,6 +240,7 @@ export const entries = {
     guidance: [
       'Imported from @omniviewdev/kit/cells. Give every lane of a column the same domain, and put an AxisHead over them.',
       'In a column that has a head the lane takes the column’s drawn width. The worst span or mark is on top.',
+      'onSelect takes a span. With onSelectMark a mark that has an id is taken too, over the span under it.',
     ],
   },
   Heatmap: {
