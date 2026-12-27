@@ -16,8 +16,8 @@ import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
 import type { WindowService } from './windows';
 
-// The native menu (`backend/menus`) reaches the window as the app event `menu/command`, to every window, with the id of a host command: the one that has the focus runs it as the palette runs a chosen row, with the palette
-// closed, and says why when it cannot; the others ignore it. A browser tab has no window service, so it listens to nothing.
+// The native menu (`backend/menus`) reaches the window it was chosen in, and no other, as the event `menu/command` with the id of a host command: the page runs it as the palette runs a chosen row, with the palette
+// closed, and says why when it cannot. A browser tab has no window service, so it listens to nothing.
 
 const EVENT = 'menu/command';
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
@@ -45,6 +45,8 @@ dialog.showModal ??= function showModal(this: HTMLDialogElement) {
 };
 
 beforeEach(() => {
+  // The menu bar holds the keyboard while an item is chosen in it, so the page says it has no focus.
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   nativeList.mockReset().mockResolvedValue([]);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -109,8 +111,7 @@ function told(): { readonly said: string[]; readonly stop: () => void } {
 }
 
 describe('the menu\'s commands in a native window', () => {
-  it('runs the host command the id names when the window has the focus: host.terminal.new opens the panel on the Terminal with a session, and each one adds another', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  it('runs the host command the id names while the menu bar holds the focus: host.terminal.new opens the panel on the Terminal with a session, and each one adds another', async () => {
     const world = service();
     const { loader } = mount(world.windows);
     expect(screen.queryByRole('button', { name: 'New terminal' })).toBeNull();
@@ -128,7 +129,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('runs any other command of the host the same way: host.panel.toggle toggles the panel, host.search opens the palette', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const world = service();
     const { panel } = mount(world.windows);
 
@@ -153,7 +153,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('leaves the zoom items to the window\'s appearance reader, and says nothing of its own about them', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const world = service();
     mount(world.windows);
     const region = told();
@@ -171,20 +170,7 @@ describe('the menu\'s commands in a native window', () => {
     expect(region.said).toEqual([]);
   });
 
-  it('is ignored by a window that does not have the focus', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    const world = service();
-    const { panel } = mount(world.windows);
-
-    world.emit('host.panel.toggle');
-    world.emit('host.search');
-
-    expect(panel.getSnapshot().open).toBe(false);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
   it('is ignored while the palette is open: nothing runs behind a modal', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const user = userEvent.setup();
     const world = service();
     const { panel } = mount(world.windows);
@@ -197,7 +183,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('keeps the action draft and ignores other native commands until the form closes', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const user = userEvent.setup();
     const rename: ActionDescriptor = {
       id: 'rename', label: 'Rename widget', description: '', icon: 'box', scope: 'plugin', effect: 'write', streaming: false,
@@ -229,7 +214,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('opens Keyboard locally but ignores native Search while Settings is open', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const user = userEvent.setup();
     const world = service();
     const openSettingsWindow = vi.fn(async () => undefined);
@@ -249,7 +233,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('is ignored while the question of closing a running terminal is open: nothing runs behind that modal either', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const world = service();
     const { loader, panel } = mount(world.windows);
     world.emit('host.terminal.new');
@@ -265,7 +248,6 @@ describe('the menu\'s commands in a native window', () => {
   });
 
   it('says why a command cannot run, through the polite live region, and says nothing for a payload that is no id', async () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const world = service();
     mount(world.windows);
     const heard = told();

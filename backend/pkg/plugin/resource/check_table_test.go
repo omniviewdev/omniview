@@ -263,7 +263,7 @@ type holdingEmitter struct {
 }
 
 func (e *holdingEmitter) Emit(key string, data ...any) {
-	if key == EventConnectionStatus {
+	if told, isStatus := data[0].(ConnectionStatusPayload); isStatus && told.Status == string(types.ConnectionStatusConnected) {
 		e.once.Do(func() {
 			close(e.entered)
 			<-e.resume

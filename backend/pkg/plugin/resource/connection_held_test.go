@@ -923,3 +923,136 @@ func TestAFirstStartThatEndsWithoutAStatusIsTold(t *testing.T) {
 		})
 	}
 }
+
+// Whoever asks for a start, windows are told where it begins, and between the stop that belongs to it and its end nobody reads or hears that the
+// connection is disconnected.
+//
+//nolint:gocognit // One table over every way to start, connected and failed.
+func TestAConnectionThatIsBeingStartedIsNeverDisconnected(t *testing.T) {
+	type rig struct {
+		ctrl    *controller
+		wrapper *ServiceWrapper
+	}
+	press := func(r rig) error {
+		_, err := r.wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
+		return err
+	}
+	for name, one := range map[string]struct {
+		isUp, isHeld, isRefused bool
+		start                   func(rig) error
+	}{
+		"Connect":                    {start: press},
+		"Connect after a disconnect": {isUp: true, isHeld: true, start: press},
+		"Sign in":                    {isUp: true, isRefused: true, start: press},
+		"Start over": {start: func(r rig) error {
+			_, err := r.wrapper.StartOverConnection(context.Background(), "p1", "p1-native")
+			return err
+		}},
+		"a page that opens": {start: func(r rig) error {
+			_, err := r.wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			return err
+		}},
+		"an agent": {start: func(r rig) error {
+			r.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+			_, err := r.ctrl.StartConnection(invocation.ForAgent("session").Context(context.Background()), "p1", "p1-native")
+			return err
+		}},
+		"a restart for other credentials": {isUp: true, start: func(r rig) error {
+			r.ctrl.SetCredentialSources(&bindingHook{
+				fakeCredentialSources: newFakeCredentialSources(&callLog{}), binding: map[string]string{"p1-native": "other"}, recorded: map[string]attachedSet{},
+			})
+			_, err := r.ctrl.RestartRunningConnection(testInvocationContext(), "p1", "p1-native")
+			return err
+		}},
+	} {
+		for _, fails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, fails %v", name, fails), func(t *testing.T) {
+				ctrl, emitter, provider := lifecycleCallFixture(t)
+				r := rig{ctrl, &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}}
+				isRefused, looks := false, 0
+				watch := false
+				look := func(where string) {
+					if watch {
+						looks++
+						state := listedState(t, ctrl, "p1-native")
+						require.False(t, state.Held, where)
+						require.Equal(t, types.ConnectionStatusPending, state.Readiness, where)
+						require.Nil(t, state.ReadinessError, where)
+					}
+				}
+				provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+					if isRefused {
+						return types.ConnectionStatus{Status: types.ConnectionStatusUnauthorized}, nil
+					}
+					if ctrl.FirstStartRuns("p1", "p1-native") { // A page asks whether it has to start.
+						look("at the check before the start")
+					}
+					return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+				}
+				provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+					if watch { // The list cannot be read while a stop runs.
+						status, err := r.wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+						require.NoError(t, err)
+						require.Equal(t, types.ConnectionStatusPending, status.Status, "in the stop")
+					}
+					return types.Connection{ID: id}, nil
+				}
+				provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+					look("in the start")
+					if watch && fails {
+						return types.ConnectionStatus{Status: types.ConnectionStatusFailed}, nil
+					}
+					return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+				}
+				if one.isUp {
+					_, err := r.wrapper.StartConnection(context.Background(), "p1", "p1-native")
+					require.NoError(t, err)
+				}
+				if one.isHeld {
+					_, err := r.wrapper.DisconnectConnection(context.Background(), "p1", "p1-native", false)
+					require.NoError(t, err)
+				}
+				isRefused = one.isRefused
+				before := len(emitter.Events())
+				watch = true
+				require.NoError(t, one.start(r))
+				watch = false
+				require.Positive(t, looks)
+				require.False(t, ctrl.FirstStartRuns("p1", "p1-native"))
+
+				var told []string
+				for _, event := range emitter.Events()[before:] {
+					if payload, isStatus := event.Data[0].(ConnectionStatusPayload); isStatus {
+						told = append(told, payload.Status)
+					} else if event.Key == "p1/connection/sync" {
+						told = append(told, "sync")
+					}
+				}
+				require.Contains(t, told, "PENDING")
+				require.NotContains(t, told, "DISCONNECTED")
+				if fails {
+					require.Equal(t, "sync", told[len(told)-1], "who read the list during the start reads it again after it")
+					require.Equal(t, types.ConnectionStatusFailed, listedState(t, ctrl, "p1-native").Readiness)
+				} else {
+					require.Contains(t, told, "CONNECTED")
+				}
+			})
+		}
+	}
+}
+
+// A press that comes to no start leaves nothing being started.
+func TestAPressThatStartsNothingIsOver(t *testing.T) {
+	ctrl, emitter, provider := lifecycleCallFixture(t)
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	ctx, shut := context.WithCancel(context.Background())
+	provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		shut()
+		return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+	}
+	_, err := wrapper.ConnectConnection(ctx, "p1", "p1-native")
+	require.Error(t, err)
+	require.False(t, ctrl.FirstStartRuns("p1", "p1-native"))
+	told := emitter.Events()
+	require.Equal(t, "p1/connection/sync", told[len(told)-1].Key)
+}

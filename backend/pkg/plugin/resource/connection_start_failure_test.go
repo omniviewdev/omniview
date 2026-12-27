@@ -213,7 +213,9 @@ func (h *failureHarness) statusEvents() []ConnectionStatusPayload {
 		require.Len(h.t, event.Data, 1)
 		payload, ok := event.Data[0].(ConnectionStatusPayload)
 		require.True(h.t, ok, "the payload of %s is a ConnectionStatusPayload, not %T", event.Key, event.Data[0])
-		payloads = append(payloads, payload)
+		if payload.Status != string(types.ConnectionStatusPending) || payload.Name != "" { // That a start begins is not how it ended.
+			payloads = append(payloads, payload)
+		}
 	}
 	return payloads
 }
@@ -531,8 +533,8 @@ func TestAFailedStartAcrossTheTransportCarriesNoSentenceTheGateRefuses(t *testin
 
 	require.Error(t, err)
 	events := emitter.EventsWithKey(EventConnectionStatus)
-	require.Len(t, events, 1)
-	payload, ok := events[0].Data[0].(ConnectionStatusPayload)
+	require.Len(t, events, 2, "that it begins, and that it failed")
+	payload, ok := events[1].Data[0].(ConnectionStatusPayload)
 	require.True(t, ok)
 	require.NotNil(t, payload.Error)
 	all, err := ctrl.GetAllConnectionStates(testInvocationContext())
@@ -571,8 +573,8 @@ func TestAnAnsweredFailureAcrossTheTransportCarriesNoTextOfThePlugin(t *testing.
 			require.NoError(t, err)
 			assert.Equal(t, tc.status, answered.Status, "the caller is given the status the plugin answered")
 			events := emitter.EventsWithKey(EventConnectionStatus)
-			require.Len(t, events, 1)
-			payload, ok := events[0].Data[0].(ConnectionStatusPayload)
+			require.Len(t, events, 2, "that it begins, and that it failed")
+			payload, ok := events[1].Data[0].(ConnectionStatusPayload)
 			require.True(t, ok)
 			assert.Equal(t, string(tc.status), payload.Status)
 			all, err := ctrl.GetAllConnectionStates(testInvocationContext())

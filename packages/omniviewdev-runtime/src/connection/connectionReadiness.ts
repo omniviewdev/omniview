@@ -293,6 +293,11 @@ function listen() {
       if (entry.stop && data.status !== 'DISCONNECTED') return;
       // An invalidated start can still emit its final event before its RPC settles.
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
+      // The start of this window has an answer of its own.
+      if (data.status === 'PENDING' && entry.operation?.kind === 'start') {
+        publish(entry, { phase: 'connecting', connection: entry.snapshot.connection });
+        return;
+      }
       if (data.status === 'FAILED' && data.since != null) entry.silentSince = Date.parse(data.since);
       // A start that failed with an error says why, in the host's public error: the one its own rejection carries. Both make the same snapshot, so the class of the
       // failure (sign in, access denied, not found) and its sentence stay whichever is heard first, and an event heard after the rejection does not replace them.
@@ -304,6 +309,7 @@ function listen() {
       entry.actionEventsEpoch = actionEventsEpoch;
       // Only the host's word of a connection it had started says since when: a start that failed carries no time.
       invalidate(entry, data.since != null && data.error != null ? unanswered(snapshot, parseAppError(data.error).code) : snapshot, data.status === 'CONNECTED');
+      if (data.status === 'PENDING') awaitPending(entry);
     }),
     // What the host says of why is its log's: a page is told in words of the window's.
     Events.On('plugin/crash', ({ data, sender }) => {

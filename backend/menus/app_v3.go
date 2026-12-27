@@ -11,7 +11,8 @@ import (
 )
 
 // EventCommand is the event of an item that runs a command of the new shell. Its data is the id of a host command
-// (ui-next/plugins/host/palette.ts): every window hears it, and the one that has the focus runs the command.
+// (ui-next/plugins/host/palette.ts). It is sent to the window the item was chosen in alone, which runs it: the host knows
+// which that is, and the page does not while the menu bar holds the keyboard.
 const EventCommand = "menu/command"
 
 // The events of the old shell (ui/), which the new shell does not hear. An item sends its command and then the old
@@ -52,6 +53,7 @@ type AppMenuOptions struct {
 // The GOOS of the systems whose menus differ from the others'.
 const (
 	darwin  = "darwin"
+	linux   = "linux"
 	windows = "windows"
 )
 
@@ -63,6 +65,34 @@ type windowCloser interface {
 // emitter is the part of the application's event manager the command items need.
 type emitter interface {
 	Emit(name string, data ...any) bool
+}
+
+// commandTarget is the part of a window a command is sent to.
+type commandTarget interface {
+	DispatchWailsEvent(event *application.CustomEvent)
+}
+
+// commandBus is where the command items send: front is the window whose menu or key was used, or nil when there is
+// none, or a dialog is in front.
+type commandBus interface {
+	emitter
+	front() commandTarget
+}
+
+// appCommands is the bus of the running application.
+type appCommands struct {
+	emitter
+	app *application.App
+}
+
+func (a appCommands) front() commandTarget {
+	// A click runs on a goroutine of its own, and which window is in front is the system's to say on the main thread.
+	return application.InvokeSyncWithResult(func() commandTarget {
+		if window := windowInFront(a.app); window != nil {
+			return window
+		}
+		return nil
+	})
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
@@ -106,12 +136,15 @@ func zoomCommands() []commandRow {
 	}
 }
 
-// commandClick is the click of a row: every window hears the command, and the one that has the focus runs it.
-func commandClick(row commandRow, events emitter) func(*application.Context) {
+// commandClick is the click of a row: the window in front gets the command, and with no window in front it runs
+// nowhere. Every window of the old shell hears its event, as before.
+func commandClick(row commandRow, bus commandBus) func(*application.Context) {
 	return func(_ *application.Context) {
-		events.Emit(EventCommand, row.id)
+		if window := bus.front(); window != nil {
+			window.DispatchWailsEvent(&application.CustomEvent{Name: EventCommand, Data: row.id})
+		}
 		if row.legacy != "" {
-			events.Emit(row.legacy)
+			bus.Emit(row.legacy)
 		}
 	}
 }
@@ -306,9 +339,9 @@ func (f *follower) update(keys keymap.Keymap) updateResult {
 
 // addCommands adds an item for each row, with what the keymap gives it on goos: an accelerator, the chord drawn as text
 // where the menu cannot bind it (Windows shows what follows a tab without binding it, which macOS and GTK cannot), or nothing.
-func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, follow *follower) {
+func addCommands(menu *application.Menu, rows []commandRow, bus commandBus, goos string, follow *follower) {
 	for _, row := range rows {
-		follow.follow(menu.Add(row.label).OnClick(commandClick(row, events)), row.id, goos)
+		follow.follow(menu.Add(row.label).OnClick(commandClick(row, bus)), row.id, goos)
 	}
 }
 
@@ -383,8 +416,10 @@ func SetupAppMenu(
 	}
 	menu, follow := build(keymap.NewSelection(selection))
 	app.Menu.Set(menu)
+	keepPageFocus(mainWindow)
+	app.Window.OnCreate(keepPageFocus)
 	own := newOwnMenus(build, keymap.NewSelection(selection))
-	if options.OwnWindowMenus != nil && runtime.GOOS == "linux" {
+	if options.OwnWindowMenus != nil && runtime.GOOS == linux {
 		options.OwnWindowMenus(own.add)
 	}
 	return func(next keymap.Selection) {
@@ -435,6 +470,7 @@ func buildAppMenu(
 		}
 		return mainWindow
 	}
+	bus := appCommands{emitter: app.Event, app: app}
 
 	// macOS-specific role menus
 	if runtime.GOOS == darwin {
@@ -456,7 +492,7 @@ func buildAppMenu(
 		aboutMenu.AddSeparator()
 		addSettings(aboutMenu, follow, runtime.GOOS, openSettings)
 		appMenu.Prepend(aboutMenu)
-		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() }, follow)
+		addFileMenu(menu, bus, func() windowCloser { return focusedWindow() }, follow)
 		menu.AddRole(application.EditMenu)
 		menu.AddRole(application.WindowMenu)
 	}
@@ -468,11 +504,11 @@ func buildAppMenu(
 				go options.CheckForUpdates()
 			})
 		}
-		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
+		addCommands(fileMenu, fileCommands(), bus, runtime.GOOS, follow)
 		addQuit(fileMenu, app.Quit, runtime.GOOS)
 	}
 
-	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
+	addViewMenu(menu, bus, focusedWindow, options.Reload, follow)
 	if options.ReportProblem != nil {
 		addHelpMenu(menu, options.ReportProblem)
 	}
@@ -485,7 +521,7 @@ func buildAppMenu(
 func addQuit(fileMenu *application.Menu, quit func(), goos string) {
 	fileMenu.AddSeparator()
 	item := fileMenu.Add("Quit").OnClick(func(*application.Context) { quit() })
-	if goos == "linux" {
+	if goos == linux {
 		item.SetAccelerator("CmdOrCtrl+Shift+Q")
 	}
 }
@@ -504,9 +540,9 @@ func addHelpMenu(menu *application.Menu, report func(category string)) {
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.
 // macOS has no other menu item for the window: the Window role lacks one, and the
 // page owns Cmd+W (it closes a tab), so the window chord is Cmd+Shift+W.
-func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser, follow *follower) {
+func addFileMenu(menu *application.Menu, bus commandBus, focused func() windowCloser, follow *follower) {
 	fileMenu := menu.AddSubmenu("File")
-	addCommands(fileMenu, fileCommands(), events, darwin, follow)
+	addCommands(fileMenu, fileCommands(), bus, darwin, follow)
 	fileMenu.AddSeparator()
 	follow.follow(fileMenu.Add("Close Window").OnClick(closeFocused(focused)), "host.window.close", darwin)
 }
@@ -525,14 +561,14 @@ func closeFocused(focused func() windowCloser) func(*application.Context) {
 // Force Reload, and zoom. Reload is added only when reload is true.
 func addViewMenu(
 	menu *application.Menu,
-	app *application.App,
+	bus commandBus,
 	focusedWindow func() application.Window,
 	reload bool,
 	follow *follower,
 ) {
 	viewMenu := menu.AddSubmenu("View")
 
-	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS, follow)
+	addCommands(viewMenu, viewCommands(), bus, runtime.GOOS, follow)
 	viewMenu.AddSeparator()
 
 	if reload {
@@ -546,5 +582,5 @@ func addViewMenu(
 	}), "host.window.forceReload", runtime.GOOS)
 
 	viewMenu.AddSeparator()
-	addCommands(viewMenu, zoomCommands(), app.Event, runtime.GOOS, follow)
+	addCommands(viewMenu, zoomCommands(), bus, runtime.GOOS, follow)
 }
