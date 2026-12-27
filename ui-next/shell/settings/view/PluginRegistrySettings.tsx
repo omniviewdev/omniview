@@ -97,6 +97,10 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const active = useRef(false);
+  // A typed token does not wait on a page that is left (Settings keeps a page that holds a draft): its editor goes when the page does.
+  useLayoutEffect(() => () => {
+    setEditing((current) => (current?.kind === 'token' ? null : current));
+  }, []);
   useEffect(() => Events.On(REGISTRIES_CHANGED, () => {
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   }), [queryClient]);
