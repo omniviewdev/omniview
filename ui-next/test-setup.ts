@@ -2,7 +2,7 @@
 // the Popover API; the shell mounts the hover card with every panel, so every test that draws a shell with one needs these two methods. A stand-in that only marks the element, never a layout:
 // what a popover does in a real engine is the probes' to prove, not jsdom's.
 import { configure } from '@testing-library/dom';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 // How long `findBy…` and `waitFor` wait before they give up. They return as soon as the thing is there, so this is only the time a failing test takes. The default of one second ran out on a runner where the test was the
 // first to draw a view that is a chunk of its own. It stays below the limit of a test (5 s), so that the message names what was missing.
@@ -33,7 +33,7 @@ if (typeof HTMLElement.prototype.showPopover !== 'function') {
   };
 }
 
-// jsdom runs no animations: an element has none.
-if (typeof Element.prototype.getAnimations !== 'function') {
+// jsdom runs no animations: an element has none. The old tree's tests share this file, and its popovers wait a frame wherever the method is there.
+if (expect.getState().testPath?.includes('/ui-next/') === true) {
   Element.prototype.getAnimations = () => [];
 }
