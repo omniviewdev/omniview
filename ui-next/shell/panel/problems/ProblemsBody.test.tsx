@@ -850,7 +850,7 @@ describe('a row whose check has a fix', () => {
     expect(screen.getByRole('button', { name: 'Details of Needs sign-in (north)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Fix Did not start (Alpha Cloud)' }));
 
-    expect(details).toHaveBeenCalledWith(expect.objectContaining({ key: 'e' }), FINDING, expect.any(Function));
+    expect(details).toHaveBeenCalledWith(expect.objectContaining({ key: 'e' }), FINDING, expect.any(Function), expect.any(Function));
     expect(open).not.toHaveBeenCalled();
   });
 });
@@ -926,5 +926,36 @@ describe('the notes', () => {
     });
 
     expect(screen.getByText(/2 problems and notes/)).toBeDefined();
+  });
+});
+
+describe('causes', () => {
+  const HEAD = condition('node', { label: 'Node is not ready', target: 'node-7', group: { id: 'under:node', count: 100, owner: '', things: '', open: false, under: true, worst: 'fatal' } });
+  const LATE = condition('late', { label: 'Pod restarts', target: 'billing-1', cause: { name: 'node-9', probable: false, part: false } });
+  const OWNED = condition('owned', { label: 'Unavailable', target: 'web', cause: { name: 'web', probable: false, part: true } });
+
+  it('counts what is under a head beside its own severity, marks a cause that came late, and opens and closes a head from the keyboard', () => {
+    const { problems } = mount([HEAD, LATE, OWNED]);
+
+    const count = screen.getByText('+100');
+    expect(count).toHaveAttribute('data-ov-tip', '100 problems under it');
+    expect(count).toHaveAttribute('data-severity', 'fatal');
+    expect(screen.getByText('↳ node-9')).toHaveAttribute('data-ov-tip', 'Caused by node-9');
+    expect(screen.getByText('↳ web')).toHaveAttribute('data-ov-tip', 'Part of web');
+
+    const button = screen.getByRole('button', { name: '100 problems under Node is not ready (node-7)' });
+    fireEvent.keyDown(button, { key: 'ArrowRight' });
+    expect(problems.toggled).toEqual(['under:node']);
+    fireEvent.keyDown(button, { key: 'ArrowLeft' });
+    expect(problems.toggled).toEqual(['under:node']);
+  });
+
+  it('says at the foot how many problems are under the ones listed', () => {
+    const { problems } = mount([HEAD]);
+    act(() => {
+      problems.answer({ total: 1, under: 100 });
+    });
+
+    expect(screen.getByText(/1 problem · 100 under them/)).toBeInTheDocument();
   });
 });

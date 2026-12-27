@@ -107,3 +107,18 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		assert.Empty(t, gone.CausesNotRead)
 	})
 }
+
+func TestARowSaysThatItIsPartOfItsOwnerAndNotBecauseOfIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(demo(), []problems.Record{failed("owner", "web"), failed("a", "web-a")}, nil)
+		to := func(key string) problems.Ref { return problems.Ref{Source: demo(), Key: key} }
+		r.registry.Link(demo(), []problems.Link{{To: to("f:a"), From: to("f:owner"), Kind: problems.LinkPartOf}}, nil)
+
+		of, err := r.service.ForSubject(t.Context(), `{"plugin":"demo","connection":"c1","addressKey":"web-a"}`)
+		require.NoError(t, err)
+		require.Len(t, of.Rows, 1)
+		require.NotNil(t, of.Rows[0].Cause)
+		assert.True(t, of.Rows[0].Cause.Part)
+	})
+}

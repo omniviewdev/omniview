@@ -901,6 +901,8 @@ type Cause struct {
 	// Weak is of a cause that is probable and not sure.
 	Weak   bool
 	Reason string
+	// Part says the problem is part of the cause, an owner, and not because of it.
+	Part bool
 }
 
 // Causes says what the links of a snapshot hold of each problem, whatever folds and whenever it was linked.
@@ -939,7 +941,7 @@ func (c *Causes) edgesOf(r *Record) []edge {
 }
 
 func (c *Causes) cause(e *edge) Cause {
-	out := Cause{Head: nil, Thing: nil, Weak: e.weak, Reason: e.reason}
+	out := Cause{Head: nil, Thing: nil, Weak: e.weak, Reason: e.reason, Part: e.part}
 	if e.thing >= 0 {
 		thing := c.a.g.things[e.thing]
 		out.Head, out.Thing = c.a.stand[e.thing], &thing
@@ -965,7 +967,7 @@ func (c *Causes) named(r *Record, owners bool) (Cause, bool) {
 		}
 	}
 	if best == nil {
-		return Cause{Head: nil, Thing: nil, Weak: false, Reason: ""}, false
+		return Cause{Head: nil, Thing: nil, Weak: false, Reason: "", Part: false}, false
 	}
 	return c.cause(best), true
 }

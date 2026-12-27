@@ -421,6 +421,8 @@ type RowCause struct {
 	Label string `json:"label,omitempty"`
 	// Probable is of a cause that is not sure, under which nothing is counted.
 	Probable bool `json:"probable,omitempty"`
+	// Part says the row is part of it, its owner, and not because of it.
+	Part bool `json:"part,omitempty"`
 	// Reason says why the link holds, as whoever declared it worded it.
 	Reason string `json:"reason,omitempty"`
 }
@@ -438,7 +440,7 @@ type NotRead struct {
 }
 
 func causeOf(cause *problems.Cause) *RowCause {
-	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Reason: cause.Reason}
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason}
 	if cause.Thing == nil {
 		out.ID = idOf(cause.Head)
 	}

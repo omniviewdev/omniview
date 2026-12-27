@@ -7,7 +7,7 @@ import type { HostProblems } from './store';
 
 // A row of the host's list as the window draws it, in the Problems tool and on the page of the object it is of.
 
-function subjectOf({ subject }: Row): Subject | undefined {
+export function subjectOf({ subject }: Row): Subject | undefined {
   const { kind, plugin = '', connection = '', page = '', reference } = subject;
   switch (kind) {
     case 'plugin':
@@ -64,7 +64,17 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     label: row.label === undefined || row.label === '' ? row.title : row.label,
     source: { id: plugin === '' ? HOST_SOURCE : plugin, name: sourceName },
     state: row.stale === true ? 'not confirmed' as const : STATES[row.state],
+    ...(row.cause === undefined || row.cause === null ? {} : { cause: {
+      ...(row.cause.id === undefined || row.cause.id === '' ? {} : { id: row.cause.id }), name: row.cause.name, label: row.cause.label, probable: row.cause.probable === true, part: row.cause.part === true, reason: row.cause.reason,
+    } }),
   };
+  const head = row.under === undefined || row.group === undefined ? undefined : {
+    id: row.group, count: row.under, owner: '', things: '', open, under: true, ...(row.underWorst === undefined || row.underWorst === '' ? {} : { worst: row.underWorst as Severity }),
+  };
+  // A cause that is no problem has nothing of its own to open.
+  if (row.thing !== undefined && row.thing !== null) {
+    return { ...shared, key: row.id, title: row.title === '' ? shared.label : row.title, target: row.targetName, ...(connection === undefined ? {} : { connection }), subject: undefined, group: head };
+  }
   // A row of several has no page, sheet or fix of its own: each of its members has.
   if (row.group !== undefined && row.members !== undefined) {
     const owner = row.labels?.owner ?? '';
@@ -89,6 +99,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     ...(connection === undefined ? {} : { connection }),
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
+    ...(head === undefined ? {} : { group: head }),
     ...(finding === undefined ? {} : { finding }),
     ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
   };

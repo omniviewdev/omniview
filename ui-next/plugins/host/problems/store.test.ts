@@ -18,7 +18,7 @@ const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
-  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
+  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
@@ -38,7 +38,7 @@ function host() {
         await Promise.resolve();
       };
 
-      const { query, limit, fold, group } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string };
+      const { query, limit, fold, group, causes, asOf } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string; causes?: boolean; asOf?: number };
       if (limit === 1) {
         badges.push(async (found) => {
           resolve(found);
@@ -51,6 +51,8 @@ function host() {
         query,
         fold,
         group,
+        causes,
+        asOf,
         reply: async (found) => {
           resolve(found);
           await after();
@@ -669,5 +671,42 @@ describe('a row whose check has a fix', () => {
 
     expect(store.getSnapshot().rows[0]).not.toBe(before);
     expect(store.getSnapshot().rows[0].fixable).toBeUndefined();
+  });
+});
+
+describe('causes in the list', () => {
+  const head = (over: Partial<Row> = {}): Row => row('node', { targetName: 'node-7', under: 2, group: 'under:node', underWorst: 'fatal', ...over });
+
+  it('asks for causes, keeps a row’s place under its head by asking as of the first answer, and folds again when a head is pressed', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    expect(of.asked[0]).toMatchObject({ causes: true, asOf: undefined });
+    await of.asked[0].reply(answer([row('a'), row('b')], { revision: 7 }));
+    of.change();
+    expect(of.asked[1]).toMatchObject({ causes: true, asOf: 7 });
+    await of.asked[1].reply(answer([row('a', { cause: { name: 'node-7' } }), row('b'), head()], { revision: 9, underTotal: 2 }));
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['a', 'b', 'node']);
+    expect(store.getSnapshot().rows[0].cause).toMatchObject({ name: 'node-7' });
+    expect(store.getSnapshot().under).toBe(2);
+
+    store.toggle('under:node');
+    expect(of.asked[2]).toMatchObject({ causes: true, asOf: undefined });
+    await of.asked[2].reply(answer([head()], { revision: 9 }));
+    expect(of.asked[3]).toMatchObject({ group: 'under:node', fold: true, causes: true });
+    await of.asked[3].reply(answer([row('c')]));
+    const { rows } = store.getSnapshot();
+    expect(rows.map((one) => [one.key, one.member ?? false])).toEqual([['node', false], ['c', true]]);
+    expect(rows[0].group).toMatchObject({ id: 'under:node', count: 2, under: true, open: true, worst: 'fatal' });
+    expect(rows[0].severity).toBe('error');
+  });
+
+  it('says how many problems it is not known of whether they have a cause', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a')], { revision: 3, causesNotRead: [{ reason: 'the type is denied', problems: 40 }] }));
+
+    expect(store.getSnapshot().notRead).toEqual(['Causes not read: 40 problems, the type is denied']);
   });
 });

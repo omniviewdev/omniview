@@ -1,5 +1,5 @@
 import { type IconName, Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -10,7 +10,7 @@ import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { NOTHING_READ, PROBLEMS_EMPTY, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
-import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, headLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -84,7 +84,7 @@ function GroupButton({ condition, group }: { readonly condition: Condition; read
   return (
     <IconButton
       icon={group.open ? 'chevron-down' : 'chevron-right'}
-      label={membersLabel(group, condition.connection)}
+      label={group.under === true ? headLabel(condition, group.count) : membersLabel(group, condition.connection)}
       variant="ghost"
       size="row"
       pressed={group.open}
@@ -107,7 +107,7 @@ function ProblemCommands({ condition }: { readonly condition: Condition }) {
   if (fix === undefined) {
     return condition.finding === undefined ? <FirstButton condition={condition} /> : (
       <div className={styles.actions}>
-        <OpenButton condition={condition} />
+        <FirstButton condition={condition} />
         <DetailsButton condition={condition} />
       </div>
     );
@@ -206,16 +206,17 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
 }
 
 /** What the host could not evaluate or cannot confirm: listed apart and quietly, with the same way to each row's page. */
-function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly total: number }) {
-  if (total === 0) {
+function Unsure({ rows, total, notRead }: { readonly rows: readonly Condition[]; readonly total: number; readonly notRead: readonly string[] }) {
+  if (total === 0 && notRead.length === 0) {
     return null;
   }
 
   const listed = problemCount(rows);
   return (
     <details className={styles.unsure}>
-      <summary>{`${UNSURE_LABEL} (${listed < total ? `${String(listed)} of ${String(total)}` : String(total)})`}</summary>
+      <summary>{`${UNSURE_LABEL} (${listed < total ? `${String(listed)} of ${String(total)}` : String(total + notRead.length)})`}</summary>
       <ul aria-label={UNSURE_LABEL}>
+        {notRead.map((line) => <li key={line}><span>{line}</span></li>)}
         {rows.map((row) => (
           <li key={row.key}>
             <span className={row.member === true ? styles.member : undefined}>{row.connection === undefined ? row.title : `${row.title} (${row.connection})`}</span>
@@ -314,7 +315,7 @@ type ProblemsBodyProps = {
   /** Opens a row's subject: the host's, by the open model's rules (the click's modifiers pick the disposition). */
   readonly open: OpenSubject;
   /** Draws the sheet of a row's finding: mounting is opening, and `close` takes it away. */
-  readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
+  readonly details: (condition: Condition, finding: FindingRef, close: () => void, showUnder: (group: string) => void) => ReactNode;
   /** What resolved. Absent: no group is drawn. */
   readonly resolved?: Resolved | undefined;
   /** How much is looked at. Absent: the window has no connections. */
@@ -326,7 +327,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     run?.();
   } })));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, under: underHeads, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
   // One that is open again, while what resolved was read before that, stands once: as open.
@@ -384,6 +385,15 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     focused.current = problemCommand === undefined || problem === undefined ? null : focusOf(problemCommand, problem, event.target);
   };
 
+  // Right opens the row of a group's button and Left closes it.
+  const onKeyDown = (event: KeyboardEvent): void => {
+    const button = event.target as HTMLElement;
+    if (button.dataset.problemCommand === 'group' && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') && (button.getAttribute('aria-pressed') === 'true') === (event.key === 'ArrowLeft')) {
+      event.preventDefault();
+      button.click();
+    }
+  };
+
   useLayoutEffect(() => {
     const held = focused.current;
     if (held !== null && held.element?.isConnected === false) {
@@ -415,7 +425,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
 
   // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
   const frame = (content: ReactNode): ReactElement => (
-    <div ref={body} className={styles.problems} data-shell-part="problemsBody" onFocus={onFocus}>
+    <div ref={body} className={styles.problems} data-shell-part="problemsBody" onFocus={onFocus} onKeyDown={onKeyDown}>
       {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
       {content}
     </div>
@@ -445,6 +455,8 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const notesFound = severities.find((facet) => facet.value === 'info')?.count ?? 0;
   const among = putAway > 0 || notesFound > 0 ? found : openTotal;
   const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
+
+  const beneath = underHeads === 0 ? '' : ` \u00b7 ${String(underHeads)} under them`;
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -501,7 +513,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       if (row.line.open !== undefined) {
         resolved?.toggle(row.key);
       }
-    } else if (row.group !== undefined) {
+    } else if (row.group !== undefined && (row.group.under !== true || row.finding === undefined)) {
       problems.toggle(row.group.id);
     } else if (row.finding !== undefined) {
       showDetails(row);
@@ -534,10 +546,10 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: nouns.one, plural: nouns.other }}
+                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
-                  <Unsure rows={unsure} total={unsureTotal} />
+                  <Unsure rows={unsure} total={unsureTotal} notRead={snapshot.notRead} />
                   {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
                 </div>,
               )}
@@ -545,6 +557,11 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
           </ToggleContext>
           {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
             setOpened(null);
+          }, (group) => {
+            setOpened(null);
+            if (rows.find((row) => row.group?.id === group)?.group?.open !== true) {
+              problems.toggle(group);
+            }
           })}
         </DetailsContext>
       </FixMenuContext>

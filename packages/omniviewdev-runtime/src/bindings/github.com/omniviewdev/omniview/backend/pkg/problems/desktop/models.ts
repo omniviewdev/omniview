@@ -312,6 +312,11 @@ export class RowCause {
     "probable"?: boolean;
 
     /**
+     * Part says the row is part of it, its owner, and not because of it.
+     */
+    "part"?: boolean;
+
+    /**
      * Reason says why the link holds, as whoever declared it worded it.
      */
     "reason"?: string;
