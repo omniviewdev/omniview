@@ -373,7 +373,7 @@ A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the
 
 ## Reading what the page's plugin lends you
 
-In a contributed view on the page of a resource (a tab), `useBinding` with `of` reads objects of the page's plugin, though your plugin serves none of them and has no connection:
+In a contributed view, `useBinding` with `of` reads objects of the page's plugin, though your plugin serves none of them and has no connection. A tab is on the page of a resource and reads all three below; a view of the sidebar is on a connection and has no resource of its own, so it reads `resources` (`object` with no `handle` fails there with `UNSUPPORTED`):
 
 ```ts
 // The page's own resource.
@@ -384,7 +384,7 @@ const claim = useBinding(row && { of: 'acme', source: 'object', handle: row.hand
 const cogs = useBinding({ of: 'acme', source: 'resources', type: 'acme:/cogs' });
 ```
 
-- Your manifest requires the type of that plugin (`requires.connections`) with `get` for an object and `enumerate` for resources, and that plugin exports it. No connection and no address is named: they are the page's, which the window's runtime writes. The host's Go side holds the type, the operation, the two plugins and the person, not which page the window is on. A member that a lent binding does not have (`connection`, `subject`, `plugin`, `representation`) is refused. `scope` and `updates` are taken for `resources`.
+- Your manifest requires the type of that plugin (`requires.connections`) with `get` for an object and `enumerate` for resources, and that plugin exports it. No connection and no address is named: they are the page's, which the window's runtime writes. The host's Go side holds the type, the operation, the two plugins and the person, not which page the window is on. A member that a lent binding does not have (`connection`, `subject`, `plugin`, `representation`) is refused. `scope` and `updates` are taken for `resources`. A `handle` that is written and is no text is refused, and is not read as the page's own resource. `resources` with no `scope` are all of the connection, also where the person chose fewer in the owner's sidebar.
 - You are given a copy. What the owner's schema marks write-only is `[withheld]`, so is a text that is itself a copy of an object where the schema marks any place. What the owner's own page would cover (a value whose name, shape or place says that it may be secret, a serialized object kept as text) is `null`, and the record's `covered` names it by its JSON pointer: do not read such a `null` as absent, and a record with more such values than the host lists has an empty body and partial coverage. A record has no display name, no facts and no visuals, and the plugin's own sentences of a failure or a limit are replaced by the host's. A type that is sensitive or hidden from agents is never lent, even where the owner exports it. With the Kubernetes plugin that is so for ConfigMaps as well as for Secrets.
 - The read is of the person: what they may not read, you may not. It joins the source that the owner's own views read, so it costs the owner's plugin nothing more, and it follows the object as they do. A plugin holds at most 16 lent views in a window.
 - Each read has one state. **A value that is not `ready` says nothing about the object: do not draw it as off or as none.**
