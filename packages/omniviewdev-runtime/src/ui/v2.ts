@@ -60,6 +60,8 @@ export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
 export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
+export { linkedRead, readField } from '../viewdata/panelReads';
+export type { LinkedRowV2, LinkedV2 } from './extensions/v2';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 // What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
 // apart from "nothing found". It reads and never writes. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name and a context without the member.

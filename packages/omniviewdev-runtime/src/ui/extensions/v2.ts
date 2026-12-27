@@ -442,3 +442,5 @@ export type ViewGraphV2 = { readonly graph: GraphHostV1; readonly anchor?: Graph
 /** Props of a synchronous mounted Body. An offer that declares no `linked` has no linked member. */
 export type ViewProps<O extends Offer> = O extends { readonly protocol: { readonly kind: 'view' } }
   ? { readonly input: OfferInput<O> } & ViewGraphV2 & LinkedMember<O> : never;
+/** Props of a panel's Body: a view's, and how often the person pressed the page's Refresh, for what is read once. */
+export type PanelProps<O extends Offer> = ViewProps<O> & { readonly refreshes: number };
