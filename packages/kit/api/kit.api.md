@@ -3808,6 +3808,9 @@ export type NoneCell = {
 };
 
 // @public
+export function noneTip(input: NoneCell): string | undefined;
+
+// @public
 export function Notice(input: NoticeProps): JSX.Element;
 
 // @public

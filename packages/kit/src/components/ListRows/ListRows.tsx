@@ -59,7 +59,7 @@ export type ListRow = ListRowCells &
       readonly disabledReason?: string | undefined;
     }
     | {
-      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). The anchor is the title, with a `detail` that is a string, and its press covers the row: a control in another cell stands beside the anchor and takes its own press. The title holds no control, and the tip of plain words in `meta` does not show. Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
+      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). The anchor is the title, with a `detail` that is a string, and its press covers the row: a control in another cell stands beside the anchor and takes its own press. The title holds no control, and the tip of what stands in `meta` and is no control does not show: say it in the row's `tip`. Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
       readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
       readonly onActivate?: undefined;
       readonly panel?: undefined;

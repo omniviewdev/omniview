@@ -161,15 +161,14 @@ function findingOf(cell: FindingCell): ReactElement {
 }
 
 /** A mark is an image named by its tip, or by its word. `none` is a column the row does not have: blank. */
-function noneOf({ state, reason }: NoneCell): ReactElement {
-  if (state === undefined) {
-    return <MissingValue reason={reason} />;
-  }
-
-  // The glyph has no word beside it: its tip says it.
-  const word = NAMES[state];
-  return <MissingValue state={state} reason={reason} data-ov-tip={reason === undefined ? word : `${word}: ${reason}`} />;
+/** What the glyph of a value that is not told says in its tip ("No access", "Not shared: Ask for it"), for a part that says it in the glyph's place: a row whose link lies over the glyph. Nothing for the dash. */
+export function noneTip({ state, reason }: NoneCell): string | undefined {
+  const why = reason?.trim();
+  return state === undefined ? undefined : why === undefined || why === '' ? NAMES[state] : `${NAMES[state]}: ${why}`;
 }
+
+// The glyph has no word beside it: its tip says it. The dash has none.
+const noneOf = (cell: NoneCell): ReactElement => <MissingValue state={cell.state} reason={cell.reason} data-ov-tip={noneTip(cell)} />;
 
 function markOf(cell: MarkCell): ReactElement | null {
   if (cell.state === 'none') {

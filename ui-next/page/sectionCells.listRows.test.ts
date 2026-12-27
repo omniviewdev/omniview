@@ -42,6 +42,12 @@ describe('a list row that is a link and has a time', () => {
     expect(tipOf({ tip: 'The whole message' })).toBe(`The whole message\n${when}`);
   });
 
+  it('says in the tip of the row why its value is not told', () => {
+    expect(tipOf({ meta: { kind: 'none', state: 'forbidden' } })).toBe('No access');
+    expect(tipOf({ meta: { kind: 'none', state: 'refused', reason: 'Ask for it' }, tip: 'The whole message' })).toBe('The whole message\nNot shared: Ask for it');
+    expect(tipOf({ meta: { kind: 'none', reason: 'No selector' } })).toBeUndefined();
+  });
+
   it('leaves the tip alone where there is no time, or no link over it', () => {
     expect(tipOf({ meta: { kind: 'text', text: '3' }, tip: 'The whole message' })).toBe('The whole message');
     expect(tipOf({ to: undefined, tip: 'The whole message' })).toBe('The whole message');

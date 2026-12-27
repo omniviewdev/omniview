@@ -150,6 +150,9 @@ describe('CellView', () => {
     expect([mark?.getAttribute('aria-label'), mark?.getAttribute('data-ov-tip'), mark?.textContent]).toEqual([word, word, '']);
     expect([reasoned?.getAttribute('aria-label'), reasoned?.getAttribute('data-ov-tip')]).toEqual([`${word}: Needs ListQueues`, `${word}: Needs ListQueues`]);
     expect(mark?.querySelector('svg')).not.toBeNull();
+    // A reason of nothing but spaces is none.
+    const blank = draw({ kind: 'none', state, reason: '  ' }).firstElementChild;
+    expect([blank?.getAttribute('aria-label'), blank?.getAttribute('data-ov-tip')]).toEqual([word, word]);
   });
 
   it('draws a number in the code face with the unit\'s reading and the precision it was given, and an amount in the unit\'s scale', () => {
