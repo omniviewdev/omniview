@@ -946,6 +946,7 @@ export type DataTableColumn<TRow> = {
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly resizable?: false | undefined;
+    readonly givesWay?: true | undefined;
     readonly width?: number | undefined;
     readonly align?: DataTableAlign | undefined;
     readonly lead?: number | undefined;
@@ -5149,6 +5150,19 @@ export type SectionGridSection = {
     readonly id: string;
     readonly content: ReactNode;
     readonly span?: 'full' | undefined;
+};
+
+// @public
+export function SectionPart(input: SectionPartProps): JSX.Element;
+
+// @public (undocumented)
+export type SectionPartProps = {
+    readonly title: string;
+    readonly by?: string | undefined;
+    readonly actions?: ReactNode;
+    readonly collapse?: ExpandState | undefined;
+    readonly rows?: number | undefined;
+    readonly children?: ReactNode;
 };
 
 // @public

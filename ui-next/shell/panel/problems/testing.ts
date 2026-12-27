@@ -55,6 +55,9 @@ export function createProblems(): FakeProblems {
     toggle: (group) => {
       toggled.push(group);
     },
+    showUnder: (group) => {
+      toggled.push(group);
+    },
     retried: () => retries,
     retry: () => {
       retries += 1;

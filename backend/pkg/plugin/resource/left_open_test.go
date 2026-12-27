@@ -57,8 +57,9 @@ func (r *leftOpenRig) suspend() {
 	reference := r.record.Reference
 	// The authority of the run is that of an earlier connect.
 	reference.Address.Authority = "earlier"
+	// The run began before the reads that the test opens after it, also on a clock as coarse as Windows'.
 	observer := r.store.BindActionRun(context.Background(), actions.RunStart{
-		RunID: "run", PluginID: "p1", Started: time.Now(), Dispatched: func() bool { return true },
+		RunID: "run", PluginID: "p1", Started: time.Now().Add(-time.Second), Dispatched: func() bool { return true },
 		Request: resourcev2.ActionRequest{Route: r.session.target.Route, Reference: reference, Action: "suspend"},
 	})
 	observer.Finish(sdkaction.OutcomeSucceeded)

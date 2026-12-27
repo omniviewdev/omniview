@@ -23,7 +23,11 @@ func coveredList(items ...resourcev2.Value) resourcev2.Value {
 
 func concealedOf(body resourcev2.Value, places resourcecatalog.WriteOnly) []string {
 	c := concealer{found: [][]string{}, path: nil}
-	c.walk(body, places.Paths, 0, places.Everything, false)
+	secret := uncovered
+	if places.Everything {
+		secret = coveredByMore
+	}
+	c.walk(body, place{marked: places.Paths, closed: places.Closed}, 0, secret, false)
 	out := []string{}
 	for _, path := range c.found {
 		out = append(out, strings.Join(path, "/"))

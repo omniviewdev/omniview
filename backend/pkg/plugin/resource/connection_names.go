@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -725,6 +726,51 @@ func ListedConnections(ctrl Controller) map[string][]string {
 			ids[i] = listed[i].ID
 		}
 		out[plugin] = ids
+	}
+	return out
+}
+
+// SignInValues are the values that a connection holds from its plugin's configuration and those that it signs in with,
+// of the core kinds, each in its normal form.
+type SignInValues struct {
+	Holds, Refers []link.ConnectionKey
+}
+
+// ListedSignIns is how the connections that the host lists sign in, by plugin and connection, for those that say it. It is
+// read from the host's own lists and asks no plugin. It is for the host alone: a window is told nothing of it
+// (forWindow), and a value can name a file of the person's.
+func ListedSignIns(ctrl Controller) map[string]map[string]SignInValues {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return nil
+	}
+	implementation.connsMu.RLock()
+	defer implementation.connsMu.RUnlock()
+	out := map[string]map[string]SignInValues{}
+	for plugin, listed := range implementation.connections {
+		for i := range listed {
+			values := SignInValues{Holds: normalKeys(listed[i].Keys), Refers: normalKeys(signInKeys(listed[i]))}
+			if len(values.Holds)+len(values.Refers) == 0 {
+				continue
+			}
+			if out[plugin] == nil {
+				out[plugin] = map[string]SignInValues{}
+			}
+			out[plugin][listed[i].ID] = values
+		}
+	}
+	return out
+}
+
+// normalKeys are the keys of the core kinds among keys, each in its normal form, as a slice of its own.
+func normalKeys(keys []link.ConnectionKey) []link.ConnectionKey {
+	var out []link.ConnectionKey
+	for _, key := range keys {
+		if kind, known := link.Core().Lookup(key.Kind); known {
+			if value, accepted := kind.Normalize(key.Value); accepted {
+				out = append(out, link.ConnectionKey{Kind: kind.Name, Value: value})
+			}
+		}
 	}
 	return out
 }

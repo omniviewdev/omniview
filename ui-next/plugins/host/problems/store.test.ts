@@ -18,7 +18,7 @@ const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
-  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
+  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; done?: boolean; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
@@ -38,7 +38,7 @@ function host() {
         await Promise.resolve();
       };
 
-      const { query, limit, fold, group } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string };
+      const { query, limit, fold, group, causes, asOf } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string; causes?: boolean; asOf?: number };
       if (limit === 1) {
         badges.push(async (found) => {
           resolve(found);
@@ -47,19 +47,25 @@ function host() {
         return promise;
       }
 
-      asked.push({
+      const read = {
+        done: false,
         query,
         fold,
         group,
-        reply: async (found) => {
+        causes,
+        asOf,
+        reply: async (found: SearchAnswer) => {
+          read.done = true;
           resolve(found);
           await after();
         },
-        fail: async (error) => {
+        fail: async (error: unknown) => {
+          read.done = true;
           reject(error);
           await after();
         },
-      });
+      };
+      asked.push(read);
       return promise;
     },
     publish: async (encoded) => {
@@ -669,5 +675,155 @@ describe('a row whose check has a fix', () => {
 
     expect(store.getSnapshot().rows[0]).not.toBe(before);
     expect(store.getSnapshot().rows[0].fixable).toBeUndefined();
+  });
+});
+
+describe('causes in the list', () => {
+  const head = (over: Partial<Row> = {}): Row => row('node', { targetName: 'node-7', under: 2, group: 'under:node', underWorst: 'fatal', ...over });
+
+  it('asks for causes, keeps a row’s place under its head by asking as of the first answer, and folds anew when the search changes, not when a head is pressed', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    expect(of.asked[0]).toMatchObject({ causes: true, asOf: undefined });
+    await of.asked[0].reply(answer([row('a'), row('b')], { revision: 7 }));
+    of.change();
+    expect(of.asked[1]).toMatchObject({ causes: true, asOf: 7 });
+    await of.asked[1].reply(answer([row('a', { cause: { name: 'node-7' } }), row('b'), head()], { revision: 9, underTotal: 2 }));
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['a', 'b', 'node']);
+    expect(store.getSnapshot().rows[0].cause).toMatchObject({ name: 'node-7' });
+    expect(store.getSnapshot().under).toBe(2);
+
+    // A head that is pressed folds nothing anew: no row moves from under the pointer.
+    store.toggle('under:node');
+    expect(of.asked[2]).toMatchObject({ causes: true, asOf: 7 });
+    await of.asked[2].reply(answer([head()], { revision: 9 }));
+    expect(of.asked[3]).toMatchObject({ group: 'under:node', fold: true, causes: true });
+    await of.asked[3].reply(answer([row('c')]));
+    const { rows } = store.getSnapshot();
+    expect(rows.map((one) => [one.key, one.member ?? false])).toEqual([['node', false], ['c', true]]);
+    expect(rows[0].group).toMatchObject({ id: 'under:node', count: 2, under: true, open: true, worst: 'fatal' });
+    expect(rows[0].severity).toBe('error');
+
+    store.search('severity:error');
+    await of.asked[3].reply(answer([row('c')]));
+    expect(of.asked.at(-1)).toMatchObject({ query: 'severity:error', asOf: undefined });
+  });
+
+  it('lists under a head its unconfirmed members too, and none that is still a row of its own', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    store.toggle('under:node');
+    await of.asked[0].reply(answer([head(), row('a')], { revision: 1 }));
+    await of.asked[1].reply(answer([row('a'), row('u', { unknown: true })]));
+
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['node', 'u', 'a']);
+  });
+
+  it('says how many problems it is not known of whether they have a cause', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a')], { revision: 3, causesNotRead: [{ reason: 'the type is denied', problems: 40 }] }));
+
+    expect(store.getSnapshot().notRead).toEqual(['Causes not read: 40 problems, the type is denied']);
+  });
+});
+
+describe('a cause that is no problem', () => {
+  it('says what is wrong with it, in its row and where it is the cause', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([
+      row('thing', { label: 'Secret', targetName: 'db-password', under: 2, group: 'thing:s', thing: { typeName: 'Secret', state: 'missing' } }),
+      row('a', { cause: { name: 'db-password', label: 'Secret', state: 'incomplete' } }),
+    ]));
+
+    const [thing, one] = store.getSnapshot().rows;
+    expect([thing.label, one.cause?.label]).toEqual(['Missing Secret', 'Incomplete Secret']);
+  });
+});
+
+describe('a member at another depth', () => {
+  it('stands at the depth it has now, not at the one it had in another list', async () => {
+    const of = host();
+    const store = problems(of);
+    const head = row('node', { under: 1, group: 'under:node' });
+    const fold = row('fold', { group: 'under:node|split', members: 3, typeName: 'Worker' });
+    const depth = () => store.getSnapshot().rows.find((one) => one.key === 'p')?.deep ?? false;
+    store.attach();
+    store.toggle('under:node|split');
+    store.toggle('under:node');
+    /** Answers the reads until the list has what it asked for: the list, the members of the head, those of the folded row. */
+    const listed = async (under: Row[]) => {
+      for (let turn = 0; turn < 6 && of.asked.some((read) => !read.done); turn += 1) {
+        const read = of.asked.find((one) => !one.done)!;
+        await read.reply(answer(read.group === undefined ? [head] : read.group === 'under:node' ? under : [row('p')], { revision: 1 }));
+      }
+    };
+
+    await listed([fold]);
+    expect(depth()).toBe(true);
+    of.change();
+    await listed([row('p')]);
+    expect(depth()).toBe(false);
+    of.change();
+    await listed([fold]);
+    expect(depth()).toBe(true);
+  });
+});
+
+describe('what is under a problem, asked for from its sheet', () => {
+  it('folds the list anew and opens it, so that a late head shows what it counts', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('node')], { revision: 7 }));
+
+    store.showUnder('under:node');
+
+    expect(of.asked.at(-1)).toMatchObject({ causes: true, asOf: undefined });
+    await of.asked.at(-1)!.reply(answer([row('node', { under: 2, group: 'under:node' })], { revision: 9 }));
+    expect(of.asked.at(-1)).toMatchObject({ group: 'under:node' });
+    await of.asked.at(-1)!.reply(answer([row('member')], { revision: 9 }));
+    expect(store.getSnapshot().rows[0].group).toMatchObject({ open: true });
+  });
+});
+
+describe('a head that came late, with all its problems still rows of their own', () => {
+  it('says how many of the rows are under it', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    const thing = { name: 'prod', label: 'Needs sign-in' };
+    const other = { id: 'node', name: 'node-7', label: 'Node is not ready' };
+    await of.asked[0].reply(answer([
+      row('a', { cause: thing }),
+      row('under:prod', { label: 'Needs sign-in', targetName: 'prod', thing: { state: 'needs-sign-in' } }),
+      row('b', { cause: thing, members: 3, group: 'fold' }),
+      row('guess', { cause: { ...thing, probable: true } }),
+      row('c', { cause: other }),
+      row('node', { label: 'Node is not ready', targetName: 'node-7' }),
+    ]));
+
+    expect(store.getSnapshot().rows.map((one) => one.inList)).toEqual([undefined, 4, undefined, undefined, undefined, 1]);
+  });
+});
+
+describe('what is under a problem, asked for during a search that keeps it out', () => {
+  it('takes the search away, so that there is something to open', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('node')]));
+    store.search('node-7');
+    await of.asked.at(-1)!.reply(answer([row('node')]));
+
+    store.showUnder('under:node');
+
+    expect(of.asked.at(-1)).toMatchObject({ query: of.asked[0].query, causes: true });
+    expect(store.getSnapshot().query).toBe('');
   });
 });

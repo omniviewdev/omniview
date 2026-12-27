@@ -35,14 +35,14 @@ describe('arrangeItems', () => {
 
 describe('the tabs of a detail page', () => {
   it('keeps the first tab first and shown, orders and hides the others by id, and puts the object\'s extra tabs among them', () => {
-    const arranged = { tabs: [{ id: 'overview', hidden: true }, { id: 'yaml' }, { id: 'extra' }, { id: 'logs', hidden: true }], sections: [] };
+    const arranged = { tabs: [{ id: 'overview', hidden: true }, { id: 'yaml' }, { id: 'extra' }, { id: 'logs', hidden: true }], sections: [], panels: [] };
     const model = deriveDetailModel(definition, {}, source, { tab: undefined }, arranged);
     expect(ids(model.tabs)).toEqual(['overview', 'yaml', 'extra', 'events']);
     expect(deriveDetailModel(definition, {}, source, { tab: undefined }).tabs.map(({ id }) => id)).toEqual(['overview', 'logs', 'events', 'yaml', 'extra']);
   });
 
   it('falls back to the first tab when the tab that was chosen is hidden, as it does for a tab that is not there', () => {
-    const arranged = { tabs: [{ id: 'events', hidden: true }], sections: [] };
+    const arranged = { tabs: [{ id: 'events', hidden: true }], sections: [], panels: [] };
     expect(deriveDetailModel(definition, {}, source, { tab: 'events' }, arranged).selected).toBe('overview');
     expect(deriveDetailModel(definition, {}, source, { tab: 'logs' }, arranged).selected).toBe('logs');
   });

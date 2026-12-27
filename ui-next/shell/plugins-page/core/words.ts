@@ -10,7 +10,8 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
 function typeWords(pattern: string): string {
   const type = pattern.slice(pattern.indexOf(':') + 1);
   if (type.endsWith('/*')) {
-    return `all of ${type.slice(0, -2)}`;
+    const group = type.slice(0, -2);
+    return `all of ${group === '' ? 'the core group' : group}`;
   }
 
   const kind = type.slice(type.lastIndexOf('/') + 1);
@@ -19,21 +20,114 @@ function typeWords(pattern: string): string {
 
 export const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
 
-/** What a plugin borrows through another, or why an optional part of that gives nothing. `changes` says the requirement asks to update; `code` is the host's own. */
-export function readsSentence(owner: string, types: readonly string[], changes: boolean, code: string | undefined): string {
+/** One operation that a manifest asks on a type pattern. */
+export type TypePair = { readonly operation: string; readonly type: string; /** Of a group: the owner offers some of it. */ readonly partly?: boolean | undefined };
+
+/** A word of a type, cut in its middle to what a row holds: the group it begins with and the kind it ends with both stay. */
+const cut = (word: string): string => (word.length <= 80 ? word : `${word.slice(0, 39)}…${word.slice(-40)}`);
+
+/** The group of a type pattern, which tells apart two types of one word. */
+function groupOf(pattern: string): string {
+  const type = pattern.slice(pattern.indexOf(':') + 1);
+  const group = type.slice(0, Math.max(type.lastIndexOf('/'), 0));
+  return group === '' ? 'core' : group;
+}
+
+/** The types among the pairs that share their word with another of them: those say their group, wherever they stand. */
+function alike(pairs: readonly TypePair[]): ReadonlySet<string> {
+  const byWord = new Map<string, Set<string>>();
+  for (const { type } of pairs) {
+    const word = typesWords([type]);
+    byWord.set(word, (byWord.get(word) ?? new Set()).add(type));
+  }
+
+  return new Set([...byWord.values()].filter((types) => types.size > 1).flatMap((types) => [...types]));
+}
+
+/** Each type once, by its own name and not by its word, which two types may share: those of `told` say their group. */
+function wordsOfTypes(pairs: readonly TypePair[], told: ReadonlySet<string>): readonly string[] {
+  return [...new Map(pairs.map((pair) => [`${String(pair.partly === true)} ${pair.type}`, pair])).values()].map(({ type, partly }) => {
+    const word = partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]);
+    return cut(told.has(type) ? `${word} (${groupOf(type)})` : word);
+  });
+}
+
+/** How many types that are read one sentence names; the rest are counted. A type that is changed is always named. */
+const NAMED = 12;
+
+function listed(pairs: readonly TypePair[], told: ReadonlySet<string>, named = NAMED): string {
+  const unique = wordsOfTypes(pairs, told);
+  const more = unique.length - named;
+  return more > 0 ? `${unique.slice(0, named).join(', ')} and ${String(more)} more` : unique.join(', ');
+}
+
+const changes = ({ operation }: TypePair): boolean => operation === 'update';
+
+/** Pairs in few words: what is read and what is changed, each list of its own pairs alone. `update` changes; every other operation reads. */
+export function pairsWords(pairs: readonly TypePair[], told = alike(pairs)): string {
+  const read = listed(pairs.filter((pair) => !changes(pair)), told);
+  const change = listed(pairs.filter(changes), told, Infinity);
+  return [read === '' ? '' : `Read ${read}.`, change === '' ? '' : `Change ${change}.`].filter((part) => part !== '').join(' ');
+}
+
+/** The ways of reading a type, by what each does, in the order they are said. */
+const READING = [['catalog', 'describe'], ['get', 'open'], ['enumerate', 'list']] as const;
+
+/**
+ * What the owner doesn't offer of what is asked, so that nothing that is said to be given is said to be missing too: of a group that is offered in part, not all of it, which is said of the changing where only that is in part; of a
+ * type that is read, only the ways of reading it that are missing; and every other pair as it is asked.
+ */
+function unofferedSentence(owner: string, given: readonly TypePair[], missing: readonly TypePair[], told: ReadonlySet<string>): string {
+  const read = new Set(given.filter((pair) => !changes(pair)).map(({ type }) => type));
+  const inPart = missing.filter(({ partly }) => partly === true).map(({ operation, type }) => ({ operation, type }));
+  const readInPart = inPart.filter((pair) => !changes(pair));
+  const changedInPart = inPart.filter((pair) => changes(pair) && !readInPart.some(({ type }) => type === pair.type));
+  const whole = missing.filter(({ partly }) => partly !== true);
+  const ways = whole.filter((pair) => !changes(pair) && read.has(pair.type));
+  const byWays = new Map<string, TypePair[]>();
+  for (const type of new Set(ways.map((pair) => pair.type))) {
+    const of = ways.filter((pair) => pair.type === type);
+    const said = READING.filter(([operation]) => of.some((pair) => pair.operation === operation)).map(([, word]) => word);
+    const words = said.length > 1 ? `${said.slice(0, -1).join(', ')} or ${String(said.at(-1))}` : said.join('');
+    byWays.set(words, [...byWays.get(words) ?? [], ...of]);
+  }
+
+  const none = whole.filter((pair) => !ways.includes(pair));
+  // The pairs as they are asked make sentences of their own; what is only a part of a type is one more.
+  const pairs = none.length === 0 ? '' : pairsWords(none, told);
+  // The types of a clause that says itself how much of them is meant go without their own "all of".
+  const bare = (of: readonly TypePair[], named?: number): string => listed(of, told, named).replace(/(^|, )all of /g, '$1');
+  const rest = [
+    readInPart.length === 0 ? '' : `all of ${bare(readInPart, Infinity)}`,
+    changedInPart.length === 0 ? '' : `to change all of ${bare(changedInPart, Infinity)}`,
+    ...[...byWays].map(([words, of]) => `to ${words} ${bare(of)}`),
+  ].filter((part) => part !== '').join(', or ');
+  return [
+    pairs === '' ? '' : `${owner} doesn't offer: ${pairs}`,
+    rest === '' ? '' : `${pairs === '' ? owner : 'It also'} doesn't offer ${rest}.`,
+  ].filter((sentence) => sentence !== '').join(' ');
+}
+
+/** What a plugin borrows through another, or why that gives less than it asks. `given` is what the host says the grant gives; `refused` is the host's own: its code, and the asked pairs that the owner does not offer. */
+export function readsSentence(owner: string, given: readonly TypePair[], refused: { readonly code: string; readonly missing: readonly TypePair[] } | undefined): string {
+  const code = refused?.code;
+  const missing = refused?.missing ?? [];
+  const told = alike([...given, ...missing]);
+  const unoffered = unofferedSentence(owner, given, missing, told);
   if (code === 'DEPENDENCY_CYCLE') {
     return `${owner} reads this plugin too, so it isn't started for it.`;
   }
 
   if (code === 'GRANT_DENIED') {
-    return `${owner} doesn't share what it asks for.`;
+    return unoffered === '' ? `${owner} doesn't share what it asks for.` : unoffered;
   }
 
-  if (code !== undefined) {
+  // No pair and no reason is an owner that is not there: nothing is said to be read through it, and it is still named.
+  if (code === undefined ? given.length === 0 : code !== 'NOT_OFFERED') {
     return `${owner} isn't installed or didn't start.`;
   }
 
-  return `Through ${owner}: ${typesWords(types)}${changes ? ', for reading and changing' : ''}`;
+  return [given.length === 0 ? '' : `Through ${owner}: ${pairsWords(given, told)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */

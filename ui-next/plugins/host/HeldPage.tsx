@@ -15,18 +15,20 @@ let Held: typeof HeldView | undefined;
 
 const NEVER = (): (() => void) => () => undefined;
 
-export function HeldPage({ connections, plugin, connection, header, children }: {
+export function HeldPage({ connections, plugin, connection, header, unstarted = false, children }: {
   readonly connections: HostConnections | undefined;
   readonly plugin: string;
   /** The connection the page is read in; `undefined`: none. */
   readonly connection: string | undefined;
   /** What the header is made of where the page published none with its connection, as one that was never drawn with it. */
-  readonly header: HeldHeader;
+  readonly header?: HeldHeader | undefined;
+  /** What is in the page's place does not start the connection itself, and waits for it: a connection that is not connected is then offered as a held one is. */
+  readonly unstarted?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   'use no memo'; // One read and one comparison: the compiler's cache is more of the entry bundle than it saves.
   const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () => connections?.store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection));
-  const held = entry?.held === true ? entry : undefined;
+  const held = entry?.held === true || unstarted ? entry : undefined;
   const store = connections?.store;
   // It stays needed while a start runs: the host can ask first, and a login takes its time.
   const [last, setLast] = useState<ReturnType<typeof loginActOf>>();
@@ -62,7 +64,7 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   return (
     <>
       <Activity mode={held === undefined ? 'visible' : 'hidden'}><ConnectedContext value={entry?.state === 'connected'}><SignInContext value={signIn}>{children}</SignInContext></ConnectedContext></Activity>
-      {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
+      {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} signIn={signIn} />}
     </>
   );
 }

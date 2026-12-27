@@ -164,10 +164,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   );
   // A plugin that waits names the other, also before the lane's own chunk is there and without it.
   const waitsOn = waitsFor === undefined ? undefined : owner?.plugin.name ?? waitsFor;
-  let state = health === undefined || waitsOn === undefined ? health?.state
+  const state = health === undefined || waitsOn === undefined ? health?.state
     : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview, health.state.ownerLacks) };
   // A refused plugin's ways on stand in its lane. Without a release to choose, neither the advice nor the button names one.
-  const fit = health?.plugin.incompatible?.unfit?.fit;
+  const fit = state?.fit;
   const refusedByFit = state?.kind === 'incompatible' && waitsFor === undefined;
   const noVersions = refusedByFit && fit !== undefined && versionList.length === 0 && (published === undefined || (published.catalog.fetchedAt > 0 && !published.catalog.entries.has(id)));
   const toApp = appUpdates !== undefined && (state?.needsOmniview === true || fit === 'missing');
@@ -179,10 +179,6 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
       {noVersions || tab === 'versions' ? null : <Button size="row" onClick={openVersions}>Choose version</Button>}
     </div>
   );
-  if (state !== undefined && noVersions && (fit === 'too-old' || fit === 'missing')) {
-    state = { ...state, sentence: fit === 'missing' ? 'Update Omniview, or install another version from a file.' : 'Install another version from a file.' };
-  }
-
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} actions={fitActions} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : (unconfirmed ? undefined : blocked) ?? noInstallation)}</Text>
@@ -322,7 +318,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
 }
 
 const lackLine = ({ surface, item, needs, has }: Lack): string =>
-  `${item === undefined ? surface : `${item} in ${surface}`}: ${needs === undefined ? 'not here' : `needs ${String(needs)}, has ${String(has ?? 0)}`}`;
+  // A manifest's key is in the file: it is this Omniview that does not know it.
+  surface === 'plugin.yaml' && item !== undefined ? `"${item.replace(/^key:/, '')}" in plugin.yaml: not known here` : `${item === undefined ? surface : `${item} in ${surface}`}: ${needs === undefined ? 'not here' : `needs ${String(needs)}, has ${String(has ?? 0)}`}`;
 
 /** What this Omniview lacks of what the plugin uses, in the technical names: the Status tab only. */
 function Lacks({ unfit }: { readonly unfit: Unfit }) {

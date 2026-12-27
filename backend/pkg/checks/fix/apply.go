@@ -190,13 +190,17 @@ func explain(judged checks.Judgement) access.RunContext {
 	return told
 }
 
-// cut is the text in at most limit bytes that are whole runes.
+// cut is the text in at most limit bytes that are whole runes. What is left out is counted, so that no part of a text,
+// of a path least of all, passes for the whole.
 func cut(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	for limit > 0 && !utf8.RuneStart(text[limit]) {
-		limit--
+	left := func(characters int) string { return "… " + strconv.Itoa(characters) + " more characters" }
+	// No count of a part is longer than the count of the whole.
+	end := max(limit-len(left(utf8.RuneCountInString(text))), 0)
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
 	}
-	return text[:limit]
+	return text[:end] + left(utf8.RuneCountInString(text[end:]))
 }

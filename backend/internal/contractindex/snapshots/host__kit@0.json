@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 63,
+  "revision": 65,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f347d80c4e15ce203d176f62f17abd9e589196eeab9fc2dc59171a2a1c05eef0",
+  "digest": "sha256:9c3459d2259f0297c31249266447c1e3f5c22c76514a749576065c871b3dba18",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2708,6 +2708,14 @@
     {
       "key": "export:SectionGridSection",
       "since": 0
+    },
+    {
+      "key": "export:SectionPart",
+      "since": 64
+    },
+    {
+      "key": "export:SectionPartProps",
+      "since": 64
     },
     {
       "key": "export:SegmentedControl",
@@ -5780,6 +5788,10 @@
     {
       "key": "member:DataTableColumn.fit",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.givesWay",
+      "since": 65
     },
     {
       "key": "member:DataTableColumn.head",
@@ -14752,6 +14764,30 @@
     {
       "key": "member:SectionGridSection.span",
       "since": 0
+    },
+    {
+      "key": "member:SectionPartProps.actions",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.by",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.children",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.collapse",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.rows",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.title",
+      "since": 64
     },
     {
       "key": "member:SegmentedControlProps.label",

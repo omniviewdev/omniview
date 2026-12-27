@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -434,7 +435,7 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 // compared is the notes without the one of what a rollback shows no change back at, which has tests of its own.
 func compared(notes []access.Note) []access.Note {
 	return slices.DeleteFunc(notes, func(note access.Note) bool {
-		return strings.HasPrefix(note.Text, "Not shown as put back by this rollback: ")
+		return strings.Contains(note.Text, " not shown as put back by this rollback")
 	})
 }
 
@@ -466,7 +467,7 @@ func read(op sdkaction.ChangeOp, path, before string) []sdkaction.Change {
 // A preview leaves a value out when it is too long or may not be shown: nothing is equal to what is not there.
 func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
-	const unsure, moved = "cannot be told", "Changed since the fix"
+	const unsure, moved = "cannot be told", "changed since the fix"
 	for name, tc := range map[string]struct {
 		wrote, read []sdkaction.Change
 		says        string
@@ -479,7 +480,7 @@ func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
 		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
 		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
-		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "Not as it was before the fix"},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "not as before the fix"},
 		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
 		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
 		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
@@ -590,7 +591,7 @@ func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
 	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
 		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
 	}
-	const notAs, unsure = "Not as it was before the fix: ", "It cannot be told whether this changed since the fix: "
+	const notAs, unsure = "1 field not as before the fix: ", "1 field of which it cannot be told whether a change was made since the fix: "
 	for name, tc := range map[string]struct {
 		fix, undo []sdkaction.Change
 		says      string
@@ -699,7 +700,7 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 		notes := compared(v.runs1().Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "true"}}))
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0].Text, "cannot be told", "what differs may be a write that never landed")
-		assert.NotContains(t, notes[0].Text, "Changed since the fix wrote it")
+		assert.NotContains(t, notes[0].Text, "changed since the fix")
 		v.end(sdkaction.EventError)
 
 		v.set(func(r *rig) { r.record = "record-3" })
@@ -753,7 +754,7 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 				assert.Equal(t, tc.stayed, rolled.Stayed)
 				var said []string
 				for _, note := range notes {
-					if rest, found := strings.CutPrefix(note.Text, "Not shown as put back by this rollback: "); found {
+					if _, rest, found := strings.Cut(note.Text, " not shown as put back by this rollback: "); found {
 						said = strings.Split(rest, ", ")
 					}
 				}
@@ -857,5 +858,70 @@ func TestARollbackOfAFixWhosePreviewWasShortenedIsNotProven(t *testing.T) {
 
 		assert.Equal(t, fix.StateUnproven, v.history(t)[1].State)
 		assert.Empty(t, v.history(t)[1].Stayed)
+	})
+}
+
+// A note that names fields says first how many there are, names only those whose paths fit it whole and counts the
+// others: no path is cut.
+func TestANoteOfARollbackNamesAPathWholeOrCountsIt(t *testing.T) {
+	long := func(field string) string { return "/spec/" + strings.Repeat("abc-", 40) + field }
+	change := func(path string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "1", After: "2"}
+	}
+	other := []sdkaction.Change{change("/spec/other")}
+	for name, tc := range map[string]struct {
+		wrote []string
+		says  string
+	}{
+		"one that fits": {[]string{long("a")}, "1 field not shown as put back by this rollback: " + long("a")},
+		"one of five fits": {
+			[]string{long("a"), long("b"), long("c"), long("d"), long("e")},
+			"5 fields not shown as put back by this rollback: " + long("a") + " and 4 more",
+		},
+		"a short one fits where a long one does not": {
+			[]string{"/spec/" + strings.Repeat("x-", 150), "/spec/z"},
+			"2 fields not shown as put back by this rollback: /spec/z and 1 more",
+		},
+		"none fits": {[]string{"/spec/" + strings.Repeat("x-", 150)}, "1 field not shown as put back by this rollback."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var wrote []sdkaction.Change
+			for _, path := range tc.wrote {
+				wrote = append(wrote, change(path))
+			}
+
+			var said []string
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), "r1", wrote)
+				v.end(sdkaction.EventComplete)
+				deadline()
+				v.set(func(r *rig) { r.record = "record-2" })
+				_, err := v.rollback(t)
+				require.NoError(t, err)
+				for _, note := range v.runs1().Notes(t.Context(), "r1", other) {
+					if strings.Contains(note.Text, "not shown as put back") {
+						said = append(said, note.Text)
+					}
+				}
+			})
+
+			require.Equal(t, []string{tc.says}, said)
+		})
+	}
+}
+
+// What the question is told of a finding is never cut without saying so.
+func TestWhatIsCutOfAFindingIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		long := "/var/lib/" + strings.Repeat("abc-", 600)
+		v := running(t, func(r *rig) { r.judged.Result.Message = long })
+
+		told := v.runs[0].Context.Message
+
+		require.LessOrEqual(t, len(told), actions.MaxFindingBytes)
+		kept, count, found := strings.Cut(told, "… ")
+		require.True(t, found, told)
+		assert.Equal(t, strconv.Itoa(len(long)-len(kept))+" more characters", count)
 	})
 }
