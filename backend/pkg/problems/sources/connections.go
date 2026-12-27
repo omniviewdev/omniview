@@ -141,8 +141,8 @@ type Connections struct {
 	mu      sync.Mutex
 	listed  map[string][]string
 	signIns map[string]map[string]resource.SignInValues
-	// linked says that the last publication linked rows, so that one that links none takes them back.
-	linked  bool
+	// under are the records that the last publication linked to what they sign in with.
+	under   headed
 	plugins map[string]*readPlugin
 	// gone are the connections of the plugins that stopped by themselves, which the person may still turn off.
 	gone map[string][]string

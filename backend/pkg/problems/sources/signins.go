@@ -12,7 +12,8 @@ import (
 )
 
 // Connections that are refused because nobody is signed in, and sign in with one thing, are under one head: that thing
-// (C7, way 4). It is said only where no connection with it is connected, and each of them was read.
+// (C7, way 4). A head is made only where no connection with it is connected, and each of them was read. Where one
+// connects then, what was refused before stays under the head until it is tried again, and nothing joins it.
 
 // stateSignedOut is the word of the host for what such a head is in.
 const stateSignedOut = "needs-sign-in"
@@ -22,7 +23,7 @@ type signIn struct {
 	key link.ConnectionKey
 	// referred says that some connection signs in with it: what connections only hold is no sign-in.
 	referred bool
-	// working says that one of them is connected, or was not read, which may be the same.
+	// working says that one of them is connected, or was never read, which may be the same.
 	working bool
 	refused []problems.Ref
 }
@@ -30,11 +31,13 @@ type signIn struct {
 // linkSignIns links the refused connections among records, which were just published, to what they sign in with. mu is
 // held.
 func (c *Connections) linkSignIns(records []problems.Record) {
-	links := signInLinks(c.signInsOf(records))
-	if len(links) == 0 && !c.linked {
+	found := c.signInsOf(records)
+	linked := len(c.under) != 0
+	c.under = found.head(c.under)
+	links := signInLinks(c.under)
+	if len(links) == 0 && !linked {
 		return
 	}
-	c.linked = len(links) != 0
 	c.config.Registry.Link(sourceOf(ConnectionsSource), links, nil)
 }
 
@@ -75,7 +78,8 @@ func (c *Connections) signInsOf(records []problems.Record) signIns {
 		held := c.plugins[plugin]
 		for id, values := range connections {
 			if slices.Contains(c.listed[plugin], id) {
-				working := held == nil || held.failures > 0 || held.names[id] == "" || held.connected[id]
+				// A read that failed says nothing new: the last answer stands, as it does for the rows.
+				working := held == nil || held.names[id] == "" || held.connected[id]
 				found.add(values, working, refused[[2]string{plugin, id}])
 			}
 		}
@@ -90,20 +94,40 @@ func compareKeys(a, b link.ConnectionKey) int {
 	return strings.Compare(a.Value, b.Value)
 }
 
-// signInLinks are the links of the things that two refused connections or more sign in with and none connects with.
-func signInLinks(found signIns) []problems.Link {
-	var links []problems.Link
+// headed are the records that are under each thing, as they were last linked.
+type headed map[link.ConnectionKey][]problems.Ref
+
+// head says which records are under which thing now, given those that were. A thing that no connection connects with
+// takes all that are refused, where they are two or more. Any other keeps what it has that is still refused: what is
+// refused after it connected, one that was tried again included, stands alone.
+func (found signIns) head(was headed) headed {
+	now := headed{}
 	for key, one := range found {
-		if !one.referred || one.working || len(one.refused) < 2 {
+		if !one.referred {
 			continue
 		}
+		refused := one.refused
+		if one.working || len(refused) < 2 {
+			refused = slices.DeleteFunc(refused, func(ref problems.Ref) bool { return !slices.Contains(was[key], ref) })
+		}
+		if len(refused) != 0 {
+			now[key] = refused
+		}
+	}
+	return now
+}
+
+// signInLinks are the links of the records under each thing.
+func signInLinks(under headed) []problems.Link {
+	var links []problems.Link
+	for key, refused := range under {
 		name := signInName(key.Value)
 		// The head is told from others by a digest: the value can name a file of the person's, and is in no answer.
 		sum := sha256.Sum256([]byte(key.Kind + "\x00" + key.Value))
 		thing := &problems.Thing{
 			Key: "sign-in:" + hex.EncodeToString(sum[:16]), TypeName: unauthorized.word, Name: name, State: stateSignedOut, Plugin: "", Connection: "",
 		}
-		for _, to := range one.refused {
+		for _, to := range refused {
 			links = append(links, problems.Link{To: to, From: problems.Ref{Source: problems.Source{Name: "", Plugin: "", Connection: "", Window: ""}, Key: ""}, Thing: thing, Kind: problems.LinkCauses, Weak: false, Reason: ""})
 		}
 	}

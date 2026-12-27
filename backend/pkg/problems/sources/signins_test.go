@@ -149,17 +149,82 @@ func TestOtherFailuresNeverGroup(t *testing.T) {
 	}
 }
 
-// A plugin whose connections could not be read may have the one that is connected: nothing is said of the sign-in.
-func TestASignInWithAConnectionThatIsNotKnownHeadsNothing(t *testing.T) {
+// A read that fails says nothing new: a plugin that was read before is taken by its last answer, as its rows are.
+func TestAFailedReadTakesNoHeadApart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		at := newSigningIn(t, digested, signedOut, signedOut)
 		require.Len(t, arranged(at.list).Groups, 1)
+		id := arranged(at.list).Groups[0].ID
 
-		at.host.set(func() { at.host.fails["cloud"] = true })
-		at.source.Changed()
+		for _, plugin := range []string{"cloud", "clusters"} {
+			at.host.set(func() { at.host.fails[plugin] = true })
+			at.source.Changed()
+			settle()
+
+			got := arranged(at.list)
+			require.Len(t, got.Groups, 1, plugin)
+			assert.Equal(t, id, got.Groups[0].ID)
+			assert.Len(t, got.Groups[0].Members, 4)
+		}
+	})
+}
+
+// A plugin that was never read may have the one that is connected: nothing is said of the sign-in.
+func TestASignInWithAConnectionThatWasNeverReadHeadsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"cloud": {connection("account", "CONNECTED")}, "clusters": {signedOut("one"), signedOut("two")}})
+		host.fails["cloud"] = true
+		values := map[string]map[string]resource.SignInValues{
+			"cloud": {"account": profile(digested)}, "clusters": {"one": profile(digested), "two": profile(digested)},
+		}
+		r := list(t)
+		source := sources.NewConnections(sources.ConnectionsConfig{
+			Registry: r, Listed: func() map[string][]string {
+				return map[string][]string{"cloud": {"account"}, "clusters": {"one", "two"}}
+			},
+			States: host.read, PluginName: func(id string) string { return id },
+			SignIns: func() map[string]map[string]resource.SignInValues { return values },
+		})
+		t.Cleanup(source.Close)
 		settle()
 
-		assert.Empty(t, arranged(at.list).Groups)
+		assert.Empty(t, arranged(r).Groups)
+	})
+}
+
+// The sign-in works for one connection first: what was refused before stays under the head, so the list gets no longer,
+// and what is refused after it stands alone.
+func TestWhatWasRefusedBeforeTheSignInWorkedStaysUnderTheHead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, digested, signedOut, signedOut)
+		set := func(account, one, two, three resource.ConnectionState) {
+			at.host.set(func() {
+				at.host.value["cloud"] = []resource.ConnectionState{account}
+				at.host.value["clusters"] = []resource.ConnectionState{one, two, three}
+			})
+			at.source.Changed()
+			settle()
+		}
+		up := func(id string) resource.ConnectionState { return connection(id, "CONNECTED") }
+
+		set(up("account"), signedOut("one"), signedOut("two"), signedOut("three"))
+		got := arranged(at.list)
+		require.Len(t, got.Groups, 1)
+		assert.Len(t, got.Groups[0].Members, 4)
+
+		set(up("account"), up("one"), connection("two", "PENDING"), signedOut("three"))
+		got = arranged(at.list)
+		require.Len(t, got.Groups, 1)
+		assert.Len(t, got.Groups[0].Members, 4)
+
+		set(up("account"), up("one"), signedOut("two"), signedOut("three"))
+		got = arranged(at.list)
+		require.Len(t, got.Groups, 1)
+		var under []string
+		for _, member := range got.Groups[0].Members {
+			under = append(under, member.TargetName)
+		}
+		assert.ElementsMatch(t, []string{"name account", "name one", "name three"}, under)
 	})
 }
 
