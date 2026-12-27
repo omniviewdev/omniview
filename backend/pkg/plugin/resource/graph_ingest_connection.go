@@ -97,6 +97,18 @@ func (c *ingestConnection) dispatch() {
 	}
 }
 
+// askRefused marks the types whose source ended refused, so that the next decision begins another source for each, and says whether there is any.
+func (c *ingestConnection) askRefused() bool {
+	refused := false
+	for _, source := range c.running() {
+		if source.parked.Load() {
+			source.askedAgain.Store(true)
+			refused = true
+		}
+	}
+	return refused
+}
+
 // wake asks the connection to decide again. It never waits.
 func (c *ingestConnection) wake() {
 	select {
@@ -435,7 +447,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		next, keep := wanted[typ]
-		if keep && source.alive() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
+		if keep && (source.alive() || source.parked.Load()) && !source.askedAgain.Load() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
 			delete(wanted, typ)
 			continue
 		}

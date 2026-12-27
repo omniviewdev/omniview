@@ -79,9 +79,12 @@ type ingestSource struct {
 	retrying atomic.Bool
 	// refused says that the last end of the source was the plugin's refusal to let the host read the type: it answered FORBIDDEN or UNAUTHORIZED, or the
 	// access was retired. A source that ended for any other reason, or that has not ended, is not refused.
-	refused  atomic.Bool
-	watching sync.Mutex
-	observed ingestObserved
+	refused atomic.Bool
+	// parked says that this source ended with such a refusal, and askedAgain that another is to be begun for its type: a decision of the connection keeps it as it is
+	// until then, so that what was refused is asked again only as ask_refused.go says.
+	parked, askedAgain atomic.Bool
+	watching           sync.Mutex
+	observed           ingestObserved
 
 	// What follows belongs to the goroutine of the source.
 	baseline  bool
@@ -1209,6 +1212,8 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 func (s *ingestSource) finish(err error) ingestAction {
 	reason, action := s.classify(err)
 	s.refused.Store(reason == graphhistory.ResetAccessLost)
+	// Before the source says anything of its end: whoever asks from now on finds it refused.
+	s.parked.Store(reason == graphhistory.ResetAccessLost)
 	s.reset(reason)
 	switch {
 	case s.ctx.Err() != nil:
