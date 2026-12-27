@@ -231,6 +231,23 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('names the lost connections for the foot exactly while the tab has its quiet dot', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = createHostProblems(of.api, (id) => id, () => undefined);
+    store.attach();
+    const both = () => [store.getSnapshot().badge?.kind, store.getSnapshot().lost];
+    const lost = { open: 0, lost: '2026-12-27T10:00:00Z', lostConnections: [{ plugin: 'alpha', connection: 'b' }] };
+    await of.badges[0](answer([], lost));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(both()).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(both()).toEqual(['dot', ['alpha\nb']]);
+    of.change();
+    await of.badges[1](answer([], { open: 0 }));
+    expect(both()).toEqual([undefined, undefined]);
+  });
+
   it('waits 5 seconds once for a loss that lies ahead, as after a clock was set back', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
     const of = host();

@@ -458,11 +458,16 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   // Under rows, said whatever is listed: a list of some rows is not all there is either. It counts only what was lost, so that connections which nobody uses are not said for ever.
   const lost = coverage?.lost?.length ?? 0;
   const belowRows = (): ReactNode => {
+    // Exactly while the tab has its dot: a loss that has lasted.
+    if (lost === 0) {
+      return null;
+    }
+
     if (coverage?.retry !== undefined) {
       return <>{READ_FAILED}<Button size="compact" variant="secondary" onClick={coverage.retry}>{RETRY_LABEL}</Button></>;
     }
 
-    return lost === 0 ? null : <Button size="compact" variant="ghost" {...menuTrigger(lostMenu)}>{connectionsLost(lost)}</Button>;
+    return <Button size="compact" variant="ghost" {...menuTrigger(lostMenu)}>{connectionsLost(lost)}</Button>;
   };
 
   const beneath = rows.length === 0 && unsureTotal === 0 ? null : belowRows();

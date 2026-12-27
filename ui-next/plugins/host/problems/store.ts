@@ -30,7 +30,7 @@ export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread
 const LOST_AFTER_MS = 5000;
 
 export type HostProblems = {
-  /** What the tool's tab carries, whether something resolved and whether something was not read, and the connections that are lost now, each as its plugin and its key with a line break between; the same object until it says another thing. */
+  /** What the tool's tab carries, whether something resolved and whether something was not read, and, exactly while the tab has its quiet dot, the connections that are lost, each as its plugin and its key with a line break between; the same object until it says another thing. */
   readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined; readonly lost?: readonly string[] | undefined };
   /** Called after each change of what the tab carries. */
   readonly subscribe: (listener: () => void) => () => void;
@@ -135,7 +135,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       return;
     }
 
-    const after = { badge: badgeOf(found.open, found.worst, lasted), resolved: found.resolved, unread: found.unread, lost: found.lostConnections?.map((one) => `${one.plugin}\n${one.connection}`) };
+    const after = { badge: badgeOf(found.open, found.worst, lasted), resolved: found.resolved, unread: found.unread, lost: lasted ? found.lostConnections?.map((one) => `${one.plugin}\n${one.connection}`) : undefined };
     if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }

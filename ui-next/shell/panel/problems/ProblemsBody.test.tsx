@@ -939,10 +939,15 @@ describe('what is not read, beside rows', () => {
     expect(screen.getByRole('button', { name: '1 connection not read' })).toBeDefined();
   });
 
+  it('says nothing under the rows while nothing is lost long enough, also where the gaps could not be read', () => {
+    render(body(some(), coverage([], vi.fn())));
+    expect(screen.queryByRole('button', { name: /not read|Retry/ })).toBeNull();
+  });
+
   it('says under the rows that the gaps could not be read, with Retry', async () => {
     const retry = vi.fn();
     const user = userEvent.setup();
-    render(body(some(), coverage([], retry)));
+    render(body(some(), coverage(['north'], retry)));
     expect(screen.getByText('Couldn\'t read the list of problems')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(retry).toHaveBeenCalledOnce();
