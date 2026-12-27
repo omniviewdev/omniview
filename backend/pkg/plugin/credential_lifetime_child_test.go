@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -483,9 +484,10 @@ func TestAStartOfAPluginWhoseBindWasLostFailsAtTheHostUntilItIsRecoveredAndNever
 	c.awaitQuiet()
 	c.adopt()
 	require.NoError(t, c.start("conn-1"))
-	require.Len(t, c.observer.attaches(), 1, "the first start after the recovery attaches a set to the new bind")
-	plugin := c.plugin()
-	require.Equal(t, "conn-1=ok", plugin[len(plugin)-1], "and goes on to the provider, which finds its source in it")
+	// The connection that was on when the bind was lost comes back by itself with the plugin, before or after this start.
+	sets := slices.DeleteFunc(c.observer.attaches(), func(set credentialAttached) bool { return set.connection != "conn-1" })
+	require.Len(t, sets, 1, "the first start after the recovery attaches a set to the new bind")
+	require.Contains(t, c.plugin(), "conn-1=ok", "and goes on to the provider, which finds its source in it")
 }
 
 // A start that has been told that its plugin holds sources, and whose plugin then loses its bind before the attach, fails at
