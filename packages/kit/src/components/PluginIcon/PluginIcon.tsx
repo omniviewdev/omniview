@@ -3,7 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { BrandMark } from '../BrandMark/BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
 import { Icon, type IconName, type IconSize } from '../Icon';
-import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
+import { isLocalSource, useSchemedSource, type KindTileTone } from '../KindTile/KindTile';
 import { refinementInk, statusRoleOf, type StatusRefinement } from '../Status/refinement';
 import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
@@ -21,6 +21,7 @@ export type PluginIconTone = KindTileTone | 'inherit';
 export type PluginIconProps = {
   /**
    * The plugin's own image: a path on the window's own origin (the address the host serves the plugin's icon at), never a remote or data URL. Absent, or an image that fails to load: the `fallback` glyph, in the same box.
+   * An address that ends `scheme=auto` is asked for in the scheme of the theme (`light` or `dark`), so that a picture with colours for both follows the app and not the system.
    */
   readonly src?: string | undefined;
   /** The glyph drawn while the plugin has no image and no brand mark, and when its image cannot be loaded and there is no mark. */
@@ -47,7 +48,8 @@ export type PluginIconProps = {
 function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
   // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
   const [failed, setFailed] = useState<string | undefined>(undefined);
-  const image = isLocalSource(src) && src !== failed ? src : undefined;
+  const source = useSchemedSource(src);
+  const image = isLocalSource(source) && source !== failed ? source : undefined;
   const marked = image === undefined && isBrandMarkId(brand) ? brand : undefined;
   const named = label !== undefined && label.trim() !== '';
   const role = statusRoleOf(status);

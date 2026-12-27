@@ -1,6 +1,7 @@
 import type { MenuItem, MenuRadioOption } from '@omniviewdev/kit';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { countValue } from './core/count';
+import type { ShellSidebar } from './registration';
 import type { TreeIntent } from './Tree';
 
 // The collapsed sidebar's menus, as data (a kit `useMenu` definition is a function of these, called when a flyout opens), as `railMenus.ts` is for the rail. A group of the tree is a flyout that lists its
@@ -32,7 +33,7 @@ export function flyoutGroups(node: ShellTreeNode, excluded: string | undefined):
  * The items of a group's flyout: each run of entries is one radio group whose value is the current entry (checked when it is among them), each group a submenu of its own. An exact count is drawn in the
  * kit's count box; an estimate or a count still on its way is not drawn, as the menu has no slot for either.
  */
-export function flyoutItems(nodes: readonly ShellTreeNode[], current: string | undefined, choose: (id: string) => void, intent: TreeIntent): readonly MenuItem[] {
+export function flyoutItems(nodes: readonly ShellTreeNode[], current: string | undefined, choose: (id: string) => void, intent: TreeIntent, theirs?: NonNullable<ShellSidebar['auxiliary']>['theirs']): readonly MenuItem[] {
   const items: MenuItem[] = [];
   let run: MenuRadioOption[] = [];
   const close = () => {
@@ -44,14 +45,15 @@ export function flyoutItems(nodes: readonly ShellTreeNode[], current: string | u
 
   for (const node of nodes) {
     const { count, countApproximate } = countValue(node.count);
-    const entry = { id: node.id, label: node.label, icon: node.icon, visual: { visual: node.visual, fallback: node.icon }, ...(count === null || countApproximate ? {} : { count }) };
+    const { mark, note } = theirs?.get(node.id) ?? {};
+    const entry = { id: node.id, label: node.label, icon: node.icon, visual: { visual: node.visual, fallback: node.icon }, ...(mark === undefined ? {} : { mark }), ...(note === undefined ? {} : { tip: note }), ...(count === null || countApproximate ? {} : { count }) };
     if (node.children === undefined) {
       run.push({ ...entry, onIntent: (phase, how) => {
         intent(node.id, phase, how);
       } });
     } else {
       close();
-      items.push({ kind: 'submenu', ...entry, items: flyoutItems(node.children, current, choose, intent) });
+      items.push({ kind: 'submenu', ...entry, items: flyoutItems(node.children, current, choose, intent, theirs) });
     }
   }
 
