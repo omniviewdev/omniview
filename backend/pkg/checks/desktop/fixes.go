@@ -22,6 +22,7 @@ type Fixes interface {
 	ApplyFix(ctx context.Context, f fix.Finding, fixID, offerHash string) (fix.Applied, error)
 	Rollback(ctx context.Context, plugin, connection, runID string) (fix.Applied, error)
 	Runs(ctx context.Context, f fix.Finding) ([]fix.Run, error)
+	UnderWay(ctx context.Context, f fix.Finding) (fix.State, error)
 }
 
 // FixOffer is one fix of a finding as a window is told it. It holds no param: a window names the fix and the offer.
@@ -245,14 +246,8 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 			continue
 		}
 		// One that may not be told of the runs is told of none.
-		runs, err := s.config.Fixes.Runs(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID})
-		if err != nil || len(runs) == 0 {
-			continue
-		}
-		switch last := runs[len(runs)-1].State; last {
-		case fix.StateAsking, fix.StateRunning, fix.StateVerifying:
-			f.FixState = string(last)
-		case fix.StateCleared, fix.StateNotCleared, fix.StateGone, fix.StateUnproven, fix.StateRunFailed, fix.StateRolledBack:
+		if state, err := s.config.Fixes.UnderWay(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID}); err == nil {
+			f.FixState = string(state)
 		}
 	}
 }

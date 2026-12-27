@@ -24,13 +24,15 @@ import (
 
 // fixer answers for the fixes, and remembers what it was asked.
 type fixer struct {
-	mu      sync.Mutex
-	asked   []string
-	offers  fix.Answer
-	preview fix.Previewed
-	applied fix.Applied
-	runs    []fix.Run
-	err     error
+	// runsRead counts the reads of runs, each of which can judge a finding.
+	runsRead int
+	mu       sync.Mutex
+	asked    []string
+	offers   fix.Answer
+	preview  fix.Previewed
+	applied  fix.Applied
+	runs     []fix.Run
+	err      error
 }
 
 func (f *fixer) note(ctx context.Context, call ...string) {
@@ -60,7 +62,19 @@ func (f *fixer) Rollback(ctx context.Context, pluginID, connection, runID string
 	return f.applied, f.err
 }
 
-func (f *fixer) Runs(_ context.Context, _ fix.Finding) ([]fix.Run, error) { return f.runs, nil }
+func (f *fixer) Runs(_ context.Context, _ fix.Finding) ([]fix.Run, error) {
+	f.runsRead++
+	return f.runs, nil
+}
+
+func (f *fixer) UnderWay(_ context.Context, _ fix.Finding) (fix.State, error) {
+	for _, run := range f.runs {
+		if run.State == fix.StateAsking || run.State == fix.StateRunning || run.State == fix.StateVerifying {
+			return run.State, nil
+		}
+	}
+	return "", nil
+}
 
 const findingText = `"plugin":"` + plugin + `","connection":"one","id":"f1"`
 
@@ -321,5 +335,21 @@ func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
 
 		refused := requireCode(t, err, "ACTIVITY_OBSERVATION_LOST")
 		assert.Equal(t, "It is not known whether this was done.", refused.Detail)
+	})
+}
+
+// The runs of a finding are judged to say whether one can be rolled back. A list only names where one under way stands,
+// which the ledger knows.
+func TestAListOfFindingsJudgesNoneToNameItsRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.runs = []fix.Run{{FixID: "restart", State: fix.State("cleared"), CanRollBack: true}}
+		r.connect(t, "one", 1)
+
+		listed := r.list(t, nil)
+
+		require.NotEmpty(t, listed.Findings)
+		assert.NotEmpty(t, listed.Findings[0].Fixes)
+		assert.Zero(t, r.fixes.runsRead)
 	})
 }

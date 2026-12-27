@@ -297,6 +297,21 @@ describe('a preview and its apply', () => {
   });
 });
 
+// A plugin that answers a dry run as it answers a run may have written: the sheet says the outcome is not known, as the preview of an action does.
+describe('a preview whose outcome was lost', () => {
+  it('says so, offers no apply, and does not say that the preview failed', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews(hostError('ACTIVITY_OBSERVATION_LOST', 'It is not known whether this was done.'));
+    const { user } = mount(findings);
+    const fixes = await section();
+
+    await user.click(await within(fixes).findByRole('button', { name: 'Preview Set one replica' }));
+
+    expect(await within(fixes).findByRole('alert')).toHaveTextContent('The preview\'s outcome is unknown. Check the target before trying again.');
+    expect(inSheet('Apply Set one replica')).toBeNull();
+  });
+});
+
 describe('the runs of a fix', () => {
   it.each([
     ['asking', 'Waiting for approval'],

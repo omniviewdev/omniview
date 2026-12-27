@@ -319,7 +319,9 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
         const changes = (answer?.changes ?? []) as unknown as ActionPreview['changes'];
         preview = { fix, offer: answer?.fix, step: { status: 'ready', preview: { changes, warnings: answer?.warnings ?? [], blockers: answer?.blockers ?? [] } } };
       } catch (error) {
-        preview = { fix, offer: undefined, step: { status: 'failed', message: parseAppError(error).detail } };
+        const { code, detail } = parseAppError(error);
+        // A dry run that was answered as a run may have written: that is not a preview that failed.
+        preview = { fix, offer: undefined, step: code === 'ACTIVITY_OBSERVATION_LOST' ? { status: 'unknown' } : { status: 'failed', message: detail } };
       }
 
       if (mine === previews) {

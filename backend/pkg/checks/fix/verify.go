@@ -50,6 +50,20 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	return runs, nil
 }
 
+// UnderWay is where the run of a finding that is under way stands, empty where none is. It reads the ledger alone: a
+// list asks it of every finding, and [Coordinator.Runs] judges.
+func (c *Coordinator) UnderWay(ctx context.Context, f Finding) (State, error) {
+	if err := admit(ctx, f, ""); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if run := c.ledger.live(f); run != nil {
+		return run.state, nil
+	}
+	return "", nil
+}
+
 // remembered is the runs of a finding as the ledger has them, and the incarnation of the object that each was bound to.
 func (c *Coordinator) remembered(f Finding) ([]Run, []string) {
 	c.mu.Lock()
