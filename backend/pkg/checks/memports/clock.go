@@ -74,6 +74,18 @@ func (c *Clock) Advance(delay time.Duration) {
 	c.now = target
 }
 
+// Sleep moves the time of day forward as a machine that slept finds it: nothing fired on the way, and a timer whose time has passed fires now, late.
+func (c *Clock) Sleep(delay time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(delay)
+	for len(c.timers) > 0 && !c.timers[0].at.After(c.now) {
+		due := c.timers[0]
+		c.timers = slices.Delete(c.timers, 0, 1)
+		due.fire <- c.now
+	}
+}
+
 // Timers returns how many timers are armed: those After made that have not fired.
 func (c *Clock) Timers() int {
 	c.mu.Lock()

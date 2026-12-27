@@ -53,6 +53,13 @@ type Options struct {
 	MinClockStep time.Duration
 }
 
+// sleepGap is how late a timer of the engine fires for it to have slept, and not only been kept waiting; sleepSettle is how long after that the age of what is held is
+// not judged, unless a list comes first.
+const (
+	sleepGap    = time.Minute
+	sleepSettle = 2 * time.Minute
+)
+
 // cadence is the time of the clock of the checks that share one step.
 type cadence struct {
 	// last is the start of the step that the latest tick judged the checks at.
@@ -635,6 +642,8 @@ func (p *pass) number() bool {
 	p.gen = ts.gen
 	first := !ts.listed
 	ts.listed = true
+	// A list is fresh.
+	ts.heldUntil = time.Time{}
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
@@ -1469,6 +1478,10 @@ func (e *Engine) wait(fire <-chan time.Time, deadline time.Time) {
 // due does what the time that a timer was armed for asks: it lifts the suppressions that ended, judges the checks whose
 // clock stepped again, and arms the timer for what is next.
 func (e *Engine) due(deadline time.Time) {
+	// By the wall clock: a timer does not count the time the machine slept, so one that fires that much after its time slept through it.
+	if now := e.ports.Clock.Now(); now.Round(0).Sub(deadline.Round(0)) > sleepGap {
+		e.sleptThrough(now)
+	}
 	e.mu.Lock()
 	if at := slices.IndexFunc(e.armed, deadline.Equal); at >= 0 {
 		e.armed = slices.Delete(e.armed, at, at+1)
@@ -1498,10 +1511,39 @@ func (e *Engine) due(deadline time.Time) {
 	}
 }
 
+// sleptThrough holds the clock checks back from what was held before the machine slept: its age would be judged as if it had stood so all the while. The sources
+// notice within sleepSettle that their streams are gone and say so.
+func (e *Engine) sleptThrough(now time.Time) {
+	for _, c := range e.connections() {
+		for _, ts := range c.typeStates() {
+			ts.mu.Lock()
+			ts.heldUntil = now.Add(sleepSettle)
+			ts.mu.Unlock()
+		}
+	}
+}
+
+// held says whether the age of what the table of the type holds is not to be judged yet.
+func (ts *typeState) held(now time.Time) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.heldUntil.IsZero() {
+		return false
+	}
+	if ts.relisting || now.Before(ts.heldUntil) {
+		return true
+	}
+	ts.heldUntil = time.Time{}
+	return false
+}
+
 // tick judges the objects again with the checks whose clock has a step, on every type they target.
 func (e *Engine) tick(step time.Duration) {
 	for _, c := range e.connections() {
 		for _, ts := range c.typeStates() {
+			if ts.held(e.ports.Clock.Now()) {
+				continue
+			}
 			var ids []string
 			for _, run := range c.runsFor(ts.typ) {
 				if e.cadenceOf(run.c) == step && !run.quarantined.Load() {
