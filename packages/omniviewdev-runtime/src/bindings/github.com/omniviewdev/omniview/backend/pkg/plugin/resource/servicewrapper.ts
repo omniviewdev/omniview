@@ -351,6 +351,11 @@ export function ShownResource(pluginID: string, connectionID: string, page: stri
     });
 }
 
+/**
+ * StartConnection is what a page asks for, mostly by itself: when it opens, or finds the connection stopped. It signs nobody in: a login that is
+ * refused or not finished is answered as that, and ConnectConnection is the press that begins another. One that comes in the pause after a failure
+ * is the page's own Retry.
+ */
 export function StartConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
     return $Call.ByID(3276991559, pluginID, connectionID).then(($result: any) => {
         return $$createType1($result);

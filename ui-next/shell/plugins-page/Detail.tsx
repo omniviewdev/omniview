@@ -6,6 +6,7 @@ import type { EventSource } from '../../plugins/host/lifecycle';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import { blockedRelease, availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
+import { SHARED_REGISTRY_ID } from '../registryDirectory';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
 import styles from './Detail.module.css';
 import { DetailsCard } from './DetailsCard';
@@ -68,11 +69,13 @@ export type DetailProps = {
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly onOpenLink?: ((url: string) => void) | undefined;
   readonly events?: EventSource | undefined;
+  /** What the person has of a plugin that is shared with them. */
+  readonly sharedNotice?: ReactNode;
 };
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events, sharedNotice }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const appUpdates = useContext(UpdatesContext)?.updates;
@@ -97,7 +100,9 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   // A listing speaks of what its registry publishes. An installed package is that only where the host verified the registry's signature on it: a file from disk may name any ID.
   const reviewListing = browse || installedPackage?.archiveProvenance?.kind === 'registry' ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
-  const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
+  const shared = registrySource?.id === SHARED_REGISTRY_ID;
+  const sections = useMemo(() => shared ? SECTIONS.filter(({ id }) => id !== 'reviews')
+    : reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount, shared]);
   const installedChannel = installedPackage?.releaseChannel ?? '';
   const canLookUp = published !== undefined && installedPackage !== undefined;
   const canReadRegistry = browse ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '' || offered !== undefined);
@@ -120,6 +125,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   const reviewed = offeredRead.data;
   const update = updates(recommended) ? recommended : updates(reviewed) && availableRelease(reviewed) ? reviewed : undefined;
   const currentRelease = browse ? (recommended ?? recommendation.data?.versions[0]) : undefined;
+  const testNotes = (browse ? currentRelease : update)?.test_notes;
   // Why the newest release cannot be installed here, where no release is offered: which version it needs.
   const blocked = recommended !== undefined || currentRelease === undefined ? undefined : currentRelease.no_version_yet ?? blockedRelease(currentRelease);
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
@@ -142,7 +148,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   };
 
   const updateAction = update === undefined ? undefined : {
-    label: `Update to ${update.version} from Registry`,
+    label: shared ? `Update to ${update.version}` : `Update to ${update.version} from Registry`,
     reason: actionBlocked,
     run: () => {
       choose(update, true);
@@ -150,7 +156,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   };
 
   const notes = update === undefined || actionBlocked !== undefined ? undefined : {
-    label: `Registry release available: ${update.version} · ${channelOf(update)}`,
+    label: shared ? `New build shared with you: ${update.version}` : `Registry release available: ${update.version} · ${channelOf(update)}`,
     show: () => {
       setTab('changelog');
     },
@@ -185,6 +191,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
       <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : null)}</Text>
     </div>
   );
+  // A shared listing says what the person has of it, in place of "Not installed".
+  const idle = health === undefined && failed === undefined && working === undefined && otherSource === undefined && unverified === undefined && blocked === undefined && !recommendation.isError;
   const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError
     ? <ErrorBody title="Couldn’t load release history" onRetry={() => {
       void history.refetch();
@@ -242,6 +250,12 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
       panel = (
         <div className={styles.overview}>
           <div className={styles.about}>
+            {testNotes === undefined || testNotes === '' ? null : (
+              <section className={styles.testNotes} aria-label="What to test" data-pl-part="test-notes">
+                <Text as="h3" variant="title">{`What to test in ${(browse ? currentRelease : update)?.version}`}</Text>
+                <p>{testNotes}</p>
+              </section>
+            )}
             {currentRelease === undefined ? null : themePreview?.(currentRelease)}
             {entry !== undefined && registry?.themePresentation !== undefined && registry.themeImage !== undefined && currentRelease?.compatible === true &&
               isPortableTheme(currentRelease.capabilities)
@@ -291,12 +305,13 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
                   : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
         />
       )}
-      {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview === true || noVersions ? failed ?? lane : (
+      {sharedNotice !== undefined && idle ? null : health === undefined || state?.kind !== 'incompatible' || state.needsOmniview === true || noVersions ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
           <OutdatedLane health={health} state={state} model={model} published={published} registryMissing={registryMissing === true} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
             releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} actions={fitActions} />
         </Suspense>
       )}
+      {sharedNotice}
       <Tabs id={tabId} label={`${name} sections`} tabs={sections} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />
       <div className={styles.scroll} key={tab}>
         <TabPanel id={tabId} selected={tab}>{panel}</TabPanel>

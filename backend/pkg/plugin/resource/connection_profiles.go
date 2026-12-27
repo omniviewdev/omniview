@@ -920,6 +920,8 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		return err
 	}
 	c.ReleaseConnection(pluginID, connectionID)
+	c.forgetRefusal(pluginID, connectionID)
+	c.cameBack(pluginID, connectionID)
 	ingest.connectionRemoved(pluginID, connectionID, name)
 	return err
 }

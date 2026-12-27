@@ -1,20 +1,24 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // A person's Disconnect holds a connection, in every window: until a window asks for it with ConnectConnection, the host starts it for no one,
 // not for a page that finds it stopped, an auto-connect or an agent. The hold is kept in memory: a new run of the app starts as it did.
+// The host holds a connection so itself where its plugin keeps stopping (connection_comeback.go).
 
 type heldConnection struct{ plugin, connection string }
 
 // HoldConnection holds the connection, and answers the function that takes this hold back, for a disconnect that failed.
 func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 	key := heldConnection{pluginID, connectionID}
+	c.cameBack(pluginID, connectionID)
 	if _, before := c.held.LoadOrStore(key, struct{}{}); before {
 		return func() {}
 	}
@@ -40,9 +44,27 @@ func (c *controller) ReleaseConnection(pluginID, connectionID string) {
 // CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
 func (c *controller) CancelStart(pluginID, connectionID string) {
 	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
-	if cancel, runs := running.(context.CancelFunc); runs {
-		cancel()
+	if start, runs := running.(runningStart); runs {
+		start.cancel()
 	}
+}
+
+// runningStart is one start that runs. failed is the failure that stands meanwhile: of the start before, where nobody pressed this one.
+type runningStart struct {
+	cancel context.CancelFunc
+	failed *apperror.AppError
+}
+
+// StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.
+// Nil: there is none, or a person's press is under way.
+func (c *controller) StandingFailure(pluginID, connectionID string) *apperror.AppError {
+	key := connectionCallKey{plugin: pluginID, connection: connectionID}
+	if c.pressExpected(key) {
+		return nil
+	}
+	running, _ := c.starting.Load(key)
+	start, _ := running.(runningStart)
+	return start.failed
 }
 
 // StartRuns says that a start of the connection runs now.
@@ -57,22 +79,48 @@ func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
 	return (expected || c.StartRuns(pluginID, connectionID)) && !c.connectionStarted(pluginID, connectionID)
 }
 
-// ExpectStart says that a start of the connection follows, from now until it begins: no reader hears between the two that it is disconnected.
+// ExpectStart says that a start of the connection that a person pressed follows, from now until it begins: no reader hears between the two that it is disconnected.
 // The function that it answers ends what is left where no start followed.
 func (c *controller) ExpectStart(pluginID, connectionID string) func() {
-	key, mine := connectionCallKey{plugin: pluginID, connection: connectionID}, new(int)
-	c.expected.Store(key, mine)
-	return func() {
-		if c.expected.CompareAndDelete(key, mine) {
-			c.emitConnectionSync(pluginID)
-		}
+	return c.expectStart(pluginID, connectionID, true).end
+}
+
+// expectedStart is a start that follows. pressed says that a person asked for it, and not the host by itself.
+type expectedStart struct {
+	c       *controller
+	key     connectionCallKey
+	pressed bool
+}
+
+func (c *controller) expectStart(pluginID, connectionID string, pressed bool) *expectedStart {
+	expected := &expectedStart{c: c, key: connectionCallKey{plugin: pluginID, connection: connectionID}, pressed: pressed}
+	c.expected.Store(expected.key, expected)
+	return expected
+}
+
+// pressExpected says that a start follows that a person pressed.
+func (c *controller) pressExpected(key connectionCallKey) bool {
+	expected, _ := c.expected.Load(key)
+	follows, ok := expected.(*expectedStart)
+	return ok && follows.pressed
+}
+
+// stands says that no start has begun since, and nobody else is about to make one.
+func (e *expectedStart) stands() bool {
+	now, _ := e.c.expected.Load(e.key)
+	return now == any(e)
+}
+
+func (e *expectedStart) end() {
+	if e.c.expected.CompareAndDelete(e.key, e) {
+		e.c.emitConnectionSync(e.key.plugin)
 	}
 }
 
 // tellStarting tells every window that a connection is being started, and what the start replaces is gone.
 func (c *controller) tellStarting(pluginID, connectionID string) {
 	c.emitConnectionStatus(ConnectionStatusPayload{
-		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: "", Error: nil, Since: nil,
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: cmp.Or(c.connectionNameOf(pluginID, connectionID), connectionID), Error: nil, Since: nil,
 	})
 }
 
@@ -123,6 +171,9 @@ func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, 
 		if agreed {
 			return s.holdAndStop(ctx, pluginID, connectionID) // Between its stop and its start: nothing is up, and the start is refused then.
 		}
+		if !took && s.Ctrl.FirstStartRuns(pluginID, connectionID) {
+			return s.holdAndStop(ctx, pluginID, connectionID) // The host is about to start it, once its plugin is back.
+		}
 		if !took {
 			return resource.NewError(applyConflictCode, "The start has already ended.")
 		}
@@ -142,14 +193,14 @@ func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, 
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.startFresh(ctx, pluginID, connectionID, false)
+	return s.startFresh(ByPress(ctx), pluginID, connectionID, false)
 }
 
 // StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
 func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.startFresh(ctx, pluginID, connectionID, true)
+	return s.startFresh(ByPress(ctx), pluginID, connectionID, true)
 }
 
 // ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.

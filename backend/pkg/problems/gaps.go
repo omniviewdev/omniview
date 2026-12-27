@@ -1,6 +1,7 @@
 package problems
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
@@ -15,7 +16,7 @@ const (
 	Asleep       Why = "asleep"
 	NotConnected Why = "not connected"
 	NotReadable  Why = "not readable"
-	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it.
+	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it. One that the host holds for its plugin is not.
 	LeftOff Why = "left off"
 	// PluginOff is of a connection whose plugin the person turned off.
 	PluginOff Why = "turned off"
@@ -51,6 +52,8 @@ const (
 // watch is what is held of the reading of one connection.
 type watch struct {
 	gaps []Gap
+	// lostAt is when the gap that lasts was begun, or taken up again.
+	lostAt time.Time
 	// unread is set from a sleep of the machine until the connection is read again.
 	unread bool
 }
@@ -69,7 +72,7 @@ func (w *watch) lose(why Why, now time.Time) bool {
 		// Connected again by a press that came to nothing: what was left off is over, and this is a loss.
 		case why == NotConnected && last.Why == LeftOff:
 			last.To = now
-			w.gaps = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why})
+			w.gaps, w.lostAt = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why}), now
 			w.trim(now)
 			return true
 		}
@@ -77,10 +80,10 @@ func (w *watch) lose(why Why, now time.Time) bool {
 	}
 	// A gap that a person chose is not taken up again by a loss that follows it, nor a loss that is over by their choice.
 	if n := len(w.gaps); n != 0 && !why.chosen() && w.gaps[n-1].Why != NotStarted && !w.gaps[n-1].Why.chosen() && now.Sub(w.gaps[n-1].To) <= adjacentGap {
-		w.gaps[n-1].To = time.Time{}
+		w.gaps[n-1].To, w.lostAt = time.Time{}, now
 		return true
 	}
-	w.gaps = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why})
+	w.gaps, w.lostAt = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why}), now
 	w.trim(now)
 	return true
 }
@@ -264,6 +267,46 @@ func (r *Registry) Lines(since time.Time) map[Connection][]Gap {
 		}
 	}
 	return out
+}
+
+// Lost are the connections that are lost now and that the number of open problems says nothing of, in order, and when
+// the oldest of those losses began: connections that are not read against the person's will and have no row of their own
+// that is counted there. A loss that was taken up again began then, and one that a sleep of the machine hid begins at
+// the wake.
+func (r *Registry) Lost() ([]Connection, time.Time) {
+	r.settleDue()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	counted := map[Connection]bool{}
+	for source, items := range r.sources {
+		if source.Name != connectionsName {
+			continue
+		}
+		for _, it := range items {
+			row := it.shown
+			if row != nil && row.Subject.Kind == SubjectConnection && !putAway(row) && !isUnsure(row) && !row.Note() {
+				counted[Connection{row.Subject.Plugin, row.Subject.Connection}] = true
+			}
+		}
+	}
+	var since time.Time
+	var lost []Connection
+	for of, w := range r.watches {
+		if of.ID == "" || !w.open() || counted[of] {
+			continue
+		}
+		if why := w.gaps[len(w.gaps)-1].Why; why == NotStarted || why.chosen() {
+			continue
+		}
+		if began := later(w.lostAt, r.wokeAt); len(lost) == 0 || began.Before(since) {
+			since = began
+		}
+		lost = append(lost, of)
+	}
+	slices.SortFunc(lost, func(a, b Connection) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.ID, b.ID))
+	})
+	return lost, since
 }
 
 // watchOf is the reading of the connection that a record is of, or nil for one that nothing was told of. mu is held.

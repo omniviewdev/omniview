@@ -186,6 +186,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const attempts = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
   const unasked = new Set<string>();
+  /** Those of them that nobody pressed for since. What the host says of a failure stays on the row meanwhile: it would go and come back with each try. */
+  const quiet = new Set<string>();
   // The verbs that hold a connection while they run (`hold`), by connection: what each is doing to it. A start is not one of them: it is a mark and an attempt.
   /** Why a start that a person cancelled goes on, for as long as it does. */
   const kept = new Map<string, string>();
@@ -224,7 +226,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const overlay = (): readonly HostConnection[] =>
     host.map((entry): HostConnection => {
       const id = idOf(entry.plugin, entry.key);
-      if (marks.has(id)) {
+      if (marks.has(id) && !(quiet.has(id) && entry.reason !== undefined)) {
         return { ...entry, state: 'connecting', reason: kept.get(id), busy: 'connecting' };
       }
 
@@ -478,7 +480,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const running = attempts.get(id);
     if (running !== undefined) {
       // A press that finds the window's own start under way goes on after it: that one signs nothing in.
-      return how !== 'unasked' && unasked.has(id) ? running.then(async () => begin(plugin, key, how)) : running;
+      if (how === 'unasked' || !unasked.has(id)) {
+        return running;
+      }
+
+      quiet.delete(id);
+      publish();
+      return running.then(async () => begin(plugin, key, how));
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
@@ -504,6 +512,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     attempts.set(id, attempt);
     if (how === 'unasked') {
       unasked.add(id);
+      quiet.add(id);
     }
 
     publish();
@@ -512,6 +521,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     } finally {
       attempts.delete(id);
       unasked.delete(id);
+      quiet.delete(id);
     }
   };
 

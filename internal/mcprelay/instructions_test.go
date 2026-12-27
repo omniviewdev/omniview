@@ -452,7 +452,7 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 		return out
 	}
 	source := newActionBaselineSource(t)
-	relay := &Relay{connections: actionBaselineController(t, source)}
+	relay := &Relay{connections: actionBaselineController(t, source), authority: openAuthority()}
 	var pluginNames []string
 	for _, tool := range actionBaselineGroupList(relay, map[string][]string{actionBaselineRoute().PluginID: {actionBaselineRoute().Route.Connection}}) {
 		pluginNames = append(pluginNames, tool.MCPName)

@@ -497,3 +497,83 @@ func TestAWindowIsToldWhenTheChecksHaveFirstAnswered(t *testing.T) {
 		require.Equal(t, told+2, r.sent(), "another connection that is read is told")
 	})
 }
+
+// The answer says since when a loss lasts, and none for what a person switched off.
+func TestTheAnswerSaysSinceWhenALossLasts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		lost := func() string {
+			answer, err := r.service.Search(t.Context(), `{"query":""}`)
+			require.NoError(t, err)
+			return answer.Lost
+		}
+		read := func(connection string, missing problems.Why) {
+			time.Sleep(time.Minute * 2)
+			r.registry.Watching("demo", connection, missing, time.Now())
+		}
+		read("c1", problems.Watched)
+		read("c2", problems.Watched)
+		require.Empty(t, lost())
+
+		read("c1", problems.NotReadable)
+		since := time.Now().UTC().Format(time.RFC3339Nano)
+		read("c2", problems.NotConnected)
+		require.Equal(t, since, lost(), "the beginning of the loss that lasts longest")
+
+		read("c1", problems.LeftOff)
+		read("c2", problems.PluginOff)
+		require.Empty(t, lost())
+		read("c2", problems.Watched)
+		read("c2", problems.NotConnected)
+		require.NotEmpty(t, lost())
+		read("c2", problems.Watched)
+		require.Empty(t, lost())
+	})
+}
+
+// A failed connection whose row is not counted in the number is not all read, and every new loss is waited for.
+func TestALossIsSaidUnlessItsRowIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		lost := func() string {
+			answer, err := r.service.Search(t.Context(), `{"query":""}`)
+			require.NoError(t, err)
+			return answer.Lost
+		}
+		at := func() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+		read := func(after time.Duration, missing problems.Why) {
+			time.Sleep(after)
+			r.registry.Watching("demo", "c1", missing, time.Now())
+		}
+		read(time.Minute, problems.Watched)
+		read(time.Minute, problems.NotConnected)
+		since := at()
+		source := problems.Source{Name: "connections"}
+		r.registry.Publish(source, []problems.Record{{
+			Key: "failed", Severity: severity.Error, Title: "It failed.",
+			Subject: problems.Subject{Kind: problems.SubjectConnection, Plugin: "demo", Connection: "c1"},
+		}}, nil)
+		require.Empty(t, lost(), "its row is counted")
+		require.NoError(t, r.registry.Snooze(source, "failed", time.Time{}))
+		require.Equal(t, since, lost(), "a snoozed row counts nowhere")
+		r.registry.Publish(source, nil, []string{"failed"})
+
+		// Back after 2 s and lost again 40 s later: the gap of a moment ago is taken up again, and the loss is new.
+		read(time.Minute, problems.Watched)
+		read(time.Minute, problems.NotConnected)
+		read(2*time.Second, problems.Watched)
+		read(40*time.Second, problems.NotConnected)
+		require.Equal(t, at(), lost())
+		answer, err := r.service.Search(t.Context(), `{"query":""}`)
+		require.NoError(t, err)
+		require.Equal(t, []desktop.LostConnection{{Plugin: "demo", Connection: "c1"}}, answer.LostConnections)
+
+		// After a sleep it is counted from the wake.
+		read(time.Minute, problems.Watched)
+		read(2*time.Minute, problems.NotConnected)
+		r.registry.Slept()
+		time.Sleep(8 * time.Hour)
+		r.registry.Woke()
+		require.Equal(t, at(), lost())
+	})
+}

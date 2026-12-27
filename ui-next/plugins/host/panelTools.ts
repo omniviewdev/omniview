@@ -340,8 +340,10 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
 export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
   const fixes = actions === undefined ? undefined : problemActions(actions, { plugins, feed }, problemActionOwners);
   let syncingAlerts = false;
+  let stopped: ReturnType<typeof pluginConditions> = [];
   const syncPlugins = (): void => {
-    problems.publish('plugins', pluginConditions(plugins.getSnapshot()));
+    stopped = pluginConditions(plugins.getSnapshot(), stopped);
+    problems.publish('plugins', stopped);
   };
 
   const syncAlerts = (): void => {

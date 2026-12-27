@@ -322,7 +322,7 @@ export function useGlobalCommandSearch() {
           throw new Error('Connection plugin is unavailable.');
         }
 
-        const status = await ResourceClient.StartConnection(pluginId, connectionId);
+        const status = await ResourceClient.ConnectConnection(pluginId, connectionId);
         if (status.status !== ConnectionStatusCode.ConnectionStatusConnected) {
           throw new Error(status.details ? status.details : status.error ? status.error : 'Connection is not ready.');
         }

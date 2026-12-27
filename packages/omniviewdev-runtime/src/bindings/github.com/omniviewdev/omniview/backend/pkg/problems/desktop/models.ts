@@ -98,6 +98,34 @@ export class Facets {
 }
 
 /**
+ * LostConnection is a connection that is lost.
+ */
+export class LostConnection {
+    "plugin": string;
+    "connection": string;
+
+    /** Creates a new LostConnection instance. */
+    constructor($$source: Partial<LostConnection> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LostConnection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LostConnection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LostConnection($$parsedSource as Partial<LostConnection>);
+    }
+}
+
+/**
  * NotRead counts the problems whose causes could not be read, for one reason.
  */
 export class NotRead {
@@ -428,6 +456,17 @@ export class SearchAnswer {
     "unread"?: boolean;
 
     /**
+     * Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+     * off.
+     */
+    "lost"?: string;
+
+    /**
+     * LostConnections are the connections that are lost now, and whose loss the number of open problems says nothing of.
+     */
+    "lostConnections"?: LostConnection[];
+
+    /**
      * UnderTotal counts the matching problems that are under a cause, which Total does not.
      */
     "underTotal"?: number;
@@ -495,6 +534,7 @@ export class SearchAnswer {
         const $$createField2_0 = $$createType10;
         const $$createField12_0 = $$createType12;
         const $$createField17_0 = $$createType14;
+        const $$createField19_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -505,8 +545,11 @@ export class SearchAnswer {
         if ("reads" in $$parsedSource) {
             $$parsedSource["reads"] = $$createField12_0($$parsedSource["reads"]);
         }
+        if ("lostConnections" in $$parsedSource) {
+            $$parsedSource["lostConnections"] = $$createField17_0($$parsedSource["lostConnections"]);
+        }
         if ("causesNotRead" in $$parsedSource) {
-            $$parsedSource["causesNotRead"] = $$createField17_0($$parsedSource["causesNotRead"]);
+            $$parsedSource["causesNotRead"] = $$createField19_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }
@@ -534,8 +577,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField4_0 = $$createType16;
-        const $$createField6_0 = $$createType18;
+        const $$createField4_0 = $$createType18;
+        const $$createField6_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -589,9 +632,11 @@ const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = Facets.createFrom;
 const $$createType11 = Read.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = NotRead.createFrom;
+const $$createType13 = LostConnection.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = resourcev2$0.ResourceReference.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = resourcev2$0.Part.createFrom;
+const $$createType15 = NotRead.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = resourcev2$0.ResourceReference.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = resourcev2$0.Part.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);

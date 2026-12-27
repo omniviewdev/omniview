@@ -551,6 +551,9 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": false})
 		emitUnloaded(pm.emitter, id, UnloadDisabled)
 	}
+	if !enabled {
+		pm.noteTurnedOff(id)
+	}
 	var cleanupErr error
 	if !enabled && (record.Phase == lifecycle.PhaseRunning || record.Backend != nil) {
 		// What the plugin's issuer is owed to revoke is asked before it stops.

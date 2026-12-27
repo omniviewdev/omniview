@@ -338,7 +338,7 @@ func (c *attachChain) hostContext() context.Context {
 }
 
 func (c *attachChain) start(connection string) error {
-	_, err := c.ctrl.StartConnection(c.hostContext(), credentialPluginID, connection)
+	_, err := c.ctrl.StartConnection(resource.ByPress(c.hostContext()), credentialPluginID, connection)
 	return err
 }
 

@@ -273,6 +273,9 @@ func New(o Options) *Relay {
 	if r.authority == nil {
 		r.authority = NewAuthority()
 	}
+	if starts, ok := r.connections.(interface{ AgentRightsChanged() }); ok {
+		r.authority.OnRightsChanged(starts.AgentRightsChanged)
+	}
 	r.broker = o.Broker
 	r.recorder = o.Recorder
 	r.logs = o.Logs

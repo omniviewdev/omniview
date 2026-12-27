@@ -455,8 +455,8 @@ func (pm *pluginManager) discoverBatch(
 func (pm *pluginManager) installDiscoveredRelease(
 	ctx context.Context, host string, plugin hostChannelCandidate, group *pluginUpdateGroup, update regclient.PluginUpdate,
 ) error {
-	target, offered := offeredTarget(group.client, pluginUpdateCandidate{
-		id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: host, revision: plugin.revision, dataOnly: false,
+	target, offered := offeredTarget(group, pluginUpdateCandidate{
+		id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: host, revision: plugin.revision, dataOnly: false, process: false,
 	}, update)
 	if !offered || !update.ChannelActive || target.Channel != host {
 		return nil

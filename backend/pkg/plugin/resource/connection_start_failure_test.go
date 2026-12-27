@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -86,6 +87,7 @@ type failureHarness struct {
 	startCalls atomic.Int32
 
 	mu        sync.Mutex
+	pending   []int // the places of the statuses in which a start answered PENDING
 	listed    []types.Connection
 	listErr   error
 	readiness types.ConnectionStatusCode
@@ -110,10 +112,16 @@ func newFailureHarness(t *testing.T, listed ...types.Connection) *failureHarness
 		h.mu.Lock()
 		start := h.start
 		h.mu.Unlock()
-		if start != nil {
-			return start(ctx, id)
+		if start == nil {
+			return h.connected(id), nil
 		}
-		return h.connected(id), nil
+		status, err := start(ctx, id)
+		if status.Status == types.ConnectionStatusPending {
+			h.mu.Lock()
+			h.pending = append(h.pending, len(emitter.EventsWithKey(EventConnectionStatus)))
+			h.mu.Unlock()
+		}
+		return status, err
 	}
 	h.base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) { return h.connection(id), nil }
 	h.provider = &readinessTestProvider{mockProvider: h.base, statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
@@ -195,9 +203,9 @@ func (h *failureHarness) register() {
 	registerMockPlugin(h.ctrl, failurePlugin, h.provider)
 }
 
-// startErr starts the connection the way a window does and returns what the host answered.
+// startErr starts the connection the way a person's press does and returns what the host answered.
 func (h *failureHarness) startErr(id string) error {
-	_, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, id)
+	_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), failurePlugin, id)
 	return err
 }
 
@@ -209,11 +217,13 @@ func (h *failureHarness) stopErr(id string) error {
 func (h *failureHarness) statusEvents() []ConnectionStatusPayload {
 	h.t.Helper()
 	var payloads []ConnectionStatusPayload
-	for _, event := range h.emitter.EventsWithKey(EventConnectionStatus) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, event := range h.emitter.EventsWithKey(EventConnectionStatus) {
 		require.Len(h.t, event.Data, 1)
 		payload, ok := event.Data[0].(ConnectionStatusPayload)
 		require.True(h.t, ok, "the payload of %s is a ConnectionStatusPayload, not %T", event.Key, event.Data[0])
-		if payload.Status != string(types.ConnectionStatusPending) || payload.Name != "" { // That a start begins is not how it ended.
+		if payload.Status != string(types.ConnectionStatusPending) || slices.Contains(h.pending, i) { // That a start begins is not how it ended.
 			payloads = append(payloads, payload)
 		}
 	}
@@ -695,7 +705,7 @@ func TestAStartOrStopOfAnotherConnectionKeepsAFailure(t *testing.T) {
 }
 
 func (h *failureHarness) startErrOn(pluginID, id string) error {
-	_, err := h.ctrl.StartConnection(testInvocationContext(), pluginID, id)
+	_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), pluginID, id)
 	return err
 }
 
@@ -711,36 +721,38 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 		act  func(t *testing.T, h *failureHarness)
 		// listed is whether the connection is in the plugin's list when act is done.
 		listed bool
+		// outlasted says that a refused login stays: only a person ends that one.
+		outlasted bool
 	}
 	endings := []ending{
 		{"a later start that succeeds", func(t *testing.T, h *failureHarness) {
 			h.setStart(nil)
 			require.NoError(t, h.startErr("c1"))
-		}, true},
+		}, true, false},
 		{"a stop", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.stopErr("c1"))
-		}, true},
+		}, true, false},
 		{"a discovery that no longer lists the connection", func(t *testing.T, h *failureHarness) {
 			h.setList(c2)
 			h.load()
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.load()
-		}, true},
+		}, true, true},
 		{"a watch refresh that no longer lists the connection", func(t *testing.T, h *failureHarness) {
 			h.setList(c2)
 			h.watchRefresh()
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.watchRefresh()
-		}, true},
+		}, true, true},
 		{"the removal of the connection", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, "c1"))
-		}, false},
+		}, false, false},
 		{"a discovery that changes what the connection connects with", func(_ *testing.T, h *failureHarness) {
 			h.setList(listedConnection("c1", "Prod cluster", "https://moved"), c2)
 			h.load()
-		}, true},
+		}, true, false},
 		{"a discovery that fails and empties the list", func(t *testing.T, h *failureHarness) {
 			h.setListErr(errors.New("discovery failed"))
 			_, err := h.ctrl.LoadConnections(testInvocationContext(), failurePlugin)
@@ -748,18 +760,18 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")
 			h.setListErr(nil)
 			h.load()
-		}, true},
+		}, true, true},
 		{"the plugin initialising again", func(t *testing.T, h *failureHarness) {
 			h.ctrl.OnPluginInit(failurePlugin, defaultMeta())
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")
 			h.load()
-		}, true},
+		}, true, true},
 		{"the unload of the plugin", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.ctrl.OnPluginStop(failurePlugin, defaultMeta()))
 			requireNoStartFailures(t, h.ctrl, "while the plugin is unloaded")
 			h.register()
 			h.load()
-		}, true},
+		}, true, true},
 	}
 	// A start that answers PENDING, DISCONNECTED, UNKNOWN, no status or a word this host does not know did not fail,
 	// and it answered: it ends the failure of an earlier start, as every start that answers does, and the connection
@@ -768,7 +780,7 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 		endings = append(endings, ending{"a later start that answers " + answer.name, func(t *testing.T, h *failureHarness) {
 			h.answers(answer.status)
 			require.NoError(t, h.startErr("c1"))
-		}, true})
+		}, true, false})
 	}
 	for _, kind := range failureKinds() {
 		t.Run(kind.name, func(t *testing.T) {
@@ -779,8 +791,15 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 					kind.start(t, h, "c1")
 					require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness, "the premise: the failure is shown before")
 
+					refused := h.ctrl.LoginRefused(failurePlugin, "c1") != nil
+
 					tc.act(t, h)
 
+					if refused && tc.outlasted {
+						require.Equal(t, unauthorizedCode, h.state("c1").ReadinessError.Code)
+						h.requireReads("c2", types.ConnectionStatusDisconnected)
+						return
+					}
 					requireNoStartFailures(t, h.ctrl, "after it")
 					if tc.listed {
 						h.requireReads("c1", types.ConnectionStatusDisconnected)
@@ -1193,7 +1212,7 @@ func TestEachStartEmitsOneEventWhateverItAnswers(t *testing.T) {
 			h.answers(status)
 		}
 
-		_, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+		_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), failurePlugin, "c1")
 
 		require.NoError(t, err)
 		events := h.statusEvents()
