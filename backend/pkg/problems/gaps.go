@@ -48,8 +48,6 @@ type watch struct {
 	gaps []Gap
 	// unread is set from a sleep of the machine until the connection is read again.
 	unread bool
-	// leftAt is when a person last disconnected it: a read that was asked for before says nothing of it any more.
-	leftAt time.Time
 }
 
 func (w *watch) open() bool { return w != nil && len(w.gaps) != 0 && w.gaps[len(w.gaps)-1].To.IsZero() }
@@ -64,8 +62,8 @@ func (w *watch) lose(why Why, now time.Time) bool {
 		}
 		return false
 	}
-	// A gap that a person chose is not taken up again by a loss that follows it.
-	if n := len(w.gaps); n != 0 && w.gaps[n-1].Why != NotStarted && w.gaps[n-1].Why != LeftOff && now.Sub(w.gaps[n-1].To) <= adjacentGap {
+	// A gap that a person chose is not taken up again by a loss that follows it, nor a loss that is over by their choice.
+	if n := len(w.gaps); n != 0 && why != LeftOff && w.gaps[n-1].Why != NotStarted && w.gaps[n-1].Why != LeftOff && now.Sub(w.gaps[n-1].To) <= adjacentGap {
 		w.gaps[n-1].To = time.Time{}
 		return true
 	}
@@ -94,26 +92,14 @@ func (r *Registry) Watching(plugin, connection string, missing Why, asked time.T
 		if r.asleep && r.mono()-r.sleptMono > awakeAfter {
 			r.wake(r.sleptAt)
 		}
-		of := Connection{plugin, connection}
-		w := r.watches[of]
-		if r.asleep || asked.Before(r.wokeAt) || w != nil && asked.Before(w.leftAt) {
+		if r.asleep || asked.Before(r.wokeAt) {
 			return false
 		}
-		if w != nil {
+		of := Connection{plugin, connection}
+		if w := r.watches[of]; w != nil {
 			r.read(w, missing, now)
 		} else {
 			r.begin(of, missing, now)
-		}
-		return false
-	})
-}
-
-// Left says that a person disconnected a connection: what was not read of it since it was last lost is no loss.
-func (r *Registry) Left(plugin, connection string) {
-	_ = r.mutate(func(now time.Time) bool {
-		if w := r.watches[Connection{plugin, connection}]; w != nil {
-			w.leftAt = now
-			r.read(w, LeftOff, now)
 		}
 		return false
 	})
@@ -130,7 +116,7 @@ func (r *Registry) begin(of Connection, missing Why, now time.Time) {
 	if missing == Watched {
 		first.To = now
 	}
-	r.watches[of] = &watch{gaps: []Gap{first}, unread: false, leftAt: time.Time{}}
+	r.watches[of] = &watch{gaps: []Gap{first}, unread: false}
 	r.changed = true
 }
 

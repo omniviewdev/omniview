@@ -451,6 +451,10 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     }
 
     // Not known is never none: the sentence claims what was looked at, and says how much that was.
+    if (coverage?.pending === true) {
+      return null;
+    }
+
     if (coverage?.read === 0 && (coverage.total > 0 || coverage.failed)) {
       return say(PROBLEMS_EMPTY_ICON, NOTHING_READ);
     }

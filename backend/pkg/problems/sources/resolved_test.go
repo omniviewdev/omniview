@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 )
 
 // cooled waits until whatever cools down has left.
@@ -193,7 +194,9 @@ func TestOnlyALostConnectionHasALine(t *testing.T) {
 		"dropped then disconnected":     {[]resource.ConnectionState{connection("c1", "DISCONNECTED"), held("DISCONNECTED")}, 0},
 		"dropped with a row of its own": {[]resource.ConnectionState{connection("c1", "FAILED")}, 0},
 		"left, back and dropped":        {[]resource.ConnectionState{held("DISCONNECTED"), connection("c1", "CONNECTED"), connection("c1", "DISCONNECTED")}, 1},
-		"never started":                 {nil, 0},
+		// A Disconnect within a minute of coming back does not take the ended loss with it.
+		"lost, back and disconnected": {[]resource.ConnectionState{connection("c1", "DISCONNECTED"), connection("c1", "CONNECTED"), held("DISCONNECTED"), held("DISCONNECTED")}, 1},
+		"never started":               {nil, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -210,9 +213,6 @@ func TestOnlyALostConnectionHasALine(t *testing.T) {
 					source.Changed()
 					settle()
 				}
-				if name == "stopped by a person" {
-					r.Left("p", "c1")
-				}
 				assert.Len(t, r.Lines(time.Time{}), test.lines)
 				assert.Equal(t, test.lines > 0, r.HasGaps(time.Time{}))
 			})
@@ -220,22 +220,22 @@ func TestOnlyALostConnectionHasALine(t *testing.T) {
 	}
 }
 
-func TestALossAfterADisconnectIsOneAgain(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := list(t)
-		host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "CONNECTED")}})
-		source := connections(t, r, host, nil)
-		say := func(state string) {
-			time.Sleep(time.Second)
-			host.set(func() { host.value["p"] = []resource.ConnectionState{connection("c1", state)} })
+// A plugin that the person turned off is as a disconnect of its connections; one that stopped by itself is a loss.
+func TestTheConnectionsOfAPluginThatWasTurnedOffAreNoLoss(t *testing.T) {
+	for turnedOff, lines := range map[bool]int{true: 0, false: 1} {
+		synctest.Test(t, func(t *testing.T) {
+			r := list(t)
+			host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "CONNECTED")}})
+			source := sources.NewConnections(sources.ConnectionsConfig{
+				Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id }, Read: nil,
+				TurnedOff: func(string) bool { return turnedOff },
+			})
+			t.Cleanup(source.Close)
+			settle()
+			host.set(func() { delete(host.value, "p") })
 			source.Changed()
 			settle()
-		}
-		say("DISCONNECTED")
-		r.Left("p", "c1")
-		require.Empty(t, r.Lines(time.Time{}))
-		say("CONNECTED")
-		say("DISCONNECTED")
-		assert.Len(t, r.Lines(time.Time{}), 1)
-	})
+			assert.Len(t, r.Lines(time.Time{}), lines, "turned off: %v", turnedOff)
+		})
+	}
 }

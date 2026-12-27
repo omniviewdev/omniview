@@ -91,6 +91,8 @@ type Read struct {
 	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
 	Answered   bool   `json:"answered"`
+	// Off says that the checks of the connection are turned off.
+	Off bool `json:"off,omitempty"`
 }
 
 // Config is what the service stands on. Every member is required.

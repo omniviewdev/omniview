@@ -26,7 +26,7 @@ function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: P
       <ProblemsTool problems={host} open={vi.fn()} connections={connections} />
     </MenuHost>,
   );
-  return { connect, startOver };
+  return { connect, startOver, service };
 }
 
 describe('the empty list of problems', () => {
@@ -63,5 +63,23 @@ describe('the empty list of problems', () => {
     await user.click(screen.getByRole('button', { name: '2 of 5 connections read' }));
     await user.click(screen.getByRole('menuitem', { name: /Connect cold/, hidden: true }));
     expect(connect).toHaveBeenCalledWith('alpha', 'cold');
+  });
+
+  it('claims nothing before the connections were listed', async () => {
+    draw([], { loaded: false });
+    await screen.findByRole('searchbox');
+    await new Promise((done) => {
+      setTimeout(done, 20);
+    });
+    expect(screen.queryByText('No problems found')).toBeNull();
+    expect(screen.queryByText('Nothing is read')).toBeNull();
+  });
+
+  it('counts a connection whose checks are off as not read, and says so of it', async () => {
+    const user = userEvent.setup();
+    const { service } = draw([['a', 'connected'], ['b', 'connected']]);
+    service.checksOff([{ plugin: 'alpha', connection: 'b' }]);
+    await user.click(await screen.findByRole('button', { name: '1 of 2 connections read' }));
+    expect((await screen.findByRole('menuitem', { name: 'b', hidden: true })).getAttribute('aria-description')).toContain('Checks off');
   });
 });

@@ -80,6 +80,8 @@ export type ProblemsSnapshot = {
   readonly loaded: boolean;
   /** What a list with no row says while it is not known of every connection, else `undefined`: it does not say there is nothing. */
   readonly checking: string | undefined;
+  /** The connections whose checks are turned off, each as its plugin and its key with a line break between. */
+  readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
 };
@@ -146,4 +148,6 @@ export type Coverage = {
   readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
   /** The list of connections is not known. */
   readonly failed: boolean;
+  /** The connections were not listed yet: nothing is claimed. */
+  readonly pending: boolean;
 };

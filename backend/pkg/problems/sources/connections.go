@@ -120,6 +120,8 @@ type ConnectionsConfig struct {
 	// States reads of one plugin what GetAllConnectionStates answers a window.
 	States     func(ctx context.Context, plugin string) ([]resource.ConnectionState, error)
 	PluginName func(plugin string) string
+	// TurnedOff says that the person turned the plugin off: its connections are then left off and not lost. It may be nil.
+	TurnedOff func(plugin string) bool
 	// Read is told after each read that was published, so that what names connections can be worded again. It may be nil.
 	Read func()
 }
@@ -207,8 +209,12 @@ func (c *Connections) read(ctx context.Context) {
 	// A plugin with no connection listed, a stopped one among them, has no row.
 	for plugin, held := range c.plugins {
 		if len(listed[plugin]) == 0 {
+			missing := problems.NotConnected
+			if c.turnedOff(plugin) {
+				missing = problems.LeftOff
+			}
 			for id := range held.names {
-				c.config.Registry.Watching(plugin, id, problems.NotConnected, now())
+				c.config.Registry.Watching(plugin, id, missing, now())
 			}
 			held.stop()
 			delete(c.plugins, plugin)
@@ -320,6 +326,10 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	}
 }
 
+func (c *Connections) turnedOff(plugin string) bool {
+	return c.config.TurnedOff != nil && c.config.TurnedOff(plugin)
+}
+
 // watched tells the list which connections were read, before what was read of them is published. mu is held.
 func (c *Connections) watched(plugin string, states []resource.ConnectionState, asked time.Time) {
 	for i := range states {
@@ -327,8 +337,8 @@ func (c *Connections) watched(plugin string, states []resource.ConnectionState, 
 		switch {
 		case states[i].Readiness == types.ConnectionStatusConnected:
 			missing = problems.Watched
-		case states[i].Held:
-			// A person disconnected it (the controller's hold): that is no loss.
+		case states[i].Held || c.turnedOff(plugin):
+			// A person disconnected it (the controller's hold), or turned its plugin off: that is no loss.
 			missing = problems.LeftOff
 		}
 		c.config.Registry.Watching(plugin, states[i].Connection.ID, missing, asked)

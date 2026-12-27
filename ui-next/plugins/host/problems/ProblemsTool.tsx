@@ -15,27 +15,32 @@ const LISTS = new WeakMap<HostProblems, Problems>();
 
 const NO_STORE = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
 
-/** What of the window's connections is read now: the connected ones. Undefined until the host has listed them. */
-function coverageOf(connections: HostConnections, state: ConnectionsState | undefined): Coverage | undefined {
-  if (state === undefined || !state.loaded) {
-    return undefined;
+/** What of the window's connections is read now: the connected ones whose checks are not turned off. */
+function coverageOf(connections: HostConnections, state: ConnectionsState | undefined, off: readonly string[]): Coverage {
+  if (state === undefined || (!state.loaded && !state.failed)) {
+    return { total: 0, read: 0, unread: [], failed: false, pending: true };
   }
 
-  const unread = state.connections.filter((one) => one.state !== 'connected').map((one) => {
+  const unchecked = new Set(off);
+  const isOff = (one: ConnectionsState['connections'][number]): boolean => one.state === 'connected' && unchecked.has(`${one.plugin}\n${one.key}`);
+  const unread = state.connections.filter((one) => one.state !== 'connected' || isOff(one)).map((one) => {
     const { plugin, key, name } = one;
     const signIn = one.state === 'unauthorized';
+    if (isOff(one)) {
+      return { id: JSON.stringify([plugin, key]), label: name, state: 'Checks off', run: undefined };
+    }
+
     const run = one.state === 'connecting' ? undefined : () => {
       void (signIn ? connections.store.startOver(plugin, key) : connections.store.connect(plugin, key));
     };
 
     return { id: JSON.stringify([plugin, key]), label: `${signIn ? 'Sign in to' : 'Connect'} ${name}`, state: faceOf(one).word, run };
   });
-  return { total: state.connections.length, read: state.connections.length - unread.length, unread, failed: state.failed };
+  return { total: state.connections.length, read: state.connections.length - unread.length, unread, failed: state.failed, pending: false };
 }
 
 export default function ProblemsTool({ problems, open, connections }: { readonly problems: HostProblems; readonly open: OpenSubject; readonly connections?: HostConnections | undefined }) {
   const known = useSyncExternalStore(connections?.store.subscribe ?? NO_STORE.subscribe, connections?.store.getSnapshot ?? NO_STORE.getSnapshot);
-  const coverage = useMemo(() => (connections === undefined ? undefined : coverageOf(connections, known)), [connections, known]);
   // What resolved is loaded when there is something of it to say.
   const some = useSyncExternalStore(problems.subscribe, () => {
     const { resolved: entries, unread } = problems.getSnapshot();
@@ -56,6 +61,9 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
     list = createProblemsList(problems);
     LISTS.set(problems, list);
   }
+
+  const off = useSyncExternalStore(list.subscribe, () => list.getSnapshot().off);
+  const coverage = useMemo(() => (connections === undefined ? undefined : coverageOf(connections, known, off)), [connections, known, off]);
 
   return (
     <ProblemsBody

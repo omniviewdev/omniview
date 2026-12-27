@@ -5986,7 +5986,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await page.getByRole('button', { name: 'Stop Copying ledger-sync' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click();
     await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Stopped').length === 2, 15_000);
-    await callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, NORTH_KEY);
+    // As the person's Disconnect does it: the hold says that north was left off, and Problems has no line for it.
+    await callBound(host.base, RESOURCE_SERVICE, 'DisconnectConnection', CONNECTIONS_ID, NORTH_KEY, false);
     await select('problems');
     assert.deepEqual(await problemRows(), [quota], `${engine}: choosing a row of Problems does not take the row away: it is true until the plugin says it is not`);
 

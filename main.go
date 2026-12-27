@@ -1219,6 +1219,10 @@ func main() {
 	var alertProblems atomic.Pointer[problemsources.Alerts]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
+		TurnedOff: func(id string) bool {
+			info, getErr := pluginManager.GetPlugin(id)
+			return getErr == nil && !info.Enabled
+		},
 		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 		States: func(ctx context.Context, plugin string) ([]resource.ConnectionState, error) {
 			return resource.PluginConnectionStates(invocation.HostContext(ctx), resourceController, plugin)
@@ -1258,7 +1262,7 @@ func main() {
 			reads := checkHost.Reads()
 			read := make([]problemsdesktop.Read, len(reads))
 			for i, one := range reads {
-				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered}
+				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
 				checking = checking || !one.Answered
 			}
 			return read, checking
@@ -1748,11 +1752,7 @@ func main() {
 		execController.CloseSessionsOf(pluginID, connectionID)
 		return networkerController.CloseSessionsOf(pluginID, connectionID)
 	})
-	resourceController.OnConnectionStopped(func(pluginID, connectionID string) {
-		mcpRelay.ConnectionStopped(pluginID, connectionID)
-		// A disconnect is chosen: what Problems says of connections that were lost leaves it out.
-		problemList.Left(pluginID, connectionID)
-	})
+	resourceController.OnConnectionStopped(mcpRelay.ConnectionStopped)
 	resourceController.SetGivenConnections(func(pluginID, connectionID string) bool {
 		return mcpRelay.HasConnectionGrants(pluginID, connectionID) || metricController.HasDataSources(pluginID, connectionID)
 	})
