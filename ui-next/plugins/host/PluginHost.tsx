@@ -185,6 +185,7 @@ import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './termi
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
+import { createPageStops, PageStopQuestion, PageStopsContext, type PageStops } from './pageStop';
 import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './folderPicker';
 import { openExternal } from './openExternal';
 import { connectedOf, portNamesOf } from './portNames';
@@ -431,6 +432,7 @@ type Host = {
   /** Opens an address outside the app for a page (`externalOpener.ts`). */
   readonly external: ExternalOpen;
   readonly folders: FolderPicker;
+  readonly pageStops: PageStops;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
@@ -987,6 +989,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     actions,
     external,
     folders,
+    pageStops: createPageStops(feed, operations, lastPress),
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
@@ -2027,6 +2030,11 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   );
   const external = useContext(ExternalOpenContext);
   const folders = useContext(FolderPickerContext);
+  const stops = useContext(PageStopsContext);
+  const stopRun = useMemo<NonNullable<CustomPageContextV1['stopRun']>>(
+    () => async (target) => (standing() === undefined || stops === null || connection === undefined ? 'failed' : stops.ask({ plugin: entry.id, connection }, target)),
+    [stops, entry.id, connection, standing],
+  );
   const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
     () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
     [external, standing],
@@ -2076,8 +2084,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const columns = useMemo(() => layouts === undefined ? undefined : columnsOf(layouts.of(entry.id)), [layouts, entry.id]);
   const graph = graphs.page(entry.id);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
-    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, columns, chosen],
+    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(stops === null || connection === undefined ? {} : { stopRun }), ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
+    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, stops, stopRun, columns, chosen],
   );
   const { Body } = page;
   return (
@@ -3520,7 +3528,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
+                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3553,7 +3561,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       findings={host.findings}
                      
                     />
-                  </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
+                  </ObjectEditorHold></PageStopsContext.Provider></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}
@@ -3585,6 +3593,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {terminals.prompt}
         {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
         {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
+        <PageStopQuestion stops={host.pageStops} operations={host.operations} />
         <WindowActionDialogs actions={host.actions} names={host.names} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
         <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
           host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });

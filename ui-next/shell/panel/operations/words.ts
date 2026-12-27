@@ -41,6 +41,8 @@ export const CANCELING = 'Stopping…';
 export const ASKING_STOP = 'Waiting for your answer';
 /** Why Stop cannot be pressed now, if it cannot. */
 export const stopHeld = (cancel: Operation['cancel']): string | undefined => (cancel === 'asking' ? ASKING_STOP : cancel === 'requested' ? CANCELING : undefined);
+/** The person asked to stop it, and its plugin is not known to have heard of it. */
+export const STOP_ASKED_FACE: StateFace = { role: 'progress', queued: true, word: 'Stop asked' };
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };

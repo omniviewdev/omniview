@@ -174,6 +174,7 @@ export type ContributionV1 = {
 
 // @public
 export type CustomPageContextV1 = ContextV1 & {
+    readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
@@ -1303,6 +1304,14 @@ export type SidebarV1 = {
     readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+// @public
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+// @public
+export type StopRunTargetV1 =
+| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
 
 // @public
 export type TerminalMenuOriginV1 = {

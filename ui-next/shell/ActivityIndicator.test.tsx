@@ -33,7 +33,7 @@ function record(id: string, state: TaskState, over: Partial<ActivityRecordLike> 
   };
 }
 
-function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<unknown> => undefined), askStop = async (_id: string): Promise<StopAsked | undefined> => ({ id: 'q-1' })) {
+function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined), askStop = async (_id: string): Promise<StopAsked | undefined> => ({ id: 'q-1' })) {
   installPopover();
   const change = (id: string, visibility: ActivityRecordLike['visibility']) => {
     control.push(control.feed.getSnapshot().map((row) => (row.id === id ? { ...row, visibility } : row)));
@@ -108,12 +108,17 @@ describe('Stop', () => {
     await user.click(trigger());
     expect(list().getByRole('listitem')).toHaveTextContent('Stopping…');
     expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
+    // The plugin has not heard of it: nothing is stopping yet.
+    act(() => {
+      push(runs('requested').map((record) => ({ ...record, stopPending: true })));
+    });
+    expect(list().getByRole('listitem')).toHaveTextContent('Stop asked');
   });
 
   it('is one press and no question where it only ends the watching, and the row says what goes on', async () => {
     const user = userEvent.setup();
     const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
-    const cancel = vi.fn(async (): Promise<unknown> => undefined);
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined);
     const { push } = mount([record('web', 'running', { task })], true, cancel, async () => ({ id: '', none: true }));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
@@ -129,7 +134,7 @@ describe('Stop', () => {
   it('asks where the host asks, whatever the row says', async () => {
     const user = userEvent.setup();
     const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
-    const cancel = vi.fn(async (): Promise<unknown> => undefined);
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined);
     mount([record('web', 'running', { task }), record('all', 'running', { task, batchSize: 2 })], true, cancel);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
@@ -144,8 +149,8 @@ describe('Stop', () => {
 
   it('leaves the question to the host where that asks in a window of its own, and says so until it is answered', async () => {
     const user = userEvent.setup();
-    const answer = Promise.withResolvers<unknown>();
-    const cancel = vi.fn(async (): Promise<unknown> => answer.promise);
+    const answer = Promise.withResolvers<ActivityRecordLike | undefined>();
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => answer.promise);
     const asked = Promise.withResolvers<StopAsked>();
     mount(runs('available'), true, cancel, async () => asked.promise);
     await user.click(trigger());

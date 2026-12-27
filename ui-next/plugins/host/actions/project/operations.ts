@@ -9,7 +9,7 @@ import type { ActionItemV1 } from '../types';
 
 const EMPTY: readonly ActionItemV1[] = Object.freeze([]);
 
-function sameTypeTarget(a: TypeActionTarget, b: TypeActionTarget): boolean {
+export function sameTypeTarget(a: TypeActionTarget, b: TypeActionTarget): boolean {
   if (a.provider !== b.provider || a.authority !== b.authority || a.type !== b.type) {
     return false;
   }
