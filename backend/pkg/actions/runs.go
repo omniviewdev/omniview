@@ -52,6 +52,8 @@ type ActionEventDTO struct {
 	Run *resourcev2.ActivityRun `json:"-"`
 	// refused says that the event is the provider's refusal of the action, made before the run reported anything ([refusedRun]). The activity of the action says it; no window reads it here.
 	refused bool
+	// wroteNothing says that the end of a run carries the plugin's proof that nothing was written.
+	wroteNothing bool
 }
 
 // ActionSnapshot is the latest event and its position in an action stream.

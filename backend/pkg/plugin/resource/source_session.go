@@ -200,6 +200,7 @@ func (s *sourceSession) discardStagingLocked() {
 
 func (s *sourceSession) retireMembersLocked() {
 	s.visualDetachLocked()
+	s.lostLeftOpenLocked()
 	releaseSourceMembers(s.members)
 	releaseSourceMembers(s.stale)
 	s.stale = nil
@@ -1212,11 +1213,17 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	s.advanceReadLocked()
 	s.trackReadReplacementLocked(exhausted, provenance)
 	replaced := s.visualReplaceLocked()
+	held := s.members
 	s.replaceSnapshotLocked(exhausted, provenance)
 	s.searchResnapshot = false
 	s.observeSearchSnapshotLocked(frame)
 	c.pluginsMu.RUnlock()
 	s.visualSnapshotLocked(replaced, exhausted)
+	var removed []resourcev2.ResourceReference
+	if exhausted {
+		removed = s.removedByListing(held)
+	}
+	s.tellLeftOpenLocked(nil, removed)
 	s.status.Coverage = &provenance.coverage
 	s.status.Continuity = end.Continuity
 	s.readObservedAt = s.coordinator.now()
@@ -1747,6 +1754,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		s.observeSearchChangesLocked(frameContext, upserts, touched, searchRemoves)
 		c.pluginsMu.RUnlock()
 		s.visualChangesLocked(touched, gone)
+		s.tellLeftOpenLocked(touched, removes)
 		if frame.Changes.Coverage != nil {
 			s.status.Coverage = &provenance.coverage
 		}

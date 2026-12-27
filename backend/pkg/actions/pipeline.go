@@ -92,6 +92,11 @@ func (h *Hub) Registry() *Registry { return h.registry }
 // SetRecorder configures durable writes before the hub begins serving requests.
 func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
 
+// Declared is [Registry.Declared] of the hub's registry.
+func (h *Hub) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
+	return h.registry.Declared(plugin, route, typ, id)
+}
+
 // SetBroker installs the consent broker before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
 
@@ -558,6 +563,7 @@ func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEv
 	// Only a call's one reply and a stream that never opened come here: nothing of the run was reported before either.
 	event := failedActionEvent(err, requestID)
 	event.refused = refusedRun(MarkRefused(err))
+	event.wroteNothing = resourcev2.IsWriteRefused(err)
 	return event
 }
 
