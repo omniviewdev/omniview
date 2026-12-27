@@ -68,10 +68,23 @@ func (c *Clock) Advance(delay time.Duration) {
 	for len(c.timers) > 0 && !c.timers[0].at.After(target) {
 		due := c.timers[0]
 		c.timers = slices.Delete(c.timers, 0, 1)
-		c.now = due.at
+		// Never back: a timer that a sleep made late fires at the time it is.
+		if due.at.After(c.now) {
+			c.now = due.at
+		}
+		// The timer's own time, and not the time now: after a sleep Go says just that on Windows, where the clock of its timers counts the sleep.
 		due.fire <- due.at
 	}
-	c.now = target
+	if target.After(c.now) {
+		c.now = target
+	}
+}
+
+// Sleep moves the time of day forward as a machine that slept finds it at waking: nothing has fired yet. A timer whose time has passed fires late, at the next Advance.
+func (c *Clock) Sleep(delay time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(delay)
 }
 
 // Timers returns how many timers are armed: those After made that have not fired.
