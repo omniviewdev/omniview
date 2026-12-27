@@ -618,7 +618,10 @@ describe('a named backend action', () => {
 
     // A refusal is said in the host's words, and a plugin's reasons as the plugin's.
     const refuse = async (error: Record<string, unknown>, said: string) => {
-      planAction.mockImplementation(() => Object.assign(Promise.reject(new Error(JSON.stringify(error))), { cancel: vi.fn() }));
+      const refused = Promise.reject(new Error(JSON.stringify(error)));
+      // Made before the press that awaits it.
+      refused.catch(() => undefined);
+      planAction.mockReturnValue(Object.assign(refused, { cancel: vi.fn() }));
       const at = await on('nodes');
       await at.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
       await waitFor(() => {
