@@ -442,7 +442,7 @@ type NotRead struct {
 }
 
 func causeOf(cause *problems.Cause) *RowCause {
-	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason}
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason, State: ""}
 	if cause.Thing == nil {
 		out.ID = idOf(cause.Head)
 	} else {
