@@ -112,7 +112,8 @@ export type ListPageDefinition<TRow> = {
 };
 
 /** A list with structured local filters. */
-export type ListFilterDefinition<TRow> = ListPageDefinition<TRow> & {
+// `Omit` of nothing computes the members, so the contract index lists those of the definition under this name too.
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, never> & {
   readonly filters: ListFilterCatalog<TRow>;
 };
 

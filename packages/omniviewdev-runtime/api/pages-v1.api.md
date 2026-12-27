@@ -502,7 +502,7 @@ export type ListFilterCatalog<TRow> = {
 };
 
 // @public
-export type ListFilterDefinition<TRow> = ListPageDefinition<TRow> & {
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, never> & {
     readonly filters: ListFilterCatalog<TRow>;
 };
 

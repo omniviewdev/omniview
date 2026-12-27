@@ -586,6 +586,13 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner approved removing the header\'s layout slot: the Data sources page, its only user, has the switch in its tabs\' row.',
     revision: 39,
   },
+  {
+    surface: 'host/ui-contribution@1',
+    exports: ['ListQuickFilter', 'ListQuickFilters', 'ListPageDefinition.quickFilters', 'ListFilterDefinition.quickFilters', 'ListFilterCatalog.legacy'],
+    pr: 2506,
+    reason: 'The owner approved on 27 December 2026 that quick filters and the legacy filter map of list pages leave before 0.37, with no new major.',
+    revision: 27,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */
