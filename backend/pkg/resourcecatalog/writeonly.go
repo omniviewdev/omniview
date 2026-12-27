@@ -31,6 +31,9 @@ type WriteOnly struct {
 	Everything bool `json:"everything,omitempty"`
 	// Paths are the places, each the steps to it from the root of a record's body.
 	Paths [][]WriteOnlyStep `json:"paths,omitempty"`
+	// Closed is for the host's cover by names, which says nothing of a text of a closed list: it is read beside the marks
+	// by whoever covers for a person, and is nil elsewhere.
+	Closed *ClosedPlaces `json:"-"`
 }
 
 // WriteOnlyPlace is one place of a record, as the write-only paths of its type see it.

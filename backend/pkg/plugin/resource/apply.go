@@ -288,6 +288,7 @@ func coveredPlaces(ctx context.Context, schema *resourcecatalog.Schema) func(res
 	var places resourcecatalog.WriteOnly
 	if schema != nil {
 		places = schema.Sensitive(ctx)
+		places.Closed = schema.ClosedPlaces(ctx, secretTextName)
 	}
 	return func(body resourcev2.Value) ([][]string, error) { return coveredOf(body, places) }
 }

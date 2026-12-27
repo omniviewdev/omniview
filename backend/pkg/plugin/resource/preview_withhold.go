@@ -504,6 +504,7 @@ func (c *controller) previewPlaces(ctx context.Context, pluginID string, request
 			switch {
 			case schema != nil:
 				marked = schema.Sensitive(ctx)
+				marked.Closed = schema.ClosedPlaces(ctx, secretTextName)
 			case withheld:
 				marked = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
 			}
@@ -514,6 +515,10 @@ func (c *controller) previewPlaces(ctx context.Context, pluginID string, request
 		}
 		places.Everything = places.Everything || marked.Everything
 		places.Paths = append(places.Paths, marked.Paths...)
+		// The marks are those of every representation; a list is of the one the object is read in.
+		if representation.ID == deleteRepresentation(descriptor) {
+			places.Closed = marked.Closed
+		}
 	}
 	return places, ctx.Err()
 }
