@@ -71,6 +71,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
@@ -1322,19 +1323,21 @@ func main() {
 			runs.Changed()
 		})
 	}
+	// The connections that the checks read, and whether the list may lack what they first find of one: the window service and the views say it.
+	problemReads := func() ([]problemsdesktop.Read, bool) {
+		// Asked first: what waits for a rebuild of the list is not in it yet.
+		checking := checkProblems.Behind("", "")
+		reads := checkHost.Reads()
+		read := make([]problemsdesktop.Read, len(reads))
+		for i, one := range reads {
+			read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
+			checking = checking || !one.Answered
+		}
+		return read, checking
+	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
-		Checks: func() ([]problemsdesktop.Read, bool) {
-			// Asked first: what waits for a rebuild of the list is not in it yet.
-			checking := checkProblems.Behind("", "")
-			reads := checkHost.Reads()
-			read := make([]problemsdesktop.Read, len(reads))
-			for i, one := range reads {
-				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
-				checking = checking || !one.Answered
-			}
-			return read, checking
-		},
+		Checks: problemReads,
 		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
 		FollowChecks: checkProblems.Follow,
 		Behind:       checkProblems.Behind,
@@ -1824,7 +1827,11 @@ func main() {
 	resourceViews := resourceController.ViewArm()
 	readViews := resourceController.ReadArm(graphHub)
 	graphViews := resourceController.GraphViewArm(graphQuery)
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
+	problemViews := resourceController.ProblemsArm(problemviews.New(problemviews.Config{
+		Registry: problemList, Host: checkHost, Checks: problemReads, FollowChecks: checkProblems.Follow, Boundary: resourceBoundary,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+	}))
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews)
 
 	// What a person gave a connection was given for the system it reached then.
 	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {

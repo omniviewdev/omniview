@@ -188,7 +188,7 @@ func TestOpenRefusesWhatNoArmReadsAndWhatTheFormatRefusesBeforeAnyArmIsAsked(t *
 	}{
 		"text that is not a binding":         {OpenRequest{Binding: `[]`}, "INVALID_REQUEST", "binding"},
 		"a member the source does not have":  {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"schema","plugin":"acme","connection":"main","type":"widgets","updates":"none"}`}, "INVALID_REQUEST", "updates"},
-		"a source the format reserves":       {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"problems"}`}, "UNSUPPORTED", "source"},
+		"a source the format reserves":       {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"telemetry"}`}, "UNSUPPORTED", "source"},
 		"a source that no arm reads yet":     {OpenRequest{Binding: reservedGraph}, "UNSUPPORTED", "source"},
 		"a projection that is not a value":   {OpenRequest{Binding: encode(t, resourcesBinding()), Projection: `{"fields":"all"}`}, "INVALID_REQUEST", "fields"},
 		"a projection naming a member twice": {OpenRequest{Binding: encode(t, resourcesBinding()), Projection: `{"fields":[],"fields":[]}`}, "INVALID_REQUEST", "projection"},

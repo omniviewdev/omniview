@@ -210,6 +210,9 @@ type Controller interface {
 	SchemaArm() *viewdata.SchemaArm
 	// CountsArm is the arm of the data plane that counts the resources of types, from the source sessions that hold them: the bindings of the source counts. Native composition only.
 	CountsArm() *viewdata.CountsArm
+	// ProblemsArm makes the arm of the data plane that reads the list of problems, over its owner, on the one delivery. Native composition only, once, before a window
+	// opens a view.
+	ProblemsArm(viewdata.ProblemsOwner) *viewdata.ProblemsArm
 	// ReadArm is the arm of the data plane that reads read bindings: it runs a read action, and follows what the action follows through the graph hub's watches. Native composition only.
 	ReadArm(*graphquery.Hub) *viewdata.ReadArm
 	// GraphViewArm is the arm of the data plane that reads the graph hub (the source graph): a window's views of one binding share an upstream that reads as that window. It is made over the service that
@@ -514,6 +517,18 @@ func NewController(
 		c.emitter.Emit("action/stream/" + id)
 	})
 	return c
+}
+
+// ProblemsArm is the arm of the data plane that reads the list of problems: the list is the host's and none of the controller's, which lends it the one delivery.
+func (c *controller) ProblemsArm(owner viewdata.ProblemsOwner) *viewdata.ProblemsArm {
+	arm := viewdata.NewProblemsArm(owner, c.sources.delivery)
+	c.joinViewOwners(viewOwnerHooks{
+		retire:   func(owner string) { arm.RetireOwner(owner) },
+		viewsOf:  func(owner string) []func() { return arm.ViewsOf(owner) },
+		resync:   func(owner string) { arm.Resync(owner) },
+		announce: func(owner string) { arm.Announce(owner) },
+	})
+	return arm
 }
 
 // SetCrashCallback sets the function called when a plugin crash is detected, with the backend of the process that crashed.

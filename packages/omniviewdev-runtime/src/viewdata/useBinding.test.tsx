@@ -1590,3 +1590,31 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     expect(mocks.open).not.toHaveBeenCalled();
   });
 });
+
+describe('a problems binding', () => {
+  const row = { id: 'p-1', source: 'alerts', severity: 'warning', title: 'Disk almost full', subject: { kind: 'plugin', plugin: 'owner' }, state: 'open', firstSeen: '', lastSeen: '', count: 1 } as const;
+  const state: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'problems', key: 'k' } };
+  const answer = (generation: string) => tell({ viewGeneration: generation, sequence: '1', kind: 'problems', problems: { rows: [row], total: 1, unsure: 0 }, state });
+
+  it('opens with no connection, and tells the rows', async () => {
+    const view = renderHook(() => useBinding({ source: 'problems', filter: 'is:open', limit: 10 }), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(view.result.current.data).toBeUndefined();
+    await answer('one');
+
+    expect(view.result.current.data?.rows.map((one) => one.title)).toEqual(['Disk almost full']);
+    expect(view.result.current.state.phase).toBe('ready');
+    expect(view.result.current.generation).toBe(1);
+    expect(JSON.parse(mocks.open.mock.calls[0][0].binding)).toEqual({ binding: 'omniview.binding/v1', source: 'problems', filter: 'is:open', limit: 10 });
+    expect(mocks.check).not.toHaveBeenCalled();
+    view.unmount();
+    await waitFor(() => { expect(mocks.close).toHaveBeenCalledTimes(1); });
+  });
+
+  it('is of the page\'s own plugin, whatever the binding says', async () => {
+    owner = 'owner';
+    renderHook(() => useBinding({ source: 'problems', plugin: 'other' }), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    expect(JSON.parse(mocks.open.mock.calls[0][0].binding)).toMatchObject({ source: 'problems', plugin: 'owner' });
+  });
+});
