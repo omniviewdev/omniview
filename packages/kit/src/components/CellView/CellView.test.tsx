@@ -6,8 +6,8 @@ import { ageTip, compactAge, useAge } from '../../table/age';
 import { Link, LinkProvider, type LinkHandler, type LinkTarget } from '../Link';
 import { MissingValue } from '../MissingValue';
 import { Status } from '../Status';
-import type { Cell } from './cell';
-import { CellView } from './CellView';
+import type { Cell, CellKind } from './cell';
+import { CellView, cellTip } from './CellView';
 import styles from './CellView.module.css';
 import * as examples from './CellView.examples';
 
@@ -324,5 +324,48 @@ describe('CellView against a plugin\'s own cells', () => {
 
   it('draws the same text node as a plugin\'s running span, and no element', () => {
     expect(html(<CellView cell={{ kind: 'elapsed', since: NOW - 372_000 }} />)).toBe('6 min 12 s');
+  });
+});
+
+// One of each kind, with all that it can say in a tip. A kind that is added and left out here does not compile.
+const SAYS: Readonly<Record<CellKind, Cell>> = {
+  text: { kind: 'text', text: 'a, b +2', tip: 'a, b, c, d' },
+  status: { kind: 'status', label: '1/3', role: 'attention', tip: '1 of 3 ready' },
+  age: { kind: 'age', at: NOW - 3 * DAY },
+  elapsed: { kind: 'elapsed', since: NOW - DAY, until: NOW },
+  time: { kind: 'time', at: NOW },
+  ref: { kind: 'ref', text: 'orders-api', tip: 'orders-api in the north yard' },
+  none: { kind: 'none', state: 'refused', reason: 'Ask for it' },
+  number: { kind: 'number', value: 1204 },
+  quantity: { kind: 'quantity', value: 1048576, unit: 'bytes' },
+  ratio: { kind: 'ratio', value: 0.7, label: 'Disk used', text: '7 of 10 TB' },
+  tags: { kind: 'tags', items: Array.from({ length: 10 }, (_, index) => ({ text: `tag-${String(index)}` })) },
+  bool: { kind: 'bool', value: true },
+  finding: { kind: 'finding', worst: 'error', count: 2 },
+  mark: { kind: 'mark', state: 'some', tip: 'Only two of the yards' },
+  sparkline: { kind: 'sparkline', label: 'Load', values: [1, 2] },
+  stackbar: { kind: 'stackbar', label: 'Kinds', parts: [{ label: 'North', value: 3 }, { label: 'South', value: 1 }] },
+};
+
+describe('what a cell says in its tip', () => {
+  it.each(Object.values(SAYS))('is all in `cellTip`, for a part that lies over the cell: $kind', (cell) => {
+    const container = draw(cell);
+    const shown = container.textContent ?? '';
+    // A tip that is the words that are drawn says nothing more.
+    const tips = [...container.querySelectorAll('[data-ov-tip]')].flatMap((each) => (each.getAttribute('data-ov-tip') ?? '').split('\n')).filter((tip) => !shown.includes(tip));
+    for (const tip of tips) {
+      expect(cellTip(cell) ?? '', `${cell.kind} says ${tip}`).toContain(tip);
+    }
+  });
+
+  it('names a mark by its word where it has no tip, and says nothing for a blank, a dash and words that say it all', () => {
+    expect(cellTip({ kind: 'mark', state: 'all' })).toBe('All');
+    for (const cell of [{ kind: 'mark', state: 'none' }, { kind: 'none', reason: 'No selector' }, { kind: 'text', text: '3' }, { kind: 'bool', value: true }] satisfies Cell[]) {
+      expect(cellTip(cell)).toBeUndefined();
+    }
+  });
+
+  it('says a text that its place may cut', () => {
+    expect(cellTip({ kind: 'text', text: 'registry.example.com/shop/orders' })).toBe('registry.example.com/shop/orders');
   });
 });

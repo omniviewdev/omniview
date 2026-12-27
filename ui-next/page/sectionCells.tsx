@@ -1,4 +1,4 @@
-import { ageTip, CellView, noneTip, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
+import { cellTip, CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -401,9 +401,9 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     };
     const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     if (to !== undefined) {
-      // The link lies over the value at the row's end, whose own tip the pointer cannot reach: the row's tip says when it was, or why it is not told.
-      const said = meta?.kind === 'age' ? ageTip(new Date(meta.at), Date.now()) : meta?.kind === 'none' ? noneTip(meta) : undefined;
-      return { ...cells, tip: cells.tip === undefined || said === undefined ? cells.tip ?? said : `${cells.tip}\n${said}`, to };
+      // The link lies over what stands before and after the words, and the pointer never reaches their own tips: the row's tip says all of them.
+      const said = [cells.tip, state && cellTip(state), meta && cellTip(meta)].filter(Boolean).join('\n');
+      return { ...cells, tip: said === '' ? undefined : said, to };
     }
 
     const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');

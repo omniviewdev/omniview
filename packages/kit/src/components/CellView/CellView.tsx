@@ -15,6 +15,7 @@ import { MissingValue } from '../MissingValue';
 import { NAMES } from '../MissingValue/MissingValue';
 import { Sparkline } from '../Sparkline';
 import { StackBar } from '../StackBar';
+import { segmentsOf } from '../StackBar/StackBar';
 import { Status } from '../Status';
 import type { Cell, CellTag, FindingCell, MarkCell, NoneCell, RatioCell, RatioThreshold, RefCell, SparklineCell, StackBarCell, StatusCell, TagsCell } from './cell';
 import styles from './CellView.module.css';
@@ -160,26 +161,19 @@ function findingOf(cell: FindingCell): ReactElement {
   );
 }
 
-/** A mark is an image named by its tip, or by its word. `none` is a column the row does not have: blank. */
-/** What the glyph of a value that is not told says in its tip ("No access", "Not shared: Ask for it"), for a part that says it in the glyph's place: a row whose link lies over the glyph. Nothing for the dash. */
-export function noneTip({ state, reason }: NoneCell): string | undefined {
-  const why = reason?.trim();
-  return state === undefined ? undefined : why === undefined || why === '' ? NAMES[state] : `${NAMES[state]}: ${why}`;
-}
-
 // The glyph has no word beside it: its tip says it. The dash has none.
-const noneOf = (cell: NoneCell): ReactElement => <MissingValue state={cell.state} reason={cell.reason} data-ov-tip={noneTip(cell)} />;
+const noneOf = (cell: NoneCell): ReactElement => <MissingValue state={cell.state} reason={cell.reason} data-ov-tip={cellTip(cell)} />;
 
+/** A mark is an image named by its tip, or by its word. `none` is a column the row does not have: blank. */
 function markOf(cell: MarkCell): ReactElement | null {
   if (cell.state === 'none') {
     return null;
   }
 
-  const { icon, word } = MARKS[cell.state];
-  const name = cell.tip ?? word;
+  const name = cellTip(cell);
   return (
     <span role="img" aria-label={name} data-ov-tip={name}>
-      <Icon name={icon} size={16} />
+      <Icon name={MARKS[cell.state].icon} size={16} />
     </span>
   );
 }
@@ -194,14 +188,58 @@ function sparklineOf(cell: SparklineCell): ReactElement {
   return <Sparkline label={`${cell.label} ${formatUnit(newest, cell.unit ?? 'none')}`} values={cell.values.map((value) => value ?? Number.NaN)} />;
 }
 
+/** A part with no tone of its own takes the next hue of the data palette, so the parts of a bar are told apart. */
+const barParts = ({ parts }: StackBarCell) => parts.map((part, index) => ({ label: part.label, value: part.value, tone: part.tone ?? DATA_COLORS[index % DATA_COLORS.length] ?? 'gray' }));
+
 function stackBarOf(cell: StackBarCell): ReactElement {
   if (cell.parts.length === 0) {
     return <MissingValue />;
   }
 
-  // A part with no tone of its own takes the next hue of the data palette, so the parts of a bar are told apart.
-  const parts = cell.parts.map((part, index) => ({ label: part.label, value: part.value, tone: part.tone ?? DATA_COLORS[index % DATA_COLORS.length] ?? 'gray' }));
-  return <StackBar label={cell.label} parts={parts} size="micro" />;
+  return <StackBar label={cell.label} parts={barParts(cell)} size="micro" />;
+}
+
+/** A text of more than this may be cut at the end of a row. */
+const CUT_FROM = 20;
+const ownOrLong = (text: string, tip: string | undefined): string | undefined => tip ?? (text.length > CUT_FROM ? text : undefined);
+
+/**
+ * All that a cell says in a tip and does not draw, as plain text: for a part that lies over the cell, so that the pointer never reaches it (the link of a row), and says it in a tip of its own. Nothing where the cell draws all it says.
+ */
+export function cellTip(cell: Cell, now: number = Date.now()): string | undefined {
+  switch (cell.kind) {
+    case 'text':
+    case 'ref':
+      return ownOrLong(cell.text, cell.tip);
+    case 'status':
+      return cell.tip;
+    case 'age':
+      return ageTip(new Date(cell.at), now);
+    case 'none': {
+      const why = cell.reason?.trim();
+      return cell.state === undefined ? undefined : why === undefined || why === '' ? NAMES[cell.state] : `${NAMES[cell.state]}: ${why}`;
+    }
+
+    case 'mark':
+      return cell.state === 'none' ? undefined : cell.tip ?? MARKS[cell.state].word;
+    case 'ratio': {
+      const share = formatUnit(cell.value, 'ratio');
+      return share === '' ? undefined : `${cell.label} ${cell.text ?? share}`;
+    }
+
+    case 'tags':
+      return cell.items.length > 1 ? cell.items.map(tagLabel).join(', ') : cell.items[0] === undefined ? undefined : ownOrLong(tagLabel(cell.items[0]), undefined);
+    case 'stackbar':
+      return segmentsOf(barParts(cell)).segments.map(({ label }) => label).join('\n') || undefined;
+    case 'elapsed':
+    case 'time':
+    case 'number':
+    case 'quantity':
+    case 'bool':
+    case 'finding':
+    case 'sparkline':
+      return undefined;
+  }
 }
 
 /**
