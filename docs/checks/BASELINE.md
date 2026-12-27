@@ -285,3 +285,19 @@ What the numbers say, in one place: wall time is evaluations times a roughly con
    - What: after a relist, re-evaluate only subjects whose read facts differ from the last evaluation's record (the plan's `usedChanged` idea), and let a full pass run in the order of what the person has open (visible types and connections first), in resumable chunks.
    - Why: the full pass is a start-up and relist cost; steady state is the incremental path, which the baseline measured at p95 109 to 143 µs for 50 checks on one changed object. A relist where 1 in 100 objects changed should cost about the changed objects, not all of them.
    - Measure: a relist fixture with a known share of changed objects; count evaluations done against subjects times applicable checks. Falsified if evaluations done exceed changed subjects times applicable checks by more than the dependents the plan requeues (the 1,024 dependents rule).
+
+## C4 and C5 measurements
+
+Local approximation on Apple arm64 (macOS, 18 cores, a loaded machine), 20 iterations each: allocations and bytes only. No time has been measured in the 2-CPU container, so no time is recorded.
+
+| Path | Bound | Benchmark or test | Measured |
+| --- | --- | --- | --- |
+| Registry: apply one source's change, 20,000 records | allocates for changed records only | `BenchmarkPublishOneChange` (`backend/pkg/problems`) | 14 allocations, 1,192 B |
+| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` (`backend/pkg/problems`) | **39.1 MiB, 2,049 B a record: over the bound**, with records that hold little more than their names |
+| Search, 20,000 records, none matching, with facets | one pass; no allocation for a record that does not match | `BenchmarkSearchNoMatch` (`backend/pkg/problems/query`) | 5 allocations, 2,096 B |
+| Rebuild of one connection, 20,000 findings, one change | reuses the records that did not change | `BenchmarkRebuildOneChange` (`backend/pkg/checks/problemsource`); the reuse is held by `TestAFindingIsARecordThatStaysWhileItSaysTheSame` | 40,227 allocations, 29.4 MB a rebuild: records are reused, and each row is still listed and compared |
+| `problems:changes` | at most 10 a second | `TestManyChangesAreAtMostTenEventsASecondAndCarryNoRow` (`backend/pkg/problems/desktop`) | held by test |
+| Panel, 10,000 rows | no backend call while a row renders | `ProblemsBody.test.tsx` holds which rows render | frame rate not recorded |
+| Idle | no publish, no event, no timer | `TestManyChangesAreOneRebuildInAWhileAndAnIdleSourceDoesNothing` (`backend/pkg/checks/problemsource`) | held by test for the source of checks |
+| Time from the end of a fix run to the first re-check | no wait | `backend/pkg/checks/fix` tests with a clock of the test | held by test |
+| Preview latency; memory of a ledger entry | | | Not recorded |

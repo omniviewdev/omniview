@@ -1,6 +1,7 @@
 package problems
 
 import (
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -52,4 +53,28 @@ func BenchmarkAllThatIsLinkedRecovers(b *testing.B) {
 		r.Close()
 		b.StartTimer()
 	}
+}
+
+// What 20,000 open records of one source hold of the heap, the list's arranging of them included.
+func BenchmarkRegistryMemory(b *testing.B) {
+	const open = 20_000
+	var before, after runtime.MemStats
+	var held uint64
+	for b.Loop() {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		r := New(nil)
+		records := make([]Record, open)
+		for i := range records {
+			records[i] = record("k" + strconv.Itoa(i))
+		}
+		r.Publish(checks, records, nil)
+		r.Snapshot()
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+		held = after.HeapAlloc - min(before.HeapAlloc, after.HeapAlloc)
+		r.Close()
+	}
+	b.ReportMetric(float64(held)/open, "B/record")
+	b.ReportMetric(float64(held)/(1<<20), "MiB")
 }

@@ -122,8 +122,10 @@ func TestAFindingFromItsFirstSightToTheStopOfItsConnection(t *testing.T) {
 		assert.Len(t, j.rows(t, "severity:warning body"), 1)
 
 		stale := j.offer(t)
+		require.Zero(t, j.DryRuns(), "offers ask the plugin for no dry run")
 		previewed, err := j.service.PreviewFix(j.Window, "{"+j.of+`,"fix":"repair"}`)
 		require.NoError(t, err)
+		require.EqualValues(t, 1, j.DryRuns(), "a preview is one dry run")
 		assert.Equal(t, string(checks.ProjectedClear), previewed.Projected)
 
 		// The object is another one under its name: the offer that was read is not applied.
@@ -133,6 +135,7 @@ func TestAFindingFromItsFirstSightToTheStopOfItsConnection(t *testing.T) {
 		require.NotNil(t, refused.Fresh)
 		require.Zero(t, j.Writes())
 		require.Empty(t, j.Asked)
+		require.EqualValues(t, 1, j.DryRuns())
 
 		// The write is made and the object stays broken.
 		_, err = j.apply(j.offer(t))
@@ -140,6 +143,7 @@ func TestAFindingFromItsFirstSightToTheStopOfItsConnection(t *testing.T) {
 		require.Len(t, j.Asked, 1)
 		assert.Contains(t, notesOf(j.Asked[0]), "Projected: this change clears the finding.")
 		require.EqualValues(t, 1, j.Writes())
+		require.EqualValues(t, 3, j.DryRuns(), "an approved apply is two dry runs and one write")
 		assert.Equal(t, string(fix.StateVerifying), j.run(t).State)
 		after(10 * time.Minute)
 		assert.Equal(t, string(fix.StateNotCleared), j.run(t).State)

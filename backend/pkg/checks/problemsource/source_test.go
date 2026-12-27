@@ -140,7 +140,7 @@ func (redactor) Redact(_ context.Context, subject *checks.Subject, _ string, val
 
 func observed() checks.Connection { return checks.Connection{ID: engineID, Provider: plugin} }
 
-func newRig(t *testing.T) *rig {
+func newRig(t testing.TB) *rig {
 	t.Helper()
 	r := &rig{engine: nil, inputs: memports.NewInputs(), host: nil, registry: nil, source: nil}
 	r.engine = checks.New(context.Background(), checks.Ports{

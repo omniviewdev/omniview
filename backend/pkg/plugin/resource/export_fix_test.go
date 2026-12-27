@@ -27,6 +27,7 @@ type repairingProvider struct {
 	changes  []sdkaction.Change
 	blockers []string
 	writes   atomic.Int64
+	dryRuns  atomic.Int64
 	fails    []error
 	// revision is that of the object, which a dry run is made of and a read of it says.
 	revision     string
@@ -41,6 +42,7 @@ func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet
 }
 
 func (p *repairingProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
+	p.dryRuns.Add(1)
 	if p.beforeAnswer != nil {
 		p.beforeAnswer()
 	}
@@ -215,6 +217,9 @@ func (r *RepairRig) PageCovers(t *testing.T) []string {
 	}
 	return covered
 }
+
+// DryRuns is how many dry runs the plugin was asked for.
+func (r *RepairRig) DryRuns() int64 { return r.provider.dryRuns.Load() }
 
 // Writes is how many times the action ran.
 func (r *RepairRig) Writes() int64 { return r.provider.writes.Load() }
