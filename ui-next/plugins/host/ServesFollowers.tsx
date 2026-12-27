@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { useConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
+import { useConnectionReadiness, type ConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
@@ -64,8 +64,9 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
   // Asks again what failed, when a person asked to have it read.
   const again = useRef<() => void>(undefined);
-  const { phase } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true });
-  const open = phase === 'connected';
+  // `silent`: the server stopped answering, and the connection stays connected for what was read of it. It is not open to ask.
+  const { phase, silent: unanswering } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true }) as ConnectionReadiness & { readonly silent?: boolean };
+  const open = phase === 'connected' && !unanswering;
   // Set when the connection stops answering: until the host knows the resource again, what it does not know takes away nothing it said before. Unknown is not no.
   const silent = useRef(false);
   const { data: revision, isPending } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: revisionOf });
