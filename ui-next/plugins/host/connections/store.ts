@@ -180,6 +180,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What the host said in the last read that worked, and how reading has gone.
   let host: readonly HostConnection[] = [];
   let hasLoaded = false;
+  // How many reads said a list: one that failed leaves the rows as they were.
+  let lists = 0;
   let didFail = false;
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
@@ -250,6 +252,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     if (answer === undefined) {
       didFail = true;
     } else {
+      lists += 1;
       didFail = false;
       host = moves?.note(answer, host) ?? answer;
     }
@@ -458,6 +461,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const outcome = how !== 'unasked' && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
     // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
     version += 1;
+    const before = lists;
     await refresh();
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
@@ -466,7 +470,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
 
     // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
-    const row = rowOf(plugin, key);
+    // A read that did not land left the rows of before the start, which say nothing of how it ended.
+    const row = lists > before ? rowOf(plugin, key) : undefined;
     return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 

@@ -2080,7 +2080,7 @@ describe('the status of a type that reads it from conditions', () => {
 const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
   const saved = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
+    tabs: { version: 2, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
     rail: null,
     panel: { version: 1 },
   });

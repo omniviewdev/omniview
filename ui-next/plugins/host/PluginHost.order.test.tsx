@@ -120,7 +120,7 @@ function savedTabs(...plugins: readonly string[]): LoadedSession {
     const route = { plugin, contribution: 'items', params: {} };
     return { id: `saved-${String(index)}`, route, key: `${plugin}:items`, pinned: false, preview: false };
   });
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: tabs.at(-1)?.id, tabs }, rail: null, panel: { version: 1 } });
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: tabs.at(-1)?.id, tabs }, rail: null, panel: { version: 1 } });
   return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
 }
 

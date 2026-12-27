@@ -1175,3 +1175,35 @@ it('keeps a chosen tab of the owner’s own point when the owner is loaded again
   await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
 });
+
+it('keeps a tab of the owner’s own point when the owner is loaded again while the window is hidden', async () => {
+  const { authority, plugins } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  let hidden = true;
+  const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const [entry] = plugins.getSnapshot();
+  await act(async () => {
+    plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+    await authority.replaceSources([peer]);
+  });
+  await act(async () => {
+    await authority.replaceSources([peer, { ...owner, generation: 'owner-next' }]);
+    plugins.set([{ ...entry, generation: 'owner-next' }]);
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  hidden = false;
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  spy.mockRestore();
+});
+

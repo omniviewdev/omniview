@@ -67,6 +67,4 @@ const HeaderItemAreaComponent = ({
   }
 };
 
-CoreLayoutHeader.whyDidYouRender = true;
-
 export default CoreLayoutHeader;

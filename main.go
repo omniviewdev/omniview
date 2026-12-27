@@ -715,7 +715,6 @@ func main() {
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
 			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
-			coresettings.Keymap.ID:          coresettings.MigrateKeymapValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),

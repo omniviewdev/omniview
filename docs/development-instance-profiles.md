@@ -78,4 +78,4 @@ Stock migration verification passed the complete native/server Go suites, affect
 
 Actual macOS27 arm64 named instances exercised boot identity/bindings, independent localStorage/IndexedDB/settings, restart, stopped rename, duplicate refusal and guarded cleanup with the peer still live. This is native MCP/binding evidence, not native pixel or user-input proof. Production singleton configuration remains unchanged; the current host smoke did not launch the user's stable channel.
 
-Detailed browser/plugin integration evidence and platform limits are tracked in the [stock migration plan](superpowers/plans/2026-10-22-stock-wails-migration.md) and its verification record.
+Detailed browser/plugin integration evidence and platform limits are tracked in the stock migration plan (`docs/superpowers/plans/2026-10-22-stock-wails-migration.md` in history) and its verification record.
