@@ -677,6 +677,31 @@ it('asks a contributor for what it runs on the connection of the page on screen,
   load.abort();
 });
 
+it('keeps what a contributor offers on the page of a connection that goes silent', async () => {
+  const pluginID = 'route-less-peer';
+  const load = new AbortController();
+  const { actions, connections, requests, open } = windowHost({
+    actionProviders: () => [{ pluginID, signal: load.signal, generation: 'first' }],
+    subscribeCatalogue: () => () => undefined,
+  });
+  open('north');
+  requests.at(-1)!.resolve([{ ...descriptor('Mark', 'connection'), connectionOwner: owner.id }]);
+  await nextTurn();
+  const borrowed = { pluginID, route: { connection: 'north' }, owner: owner.id };
+  const offered = actions.store.items(borrowed);
+  expect(offered.map(item => item.ref.action)).toEqual(['Mark']);
+
+  for (const listen of statusListeners) {
+    listen({ data: { pluginID: owner.id, connectionID: 'north', status: 'FAILED', since: '2026-12-27T08:00:00Z', error: JSON.stringify({ type: 'omniview://problems/unavailable', code: 'UNAVAILABLE', status: 503, title: 'Unavailable', detail: 'No answer.' }) }, sender: '' });
+  }
+
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'unreachable'), south] });
+  await nextTurn();
+  expect(actions.store.items(borrowed)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(false);
+  load.abort();
+});
+
 it('releases a window and can attach with new stores on StrictMode replay', async () => {
   const { actions, requests, stop } = windowHost();
   const oldStore = actions.store;
