@@ -150,57 +150,31 @@
     margin-block-start: var(--ov-spacing-16);
   }
 
-  .tableWrap {
-    max-block-size: 60dvh;
-    overflow: auto;
+  .rows {
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
   }
 
-  .table {
+  /* A value in its row, and the way to the whole of it: it reads as the text of the cell. */
+  .open {
+    all: unset;
+    display: block;
+    box-sizing: border-box;
     inline-size: 100%;
-    border-collapse: collapse;
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
   }
 
-  .table th {
-    position: sticky;
-    inset-block-start: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    background-color: var(--ov-surface-chrome);
-    text-align: start;
-    font-weight: 600;
+  .open:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
-  .table td {
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border-block-start: 1px solid var(--ov-border-subtle);
-    font-family: var(--ov-font-code);
-    overflow-wrap: anywhere;
-    vertical-align: top;
-  }
-
-  .tree,
-  .tree ul {
-    margin: 0;
-    padding-inline-start: var(--ov-spacing-16);
-    list-style: none;
-    font-family: var(--ov-font-code);
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
-  }
-
-  .treeDetail {
-    margin-inline-start: var(--ov-spacing-8);
-    color: var(--ov-fg-muted);
-  }
-
-  .text {
-    max-block-size: 60dvh;
+  .whole {
     margin: 0;
     padding: var(--ov-spacing-8);
-    overflow: auto;
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     font-family: var(--ov-font-code);

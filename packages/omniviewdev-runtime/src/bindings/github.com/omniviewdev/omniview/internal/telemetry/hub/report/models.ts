@@ -388,6 +388,11 @@ export class Preview {
     "note": string;
     "files": PreviewFile[];
 
+    /**
+     * NamesMayBeLeft: see [bundle.Bundle].
+     */
+    "namesMayBeLeft": boolean;
+
     /** Creates a new Preview instance. */
     constructor($$source: Partial<Preview> = {}) {
         if (!("item" in $$source)) {
@@ -398,6 +403,9 @@ export class Preview {
         }
         if (!("files" in $$source)) {
             this["files"] = [];
+        }
+        if (!("namesMayBeLeft" in $$source)) {
+            this["namesMayBeLeft"] = false;
         }
 
         Object.assign(this, $$source);
@@ -431,12 +439,6 @@ export class PreviewFile {
     "tree": TreeRow[];
     "text": string;
 
-    /**
-     * Total is the number of records in the file; when it is more than what is drawn, Truncated is set.
-     */
-    "total": number;
-    "truncated": boolean;
-
     /** Creates a new PreviewFile instance. */
     constructor($$source: Partial<PreviewFile> = {}) {
         if (!("name" in $$source)) {
@@ -456,12 +458,6 @@ export class PreviewFile {
         }
         if (!("text" in $$source)) {
             this["text"] = "";
-        }
-        if (!("total" in $$source)) {
-            this["total"] = 0;
-        }
-        if (!("truncated" in $$source)) {
-            this["truncated"] = false;
         }
 
         Object.assign(this, $$source);
