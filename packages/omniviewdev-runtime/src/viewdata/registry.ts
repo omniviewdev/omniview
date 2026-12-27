@@ -3,12 +3,12 @@ import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { connectionReadinessStore, isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { onConnectionReturned } from '../connection/returned';
 import { parseAppError } from '../errors/parseAppError';
-import { isResetRequired } from '../hooks/resource/useResolvedResourceTarget';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
 import { openSourceDenial } from './failure';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
 import { lostOpens, openWhenFree } from './retry';
+import { refusedState } from './state';
 import type { SourceViewClient } from './store';
 
 /**
@@ -154,12 +154,11 @@ function awaitsOpen(entry: ViewEntry): boolean {
   const { attempt, pluginID, connectionID } = entry;
   // A first open that was refused says why on its attempt; one that was given up after it, by its view.
   const error = attempt.error || lostOpens.get(attempt.view!);
-  if (!error || !entry.refs || openSourceDenial(error)
+  if (!error || !entry.refs
     || !isConnectionReadinessCurrent(pluginID, connectionID, entry.generation) || connectionReadinessStore(pluginID, connectionID).getSnapshot().silent) return false;
-  // The host names the class of each refusal. What names none never reached it, and may pass.
-  const kind = parseAppError(error).class;
-  // A target that is out of date is refused for as long as it is asked for: the page resolves it again.
-  return kind !== 'denied' && kind !== 'invalid' && !isResetRequired(error);
+  // The class that the reader is told: a refusal that names none has that of its code.
+  const kind = refusedState(parseAppError(error), openSourceDenial(error)).error!.class;
+  return kind !== 'denied' && kind !== 'invalid';
 }
 
 /**

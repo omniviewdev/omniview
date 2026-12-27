@@ -1142,11 +1142,27 @@ describe('an open that failed for want of its server', () => {
     expect(mocks.open).toHaveBeenCalledTimes(1);
   });
 
-  it('is never asked again for a target that is out of date', async () => {
-    mocks.open.mockRejectedValue({ type: 'resource', title: 'Out of date', status: 409, detail: 'The source changed.', code: 'RESET_REQUIRED' });
+  // Only what the host makes for a page to read names a class: a refusal that it hands on as it was made names a code alone.
+  it.each([
+    ['what is not there', 404, 'NOT_FOUND'],
+    ['what the person may not read', 409, 'DECLINED'],
+  ])('is never asked again for %s', async (_name, status, code) => {
+    mocks.open.mockRejectedValue({ type: 'resource', title: 'Refused', status, detail: 'Refused.', code });
     renderHook(() => useBinding(binding), { wrapper });
     await advance(120_000);
     expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+
+  // The host resolves a binding itself, and refuses one for a moment where the catalog or the connection changed while it did.
+  it('is asked again after a refusal that asking again answers', async () => {
+    mocks.open.mockRejectedValueOnce({ type: 'resource', title: 'Out of date', status: 409, detail: 'Native source binding changed.', code: 'RESET_REQUIRED' });
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('failed'); });
+
+    await advance(5000);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await snapshot('one', [row('a')]);
+    expect(view.result.current.state.phase).toBe('ready');
   });
 
   it('is never asked again once its last reader left during the wait', async () => {
