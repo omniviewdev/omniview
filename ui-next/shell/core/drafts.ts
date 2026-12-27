@@ -87,7 +87,7 @@ export function reportDrafts(send: (drafts: readonly UnsavedDraft[]) => Promise<
   return {
     report,
     /** Settles once what was reported so far is told. */
-    told: () => word,
+    told: async () => word,
     stop: (): void => {
       listeners.delete(report);
     },
