@@ -1295,7 +1295,7 @@ func (pm *pluginManager) Installed(id string) bool {
 		refused, err := pm.RefusedPluginIDs()
 		return err != nil || slices.Contains(refused, id)
 	}
-	info, err := os.Stat(pm.pluginsRoot.ResolvePath(id))
+	info, err := pm.pluginsRoot.Stat(id)
 	return err == nil && info.IsDir()
 }
 
