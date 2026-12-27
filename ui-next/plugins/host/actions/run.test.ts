@@ -28,6 +28,8 @@ const native = vi.hoisted(() => ({
   withHostActionConnectionReady: vi.fn(),
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
+  PlanAction: vi.fn(),
+  StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 /** The generation of the connection a run is read in: `undefined` while nothing has seen it ready. */
@@ -2152,6 +2154,124 @@ describe('a form whose write can be refused', () => {
         expect(cancel).not.toHaveBeenCalled();
         expect(feed.listeners.size).toBe(0);
         runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a Cancel of a run on chosen objects', () => {
+  const replace = item({ id: 'replace', scope: 'connection', effect: 'destructive', connectionOwner: 'owner', accepts: { types: ['fixture/item'], selection: 'many' } });
+  const stopped = 'Cancelled. Nothing more is written.';
+  const untold = 'Cancelled, but Omniview did not answer: it is not known what was written. Look in Activity.';
+  type Answer = { readonly message?: string; readonly sent?: readonly string[] };
+
+  /** A press whose call the test answers, as the host does. */
+  async function pressed() {
+    const call = Promise.withResolvers<Answer>();
+    const cancel = vi.fn(() => {
+      call.reject(new Error('context canceled'));
+    });
+    native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
+    const { runner } = setup(true);
+    const run = runner.runAction(replace, { planned: reference, current: () => true }).catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    const dismiss = () => {
+      runner.getSnapshot()?.dismiss();
+    };
+
+    return { runner, run, call, cancel, dismiss };
+  }
+
+  beforeEach(() => {
+    native.StopPlan.mockResolvedValue({ value: { kind: 'bool', value: true } });
+  });
+
+  it('asks the host to stop, keeps the call, and closes quietly where nothing was sent', async () => {
+    for (const end of ['answered', 'refused'] as const) {
+      native.PlanAction.mockReset();
+      native.StopPlan.mockClear();
+      const { runner, run, call, cancel, dismiss } = await pressed();
+      dismiss();
+      expect(native.StopPlan.mock.calls).toEqual([['fixture', native.PlanAction.mock.calls[0]?.[2]]]);
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', stopping: true });
+      expect(cancel).not.toHaveBeenCalled();
+      if (end === 'answered') {
+        call.resolve({});
+      } else {
+        call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', title: 'It changed', detail: 'It changed.', recovery: 'none', notDispatched: true })));
+      }
+
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      runner.dispose();
+    }
+  });
+
+  it('shows what was written where something was sent', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    call.resolve({ sent: ['Item a: /spec/off: false -> true', 'Item b: not known whether it was written.'] });
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', message: stopped, text: 'Item a: /spec/off: false -> true\nItem b: not known whether it was written.' });
+    runner.dispose();
+  });
+
+  it('takes a second press for the first', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    dismiss();
+    expect(native.StopPlan).toHaveBeenCalledOnce();
+    call.resolve({});
+    await run;
+    runner.dispose();
+  });
+
+  it('says that the outcome is not known where the connection to the host is lost', async () => {
+    native.StopPlan.mockRejectedValue(new Error('the connection was lost'));
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    call.reject(new Error('the connection was lost'));
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+    runner.dispose();
+  });
+
+  it('waits a few seconds for the host and no longer, and then withdraws the call', async () => {
+    vi.useFakeTimers();
+    try {
+      const { runner, run, cancel, dismiss } = await pressed();
+      dismiss();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(runner.getSnapshot()?.kind).toBe('planning');
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+      runner.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('withdraws the call of a window that closes, before and after a Cancel, and says nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const cancelled of [false, true]) {
+        native.PlanAction.mockReset();
+        const { runner, run, cancel, dismiss } = await pressed();
+        if (cancelled) {
+          dismiss();
+        }
+
+        runner.dispose();
+        await run;
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(runner.getSnapshot()).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
       }
     } finally {
       vi.useRealTimers();
