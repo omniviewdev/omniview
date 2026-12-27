@@ -826,12 +826,20 @@ describe('delegated MenuHost', () => {
     let publish: (items: readonly MenuItem[]) => void = () => undefined;
     const drain = { ...action('drain', 'Drain', run), disabled: 'Already drained' };
     const first = [action('delete', 'Delete', run), drain];
-    const source: MenuSource = { items: first, subscribe: (update) => { publish = update; return () => undefined; } };
+    const source: MenuSource = {
+      items: first,
+      subscribe: (update) => {
+        publish = update;
+        return () => undefined;
+      },
+    };
     render(<MenuHost menus={{ actions: () => source }}><button {...menuTrigger('actions')}>Actions</button></MenuHost>);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
     fireEvent.pointerMove(item('Delete'), { pointerType: 'mouse', clientX: 10, clientY: 10 });
     document.elementFromPoint = () => document.querySelector(`[role="menuitem"][aria-label="${under === 'drain' ? 'Drain' : 'Copy'}"]`);
-    act(() => publish(under === 'drain' ? [drain, action('delete', 'Delete', run)] : [action('copy', 'Copy', run), ...first]));
+    act(() => {
+      publish(under === 'drain' ? [drain, action('delete', 'Delete', run)] : [action('copy', 'Copy', run), ...first]);
+    });
     expect(document.activeElement).toBe(expected === undefined ? panel() : item(expected));
     key('Enter');
     expect(run).not.toHaveBeenCalled();
