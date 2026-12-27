@@ -1034,6 +1034,11 @@ export class ExtensionAuthority {
     return this.#holders.get(holder)?.token === token ? token : undefined;
   }
 
+  /** Whether the lease still stands: a token of one that ended answers nothing. */
+  placed(token: ExtensionPlacement): boolean {
+    return this.#leases.has(token);
+  }
+
   endPlacement(token: ExtensionPlacement): void {
     const lease = this.#leases.get(token);
     if (!lease) {

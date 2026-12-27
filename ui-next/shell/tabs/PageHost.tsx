@@ -269,8 +269,7 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   const step = useTabsSelector(store, (state) => state.tabs[id]?.history.index);
   const place = `${String(step)}|${key ?? ''}`;
   useScrollRestore(root, memory, place, visible && ordinary);
-  // Activity keeps hidden DOM and state. A mounted peer must actually unmount when its tab is no longer in front.
-  if (location === undefined || key === undefined || (location.route.kind === 'extension-view' && !visible)) {
+  if (location === undefined || key === undefined) {
     return null;
   }
 

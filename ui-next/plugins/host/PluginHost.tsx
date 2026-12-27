@@ -2279,17 +2279,18 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const { placement, group, scope, pending, provide, clear } = useSidebarMount(authority, owner, route, known, published, visit);
   const useFacts = owner?.contribution.sidebar.useOutletContext;
   const binding = group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.binding;
-  // The view's own code failed in this place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
-  const [failed, setFailed] = useState<string>();
+  // The view's own code failed in this showing of the place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
+  const [failed, setFailed] = useState<{ readonly visit: number; readonly why: string }>();
   // Of a plugin in development a new build is a person's save: it runs.
-  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
+  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true || failed?.visit !== focus ? undefined : failed.why;
 
   const viewDrawn = (): void => {
     setFailed(undefined);
   };
 
   useLayoutEffect(() => {
-    if (!authority || !placement || !owner || !binding) {
+    // A tab that comes back runs this beside the effect that takes its next lease: the one drawn before it went is over, and nothing of it is to be judged.
+    if (!authority || !placement || !owner || !binding || !authority.placed(placement)) {
       return;
     }
 
@@ -2362,13 +2363,13 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
         <div hidden={entry?.phase !== 'ready'}>
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
           <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
-            {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
-              <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-                authority?.retryServed();
-              } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-                tabs.back(tabId, { origin: visit });
-              } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
-            )}
+            <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+              authority?.retryServed();
+            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+              tabs.back(tabId, { origin: visit });
+            } : undefined} held={held} onFailed={why => {
+              setFailed({ visit: focus, why });
+            }} onDrawn={viewDrawn} onScreen={() => tabs.getSnapshot().active === tabId} />
           </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
@@ -3667,8 +3668,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             <DraftPlace value={draftPlaceOf(tab)}>
               <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
                 {tab.location.route.kind === 'extension-view'
-                  ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                  // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
+                  ? <MountedLocation key={selection} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} />
                   : (
                     // An edit of the page's object is held above every state of the page.
                     <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
