@@ -183,6 +183,15 @@ export function TakeNotices(ids: string[], question: boolean, visible: boolean, 
 }
 
 /**
+ * TakeOpened is asked by a window as it opens, and each time the host says that there is something to open. It is answered once.
+ */
+export function TakeOpened(): $CancellablePromise<$models.OpenedRun> {
+    return $Call.ByID(610414679).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
+/**
  * Unsubscribe removes a view, never cancels work or immediately retires producers.
  */
 export function Unsubscribe(id: string): $CancellablePromise<void> {
@@ -205,3 +214,4 @@ const $$createType5 = $models.QuestionShown.createFrom;
 const $$createType6 = $models.StopAnswer.createFrom;
 const $$createType7 = $models.Subscription.createFrom;
 const $$createType8 = $models.NoticeTurns.createFrom;
+const $$createType9 = $models.OpenedRun.createFrom;

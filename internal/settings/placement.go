@@ -288,6 +288,7 @@ func networkRows() []row {
 func notificationsRows() []row {
 	return []row{
 		newRow(settingToastDuration, "toasts").withUnit("s").withRange(float64(MinToastSeconds), float64(MaxToastSeconds)),
+		newRow(SettingSystemNotifications, groupActivity),
 	}
 }
 
