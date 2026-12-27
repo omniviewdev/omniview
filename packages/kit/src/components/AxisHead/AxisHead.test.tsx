@@ -169,7 +169,7 @@ describe('the keys of the axis', () => {
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(slider.getAttribute('aria-valuetext')).toMatch(/, b: b build$/);
     fireEvent.keyDown(slider, { key: 'Enter' });
-    expect(picked).toHaveBeenCalledWith(expect.objectContaining({ label: 'b build' }));
+    expect(picked).toHaveBeenCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'b build' }) });
   });
 });
 
@@ -202,7 +202,7 @@ describe('the row the axis keys read', () => {
     rerender(<Lanes rows={['new', 'a', 'b']} />);
     const slider = reach();
     fireEvent.keyDown(slider, { key: 'Enter' });
-    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'b build' }));
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'b build' }) });
     picked.mockClear();
     rerender(<Lanes rows={['new', 'a']} />);
     fireEvent.keyDown(slider, { key: 'Enter' });
@@ -219,7 +219,7 @@ describe('the row the axis keys read', () => {
     expect(slider.getAttribute('aria-valuetext')).toMatch(/, b: b build$/);
     fireEvent.keyDown(slider, { key: 'ArrowUp' });
     fireEvent.keyDown(slider, { key: 'Enter' });
-    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'a build' }));
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'a build' }) });
   });
 });
 
@@ -323,12 +323,13 @@ describe('the times of the axis', () => {
 });
 
 describe('a mark on the axis keys', () => {
-  it('is taken with Enter at its time, over the span under it', () => {
+  const at = (mark: number) => {
     const picked = vi.fn();
     function Lanes() {
       const cursor = useAxisCursor([0, 100], 'UTC');
+      const spans = ['one', 'two', 'three'].map((label) => ({ from: 0, to: 50, label }));
       const columns: Array<DataTableColumn<string>> = [
-        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={[{ from: 0, to: 100, label: 'Live' }]} marks={[{ at: 0, label: 'Failed', id: 'f' }]} onSelect={picked} /> },
+        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={spans} marks={[{ at: mark, label: 'Failed', id: 'f' }]} onSelect={picked} /> },
       ];
       return <DataTable label="Items" rows={['a']} getRowKey={(row) => row} columns={columns} />;
     }
@@ -340,8 +341,21 @@ describe('a mark on the axis keys', () => {
     });
     fireEvent.keyDown(slider, { key: 'ArrowDown' });
     fireEvent.keyDown(slider, { key: 'Home' });
-    expect(slider.getAttribute('aria-valuetext')).toMatch(/Failed/);
+    const said = slider.getAttribute('aria-valuetext')!;
     fireEvent.keyDown(slider, { key: 'Enter' });
-    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'f' }), expect.objectContaining({ label: 'Failed' }));
+    return { said, picked };
+  };
+
+  it('says first what Enter takes: the mark, also one a few px from the cursor', () => {
+    // 2.5 of 100 on the 200 px an unmeasured lane has: 5 px.
+    const { said, picked } = at(2.5);
+    expect(said).toMatch(/, a: Failed; one; two and 1 more$/);
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'mark', mark: expect.objectContaining({ id: 'f' }) });
+  });
+
+  it('says first the span, where Enter takes the span', () => {
+    const { said, picked } = at(20);
+    expect(said).toMatch(/, a: one; two; three$/);
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'one' }) });
   });
 });

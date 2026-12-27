@@ -72,7 +72,7 @@ describe('LaneCell', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect);
     const { container } = render(<LaneCell label="parse" domain={[0, 10]} width={100} onSelect={picked} spans={[{ from: 0, to: 5, label: 'bad', tone: 'error' }, { from: 0, to: 10, label: 'good', tone: 'success' }]} />);
     fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 20 });
-    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'bad' }));
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'bad' }) });
     vi.restoreAllMocks();
   });
 
@@ -81,7 +81,7 @@ describe('LaneCell', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect);
     const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={100} onSelect={picked} spans={[{ from: 0, to: 50, label: 'good', tone: 'success' }, { from: 50, to: 100, label: 'bad', tone: 'error' }]} />);
     fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 49 });
-    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'good' }));
+    expect(picked).toHaveBeenLastCalledWith({ kind: 'span', span: expect.objectContaining({ label: 'good' }) });
     vi.restoreAllMocks();
   });
 
@@ -103,15 +103,55 @@ describe('a lane with a mark on a bar', () => {
     return picked;
   };
 
+  const span = (of: object) => ({ kind: 'span', span: of });
+  const mark = (of: object) => ({ kind: 'mark', mark: of });
+
   it('takes a mark with an id over the span under it, anywhere on the mark', () => {
     for (const clientX of [80, 85, 75]) {
-      expect(at(clientX)).toHaveBeenCalledWith({ from: 40, to: 40, label: 'Release failed', id: 'r1', tone: 'error' }, expect.objectContaining({ id: 'r1' }));
+      expect(at(clientX)).toHaveBeenCalledWith(mark({ at: 40, label: 'Release failed', id: 'r1', tone: 'error' }));
     }
   });
 
   it('takes the span beside the mark, and under a mark with no id', () => {
-    expect(at(100)).toHaveBeenCalledWith(spans[0]);
-    expect(at(80, [{ at: 40, label: 'Release failed' } as never])).toHaveBeenCalledWith(spans[0]);
+    expect(at(100)).toHaveBeenCalledWith(span(spans[0]!));
+    expect(at(80, [{ at: 40, label: 'Release failed' } as never])).toHaveBeenCalledWith(span(spans[0]!));
+  });
+
+  it('takes the mark that is pressed, not a worse one beside it', () => {
+    const pressed = { at: 40, label: 'Warned', id: 'w', tone: 'warning' as const };
+    const worse = { at: 42.5, label: 'Failed', id: 'e', tone: 'error' as const };
+    expect(at(80, [pressed, worse])).toHaveBeenCalledWith(mark(pressed));
+    expect(at(80, [{ at: 40, label: 'No id', tone: 'error' } as never, { at: 42.5, label: 'Muted', id: 'm', tone: 'muted' as const }])).toHaveBeenCalledWith(span(spans[0]!));
+  });
+
+  it('takes no mark that the domain leaves undrawn', () => {
+    expect(at(200, [{ at: 100.5, label: 'Outside', id: 'o', tone: 'error' as const }])).toHaveBeenCalledWith(span(spans[0]!));
+  });
+
+  it('takes the mark that the tip of a room of marks names', () => {
+    const marks = Array.from({ length: 40 }, (_, index) => ({ at: index * 2.5, label: `m${String(index)}`, id: String(index), tone: index % 4 === 1 ? ('error' as const) : ('muted' as const) }));
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 80 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={80} spans={spans} marks={marks} onSelect={picked} />);
+    expect(container.querySelector('[data-ov-tip="m5 and 3 more"]')).not.toBeNull();
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 12.5 * 0.8 });
+    expect(picked).toHaveBeenCalledWith(mark(marks[5]!));
+    vi.restoreAllMocks();
+  });
+
+  it('keeps a span narrower than a mark clickable beside one', () => {
+    const thin = { from: 40, to: 40.5, label: 'Blink' };
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={[thin]} marks={[{ at: 42, label: 'Failed', id: 'f' }]} onSelect={picked} />);
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 80.5 });
+    expect(picked).toHaveBeenCalledWith(span(thin));
+    vi.restoreAllMocks();
+  });
+
+  it('is no higher for words that are not drawn', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 20, label: 'a', text: 'a' }, { from: 10, to: 25, label: 'b', text: 'b' }, { from: 40, to: 50, label: 'c', text: 'c' }]} />);
+    expect(container.querySelector('[data-ov-text]')).toBeNull();
   });
 
   const room = (container: HTMLElement) => {
