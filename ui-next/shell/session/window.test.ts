@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveWindowName, SESSION_SLOT, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, type WindowState } from './window';
+import { HOST_KNOWS_WITHIN_MS, hostKnowsPage, resolveWindowName, SESSION_SLOT, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, type WindowState } from './window';
 
 // The session kept in the slots of the window the host's Go side holds for it (`backend/window`: `GetState` and `SaveState`, persisted to `windows.json` in the instance's state root). The
 // client and the window's name are injected, so what is under test is the mapping: which slot, what is written, what is asked, and when.
@@ -101,6 +101,66 @@ describe('the name of the window a page is in', () => {
   it('rejects when the runtime cannot name the window or the service cannot list its windows: the session then starts empty and saves nothing', async () => {
     await expect(resolveWindowName({ name: async () => Promise.reject(new Error('no runtime')), list: windows('main') })).rejects.toThrow('no runtime');
     await expect(resolveWindowName({ name: async () => 'main', list: async () => Promise.reject(new Error('the service is down')) })).rejects.toThrow('the service is down');
+  });
+});
+
+describe('a page of a browser that is not yet a window of the host', () => {
+  /** Whether `promise` has settled, once everything already queued has run. */
+  const settled = async (promise: Promise<void>): Promise<boolean> => Promise.race([promise.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, 0, false))]);
+  /** An events socket that opens when the test says so. */
+  const socket = () => {
+    let waiting: Array<() => void> = [];
+    return {
+      nextOpening: async () => new Promise<void>((resolve) => {
+        waiting.push(resolve);
+      }),
+      open: () => {
+        for (const opened of waiting) {
+          opened();
+        }
+
+
+        waiting = [];
+      },
+    };
+  };
+
+  it('asks again at every opening of its events socket until the host lists a window for it', async () => {
+    const { nextOpening, open } = socket();
+    const list = vi.fn<() => Promise<ReadonlyArray<{ name: string }>>>().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([{ name: 'browser-4' }]);
+    const known = hostKnowsPage(list, nextOpening);
+    expect(await settled(known)).toBe(false);
+    // It opened and dropped before the host registered it: the list is still empty, and the next opening is waited for.
+    open();
+    expect(await settled(known)).toBe(false);
+    open();
+    await known;
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not wait when the host lists a window for it, or cannot be asked', async () => {
+    const { nextOpening } = socket();
+    await hostKnowsPage(async () => [{ name: 'browser-4' }], nextOpening);
+    await hostKnowsPage(async () => Promise.reject(new Error('no host')), nextOpening);
+  });
+
+  it.each([
+    ['lists no window, and the events socket never opens', async () => []],
+    ['never answers the list', async () => new Promise<never>(() => undefined)],
+  ])('is waited for no longer than the limit when the host %s', async (_what, list) => {
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      void hostKnowsPage(list, socket().nextOpening).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(HOST_KNOWS_WITHIN_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
