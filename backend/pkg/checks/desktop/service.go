@@ -355,6 +355,8 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Types:       make([]TypeCoverage, len(coverage.Types)),
 		Skipped:     make([]SkippedType, len(coverage.Skipped)),
 		TurnedOff:   append([]string{}, coverage.TurnedOff...),
+		Absent:      append([]string{}, coverage.Absent...),
+		Dimensions:  make([]TypeDimensions, len(coverage.Dimensions)),
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),
@@ -368,6 +370,9 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 	}
 	for i, typ := range coverage.Types {
 		answer.Types[i] = TypeCoverage{Type: typ.Type, Reason: string(typ.Reason)}
+	}
+	for i, typ := range coverage.Dimensions {
+		answer.Dimensions[i] = TypeDimensions{Type: typ.Type, Names: append([]string{}, typ.Names...)}
 	}
 	for i, skip := range coverage.Skipped {
 		answer.Skipped[i] = SkippedType{Type: skip.Type, Checks: skip.Checks}

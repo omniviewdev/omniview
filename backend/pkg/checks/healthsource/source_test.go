@@ -101,7 +101,7 @@ func (h *host) OnChange(subscriber func(string, string)) func() {
 // Follow and Behind make the host the list of a rig that has no publisher: one that takes up a change as it is said.
 func (h *host) Follow(rebuilt func()) func() { return h.OnChange(func(string, string) { rebuilt() }) }
 
-func (*host) Behind() bool { return false }
+func (*host) Behind(string, string) bool { return false }
 
 func (h *host) set(change func()) {
 	h.mu.Lock()
@@ -213,6 +213,7 @@ func newRig(t *testing.T) *rig {
 		Registry: r.registry, Windows: window{invocation.NewScope(invocation.KindWindow)}, Host: r.host,
 		Checks:       func() ([]problemsdesktop.Read, bool) { return nil, false },
 		FollowChecks: func(func()) func() { return func() {} },
+		Behind:       r.host.Behind,
 		Emit:         func(string, string) {},
 	})
 	require.NoError(t, err)

@@ -31,5 +31,6 @@ export {
     Suppression,
     SuppressionsAnswer,
     Transition,
-    TypeCoverage
+    TypeCoverage,
+    TypeDimensions
 } from "./models.js";
