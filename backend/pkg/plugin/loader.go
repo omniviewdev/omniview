@@ -300,6 +300,10 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 				fmt.Sprintf("Plugin '%s' is missing its metadata file (plugin.yaml).", id)).
 				WithInstance(id)
 		}
+		if unfit := pm.laterManifest(id); unfit != nil {
+			refusal := unfitRefusal(unfit, "")
+			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
+		}
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			fmt.Sprintf("Failed to load metadata for plugin '%s'", id)).
 			WithInstance(id)

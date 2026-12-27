@@ -195,3 +195,20 @@ func TestARollbackPutsBackWhatRanWithoutJudgingIt(t *testing.T) {
 	assert.Equal(t, "1.0.0", info.Metadata.Version)
 	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
 }
+
+// An installed manifest with a key this host does not know was written for a later one: the start says which key.
+func TestAStartNamesTheManifestKeyItDoesNotKnow(t *testing.T) {
+	pm := newTestManager(t)
+	installWithFacts(t, pm, startManifest+"sparkles: true\n")
+	held := &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
+		ID: themeOwner, Enabled: true, Metadata: config.PluginMeta{ID: themeOwner, Name: "Arctic", Version: "1.0.0"},
+	}}
+
+	_, err := pm.LoadPlugin(themeOwner, held)
+
+	require.Error(t, err)
+	info := listedPlugin(t, pm, themeOwner)
+	require.NotNil(t, info.Unfit)
+	assert.Equal(t, string(contract.FitTooNew), info.Unfit.Fit)
+	assert.Equal(t, []plugintypes.Lack{{Surface: "plugin.yaml", Item: "key:sparkles"}}, info.Unfit.Lacks)
+}
