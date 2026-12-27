@@ -770,7 +770,7 @@ does not change or relabel the preserved historical baseline above.
 
 ## Kubernetes resource cost and native idle CPU
 
-The [2026-10-29 investigation](../../docs/kubernetes-performance-investigation-2026-10-29.md)
+The 2026-10-29 investigation (`docs/kubernetes-performance-investigation-2026-10-29.md` in history)
 records staged fixes, FreeLens source comparisons, SDK-v2 carry-forward requirements,
 raw receipts, and unresolved native acceptance work.
 
