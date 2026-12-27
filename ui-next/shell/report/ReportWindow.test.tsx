@@ -373,3 +373,52 @@ describe('Report a problem window', () => {
     expect(document.querySelector('[data-report-part="slowness"]')).toBeNull();
   });
 });
+
+// The window says what is written and not sent: the host asks before a close of the window and before a quit.
+describe('a report that is not sent', () => {
+  const titles = (unsaved: ReturnType<typeof vi.fn>) => (unsaved.mock.lastCall?.[0] as ReadonlyArray<{ title: string }>).map((draft) => draft.title);
+
+  async function told() {
+    const harness = fakes();
+    const unsaved = vi.fn(async () => undefined);
+    render(<ReportWindow client={harness.client} launches={{ ...harness.launches, unsaved }} capture={harness.capture} images={fakeCodec()} />);
+    await screen.findByText('Logs');
+    await waitFor(() => {
+      expect(unsaved).toHaveBeenCalled();
+    });
+    expect(titles(unsaved)).toEqual([]);
+    return { harness, unsaved };
+  }
+
+  it('is told to the host once something is written, and taken back when it is emptied', async () => {
+    const { unsaved } = await told();
+    const description = screen.getByRole('textbox', { name: /What went wrong/ });
+    await userEvent.type(description, 'it broke');
+    await waitFor(() => {
+      expect(titles(unsaved)).toEqual(['Report a problem']);
+    });
+    await userEvent.clear(description);
+    await waitFor(() => {
+      expect(titles(unsaved)).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['sent', async () => {
+      await sendReviewed();
+      await screen.findByText('ovr_abc123');
+    }],
+    ['saved as a bundle', async () => {
+      await userEvent.click(screen.getByRole('button', { name: /Save bundle/ }));
+      await screen.findByText(/Saved 4.0 KiB/);
+    }],
+  ])('is not asked about once it was %s', async (_case, leaves) => {
+    const { unsaved } = await told();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'it broke');
+    await leaves();
+    await waitFor(() => {
+      expect(titles(unsaved)).toEqual([]);
+    });
+  });
+});
+

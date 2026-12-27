@@ -2,6 +2,7 @@ import { Button, IconButton, tip, useField } from '@omniviewdev/kit';
 import { useRef, useState } from 'react';
 import type { FieldState, FormStore } from '../../core/fields';
 import styles from './SettingRow.module.css';
+import { useHeldDraft } from '../../useHeldDraft';
 
 type Slot = number | 'new';
 
@@ -14,6 +15,7 @@ export function ListControl({ field, form, browse, browsing }: { readonly field:
   const items: readonly string[] = Array.isArray(field.value) ? field.value : [];
   const noun = field.spec.item === 'path' ? 'path' : 'value';
   const locked = binding?.disabledReason ?? (field.readonly ? 'Read-only.' : undefined);
+  useHeldDraft(draft !== undefined && draft.value !== (draft.slot === 'new' ? '' : items[draft.slot]) ? field.label : undefined);
 
   // Slots belong to one immutable list. A new list invalidates even a draft whose slot still exists.
   if (draft && draft.base !== field.value) {

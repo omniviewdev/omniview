@@ -4,6 +4,7 @@ import { SOFT_OUTPUT_BYTES } from './images/inspect';
 import { categoryOf, missing, withLiteral } from './model';
 import type { CaptureClient, CaptureStatus, Draft, Form, LaunchClient, Prepared, Preview, Receipt, ReportClient, SaveResult, Support } from './types';
 import { useAttachments } from './useAttachments';
+import { useHeldDraft } from '../useHeldDraft';
 
 export type Outcome = { readonly kind: 'saved'; readonly result: SaveResult };
 
@@ -75,6 +76,10 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     }),
     [details, attachments.pictures],
   );
+  // What a person typed or added that is in no bundle and was not sent: it is asked about before the window goes.
+  const [bundled, setBundled] = useState<{ readonly form: Form; readonly extra: Support }>();
+  const written = [form.title, form.description, form.steps, extra.expected, extra.email, extra.priorReport].some((text) => text.trim() !== '') || extra.images.length > 0;
+  useHeldDraft(written && send.phase !== 'sent' && !(bundled?.form === form && bundled.extra === extra) ? 'Report a problem' : undefined);
   const latest = useRef({ form, extra, draft });
   useLayoutEffect(() => {
     current.current = draft;
@@ -398,6 +403,10 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
       setBusy('save');
       try {
         const result = await client.saveBundle(form, extra);
+        if (result.saved) {
+          setBundled({ form, extra });
+        }
+
         setOutcome(result.saved ? { kind: 'saved', result } : undefined);
         setError(undefined);
       } catch (cause: unknown) {

@@ -11,7 +11,7 @@ import { useRefusal } from '../parts/refusal';
 import { TypeField } from '../parts/TypeFields';
 import { UsedBy, type UsedByActions } from '../parts/UsedBy';
 import { changed, differs, unsaved } from '../edits';
-import type { Tried } from '../state';
+import { typedInEdit, type Edit, type Tried } from '../state';
 import { refusedFields, sentenceOf } from '../words';
 import styles from './Cards.module.css';
 import { healthOf, stoppedNames } from './Overview';
@@ -185,7 +185,8 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
               ...(edit === undefined ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, disabledReason: working, onSelect: () => {
                 // What is edited is what is open, in either layout.
                 store.set(() => ({ view: { kind: 'source', key: source.key } }));
-                store.edit(source.key, { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) });
+                const opened: Edit = { key: source.key, name: datasource.name, slot: datasource.credentialSlot, values: new Map(datasource.settings.map((setting) => [setting.name, setting.value])) };
+                store.edit(source.key, { ...opened, opened: typedInEdit(opened) });
               } }] : []),
             ],
             // The host asks about every delete, and its question names the connections that stop reading.

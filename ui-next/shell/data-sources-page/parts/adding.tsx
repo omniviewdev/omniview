@@ -1,7 +1,7 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
 import type { Page } from '../page';
-import { forgetSecrets, NEW_DRAFT, signInOf, type Draft, type Step, type Tried } from '../state';
+import { forgetSecrets, NEW_DRAFT, signInOf, startOfDraft, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
 import { refusedFields, sentenceOf, sharedWords } from '../words';
 import { ChoiceCard } from './ChoiceCard';
@@ -32,7 +32,7 @@ export function draftOf(page: Page, product: Product): Draft {
   // The only connection there is comes ticked: the last step says what its plugin is told, and the save is the yes.
   const [only, second] = readersOf(page.snapshot, page.connections, product.keeper.target);
   const share = new Set(only === undefined || second !== undefined ? [] : [keyOf({ plugin: only.plugin, connection: only.key })]);
-  return { ...NEW_DRAFT, product: product.key, step: 'address', name, signIn: product.type?.signInRequired === true ? '' : 'none', share };
+  return startOfDraft({ ...NEW_DRAFT, product: product.key, step: 'address', name, signIn: product.type?.signInRequired === true ? '' : 'none', share });
 }
 
 function datasourceOf(product: Product, draft: Draft): Datasource {
@@ -228,7 +228,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
 
                   // What was chosen stays; else what this product starts with, which is not what the one before did.
                   const made = draftOf(page, each);
-                  return { ...made, step: 'type', share: now.ticked === true ? now.share : made.share, ticked: now.ticked };
+                  return startOfDraft({ ...made, step: 'type', share: now.ticked === true ? now.share : made.share, ticked: now.ticked });
                 });
               }}
             />

@@ -965,6 +965,26 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Run')).toEqual([]);
   });
 
+  // The draft is on a tab, and the tab is what a close of it, a close of the window and a quit ask about.
+  it('marks its tab while the draft holds a change, also over a plugin that loads again, and not once it is put away', async () => {
+    const { user } = await openValve();
+    const marked = () => screen.queryByRole('tab', { name: /unsaved changes/, hidden: true });
+    const editor = await editYaml(user);
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    expect(marked()).not.toBeNull();
+    type(editor, 'label: new', 'label: old');
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    await pluginIs('loading');
+    await pluginIs('ready');
+    await object(valve(VALVE));
+    expect(marked()).not.toBeNull();
+    await press(user, 'Cancel');
+    await discardIt(user);
+    expect(marked()).toBeNull();
+  });
+
   it('says a save of an object that changed in the host\'s words', async () => {
     wire.run = failure('CONFLICT', { detail: 'The object changed.', notDispatched: true });
     const { user } = await openValve();

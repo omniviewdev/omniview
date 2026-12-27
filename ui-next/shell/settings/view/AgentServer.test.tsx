@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsWindowShown } from '../context';
 import type { AgentServerClient, AgentServerState } from '../model/agentServer';
 import type { AgentAccessClient } from '../model/agentAccess';
+import { heldDrafts } from '../../core/drafts';
 import { createHostSlots } from './coreSlots';
 
 afterEach(cleanup);
@@ -152,6 +153,24 @@ describe('the agent server on the Agent access page', () => {
       });
       expect(made.client.setPort.mock.calls.some(([value]) => value === Number(text))).toBe(sent);
     }
+  });
+
+  it('holds a port that is typed and not applied as a draft, also while its window is hidden', async () => {
+    const made = host(OFF);
+    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
+    const page = (shown: boolean) => <SettingsWindowShown value={shown}>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>;
+    const view = render(page(true));
+    const held = () => heldDrafts().map((draft) => draft.title);
+    const port = await screen.findByRole('spinbutton', { name: 'Port' });
+    expect(held()).toEqual([]);
+    fireEvent.change(port, { target: { value: '96' } });
+    expect(held()).toEqual(['Agent server port']);
+    view.rerender(page(false));
+    expect(held()).toEqual(['Agent server port']);
+    view.rerender(page(true));
+    expect(await screen.findByRole('spinbutton', { name: 'Port' })).toHaveValue('96');
+    view.unmount();
+    expect(held()).toEqual([]);
   });
 
   it('sets what agents may do by default, and offers changing only where it is set already', async () => {

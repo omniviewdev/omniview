@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { category, setting } from '../model/testing';
 import type { HostCommit, HostSnapshot } from '../model/types';
 import { VISUAL_SETTING, type VisualCatalog, type VisualEngineClient, type VisualRule, type VisualSettingsClient } from '../model/visualRules';
+import { heldDrafts } from '../../core/drafts';
+import { SettingsWindowShown } from '../context';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 
 // The rule list is drawn from the document as it was read; another window may write before the person presses a button. A press acts on the rule the person saw, wherever it stands now, and on
@@ -69,5 +71,28 @@ describe('ResourceVisualSettings', () => {
     fireEvent.click(remove);
     expect(await screen.findByText('This rule was changed in another window. Review it and try again.')).toBeInTheDocument();
     expect(host.commits).toEqual([]);
+  });
+
+  // A rule that is being written is asked about before a quit, and closing the Settings window, which hides it, keeps it.
+  it('holds a rule that is being written as a draft, and keeps it while its window is hidden', async () => {
+    const host = hostWith(documentOf(1));
+    const page = (shown: boolean) => <SettingsWindowShown value={shown}><ResourceVisualSettings level="h3" settings={host.client} engine={engine} /></SettingsWindowShown>;
+    const view = render(page(true));
+    const held = () => heldDrafts().map((draft) => draft.title);
+    const add = await screen.findByRole('button', { name: 'New rule' });
+    await waitFor(() => {
+      expect(add).not.toHaveAttribute('aria-disabled', 'true');
+    });
+    fireEvent.click(add);
+    expect(held()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: /Rule name/ }), { target: { value: 'Mine' } });
+    expect(held()).toEqual(['Mine']);
+
+    view.rerender(page(false));
+    expect(held()).toEqual(['Mine']);
+    view.rerender(page(true));
+    expect(screen.getByRole('textbox', { name: /Rule name/ })).toHaveValue('Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(held()).toEqual([]);
   });
 });

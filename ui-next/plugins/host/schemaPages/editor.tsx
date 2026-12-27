@@ -1,7 +1,9 @@
 import { exactBody, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
-import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import type { TabId, TabsStore } from '../../../shell/core/tabs';
+import type { PageTab } from '../../../shell/tabs/PageHost';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { componentOf, lazyPart } from '../lazyPart';
 import type * as EditModule from './edit';
@@ -53,6 +55,45 @@ export function useObjectEditor(): ObjectEditor {
   return editor;
 }
 
+/** The tab the page of the object is drawn in. */
+export type EditorTab = { readonly store: TabsStore; readonly id: TabId; readonly location: PageTab['location'] };
+
+/**
+ * The draft of the sheet is the tab's (`flags.unsaved`), which the page does not know of: marked while it is there, and taken back once. A plugin that is loaded anew takes the marks of its tabs,
+ * and this draft outlives that. A tab that went elsewhere is not marked for what it left.
+ */
+function useTabDraft(tab: EditorTab | undefined, unsaved: boolean): void {
+  const { store: tabs, id: tabId } = tab ?? {};
+  const { key, generation } = tab?.location ?? {};
+  const marked = useRef(false);
+  // No cleanup of the mark: `Activity` hides effects and keeps the draft.
+  useLayoutEffect(() => {
+    if (tabs === undefined || tabId === undefined) {
+      return undefined;
+    }
+
+    if (!unsaved) {
+      if (marked.current) {
+        marked.current = false;
+        tabs.setUnsaved(tabId, false);
+      }
+
+      return undefined;
+    }
+
+    marked.current = true;
+    const mark = (): void => {
+      const now = tabs.getSnapshot().tabs[tabId]?.location;
+      if (now?.key === key && now.generation === generation) {
+        tabs.setUnsaved(tabId, true);
+      }
+    };
+
+    mark();
+    return tabs.subscribe(mark);
+  }, [tabs, tabId, key, generation, unsaved]);
+}
+
 /** `retry` forgets an editor that did not load, so that it is asked for again. */
 type PartProps = EditSheetProps & { readonly retry: () => void };
 
@@ -90,13 +131,16 @@ export async function preloadEditor(): Promise<void> {
   await loadEditor().catch(() => undefined);
 }
 
-export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
+export function ObjectEditorHold({ children, tab }: { readonly children: ReactNode; readonly tab?: EditorTab | undefined }) {
   const [live, setLive] = useState<LiveObject>();
   // The type as the page last read it: what the draft is drawn by while the page is away.
   const [seen, setSeen] = useState<ResourceType>();
   const [editing, setEditing] = useState<EditTarget>();
   const [came, setCame] = useState<Came>();
   const [released, setReleased] = useState(false);
+  // The sheet holds what a person changed.
+  const [drafted, setDrafted] = useState(false);
+  useTabDraft(tab, editing !== undefined && drafted);
   // The editor's part is the module's, held in state so that a new one is drawn.
   const [EditSheet, setEditSheet] = useState(() => shared);
   // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
@@ -111,6 +155,7 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
     open: (target) => {
       setCame(undefined);
       setReleased(false);
+      setDrafted(false);
       setEditing(target);
     },
     read: (next) => {
@@ -145,7 +190,9 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
               refresh={() => {
                 void live?.refresh();
               }}
+              onDraft={setDrafted}
               onClose={(unsure) => {
+                setDrafted(false);
                 setEditing(undefined);
                 if (unsure) {
                   setCame({ kind: 'unsure' });
@@ -153,6 +200,7 @@ export function ObjectEditorHold({ children }: { readonly children: ReactNode })
                 }
               }}
               onSaved={(from, differs) => {
+                setDrafted(false);
                 setEditing(undefined);
                 setCame({ kind: 'saved', from, elsewise: differs });
                 setReleased(false);

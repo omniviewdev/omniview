@@ -14,6 +14,7 @@ import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
 import { schemaAdditional, schemaFields } from './schemaModel';
+import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { worded } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
@@ -126,6 +127,15 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
       {fact.detail === undefined ? null : <span className={styles.factDetail}><MiddleEllipsis>{fact.detail}</MiddleEllipsis></span>}
     </span>
   );
+}
+
+/** Whether a person put something into the form: a field left at its default is not in the draft, and one that still holds what the action's own read put there is not theirs. */
+function typedInto(value: unknown, fill: Readonly<Record<string, string | boolean>> | undefined, path: ReadonlyArray<string | number> = []): boolean {
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).some(([key, member]) => typedInto(member, fill, [...path, Array.isArray(value) ? Number(key) : key]));
+  }
+
+  return value !== undefined && value !== '' && fill?.[pointerOf(path)] !== value;
 }
 
 /** What a press of Continue or Preview asks of the one draft the form reports. */
@@ -407,6 +417,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   }, []);
 
   const block = previewBlock(step);
+  // What was sent waits for its answer; what was typed and not sent is asked about before the window goes.
+  useHeldDraft(!sending && typedInto(draft, fill) ? actionTitle(item, targets, subject) : undefined);
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {

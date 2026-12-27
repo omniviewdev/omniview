@@ -8,6 +8,7 @@ import type { Row } from './core/types';
 import { ENTRY, FORM, GALLERY } from './core/words';
 import { Gallery } from './Gallery';
 import type { CredentialsStore } from './store';
+import { useHeldDraft } from '../useHeldDraft';
 
 // The form that enters a stored credential, replaces what one holds, or renames it: kit `Sheet`, one `Field` for each field the plugin declares for the type (`GetCredentialDeclarations`), grouped in the kit's sections. A new credential starts with the gallery of kinds
 // (`Gallery`): the person chooses what to keep before anything is asked, and the form is that kind's (`applyKind`: its words, examples and sections over the type the plugin declares); a card of an issuer goes to the sheet that makes an issued credential instead. A field is drawn as it
@@ -91,6 +92,8 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
   const [values, setValues] = useState(NOTHING_TYPED);
   // What was typed a moment ago: the warnings of the formats are said of this, and only for a field that still holds it.
   const [settled, setSettled] = useState(NOTHING_TYPED);
+  // What a replacement was filled with from the credential: not the person's.
+  const [filled, setFilled] = useState(NOTHING_TYPED);
   useEffect(() => {
     const timer = setTimeout(() => {
       setSettled(values);
@@ -151,6 +154,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     void store.plain(plugin, replacing).then((plain) => {
       if (live && plain !== undefined) {
         setValues((current) => withPlain(current, replacedType, plain));
+        setFilled(withPlain(NOTHING_TYPED, replacedType, plain));
       }
     });
     return () => {
@@ -159,6 +163,9 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
   }, [plugin, replacing, replacedType, store]);
 
   const problems = problemsOf(withFields ? type : undefined, { label, values: held }, ready?.maxLabel ?? LABEL_BYTES, labelled);
+  const started = creating ? new Map(startOf(type)) : filled;
+  const typedInto = label !== (mode.kind === 'rename' ? mode.row.label : '') || [...values].some(([name, value]) => value !== (started.get(name) ?? ''));
+  useHeldDraft(typedInto ? (label.trim() === '' ? (row?.label ?? ENTRY[mode.kind].title) : label.trim()) : undefined);
   // What the kind says of how each value that has rested begins, and what its format says it looks like: asked once for each value that rests (a check may read 64 KiB), and not at every render, which a key in another field causes as well.
   const warnings = useMemo(
     () =>

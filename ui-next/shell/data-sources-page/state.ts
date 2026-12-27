@@ -1,3 +1,4 @@
+import { draftHold } from '../core/drafts';
 import type { SignIn, TestResult } from './types';
 import { holdsUser, type Asked } from './model';
 import type { Refused } from './parts/refusal';
@@ -46,8 +47,14 @@ export const typedIn = ({ product, name, values, signIn, material, share }: Draf
 
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
+/** A draft that holds nothing of a person's yet: what it starts with is no change of theirs. */
+export const startOfDraft = (draft: Draft): Draft => ({ ...draft, filled: typedIn(draft) });
+
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined; readonly left?: boolean | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; /** What it held when it was opened ([typedInEdit]). */ readonly opened?: string | undefined; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined; readonly left?: boolean | undefined };
+
+/** What a person could have changed of a saved source, as one text. */
+export const typedInEdit = ({ name, values, slot }: Edit): string => JSON.stringify([name, [...values], slot]);
 
 export type Tab = 'sources' | 'coverage';
 
@@ -82,8 +89,31 @@ export type PageStore = {
 export function createPageStore(): PageStore {
   let state: PageState = { tab: 'sources', cell: undefined, find: '', view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
   const listeners = new Set<() => void>();
+  // What is typed here outlives the page and its tab, so the window holds it from the store and not from anything drawn.
+  const holds = new Map<string, ReturnType<typeof draftHold>>();
+  const hold = (): void => {
+    const unsaved = new Map<string, string>();
+    const { draft, edits } = state;
+    if (draft !== undefined && typedIn(draft) !== (draft.filled ?? typedIn(NEW_DRAFT))) {
+      unsaved.set('', draft.name.trim() === '' ? 'New data source' : draft.name.trim());
+    }
+
+    for (const [key, edit] of edits) {
+      if (typedInEdit(edit) !== edit.opened) {
+        unsaved.set(key, edit.name.trim() === '' ? 'Data source' : edit.name.trim());
+      }
+    }
+
+    for (const key of new Set([...holds.keys(), ...unsaved.keys()])) {
+      const held = holds.get(key) ?? draftHold();
+      holds.set(key, held);
+      held(unsaved.get(key));
+    }
+  };
+
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };
+    hold();
     for (const listener of [...listeners]) {
       listener();
     }

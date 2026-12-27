@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { draftHold } from '../../shell/core/drafts';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
@@ -206,6 +207,24 @@ describe('how: window in a native window', () => {
     await settled();
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
     expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', '[]');
+  });
+
+  // The host asks before a close of the window, and before a quit, about everything a window told it of.
+  it('tells the host what is typed outside the tabs too, a dialog or a form of the window, and takes it back', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    h.store.setUnsaved(settings, true);
+    const dialog = draftHold();
+    dialog('Scale web');
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings }), { id: expect.stringMatching(/^held:/), title: 'Scale web', plugin: '' }]);
+    // A question of another window about a connection reads the routes of tabs, and a dialog has none.
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[settings].location.route]));
+
+    dialog(undefined);
+    h.store.setUnsaved(settings, false);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
   });
 
   it('tells the host again what it did not take, one word at a time and in order', async () => {

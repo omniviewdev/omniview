@@ -1,3 +1,4 @@
+import { reportDrafts } from '../../shell/core/drafts';
 import type { PanelStore } from '../../shell/core/panel';
 import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
 import { SESSION_VERSION } from '../../shell/session';
@@ -27,7 +28,7 @@ export type WindowService = {
   readonly place: (name: string, x: number, y: number) => Promise<unknown>;
   /** The size of a window's viewport: by it the service finds a window's content on the screen, to place a window by a point of it. */
   readonly viewport: (name: string, width: number, height: number) => Promise<unknown>;
-  /** Tells the host which tabs of a window hold unsaved changes, each with its title and the plugin of its page: it asks before it lets them go, at a close and before that plugin ends. */
+  /** Tells the host what a window holds unsaved, each with its title and, for a tab, the plugin of its page: it asks before it lets them go, at a close and before that plugin ends. */
   readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>;
   /** Asks in the app's question window whether the unsaved changes of these tabs may be lost. */
   readonly confirmDiscard: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
@@ -93,26 +94,17 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     }
   };
 
-  // What a page holds goes with its window, so the host is told of it: at the start too, for a page that loaded again holds nothing of the one before it. One word is on its way at a time, so that they
-  // arrive in order, each says what there is when it leaves, and what the host did not take is said again at the next change.
-  let held: string | undefined;
-  let word = Promise.resolve();
-  const reportUnsaved = () => {
-    word = word.then(async () => {
-      const { order, tabs: open } = tabs.getSnapshot();
-      const unsaved = order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: open[id].location.route.plugin }] : []));
-      const said = JSON.stringify(unsaved);
-      if (said !== held) {
-        await service.unsaved(await own(), unsaved);
-        // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
-        await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
-        held = said;
-      }
-    }).catch(warn('the unsaved changes could not be told'));
-  };
-
-  tabs.subscribe(reportUnsaved);
-  reportUnsaved();
+  // What a page holds goes with its window, so the host is told of it (`core/drafts.ts`): the tabs with unsaved changes, and what is typed outside them.
+  const drafts = reportDrafts(async (unsaved) => {
+    await service.unsaved(await own(), unsaved);
+    // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
+    const { order, tabs: open } = tabs.getSnapshot();
+    await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
+  }, () => {
+    const { order, tabs: open } = tabs.getSnapshot();
+    return order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: open[id].location.route.plugin }] : []));
+  });
+  tabs.subscribe(drafts.report);
 
   window.addEventListener('resize', report);
   service.on('windows/drag/begin', () => {
@@ -340,7 +332,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     if (empty && !stranding()) {
       // The host hears that nothing is unsaved before it is asked to close: the other way round it would ask about a draft that was just discarded.
       void own().then(async (name) => {
-        await word;
+        await drafts.told();
         return name !== MAIN_WINDOW && tabs.getSnapshot().order.length === 0 && !stranding() ? service.close(name) : undefined;
       }).catch(warn('the window could not be closed'));
     }

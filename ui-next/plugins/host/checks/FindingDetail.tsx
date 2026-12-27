@@ -6,6 +6,7 @@ import type { Condition, FindingRef, Severity } from '../../../shell/panel/probl
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { HostProblems } from '../problems/store';
 import styles from './FindingDetail.module.css';
+import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { NO_SUPPRESSION, SnoozeForm, snoozeInput, SuppressForm, suppressInput, type SuppressDraft } from './forms';
 import { createFindingView, type FindingSnapshot } from './store';
 import { ABSENT_WORDS, ACTIONS, causeWords, coverWords, evidenceText, REASONS, relistWords, resolvedWords, stepWords, timeWords } from './words';
@@ -146,6 +147,8 @@ export function FindingDetail({ host, row, finding, open, close }: {
   if (asked !== step) {
     setStep('detail');
   }
+
+  useHeldDraft(step === 'suppress' && draft.note.trim() !== '' ? 'Suppress finding' : undefined);
 
   /** The command that opened the form that was last left, which has the focus again. */
   const [returnTo, setReturnTo] = useState<Step | null>(null);
