@@ -429,6 +429,8 @@ const (
 	titleBytes   = 768
 	// The room of the words around the lists, and of how many more there are.
 	aroundBytes = 120
+	// Of that, what follows the names of the checks.
+	suffixBytes = 60
 )
 
 // notChecked words the types of a connection that are not read for one reason, with the checks that read them, the
@@ -490,7 +492,7 @@ func (s *Source) notChecked(
 		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, names)
 	}
 	if len(titles) != 0 {
-		room := titleBytes - len(title) - aroundBytes/2
+		room := titleBytes - len(title) - suffixBytes
 		title += " Checks: " + listed(len(titles), secure, min(maxListBytes, room), room, func(i int) string { return titles[i] }) + "."
 	}
 	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes

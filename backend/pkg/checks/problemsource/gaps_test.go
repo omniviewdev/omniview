@@ -161,25 +161,29 @@ func TestNoSecurityCheckIsHiddenUncounted(t *testing.T) {
 					r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
 				})
 				r.changed()
-				said := r.rows()["types:denied"].Title
-				assert.LessOrEqual(t, len(said), 768)
-				shown := 0
-				for i := range tc.count {
-					if strings.Contains(said, title(i)) {
-						shown++
-					}
-				}
-				if tc.all {
-					assert.Equal(t, tc.count, shown, said)
-					assert.True(t, strings.HasSuffix(said, title(tc.count-1)+"."), said)
-					return
-				}
-				hidden := tc.count - shown
-				assert.Positive(t, shown, said)
-				assert.True(t, strings.HasSuffix(said, fmt.Sprintf(" and %d more, %d of security.", hidden, hidden)), said)
+				assertSecurityNamed(t, r.rows()["types:denied"].Title, tc.count, tc.all, title)
 			})
 		})
 	}
+}
+
+// assertSecurityNamed holds that a sentence names all of count security checks, or counts the hidden ones as such.
+func assertSecurityNamed(t *testing.T, said string, count int, all bool, title func(int) string) {
+	t.Helper()
+	assert.LessOrEqual(t, len(said), 768)
+	shown := 0
+	for i := range count {
+		if strings.Contains(said, title(i)) {
+			shown++
+		}
+	}
+	if all {
+		assert.Equal(t, count, shown, said)
+		assert.True(t, strings.HasSuffix(said, title(count-1)+"."), said)
+		return
+	}
+	assert.Positive(t, shown, said)
+	assert.True(t, strings.HasSuffix(said, fmt.Sprintf(" and %d more, %d of security.", count-shown, count-shown)), said)
 }
 
 func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
