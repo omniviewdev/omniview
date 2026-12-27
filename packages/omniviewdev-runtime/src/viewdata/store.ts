@@ -14,7 +14,7 @@ import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, 
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
 import { failedState, loadingState, ownState, withdraws, refusedState, type DataState } from './state';
-import { backoff, mayPass, retryWait } from './retry';
+import { backoff, lostOpens, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
 export interface SourceViewSnapshot {
@@ -991,6 +991,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   }
 
   function resetForReopen(attempt = 1) {
+    lostOpens.delete(client);
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
@@ -1037,6 +1038,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
             if (delay === undefined && pending) pending.reason = 'exhausted';
             const denial = openSourceDenial(error);
             if (denial?.notLent) revoked = refusedState(parseAppError(error), denial);
+            lostOpens.set(client, error);
             fail('Could not reopen this source view.', error, denial?.cause.code);
             throw error;
           }
