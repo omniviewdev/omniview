@@ -24,6 +24,8 @@ type Run struct {
 	Started, Ended time.Time
 	// Unanswered says that no answer came to the write of the run, which may still be made.
 	Unanswered bool
+	// Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+	Stayed []string
 	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
 	// does not know whether the finding is still held, and Rollback refuses one that is not.
 	CanRollBack bool
@@ -39,8 +41,13 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	var runs []Run
 	for _, e := range c.ledger {
 		if e.finding == f {
+			var left []string
+			if !e.state.live() {
+				left = e.stayed
+			}
 			runs = append(runs, Run{
-				FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
+				Stayed: left,
+				FixID:  e.fixID, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
 		}
@@ -131,7 +138,8 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 		}
 		// A failure or a cancel is the plugin's answer that it did not write, or an end before the write: nothing of the
 		// run is there to undo. What nobody knows of ends as unknown.
-		e.undo, e.moved = nil, snapshot.Event.RevisionRefused
+		// Nothing of a rollback that did not write is named as left: all of it is.
+		e.undo, e.stayed, e.moved = nil, nil, snapshot.Event.RevisionRefused
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
@@ -161,6 +169,11 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 		if fixed.record == e.of && fixed.finding == e.finding {
 			fixed.undo = nil
 		}
+	}
+	// A rollback that left some of what the fix wrote has not rolled it back.
+	if len(e.stayed) != 0 {
+		c.decideLocked(e, StateUnproven)
+		return
 	}
 	c.decideLocked(e, StateRolledBack)
 }

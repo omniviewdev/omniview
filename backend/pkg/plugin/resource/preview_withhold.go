@@ -24,8 +24,8 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 		return nil, err
 	}
 	return func(changes []sdkaction.Change) []bool {
-		object, err := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
-		if err != nil {
+		object, unread := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
+		if unread != nil {
 			return withholdsAll(changes)
 		}
 		return withheldChanges(object, places, changes)
@@ -83,22 +83,7 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 	sides := [3]resourcev2.Value{object, object, object}
 	at := make([][3][]string, len(changes))
 	for i, change := range changes {
-		path, pointed := pointerSteps(change.Path)
-		at[i] = [3][]string{path, path, path}
-		for side, text := range [3]string{1: change.Before, 2: change.After} {
-			if text == "" {
-				continue
-			}
-			value, read := readDocument(text)
-			walk := readWalk{looked: 0, read: 0, own: ""}
-			withheld[i] = withheld[i] || !read || walk.secretString(value)
-			var placedAt []string
-			if placedAt, pointed = put(&sides[side], path, value, pointed && read); pointed {
-				at[i][side] = placedAt
-			}
-			withheld[i] = withheld[i] || !pointed
-		}
-		withheld[i] = withheld[i] || !pointed
+		at[i], withheld[i] = placeChange(&sides, change)
 	}
 	for side := range sides {
 		covered, err := coveredOf(sides[side], places)
@@ -111,6 +96,28 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 		}
 	}
 	return withheld
+}
+
+// placeChange places the values of a change in the sides of the object that they are of, before and after, and says
+// where each lies in its side, and whether the change is withheld already: the decoding of a fix's params finds a secret
+// in a value of it, or the object does not say its place.
+func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change) ([3][]string, bool) {
+	path, pointed := pointerSteps(change.Path)
+	at, withheld := [3][]string{path, path, path}, false
+	for side, text := range [3]string{1: change.Before, 2: change.After} {
+		if text == "" {
+			continue
+		}
+		value, read := readDocument(text)
+		walk := readWalk{looked: 0, read: 0, own: ""}
+		withheld = withheld || !read || walk.secretString(value)
+		var placedAt []string
+		if placedAt, pointed = put(&sides[side], path, value, pointed && read); pointed {
+			at[side] = placedAt
+		}
+		withheld = withheld || !pointed
+	}
+	return at, withheld || !pointed
 }
 
 // secretString says that a string of a value may hold a secret by the reading of the params of a fix (see

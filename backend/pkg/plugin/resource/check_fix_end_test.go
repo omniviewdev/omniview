@@ -163,7 +163,11 @@ func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
 		},
 		"a dry run with a blocker": {
 			func(r repairWindow) { r.Block("locked") }, "CONFLICT",
-			"Nothing was asked. The preview found: locked",
+			"No write was sent. The preview found: locked",
+		},
+		"a blocker that the dry run after the yes finds": {
+			func(r repairWindow) { r.OnAsk = func() { r.Block("locked") } }, "CONFLICT",
+			"No write was sent. The preview found: locked",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -275,7 +279,7 @@ func TestARollbackThatABlockerStopsNamesIt(t *testing.T) {
 		var refused *apperror.AppError
 		require.ErrorAs(t, err, &refused)
 		assert.Equal(t, "CONFLICT", refused.Code)
-		assert.Equal(t, "Nothing was asked. The preview found: The cluster's access rules forbid this change.", refused.Detail)
+		assert.Equal(t, "No write was sent. The preview found: The cluster's access rules forbid this change.", refused.Detail)
 		assert.Equal(t, int64(1), r.Writes())
 	})
 }

@@ -707,6 +707,11 @@ export class FixRun {
     "unanswered"?: boolean;
 
     /**
+     * Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+     */
+    "stayed"?: string[];
+
+    /**
      * StartedAt is when the run was asked for, and EndedAt when it ended.
      */
     "startedAt"?: string | null;
@@ -734,7 +739,11 @@ export class FixRun {
      * Creates a new FixRun instance from a string or object.
      */
     static createFrom($$source: any = {}): FixRun {
+        const $$createField6_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("stayed" in $$parsedSource) {
+            $$parsedSource["stayed"] = $$createField6_0($$parsedSource["stayed"]);
+        }
         return new FixRun($$parsedSource as Partial<FixRun>);
     }
 }
