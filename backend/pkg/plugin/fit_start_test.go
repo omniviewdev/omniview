@@ -73,6 +73,7 @@ func TestAStartTakesWhatCannotBeJudged(t *testing.T) {
 			_, err := pm.LoadPlugin(themeOwner, nil)
 			require.NoError(t, err)
 			assert.Equal(t, string(lifecycle.PhaseRunning), listedPlugin(t, pm, themeOwner).Phase)
+			assert.Equal(t, name == "it fits", listedPlugin(t, pm, themeOwner).Fits, "only what was judged and fits says so")
 		})
 	}
 }

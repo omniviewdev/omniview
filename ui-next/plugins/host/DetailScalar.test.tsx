@@ -12,9 +12,9 @@ const feature = vi.hoisted(() => ({ evaluate: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: feature.evaluate }));
 
 const placement = 'overview-section' as unknown as ExtensionPlacement;
-const binding = { declaration: { kind: 'section' } } as unknown as ExtensionBinding;
+const binding = { offer: 'fleet/fact', declaration: { kind: 'section' } } as unknown as ExtensionBinding;
 
-function scope(): DetailScope {
+function scope(owner = 'depot', image?: string): DetailScope {
   const demand = { signal: new AbortController().signal, generation: 1, binding };
   const authority = {
     beginDemand: () => demand,
@@ -23,8 +23,9 @@ function scope(): DetailScope {
     eligible: () => [binding],
     subscribeLinked: () => () => undefined,
     linkedAnswer: () => undefined,
+    sourceMark: (id: string) => (id === 'fleet' && image !== undefined ? { image } : undefined),
   };
-  return { authority, current: () => true } as unknown as DetailScope;
+  return { authority, owner, current: () => true } as unknown as DetailScope;
 }
 
 const status = () => screen.getByRole('status', { name: 'Fact' });
@@ -43,6 +44,19 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   feature.evaluate.mockReset();
+});
+
+describe('the mark of an extension\'s card', () => {
+  it('is the picture of another plugin, and nothing for the page’s own plugin or one with no picture', async () => {
+    feature.evaluate.mockReturnValue(new Promise<ExtensionFeatureResult>(() => undefined));
+    const image = '/_/plugins/fleet/icon?v=1';
+    for (const [of, drawn] of [[scope('depot', image), image], [scope('fleet', image), null], [scope('depot'), null]] as const) {
+      const { container } = render(<DetailFact scope={of} placement={placement} binding={binding} label="Fact" refreshes={0} />);
+      await advance(0);
+      expect(container.querySelector('img')?.getAttribute('src') ?? null).toBe(drawn);
+      cleanup();
+    }
+  });
 });
 
 describe('the wait of an extension\'s fact', () => {

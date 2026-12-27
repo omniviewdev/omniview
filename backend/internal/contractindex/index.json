@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 59,
+      "revision": 60,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:eba9a9caaeee39af1db324d182255350e5151ac666a30146b49fcdb73b547bf0",
+      "digest": "sha256:0d616b053def7468cc11e3c4832566ee2a45ea1213a20990b0af3bcc6789e5ad",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -706,11 +706,11 @@
         },
         {
           "key": "export:LinkedRowV2",
-          "since": 59
+          "since": 60
         },
         {
           "key": "export:LinkedV2",
-          "since": 59
+          "since": 60
         },
         {
           "key": "export:ListConnectionsOptions",
@@ -887,6 +887,10 @@
         {
           "key": "export:MetricTargetReference",
           "since": 0
+        },
+        {
+          "key": "export:MutedTargetV1",
+          "since": 59
         },
         {
           "key": "export:NamedResource",
@@ -1506,7 +1510,7 @@
         },
         {
           "key": "export:linkedRead",
-          "since": 59
+          "since": 60
         },
         {
           "key": "export:listConnections",
@@ -1558,7 +1562,7 @@
         },
         {
           "key": "export:readField",
-          "since": 59
+          "since": 60
         },
         {
           "key": "export:recordedOfVersion",
@@ -1717,12 +1721,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 22,
+      "revision": 23,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:eb14d1cec1c8a2b04e69103b3373c35a1e0129daf91181c3681606c4e00f9441",
+      "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2578,13 +2582,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 61,
+      "revision": 62,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:33aabb0f2de4500c40806445d8ba602cd11fc030920cacc9e9b811a71a8cf590",
+      "digest": "sha256:e1cb6af385233bedae842cbcb95de5be9f1bc10542b02810325eaf4ef4a4a512",
       "items": [
         {
           "key": "export:AccessChip",

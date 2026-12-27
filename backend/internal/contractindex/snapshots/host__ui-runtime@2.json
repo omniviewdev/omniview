@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 59,
+  "revision": 60,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:eba9a9caaeee39af1db324d182255350e5151ac666a30146b49fcdb73b547bf0",
+  "digest": "sha256:0d616b053def7468cc11e3c4832566ee2a45ea1213a20990b0af3bcc6789e5ad",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -699,11 +699,11 @@
     },
     {
       "key": "export:LinkedRowV2",
-      "since": 59
+      "since": 60
     },
     {
       "key": "export:LinkedV2",
-      "since": 59
+      "since": 60
     },
     {
       "key": "export:ListConnectionsOptions",
@@ -880,6 +880,10 @@
     {
       "key": "export:MetricTargetReference",
       "since": 0
+    },
+    {
+      "key": "export:MutedTargetV1",
+      "since": 59
     },
     {
       "key": "export:NamedResource",
@@ -1499,7 +1503,7 @@
     },
     {
       "key": "export:linkedRead",
-      "since": 59
+      "since": 60
     },
     {
       "key": "export:listConnections",
@@ -1551,7 +1555,7 @@
     },
     {
       "key": "export:readField",
-      "since": 59
+      "since": 60
     },
     {
       "key": "export:recordedOfVersion",
@@ -2648,6 +2652,10 @@
     {
       "key": "member:ConnectionFindingsV1.muted",
       "since": 57
+    },
+    {
+      "key": "member:ConnectionFindingsV1.mutedTargets",
+      "since": 59
     },
     {
       "key": "member:ConnectionFindingsV1.notChecked",
@@ -6075,11 +6083,11 @@
     },
     {
       "key": "member:HostRecord.target",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:HostRecord.target.linked",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:HostRecord.targetId",
@@ -6211,75 +6219,75 @@
     },
     {
       "key": "member:LinkedRowV2.connectionLabel",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.displayName",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.handle",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.name",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.plugin",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.relationship",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.sense",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.type",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.via",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.via.kind",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.via.rule",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.via.strength",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedRowV2.via.value",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedV2.coverage",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedV2.notLent",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedV2.rows",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedV2.state",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:LinkedV2.truncated",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:ListConnectionsOptions.plugin",
@@ -7012,6 +7020,14 @@
     {
       "key": "member:MetricTargetReference.incarnation",
       "since": 0
+    },
+    {
+      "key": "member:MutedTargetV1.count",
+      "since": 59
+    },
+    {
+      "key": "member:MutedTargetV1.target",
+      "since": 59
     },
     {
       "key": "member:NamedResource.addressKey",
@@ -10003,7 +10019,7 @@
     },
     {
       "key": "member:linkedRead.(1).type",
-      "since": 59
+      "since": 60
     },
     {
       "key": "member:roleOf.().reverse",

@@ -160,6 +160,8 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.devMode === b.devMode &&
     a.releaseChannel === b.releaseChannel &&
     a.phase === b.phase &&
+    a.fits === b.fits &&
+    JSON.stringify(a.incompatible) === JSON.stringify(b.incompatible) &&
     sameWords(a.tags, b.tags) &&
     sameWords(a.requires, b.requires) &&
     a.reads === b.reads &&
@@ -171,7 +173,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
 }
 
 const sameState = (a: State, b: State): boolean =>
-  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.faulted === b.faulted;
+  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.needsOmniview === b.needsOmniview && a.ownerLacks === b.ownerLacks && a.faulted === b.faulted;
 
 const reasonOf = (availability: Availability): string => (availability.available ? '' : availability.reason);
 

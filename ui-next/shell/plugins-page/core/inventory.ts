@@ -1,3 +1,4 @@
+import { readIncompatibility } from '../../../plugins/loader/failure';
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
 import { readsSentence, sharesSentence, typesWords } from './words';
@@ -97,6 +98,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
   const lent = wordsOf(entry.metadata.exports?.connections?.resource_types, BOUNDS.type, BOUNDS.types);
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
+  const incompatible = readIncompatibility(entry.incompatible, entry.unfit);
   const idRefusal = typeof entry.idRefused?.rule === 'string' ? bounded(entry.idRefused.rule, BOUNDS.description) : '';
   return {
     id: entry.id,
@@ -121,6 +123,8 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
     ...(idRefusal === '' ? {} : { idRefusal }),
+    ...(incompatible === undefined ? {} : { incompatible }),
+    ...(entry.fits === true ? { fits: true as const } : {}),
     ...(entry.interrupted ? { interrupted: entry.interrupted } : {}),
     ...(entry.interruptedProcess ? { interruptedProcess: { pid: entry.interruptedProcess.pid ?? 0, path: bounded(entry.interruptedProcess.path, BOUNDS.path) } } : {}),
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',

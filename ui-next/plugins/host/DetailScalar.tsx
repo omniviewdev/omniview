@@ -2,9 +2,9 @@ import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } fro
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { linkedOfferOf } from './extensionDeclarations';
+import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
-import { besides } from './notices';
+import { besides, ownMark } from './notices';
 import styles from './DetailOutlets.module.css';
 
 type Result = ExtensionFeatureResult | 'failed';
@@ -138,7 +138,10 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes }: 
   // What a screen reader calls the card says whose it is, as the card does.
   const meta = by === undefined ? undefined : besides(label, by);
   const named = meta === undefined ? label : `${label}, ${meta}`;
-  return <SectionCard title={label} meta={meta} pad><div ref={body} tabIndex={-1}>{invocation
+  // Another plugin's card is marked as its tabs are; the page's own plugin's is not.
+  const contributor = pluginOf(binding.offer);
+  const mark = contributor === scope.owner ? undefined : ownMark(authority, contributor, 'box');
+  return <SectionCard title={label} mark={mark} meta={meta} pad><div ref={body} tabIndex={-1}>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
     : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}

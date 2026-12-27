@@ -6,6 +6,7 @@ import { Count } from '../Count';
 import { countText } from '../Count/Count';
 import { Icon } from '../Icon';
 import { KeyHint } from '../KeyHint';
+import { PluginIcon } from '../PluginIcon';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
@@ -52,7 +53,11 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
-      {isBrandMarkId(entry.brand) ? (
+      {entry.mark !== undefined ? (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <PluginIcon src={entry.mark.image} fallback={entry.mark.icon} brand={entry.mark.brand} tone={entry.mark.tone ?? 'inherit'} size={16} />
+        </span>
+      ) : isBrandMarkId(entry.brand) ? (
         <span className={styles.icon} data-ov-menu-icon="">
           <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
         </span>
