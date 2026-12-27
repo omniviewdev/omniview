@@ -48,14 +48,14 @@ export function createProblemsList(host: HostProblems): Problems {
 
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
-  function conditionOf(row: Row, next: typeof made, several: boolean, level = 0): Condition {
+  function conditionOf(row: Row, next: typeof made, several: boolean, level = 0, inList?: number): Condition {
     const member = level > 0;
     const name = sourceNameOf(host, row);
     const { plugin = '', connection: key = '' } = row.subject;
     const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = level < 2 && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable, row.under, row.underWorst, row.cause, row.thing, opened && !members.has(row.group ?? ''),
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable, row.under, row.underWorst, row.cause, row.thing, inList, opened && !members.has(row.group ?? ''),
     ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const id = member ? `member:${String(level)}:${row.id}` : row.id;
@@ -67,7 +67,8 @@ export function createProblemsList(host: HostProblems): Problems {
 
     const fresh = conditionOfRow(row, name, fixes, opened, connection);
     const one = opened && fresh.group !== undefined && !members.has(fresh.group.id) ? { ...fresh, group: { ...fresh.group, loading: true } } : fresh;
-    const condition = member ? { ...one, member, ...(level > 1 ? { deep: true } : {}) } : one;
+    const placed = member ? { ...one, member, ...(level > 1 ? { deep: true } : {}) } : one;
+    const condition = inList === undefined ? placed : { ...placed, inList };
     next.set(id, { said, fixes, condition });
     return condition;
   }
@@ -87,6 +88,53 @@ export function createProblemsList(host: HostProblems): Problems {
     return waited.size > 0 || answer?.checking === true ? checkingLabel([...waited.values()]) : undefined;
   }
 
+  /**
+   * A cause that came late draws nothing under it: its problems stay the rows they were. Its own row says how many of the list they are. A cause that is a problem is named by its id,
+   * another by its words, and none is said where two rows of the list read the same.
+   */
+  function countInList(rows: readonly Row[]): ReadonlyMap<Row, number> {
+    const byId = new Map<string, number>();
+    const byWords = new Map<string, number>();
+    for (const { cause, members: count = 1 } of rows) {
+      if (!cause || cause.probable === true) {
+        continue;
+      }
+
+      const into = cause.id === undefined || cause.id === '' ? byWords : byId;
+      const key = into === byId ? cause.id ?? '' : `${cause.label}\n${cause.name}`;
+      into.set(key, (into.get(key) ?? 0) + count);
+    }
+
+    const found = new Map<Row, number>();
+    if (byId.size === 0 && byWords.size === 0) {
+      return found;
+    }
+
+    const heads = new Map<string, Row | undefined>();
+    for (const row of rows) {
+      if (row.group !== undefined) {
+        continue;
+      }
+
+      const count = byId.get(row.id);
+      if (count !== undefined) {
+        found.set(row, count);
+      } else if (row.thing !== undefined) {
+        const key = `${row.label}\n${row.targetName}`;
+        heads.set(key, heads.has(key) ? undefined : row);
+      }
+    }
+
+    for (const [key, head] of heads) {
+      const count = byWords.get(key);
+      if (head !== undefined && count !== undefined) {
+        found.set(head, count);
+      }
+    }
+
+    return found;
+  }
+
   /** Makes the snapshot again from the last answer, and tells the listeners when it says another thing. */
   function show(): void {
     const next: typeof made = new Map();
@@ -101,12 +149,13 @@ export function createProblemsList(host: HostProblems): Problems {
     const several = known.size > 1;
     // A folded row carries the id of one of its members: it is no row of that problem.
     const rowsOfTheirOwn = new Set((answer?.rows ?? []).flatMap((row) => (row.members === undefined ? [row.id] : [])));
+    const inList = countInList(answer?.rows ?? []);
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
       const doubted = isUnsure(row);
       const into = doubted ? unsure : rows;
-      const condition = conditionOf(row, next, several);
+      const condition = conditionOf(row, next, several, 0, inList.get(row));
       into.push(condition);
       list(condition, into, doubted, 1);
     }
@@ -268,6 +317,19 @@ export function createProblemsList(host: HostProblems): Problems {
       void read();
     },
     retry: () => {
+      void read();
+    },
+    showUnder: (group) => {
+      // A head that a late cause put there draws no count yet: the person asks, so the list folds anew.
+      if (!(answer?.rows ?? []).some((row) => row.group === group)) {
+        // A search can keep out all that is under it: it goes, as there is nothing to open beside it.
+        query = '';
+        refusal = undefined;
+        renew();
+      }
+
+      open.add(group);
+      show();
       void read();
     },
     toggle: (group) => {

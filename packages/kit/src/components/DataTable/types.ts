@@ -84,6 +84,8 @@ export type DataTableColumn<TRow> = {
   readonly defaultHidden?: true | undefined;
   /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. Spare room goes to another column while there is one. */
   readonly resizable?: false | undefined;
+  /** The column is not drawn while the table is too narrow for all its columns at their declared and least widths. The person's choice of columns is kept. */
+  readonly givesWay?: true | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;
   readonly align?: DataTableAlign | undefined;

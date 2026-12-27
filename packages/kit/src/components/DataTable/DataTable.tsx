@@ -1,3 +1,4 @@
+import { CELL_INSET, FIT_FLOOR } from '../TableFit/fitColumns';
 import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
@@ -70,11 +71,17 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
 
 /** The width the menu button adds to the commands that end a row. */
 const MENU_ROOM = 30;
+const SELECTION_WIDTH = 46;
 /** What the identity column makes room for in a nested table: the chevron, its gap and two levels of indent. A deeper name is cut sooner. */
 const NEST_ROOM = 52;
 const NO_ROWS: never[] = [];
 /** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
 const buttonsRoom = (count: number) => count * 28;
+
+/** The narrowest the columns go while a table still fits: what a fixed one declares, and the least text of the others with its cell's insets. */
+function leastWidth<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>): number {
+  return columns.reduce((total, column) => total + (column.fit === 'fixed' ? column.width ?? 0 : FIT_FLOOR[column.fit] + 2 * CELL_INSET), 0);
+}
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
 function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths'], buttons: number, identity: number): Array<FitColumn<SortedRow<TRow>>> {
@@ -104,7 +111,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
-  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
+  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: SELECTION_WIDTH, utility: true, text: () => '' }, ...declared] : declared;
   return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46 + buttonsRoom(buttons), trailing: true, text: () => '' }] : led;
 }
 
@@ -167,9 +174,12 @@ export function DataTable<TRow>({
   const flat = useRowModel({ rows: nest === undefined ? rows : NO_ROWS, getRowKey, columns, sort, rowsAreImmutable });
   const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
   const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
-  const visible = useVisibleColumns(columns, layout);
+  const chosen = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
+  const beside = (selection === undefined ? 0 : SELECTION_WIDTH) + (rowMenu === undefined || rowMenuLabel === undefined ? 0 : MENU_ROOM + buttonsRoom(rowButtons?.items.length ?? 0));
+  const tight = width > 0 && beside + leastWidth(chosen) > width;
+  const visible = useMemo(() => (tight && chosen.some((column) => column.givesWay) ? chosen.filter((column) => !column.givesWay) : chosen), [tight, chosen]);
   // One visible row plus overscan covers a short list. Draw it directly but
   // keep observing the viewport so a burst of rows needs no second commit.
   const count = sorted.length;
