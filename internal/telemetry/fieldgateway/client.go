@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/internal/telemetry/buildcredential"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 )
@@ -212,6 +213,7 @@ func (c *Client) post(ctx context.Context, signal, token string, body []byte) (*
 	}
 	if signal == "" {
 		req.Header.Set("Content-Type", "application/json")
+		buildcredential.AddTo(req.Header)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/x-protobuf")

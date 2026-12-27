@@ -55,6 +55,8 @@ Stable, nightly and promoted feature builds require graph history. The shared de
 
 The `desktop-history` GitHub environment restricts access to approved release refs. Set `HISTORY_REPOSITORY` to the owner/repository, `HISTORY_COMMIT` to the full commit SHA, `HISTORY_ADAPTER` to the adapter module directory, and `HISTORY_CHECKOUT_KEY` to a dedicated read-only deploy key. Approve only trusted release branches and version tags. A missing pin, checkout, overlay or registration must block publication; do not retry without the provider. When rotating the pin, keep the previous revision available until running builds finish.
 
+The environment `telemetry-build-credential`, which only the signing job uses, holds `INGEST_BUILD_CREDENTIAL_KEY`, an Ed25519 seed that signs the telemetry build credential (`build/credential/sign.mjs`) and nothing else, and the variable `INGEST_BUILD_CREDENTIAL_PUBLIC_KEY`. Every desktop build needs both. Give this environment the same deployment refs as `desktop-history`. The telemetry gateway must list the public key before a build that uses it is released. See `docs/homelab.md` in `omniviewdev/telemetry-ingest-transport-service` for the rotation.
+
 ## Canonical Linux E2E prerequisites and payloads
 
 Linux native CI jobs run on fresh GitHub-hosted Ubuntu 24.04 runners inside

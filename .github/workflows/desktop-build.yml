@@ -64,10 +64,37 @@ env:
   REPORT_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && vars.PRIVATE_REPORTS_ENABLED == 'true' && '-X main.reportGateway=https://ingest.omniview.dev' || '' }}
 
 jobs:
+  # Signs the credential that this build shows when it registers for telemetry (build/credential). A job of its own, so that
+  # the signing key is never on a machine that runs install scripts. The key is in an environment that no other job
+  # uses and that admits only approved release refs.
+  build-credential:
+    environment: telemetry-build-credential
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      credential: ${{ steps.sign.outputs.credential }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: build/credential
+          persist-credentials: false
+      - name: Sign the build credential
+        id: sign
+        env:
+          INGEST_BUILD_CREDENTIAL_KEY: ${{ secrets.INGEST_BUILD_CREDENTIAL_KEY }}
+          INGEST_BUILD_CREDENTIAL_PUBLIC_KEY: ${{ vars.INGEST_BUILD_CREDENTIAL_PUBLIC_KEY }}
+          BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          credential=$(node build/credential/sign.mjs)
+          echo "credential=$credential" >> "$GITHUB_OUTPUT"
+
   # ─────────────────────────────────────────────────────────────────────────────
   # macOS (darwin/universal) — sign, notarize, DMG
   # ─────────────────────────────────────────────────────────────────────────────
   build-macos:
+    needs: build-credential
     environment: desktop-history
     runs-on: macos-15
     outputs:
@@ -236,6 +263,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
 
@@ -405,6 +433,7 @@ jobs:
   # Linux (linux/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
+    needs: build-credential
     environment: desktop-history
     runs-on: ubuntu-24.04
     container:
@@ -482,6 +511,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
@@ -503,6 +533,7 @@ jobs:
   # Windows (windows/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-windows:
+    needs: build-credential
     environment: desktop-history
     runs-on: windows-latest
     steps:
@@ -571,6 +602,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .
