@@ -29,7 +29,7 @@ function withoutValueHints(type: ResourceType): ResourceType {
   if (!type.presentation && !type.writeOnly) return type;
   const { writeOnly: _writeOnly, presentation, ...kept } = type;
   if (!presentation) return kept;
-  const { columns: _columns, createdField: _created, statusField: _status, conditionsField: _conditions, statusConditions: _words, ...rest } = presentation;
+  const { columns: _columns, createdField: _created, statusField: _status, leavingField: _leaving, conditionsField: _conditions, statusConditions: _words, ...rest } = presentation;
   return { ...kept, presentation: rest };
 }
 
