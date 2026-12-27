@@ -39,6 +39,16 @@
       "type",
       "label",
       "serves"
+    ],
+    "list-column": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "resource-mark": [
+      "type",
+      "label",
+      "serves"
     ]
   }
 }

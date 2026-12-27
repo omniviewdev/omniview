@@ -7,7 +7,7 @@ import * as sdk from './v2.js';
 describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
-      'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
+      'defineCellOffer', 'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
       'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet', 'types',
     ]);
   });
@@ -30,10 +30,18 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
         owner: 'host', id: 'top-bar', label: 'Top bar', placement: 'top-bar',
         protocol: { id: 'host/top-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
       },
+      listColumn: { owner: 'host', id: 'list-column', label: 'List column', placement: 'list-column', protocol: { id: 'host/column@1', published: true, kind: 'cell', fields: {}, optional: [] } },
+      resourceMark: { owner: 'host', id: 'resource-mark', label: 'Resource mark', placement: 'resource-mark', protocol: { id: 'host/resource-mark@1', published: true, kind: 'cell', fields: {}, optional: [] } },
     });
     for (const point of Object.values(sdk.hostPoints)) {
       expect([point, point.protocol, point.protocol.fields, point.protocol.optional].every(Object.isFrozen)).toBe(true);
     }
+  });
+
+  it('binds a column or a mark to its host point alone, and asks it for no fact', () => {
+    const when = [{ type: { provider: 'acme', type: 'widgets:/cogs' } }] as const;
+    const column = sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', when });
+    expect(column).toEqual({ protocol: sdk.hostPoints.listColumn.protocol, targets: [{ point: sdk.hostPoints.listColumn, when }], label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', requests: [] });
   });
 
   it('binds an item offer to its host point alone, with the condition on that one binding and the rest of its options as written', () => {

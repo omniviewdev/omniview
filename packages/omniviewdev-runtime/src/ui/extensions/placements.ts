@@ -23,6 +23,8 @@ const FACTS_1 = Object.freeze({ plugin: 'string', connection: 'string', resource
 const OPTIONAL_1 = Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const);
 const FACTS_2 = Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const);
 const OPTIONAL_2 = Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const);
+const FACTS_3 = Object.freeze({} as const);
+const OPTIONAL_3 = Object.freeze([] as const);
 
 export const PLACEMENTS = Object.freeze({
   'overview-section': placed('overview-section', 'section', [], true, true, 4, 3, 32, 'visible', false, false, {}),
@@ -53,6 +55,8 @@ export const PLACEMENTS = Object.freeze({
   'resource-tab': placed('resource-tab', 'view', [], true, true, 4, 3, 32, 'visible', true, true, { hostPoint: Object.freeze({ id: 'resource-tab', protocol: 'host/resource-tab@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
   'resource-item': placed('resource-item', 'menu', ['info', 'openView', 'openLinked', 'command', 'action'], false, true, 12, 3, 32, 'chosen', false, false, { hostPoint: Object.freeze({ id: 'resource-item', protocol: 'host/resource-item@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
   'resource-section': placed('resource-section', 'section', [], true, true, 6, 2, 32, 'visible', false, false, { hostPoint: Object.freeze({ id: 'resource-section', protocol: 'host/resource-section@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
+  'list-column': placed('list-column', 'cell', [], false, false, 24, 8, 128, 'chosen', false, false, { hostPoint: Object.freeze({ id: 'list-column', protocol: 'host/column@1' } as const), facts: FACTS_3, optional: OPTIONAL_3, cell: Object.freeze({ label: 24, sources: Object.freeze(['label', 'linked', 'read'] as const), widths: Object.freeze(['narrow', 'normal', 'wide'] as const) } as const) }),
+  'resource-mark': placed('resource-mark', 'cell', [], false, false, 24, 4, 64, 'chosen', false, false, { hostPoint: Object.freeze({ id: 'resource-mark', protocol: 'host/resource-mark@1' } as const), facts: FACTS_3, optional: OPTIONAL_3, cell: Object.freeze({ label: 24, sources: Object.freeze(['read'] as const), widths: Object.freeze([] as const) } as const) }),
 } as const);
 
 /** The id of a placement. */
@@ -78,6 +82,7 @@ export const PLACEMENTS_BY_KIND = Object.freeze({
   menu: Object.freeze(['context-menu', 'resource-item'] as const),
   view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page', 'resource-tab'] as const),
   item: Object.freeze(['status-bar', 'top-bar'] as const),
+  cell: Object.freeze(['list-column', 'resource-mark'] as const),
 });
 
 /** Whether `value` is a placement that takes protocols of `kind`. */
@@ -92,7 +97,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = 'b7a9926df15406f1';
+export const HOST_GENERATION = '36ae33eca93e327d';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);
@@ -112,6 +117,8 @@ export const PUBLISHED_PROTOCOLS = Object.freeze({
   'host/resource-tab@1': published('host/resource-tab@1', 'view', FACTS_2, OPTIONAL_2),
   'host/resource-item@1': published('host/resource-item@1', 'menu', FACTS_2, OPTIONAL_2),
   'host/resource-section@1': published('host/resource-section@1', 'section', FACTS_2, OPTIONAL_2),
+  'host/column@1': published('host/column@1', 'cell', FACTS_3, OPTIONAL_3),
+  'host/resource-mark@1': published('host/resource-mark@1', 'cell', FACTS_3, OPTIONAL_3),
 } as const);
 
 /** A protocol the host publishes. */
@@ -129,6 +136,8 @@ export const HOST_POINTS = Object.freeze({
   resourceTab: declared('resource-tab', 'Resource tab', PUBLISHED_PROTOCOLS['host/resource-tab@1'], 'resource-tab'),
   resourceItem: declared('resource-item', 'Resource item', PUBLISHED_PROTOCOLS['host/resource-item@1'], 'resource-item'),
   resourceSection: declared('resource-section', 'Resource section', PUBLISHED_PROTOCOLS['host/resource-section@1'], 'resource-section'),
+  listColumn: declared('list-column', 'List column', PUBLISHED_PROTOCOLS['host/column@1'], 'list-column'),
+  resourceMark: declared('resource-mark', 'Resource mark', PUBLISHED_PROTOCOLS['host/resource-mark@1'], 'resource-mark'),
 } as const);
 
 /** A point the host declares. */

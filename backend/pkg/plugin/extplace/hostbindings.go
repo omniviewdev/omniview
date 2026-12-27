@@ -181,7 +181,10 @@ func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error)
 	if err := checkLinked(source, name, offer.Kind, offer.Linked); err != nil {
 		return found, err
 	}
-	return found, knownAction(name, offer.Action)
+	if err := knownAction(name, offer.Action); err != nil {
+		return found, err
+	}
+	return found, checkCellMembers(name, offer)
 }
 
 func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry) error {
@@ -219,7 +222,10 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
-	return nil
+	if entry.Cell != nil {
+		return checkCell(source, name, offer, entry.Cell)
+	}
+	return checkCellMembers(name, offer)
 }
 
 // inOrderRange reports whether a member is a whole number of the range the catalogue gives an order hint.
@@ -248,5 +254,11 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
 	}
-	return checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When)
+	if err := checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
+		return err
+	}
+	if offer.point != nil && offer.point.Cell != nil {
+		return checkCellBinding(offer.name, binding.When)
+	}
+	return nil
 }

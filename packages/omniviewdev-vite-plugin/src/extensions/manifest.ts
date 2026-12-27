@@ -54,7 +54,7 @@ function comparable(p: DataObject): DataObject {
 }
 
 /** The builder of the offers of each kind of protocol. */
-const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
+const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer', cell: 'defineCellOffer' };
 
 /** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
 function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
@@ -80,7 +80,28 @@ function written(test: Data): Data {
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests): { json: string; roles: Role[] } {
+/** `requires` of `plugin.yaml`: a column of the names of what a row is linked to, of a type of another plugin, is of a type that this plugin asks `get` for. */
+function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
+  const connections = (requires as { connections?: ReadonlyArray<{ plugin?: unknown; operations?: unknown; resource_types?: unknown }> } | null | undefined)?.connections;
+  for (const offer of manifest.offers) {
+    if (offer.kind !== 'cell' || !('linked' in offer.value)) {
+      continue;
+    }
+
+    const { of, kind } = offer.value.linked;
+    if (of === undefined) {
+      continue;
+    }
+
+    const lent = (Array.isArray(connections) ? connections : []).some(one => one?.plugin === of && Array.isArray(one.operations) && one.operations.includes('get') &&
+      Array.isArray(one.resource_types) && one.resource_types.some((selector: unknown) => typeof selector === 'string' && outlet.typeMatches(selector, kind)));
+    if (!lent) {
+      fail(`value.linked of offer "${offer.id}": expected a type that requires of plugin.yaml asks get for, of ${of}`);
+    }
+  }
+}
+
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
@@ -148,7 +169,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'order']);
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order']);
     const wire: DataObject = { id, ...options, ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
@@ -196,6 +217,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
 
   const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
   const manifest = decodeExtensionManifest(installedId, json, outlet);
+  asked(manifest, requires, outlet);
   const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
   for (const offer of manifest.offers) {

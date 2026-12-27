@@ -2297,14 +2297,30 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 10,
+      "revision": 11,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:f175c4236caa5b6cb897680c28b0543054a4e086f82268d3e1b0c6ef1b569317",
+      "digest": "sha256:bdfd125d5ac9e31f5090423f39389674d5347945d36274ee0cee1685dfec8284",
       "items": [
+        {
+          "key": "export:CellWhenV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnOfferV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnValueV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnWidthV1",
+          "since": 11
+        },
         {
           "key": "export:CommandConfirmV1",
           "since": 0
@@ -2338,6 +2354,10 @@
           "since": 2
         },
         {
+          "key": "export:LabelValueV1",
+          "since": 11
+        },
+        {
           "key": "export:LinkedConditionV2",
           "since": 0
         },
@@ -2348,6 +2368,14 @@
         {
           "key": "export:LinkedV2",
           "since": 0
+        },
+        {
+          "key": "export:LinkedValueV1",
+          "since": 11
+        },
+        {
+          "key": "export:MarkOfferV1",
+          "since": 11
         },
         {
           "key": "export:MenuActionItemV1",
@@ -2376,6 +2404,10 @@
         {
           "key": "export:Protocol",
           "since": 0
+        },
+        {
+          "key": "export:ReadValueV1",
+          "since": 11
         },
         {
           "key": "export:ScopedSetResultV1",
@@ -2444,6 +2476,10 @@
         {
           "key": "export:ViewProps",
           "since": 0
+        },
+        {
+          "key": "export:defineCellOffer",
+          "since": 11
         },
         {
           "key": "export:defineItemOffer",
@@ -6692,12 +6728,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 3,
+      "revision": 4,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:86075ac7d4d05cdf707e9df6c5d70551ae96cfd5bbbe20396fb8852a665f9da7",
+      "digest": "sha256:b4ccd0df88b289903558707eb426e2eea60d250627e636be0eab5e5f63b7f9d5",
       "items": [
         {
           "key": "key:bindings",
@@ -6816,6 +6852,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].align",
+          "since": 4
+        },
+        {
           "key": "key:offers[].fields",
           "since": 0
         },
@@ -6878,6 +6918,38 @@
         {
           "key": "key:offers[].schema.value",
           "since": 0
+        },
+        {
+          "key": "key:offers[].value",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.label",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked.kind",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked.of",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.member",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.read",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].width",
+          "since": 4
         },
         {
           "key": "key:points",

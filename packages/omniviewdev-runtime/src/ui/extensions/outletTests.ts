@@ -1,10 +1,13 @@
-// The rules of the tests of what an outlet is at: the type of its resource (`type`), a label of it (`label`) and what its connection serves (`serves`). The host's Go holds a manifest to the same
-// (`backend/pkg/plugin/extplace/conditions.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
+// The rules of a manifest that the window's entry does not need: the tests of what an outlet is at (the type of its resource, `type`; a label of it, `label`; what its connection serves, `serves`), and what a column or a mark names.
+// The host's Go holds a manifest to the same (`backend/pkg/plugin/extplace/conditions.go`, `cells.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
 import { IN_CONNECTION, NAMING_POINTS } from './outlets.gen.js';
-import { HOST_OWNER, PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
+import { HOST_OWNER, HOST_POINTS, PLACEMENTS, PLACEMENTS_BY_KIND, type Placement, type PlacementKind, type PlacementOf } from './placements.js';
 import { matches, overlaps, valid, type Selector } from './typeselect.js';
+import { isExtensionIdSegment, isExtensionOwnerId } from './wire.js';
+
+export { matches as typeMatches } from './typeselect.js';
 
 /** What the catalog of a connection says of what it serves: the types that are there, and the selectors of those that could not be read (`Catalog.Unread`). */
 export type Served = { readonly provider: string; readonly types: readonly string[]; readonly unread: readonly string[] };
@@ -175,4 +178,58 @@ export function refusalOf(test: Test, seen: Set<string>, target: string, bound: 
   seen.add(once);
   const without = (bound ? [bound] : PLACEMENTS_BY_KIND[kind]).map(placement => untestable(test, target, placement));
   return without.every(Boolean) ? without[0] : undefined;
+}
+
+type Refusal = readonly [at: string, expected: string];
+
+/** The rules of the offers of each cell the host declares, by protocol: the catalogue's. */
+const CELLS = Object.fromEntries(Object.values(HOST_POINTS).flatMap((point) => (point.protocol.kind === 'cell' ? [[point.protocol.id, PLACEMENTS[point.placement as PlacementOf<'cell'>].cell] as const] : [])));
+
+const SOURCES = ['label', 'linked', 'read'] as const;
+
+/** Why where the value of a cell comes from is refused: one source, of those its point takes. */
+function sourceRefusal(value: unknown, source: string, sources: readonly string[]): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'where the value comes from: a label, linked, or read with member';
+  const written = value as Test;
+  const named = SOURCES.filter((name) => written[name] !== undefined);
+  const from = named[0];
+  const shape = only(written, [...SOURCES, 'member']) === undefined && named.length === 1 && (from === 'read') === (written.member !== undefined);
+  if (!from || !shape) return 'one source: a label, linked, or read with member';
+  if (!sources.includes(from)) return `a source this point takes: ${sources.join(', ')}`;
+  if (from === 'label') return word(written.label, BOUNDS.valueSource.label) ? undefined : 'a label key';
+  if (from === 'read') {
+    // An id with a slash names an action of another, of a plugin or of the host: a column reads its own plugin's backend alone.
+    return word(written.read, BOUNDS.valueSource.read) && !written.read.includes('/') && isExtensionIdSegment(written.member) && written.member.length <= BOUNDS.valueSource.member
+      ? undefined : "the id of a read action of the plugin's own, and the member of its answer";
+  }
+
+  const linked = written.linked as Test | null;
+  if (typeof linked !== 'object' || linked === null || only(linked, MEMBERS.valueLink) !== undefined || !word(linked.kind, BOUNDS.valueLink.kind) || linked.kind.startsWith('omniview/')) {
+    return 'a type of a plugin, as kind, and the plugin whose it is, as of';
+  }
+
+  return linked.of === undefined || (isExtensionOwnerId(linked.of) && linked.of !== source) ? undefined : 'of to be the ID of another plugin, or to be omitted';
+}
+
+/** Why a column or a mark is refused, and nothing where it is taken: its header, where its value comes from, and its width, as the catalogue lets its point. */
+export function cellRefusal(offer: Test, source: string): Refusal | undefined {
+  const { label: most, sources, widths } = CELLS[offer.protocol as string]!;
+  const named = `of offer "${String(offer.id)}"`;
+  if (String(offer.label).length > most) return [`label ${named}`, `a header of at most ${String(most)} UTF-16 units`];
+  const why = sourceRefusal(offer.value, source, sources);
+  if (why) return [`value ${named}`, why];
+  const sized = widths.length > 0;
+  if (offer.width !== undefined && !(widths as readonly unknown[]).includes(offer.width)) return [`width ${named}`, sized ? `one of ${widths.join(', ')}` : 'this member to be omitted'];
+  if (offer.align !== undefined && !(sized && offer.align === 'end')) return [`align ${named}`, sized ? 'end, or to be omitted' : 'this member to be omitted'];
+  return undefined;
+}
+
+/**
+ * Why the condition of a column or a mark is refused: it names the types of the lists it is in, and each of its other tests is one that a row or the connection answers (`label`, `serves`).
+ * What a row is linked to would be a read of the graph for each row before the list knew its columns.
+ */
+export function cellBindingRefusal(offerId: string, when: readonly { readonly type?: unknown; readonly linked?: unknown }[] | undefined): Refusal | undefined {
+  const linked = when?.findIndex((test) => test.linked !== undefined) ?? -1;
+  if (linked >= 0) return [`condition ${String(linked + 1)} of offer "${offerId}"`, 'a test of the type, of a label or of what is served'];
+  return when?.some((test) => test.type !== undefined) ? undefined : [`conditions of offer "${offerId}"`, 'a test of the type, which names the lists it is in'];
 }

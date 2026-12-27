@@ -3,10 +3,10 @@
 import type { Placement } from './placements.js';
 
 /** The points that name a resource, as a binding names them: points of the host, and what a `type` or a `label` test asks of. It is told by point and never by placement. */
-export const NAMING_POINTS: ReadonlySet<string> = new Set(['host/status-bar', 'host/top-bar', 'host/resource-tab', 'host/resource-item', 'host/resource-section']);
+export const NAMING_POINTS: ReadonlySet<string> = new Set(['host/status-bar', 'host/top-bar', 'host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/list-column', 'host/resource-mark']);
 
 /** The ids of those points of the host: what the types of an offer's `when` are held to. */
-export type NamingPointId = 'status-bar' | 'top-bar' | 'resource-tab' | 'resource-item' | 'resource-section';
+export type NamingPointId = 'status-bar' | 'top-bar' | 'resource-tab' | 'resource-item' | 'resource-section' | 'list-column' | 'resource-mark';
 
 /** The placements whose outlet is read in a connection: what a `serves` test asks of. */
-export const IN_CONNECTION: ReadonlySet<Placement> = new Set(['overview-section', 'context-menu', 'detail-tab', 'sidebar', 'status-bar', 'top-bar', 'resource-tab', 'resource-item', 'resource-section'] as const);
+export const IN_CONNECTION: ReadonlySet<Placement> = new Set(['overview-section', 'context-menu', 'detail-tab', 'sidebar', 'status-bar', 'top-bar', 'resource-tab', 'resource-item', 'resource-section', 'list-column', 'resource-mark'] as const);

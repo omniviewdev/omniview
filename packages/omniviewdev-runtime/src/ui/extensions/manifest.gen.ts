@@ -6,12 +6,14 @@ export const GRAMMAR = { maxBytes: 262144, maxDepth: 16, maxItems: 1024, maxMemb
 /** The members of each object, in the order a sentence lists them. */
 export const MEMBERS = {
   point: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'placement', 'contract'],
-  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'order'],
+  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'value', 'width', 'align', 'order'],
   binding: ['offer', 'target', 'when'],
   comparison: ['linked', 'of', 'field', 'equals', 'includes', 'type', 'label', 'serves'],
   selector: ['provider', 'type'],
   contract: ['package', 'version', 'export'],
   linked: ['of', 'kinds', 'relationships', 'includeWeak'],
+  valueSource: ['label', 'linked', 'read', 'member'],
+  valueLink: ['of', 'kind'],
   schema: ['label', 'value'],
   action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
   confirm: ['title', 'body', 'verb', 'destructive'],
@@ -21,12 +23,14 @@ export const MEMBERS = {
 /** The longest each string may be, in UTF-16 units, and the most each list and map may hold. */
 export const BOUNDS = {
   point: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, placement: 32 },
-  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128 },
+  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128, width: 32, align: 32 },
   binding: { offer: 128, target: 257, when: 4 },
   comparison: { linked: 256, of: 128, field: 128, equals: 256, includes: 256, type: 16, label: 317, serves: 16 },
   selector: { provider: 64, type: 256 },
   contract: { package: 214, version: 128, export: 128 },
   linked: { of: 128, kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
+  valueSource: { label: 317, read: 128, member: 64 },
+  valueLink: { of: 128, kind: 256 },
   schema: { label: 32, value: 32 },
   action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
   confirm: { title: 120, body: 1024, verb: 32 },
@@ -58,6 +62,9 @@ export type RawOffer = {
   readonly requests?: ReadonlyArray<string>;
   readonly action?: RawAction;
   readonly linked?: RawLinked;
+  readonly value?: RawValueSource;
+  readonly width?: string;
+  readonly align?: string;
   readonly order?: unknown;
 };
 
@@ -94,6 +101,18 @@ export type RawLinked = {
   readonly kinds?: ReadonlyArray<string>;
   readonly relationships?: ReadonlyArray<string>;
   readonly includeWeak?: boolean;
+};
+
+export type RawValueSource = {
+  readonly label?: string;
+  readonly linked?: RawValueLink;
+  readonly read?: string;
+  readonly member?: string;
+};
+
+export type RawValueLink = {
+  readonly of?: string;
+  readonly kind?: string;
 };
 
 export type RawSchema = {

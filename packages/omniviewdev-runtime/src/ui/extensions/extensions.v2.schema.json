@@ -45,6 +45,9 @@
         "requests": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
         "action": { "$ref": "#/$defs/Action" },
         "linked": { "$ref": "#/$defs/Linked" },
+        "value": { "$ref": "#/$defs/ValueSource" },
+        "width": { "type": "string", "maxLength": 32 },
+        "align": { "type": "string", "maxLength": 32 },
         "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
       }
     },
@@ -101,6 +104,26 @@
         "kinds": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 256 } },
         "relationships": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 128 } },
         "includeWeak": { "type": "boolean" }
+      }
+    },
+    "ValueSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "label": { "type": "string", "maxLength": 317 },
+        "linked": { "$ref": "#/$defs/ValueLink" },
+        "read": { "type": "string", "maxLength": 128 },
+        "member": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ValueLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "of": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 256 }
       }
     },
     "Schema": {

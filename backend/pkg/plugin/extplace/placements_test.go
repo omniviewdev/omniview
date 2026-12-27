@@ -34,6 +34,11 @@ type documentEntry struct {
 		Name    string                    `json:"name"`
 		Members map[string]documentMember `json:"members"`
 	} `json:"result"`
+	Cell *struct {
+		Label   int      `json:"label"`
+		Sources []string `json:"sources"`
+		Widths  []string `json:"widths"`
+	} `json:"cell"`
 	Actions []string `json:"actions"`
 	Linked  *bool    `json:"linked"`
 	Scoped  *bool    `json:"scoped"`
@@ -115,13 +120,19 @@ func requireHostMembers(t *testing.T, want documentEntry, got Entry) {
 		require.Nil(t, got.Facts, want.Placement)
 		require.Nil(t, got.Optional, want.Placement)
 		require.Nil(t, got.Result, want.Placement)
+		require.Nil(t, got.Cell, want.Placement)
 		return
 	}
 	require.NotNil(t, got.HostPoint, want.Placement)
 	require.Equal(t, HostPoint{ID: want.HostPoint.ID, Protocol: want.HostPoint.Protocol}, *got.HostPoint, want.Placement)
 	require.Equal(t, want.Facts, got.Facts, want.Placement)
 	require.Equal(t, want.Optional, got.Optional, want.Placement)
-	// Only an item and a cell answer a result.
+	// A cell says what its offers may name, and only an item answers a result.
+	if want.Cell == nil {
+		require.Nil(t, got.Cell, want.Placement)
+	} else {
+		require.Equal(t, &Cell{Label: want.Cell.Label, Sources: want.Cell.Sources, Widths: want.Cell.Widths}, got.Cell, want.Placement)
+	}
 	if want.Result == nil {
 		require.Nil(t, got.Result, want.Placement)
 		return
@@ -222,6 +233,15 @@ func TestChangingWhatAnEntryHoldsDoesNotChangeTheCatalogue(t *testing.T) {
 		if entry.HostPoint != nil {
 			entry.HostPoint.ID = "changed"
 			entry.HostPoint.Protocol = "changed"
+		}
+		if entry.Cell != nil {
+			entry.Cell.Label++
+			for i := range entry.Cell.Sources {
+				entry.Cell.Sources[i] = "changed"
+			}
+			for i := range entry.Cell.Widths {
+				entry.Cell.Widths[i] = "changed"
+			}
 		}
 		if entry.Result != nil {
 			entry.Result.Name = "changed"

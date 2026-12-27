@@ -29,7 +29,7 @@ type OwnerDefinition =
   | { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: FactSchema }
   | { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] }
   | { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[] };
-type Definition = OwnerDefinition | { readonly kind: 'item'; readonly fields: Fields; readonly optional?: readonly string[] };
+type Definition = OwnerDefinition | { readonly kind: 'item' | 'cell'; readonly fields: Fields; readonly optional?: readonly string[] };
 
 /** A protocol the host publishes (the catalogue is its definition), or the complete definition of a private protocol. Preserve literals in named point exports. */
 export type Protocol = PublishedProtocol | (OwnerDefinition & { readonly id: string; readonly published: false });
@@ -169,6 +169,8 @@ type Options<P extends Protocol> = {
 } & (P extends ProtocolOf<'menu'> ? { readonly action: MenuAction }
   : P extends ProtocolOf<'view'> | ProtocolOf<'section'> ? { readonly linked?: OfferLinkedV2 }
   : P extends ProtocolOf<'item'> ? { readonly order?: number; readonly action?: ItemAction<P> }
+  // A column or a mark says where its value comes from: the host reads it.
+  : P extends ProtocolOf<'cell'> ? { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end' }
   : unknown)
   // What is offered to a point of the host has a place among the offers there.
   & (P extends PublishedProtocol ? { readonly order?: number } : unknown);
@@ -293,6 +295,49 @@ export function defineItemOffer<const T extends HostPointOf<'item'>, const A ext
   options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>,
 ): ItemOffer<T, A> {
   return atHost(point, options) as ItemOffer<T, A>;
+}
+
+/** A label of the row's own resource. The host has it: no plugin is asked, the column can be sorted, and a label that may not be told is drawn as not shared. */
+export type LabelValueV1 = { readonly label: string };
+/** The names of what the row is linked to, of a type of the contributor's own plugin, or, with `of`, of the plugin of the list, which lends it: `requires` of `plugin.yaml` asks `get` for it. */
+export type LinkedValueV1 = { readonly linked: { readonly of?: string; readonly kind: string } };
+/** What a read action of the contributor's own backend answers for the drawn rows: `read` is its id, and `member` the member of each row's answer that this column or mark draws. */
+export type ReadValueV1 = { readonly read: string; readonly member: string };
+export type ColumnValueV1 = LabelValueV1 | LinkedValueV1 | ReadValueV1;
+export type ColumnWidthV1 = (typeof PLACEMENTS)['list-column']['cell']['widths'][number];
+/** The condition of a column or a mark: the types of the lists it is in, and up to three tests more, of a label of the row or of what the connection serves. */
+export type CellWhenV1 = readonly [TypeConditionV2, ...ReadonlyArray<ServesConditionV2 | LabelConditionV2 | TypeConditionV2>];
+/** A column a plugin adds to the lists of types it need not own. It is off until a person ticks it. */
+export type ColumnOfferV1 = {
+  /** The header, 1 to 24 UTF-16 units. */
+  readonly label: string;
+  readonly value: ColumnValueV1;
+  readonly when: CellWhenV1;
+  /** 88, 144 or 200 px; `normal` where there is none. A value never changes it. */
+  readonly width?: ColumnWidthV1;
+  readonly align?: 'end';
+  /** 0 to 100: the place among the columns of the plugin in the chooser. */
+  readonly order?: number;
+};
+/** A status mark in the lane after the name of a row: a glyph, a word and a tip, from a read of the plugin's own backend. */
+export type MarkOfferV1 = { readonly label: string; readonly value: ReadValueV1; readonly when: CellWhenV1; readonly order?: number };
+
+type CellPoint = HostPointOf<'cell'>;
+type CellOptions<T extends CellPoint> = T['id'] extends 'resource-mark' ? MarkOfferV1 : ColumnOfferV1;
+type CellOffer<T extends CellPoint, A> = Omit<A, 'when'> & {
+  readonly protocol: T['protocol'];
+  readonly requests: readonly [];
+  readonly targets: readonly [{ readonly point: T; readonly when: A extends { readonly when: infer W } ? W : never }];
+};
+
+/**
+ * An offer of a column (`defineCellOffer(hostPoints.listColumn, …)`) or of a status mark (`hostPoints.resourceMark`). It is data alone: it names where the value comes from and the host reads it, so it exports nothing and no code of the plugin runs in the window for it.
+ */
+export function defineCellOffer<const T extends CellPoint, const A extends CellOptions<NoInfer<T>>>(
+  point: T,
+  options: A & Declaration<NoInfer<A>, keyof CellOptions<NoInfer<T>>>,
+): CellOffer<T, A> {
+  return atHost(point, { ...options, requests: [] }) as CellOffer<T, A>;
 }
 
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };
