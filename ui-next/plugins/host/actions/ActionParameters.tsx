@@ -8,7 +8,7 @@ import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
-import { chosenOnly, fillOf, liveLeft, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
+import { chosenOnly, fillOf, liveLeft, liveOf, parseFormFacts, parseFormState, touchedBy, type Fact, type FormState } from './formState';
 import { createHeld } from './held';
 import { ActionSheet, useActionTitle } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
@@ -193,6 +193,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
   const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
   const [draft, setDraft] = useState(refused?.draft ?? typed ?? EMPTY);
+  // The fields the person changed: what a form opens with again was sent by them.
+  const [touched] = useState(() => new Set(Object.keys(refused?.draft ?? typed ?? EMPTY)));
   const read = state?.read;
   const version = state?.version;
   const host = state?.host === true;
@@ -440,7 +442,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   /** The draft as it is sent: what was left as it stood is not in it. */
-  const sent = (value: SchemaFormObject) => (schema === undefined ? value : chosenOnly(value, schema, fill));
+  const sent = (value: SchemaFormObject) => (schema === undefined ? value : chosenOnly(value, schema, touched));
 
   const act = (mode: Intent, typedValue: SchemaFormObject) => {
     // Nothing is sent while the last send waits for its answer, by the button or by Enter in a field.
@@ -505,6 +507,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         question.current = undefined;
         setStep(previous?.step ?? { status: 'idle' });
       }
+    }
+
+    for (const name of touchedBy(draft, next, fill)) {
+      touched.add(name);
     }
 
     setDraft(next);

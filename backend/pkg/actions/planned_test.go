@@ -45,6 +45,8 @@ type lentStore struct {
 	writeOnly bool
 	// secret are the places of an object that the host's rule covers.
 	secret [][]string
+	// stall is an object whose read is answered only once the caller gives up.
+	stall string
 	// beforeWrite runs on the object a write is about to be judged against.
 	beforeWrite func(*heldObject)
 	// sending is told of a write as it arrives, before anything of it is judged.
@@ -85,6 +87,10 @@ func (s *lentStore) writes() []resourcev2.MutationRequest {
 }
 
 func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev2.MutationRequest) (ApplyPlan, error) {
+	if request.Reference.Address.ID == s.stall {
+		<-ctx.Done()
+		return ApplyPlan{}, ctx.Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held := s.objects[request.Reference.Address.ID]

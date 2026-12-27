@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -137,4 +138,17 @@ func TestTheWindowReadsAPlannedFormByItsLane(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, current(textValue("a")), result.Value.Map["fields"].Map["name"])
 	require.Zero(t, r.planner.calls())
+}
+
+func TestAPlannedFormDoesNotWaitForAReadThatDoesNotAnswer(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "b", "c")
+	for _, id := range []string{"a", "b", "c"} {
+		limited(r, id, "96")
+	}
+	r.store.stall = "b"
+	began := time.Now()
+	fields, err := r.form(r.windows.caller(1), t, "a", "b", "c")
+	require.NoError(t, err)
+	require.Less(t, time.Since(began), 2*formDeadline)
+	require.Equal(t, stands("unknown"), fields["cpu"])
 }

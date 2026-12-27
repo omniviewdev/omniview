@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -30,6 +31,9 @@ const (
 	standsDiffers = "differs"
 	standsUnknown = "unknown"
 )
+
+// formDeadline bounds the reads of one form, all of them together: a person waits for it.
+const formDeadline = 3 * time.Second
 
 // standing is what stands in one field: a value, or why there is none to show.
 type standing struct {
@@ -88,8 +92,11 @@ func (h *Hub) PlannedForm(
 		lent: loanOf(ctx), ownAccess: false,
 	}
 	var stands map[string]standing
+	reading, done := context.WithTimeout(ctx, formDeadline)
+	defer done()
 	for _, reference := range input.Chosen {
-		now := h.standsIn(ctx, run, reference, descriptor.ParamsSchema)
+		// Past the deadline an object is not read, and leaves every field unknown.
+		now := h.standsIn(reading, run, reference, descriptor.ParamsSchema)
 		if err = ctx.Err(); err != nil {
 			return none, err
 		}
@@ -110,7 +117,11 @@ func (h *Hub) PlannedForm(
 func (h *Hub) standsIn(
 	ctx context.Context, run *plannedRun, reference resourcev2.ResourceReference, params *sdkaction.Schema,
 ) map[string]standing {
-	_, apply, err := h.readPlanned(ctx, run, reference, nil)
+	var apply ApplyPlan
+	err := ctx.Err()
+	if err == nil {
+		_, apply, err = h.readPlanned(ctx, run, reference, nil)
+	}
 	read := err == nil
 	if read {
 		defer apply.Release()

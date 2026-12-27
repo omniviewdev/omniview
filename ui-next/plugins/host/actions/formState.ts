@@ -257,17 +257,23 @@ export function liveLeft(schema: Schema, live: Readonly<Record<string, SchemaFor
 }
 
 /**
- * The draft without the fields the person left alone: one that shows what stands is not sent while it says what stood, or nothing, so that no run writes back
- * a value nobody chose, which may no longer stand by then.
+ * The draft without the fields the person left alone: one that shows what stands is sent only once they changed it (`touched`, also back to what stood) and it is
+ * not empty, so that no run writes back a value nobody chose, which may no longer stand by then.
  */
-export function chosenOnly(draft: SchemaFormObject, schema: Schema, fill: Readonly<Record<string, string | boolean>> | undefined): SchemaFormObject {
-  const left = new Set(leftable(schema).filter((name) => {
-    const value = draft[name];
-    const stood = fill?.[pointerOf([name])];
-    // Only a scalar stands in such a field.
-    return value === '' || (typeof value !== 'object' && value !== undefined && String(value) === String(stood));
-  }));
+export function chosenOnly(draft: SchemaFormObject, schema: Schema, touched: ReadonlySet<string>): SchemaFormObject {
+  const left = new Set(leftable(schema).filter(name => draft[name] === '' || !touched.has(name)));
   return left.size === 0 ? draft : Object.fromEntries(Object.entries(draft).filter(([name]) => !left.has(name)));
+}
+
+/** The fields that `next` changes to something other than what the host put there (`fill`): the person did. */
+export function touchedBy(
+  draft: SchemaFormObject, next: SchemaFormObject, fill: Readonly<Record<string, string | boolean>> | undefined,
+): readonly string[] {
+  return [...new Set([...Object.keys(draft), ...Object.keys(next)])].filter((name) => {
+    const value = next[name];
+    const stood = fill?.[pointerOf([name])];
+    return value !== draft[name] && !(typeof value !== 'object' && value !== undefined && String(value) === String(stood));
+  });
 }
 
 /** Whether a field may start with `current`: not with one its own property would refuse, which would hold the form back for what nobody typed. */

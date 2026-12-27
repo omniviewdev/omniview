@@ -973,4 +973,8 @@ it('starts a field that names a path with what stands, sends only what the perso
   click('Test input');
   expect(onSubmit.mock.lastCall?.[0]).toEqual({ kind: 'map', value: { cpu: { kind: 'string', value: '128' } } });
   expect(typed(/^Memory/)).toHaveProperty('placeholder', 'Stays as is');
+  // Typed back to what stood, it is the person's own value, and is sent.
+  text(/^Cpu/, '96');
+  click('Test input');
+  expect(onSubmit.mock.lastCall?.[0]).toEqual({ kind: 'map', value: { cpu: { kind: 'string', value: '96' } } });
 });
