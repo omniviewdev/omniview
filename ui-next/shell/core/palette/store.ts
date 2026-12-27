@@ -1,7 +1,7 @@
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type Arranged, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
 import { record, recentOf, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
 import { createRunner, type Answer, type AsyncSource, type Runner } from './runner';
@@ -418,6 +418,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     };
   };
 
+  /** The rows of an arrangement in the order the list has them. */
+  const orderOf = (input: ComposeInput, { sections, total }: Pick<Arranged, 'sections' | 'total'>, previous?: readonly Row[]): readonly Row[] => (total > 0 && input.kind === 'all' && input.words.length > 0
+    ? rankAllRows(input, sections, previous)
+    : sections.flatMap((section) => section.rows));
+
   const composeFrame = (view: Core['view'], previous: Frame): Frame => {
     if (picker !== undefined) {
       const query = core.applied;
@@ -447,9 +452,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       ({ sections, note, total } = arranged);
     }
 
-    const rows = total > 0 && input.kind === 'all' && input.words.length > 0
-      ? rankAllRows(input, sections, pin ? previous.rows : undefined)
-      : sections.flatMap((section) => section.rows);
+    const rows = orderOf(input, { sections, total }, pin ? previous.rows : undefined);
     const runs = runsOf(entries, answers, fixed.reports, overflow);
     let sentence = view === 'results' ? sentenceOf(total, failedCount(answers, fixed.reports)) : '';
     for (const answer of answers) {
@@ -474,19 +477,22 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   /**
    * The rows of a retained frame that answer what is typed now too: their sources in memory give the same row for it, with the same words and the same action. The person sees them, so they can be used before the next frame. None where the row that
-   * Enter is for, the first one or the one the person moved to, is not among them: Enter then does nothing, and never takes a row that stands for an earlier query.
+   * Enter is for is not among them, or is the first one only for the earlier query, and what is in memory leads with another for this one: Enter then does nothing. A row that the person moved to since they typed is their choice, first or not.
    */
   const stillAnswering = (): ReadonlyMap<string, Row> => {
     if (core.view !== 'results' || picker !== undefined || opening !== undefined || resultsCurrent || results.rows.length === 0) {
       return NO_ROWS;
     }
 
-    const now = new Map(fixedOf().fixed.sections.flatMap((section) => section.rows.filter((row) => canPreselect(row) && !guardsCommand(row)).map((row) => [row.id, row] as const)));
+    const { input, fixed } = fixedOf();
+    const inMemory = orderOf(input, arrange(input, fixed.sections, EMPTY, undefined)).filter(canPreselect);
+    const now = new Map(inMemory.filter((row) => !guardsCommand(row)).map((row) => [row.id, row] as const));
     const answering = results.rows.flatMap((shown) => {
       const row = now.get(shown.id);
       return row !== undefined && row.name === shown.name && JSON.stringify(row.action) === JSON.stringify(shown.action) ? [[row.id, row] as const] : [];
     });
-    const enter = core.active === '' ? results.rows.find(canPreselect)?.id : core.active;
+    const first = results.rows.find(canPreselect)?.id;
+    const enter = core.active !== '' ? core.active : first === inMemory[0]?.id ? first : undefined;
     return answering.some(([id]) => id === enter) ? new Map(answering) : NO_ROWS;
   };
 

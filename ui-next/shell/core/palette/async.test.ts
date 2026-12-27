@@ -168,6 +168,29 @@ describe('settled result frames', () => {
   });
 
   it.each([
+    ['the same source', (f: Fixture) => {
+      f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: (query) => [command('legacy', 'Disconnect prod-eu-legacy', { order: 1 }), ...(query === 'disc' ? [] : [command('prod', 'Disconnect prod', { order: 2 })])] });
+    }],
+    ['another source', (f: Fixture) => {
+      f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('legacy', 'Disconnect prod-eu-legacy')] });
+      f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: (query) => (query === 'disc' ? [] : [page('prod', 'Disconnect prod')]) });
+    }],
+  ])('blocks the first row, though it still answers, where %s in memory gives a better one for the longer query', async (_name, register) => {
+    const f = makePalette();
+    register(f);
+    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+    f.palette.open({ query: 'disc' });
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['Disconnect prod-eu-legacy']);
+    f.palette.setQuery('disconnect prod');
+
+    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'refused' });
+    expect(f.ran).toEqual([]);
+    await f.clock.advance(450);
+    expect(titles(f)[0]).toBe('Disconnect prod');
+  });
+
+  it.each([
     ['of a rendering before it', { frame: -1 }],
     ['while the IME is composing', { composing: true }],
     ['on a command that has to be chosen again', { guarded: true }],
