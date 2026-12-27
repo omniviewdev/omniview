@@ -1104,44 +1104,55 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 // person's left out: nothing is given that the rule did not give before. reads are the listed tools that read-only gives. It says whether
 // anything changed.
 func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool {
-	changed := false
+	return c.endRows(pluginID, connectionID, reads, false)
+}
+
+// endRows is endGrants, gone saying that the plugin is uninstalled.
+func (c *Config) endRows(pluginID, connectionID string, reads []ToolInfo, gone bool) bool {
 	// A row of a connection decides the tools of the plugin that runs them on a connection.
-	end := func(plugin string, rows map[string]ConnectionPolicy) {
-		row, ok := rows[connectionID]
-		if !ok {
-			return
-		}
-		before := row
-		if row.Access == actions.AccessAllowed {
-			row.Access, row.AllowedOver = actions.AccessInherit, nil
-		}
-		overrides, removed := restrictingOnly(row.ToolOverrides)
-		row.ToolOverrides = overrides
-		switch global := c.Global.Preset; {
-		case row.Preset == "" || row.Preset == actions.PresetNone || row.Preset == global || global == actions.PresetAll:
-			// It is no more than a connection nothing was said of has.
-		case row.Preset == actions.PresetAll || global == actions.PresetNone:
-			// Every other one is no more than this.
-			row.Preset = ""
-		case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
-		default:
-			// Neither holds the other: what both give stays, of which only the reads can be told.
-			both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {
-				return t.PluginID != plugin || t.Scope != ScopeConnection || global != actions.PresetReadOnly && !slices.Contains(c.presetToolsOf(t)(global), t.MCPName)
-			})
-			row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, both)
-			row.Preset, row.NoneFrom = actions.PresetNone, ""
-		}
-		if removed || row.Access != before.Access || row.Preset != before.Preset {
-			rows[connectionID], changed = row, true
-		}
-	}
-	end(pluginID, c.Connections[pluginID])
-	end(pluginID, c.LegacyConnections[pluginID])
+	changed := c.endRow(pluginID, c.Connections[pluginID], connectionID, reads, gone)
+	changed = c.endRow(pluginID, c.LegacyConnections[pluginID], connectionID, reads, gone) || changed
 	for consumer, owners := range c.BorrowedConnections {
-		end(consumer, owners[pluginID])
+		changed = c.endRow(consumer, owners[pluginID], connectionID, reads, gone) || changed
 	}
 	return changed
+}
+
+// endRow is endRows for the one row of rows, which decides tools of plugin.
+func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connectionID string, reads []ToolInfo, gone bool) bool {
+	row, ok := rows[connectionID]
+	if !ok {
+		return false
+	}
+	before := row
+	if row.Access == actions.AccessAllowed {
+		row.Access, row.AllowedOver = actions.AccessInherit, nil
+	}
+	overrides, removed := restrictingOnly(row.ToolOverrides)
+	row.ToolOverrides, row.NoneAnswered = overrides, nil
+	switch global := c.Global.Preset; {
+	case row.Preset == "" || row.Preset == actions.PresetNone:
+		// It refuses, or says nothing.
+	case row.Preset == actions.PresetAll || row.Preset == global || global == actions.PresetNone || gone && global != actions.PresetAll:
+		// It is no less than the default, or would outlive it: the connection follows the default. Of a plugin that is gone only
+		// what is narrower than a default of all can be told, its tools being gone.
+		row.Preset = ""
+	case global == actions.PresetAll:
+		// Less than the default: it stays for what it refuses.
+	case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
+	default:
+		// Neither holds the other: what both give stays, of which only the reads can be told.
+		both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {
+			return t.PluginID != plugin || t.Scope != ScopeConnection || global != actions.PresetReadOnly && !slices.Contains(c.presetToolsOf(t)(global), t.MCPName)
+		})
+		row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, both)
+		row.Preset, row.NoneFrom = actions.PresetNone, ""
+	}
+	if !removed && len(before.NoneAnswered) == 0 && row.Access == before.Access && row.Preset == before.Preset {
+		return false
+	}
+	rows[connectionID] = row
+	return true
 }
 
 // restrictingOnly is the choices for single tools without those that turn one on or waive its confirmation, and whether there were any.

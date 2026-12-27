@@ -60,6 +60,9 @@ type OpenRequest struct {
 	// and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.
 	ExpectedProvider  *string `json:"expectedProvider,omitempty"`
 	ExpectedAuthority *string `json:"expectedAuthority,omitempty"`
+	// Contributor names the plugin that reads what another plugin lends it, where the window opens the view for a contribution to that plugin's page. Empty is the reader's own binding.
+	// Only a list and an object are lent. The window says who the contributor is, as it says the plugin of a binding: it is what the lending is asked about, and no proof.
+	Contributor string `json:"contributor,omitempty"`
 }
 
 // Reader is what one reader of a binding chooses for itself and the key of the binding leaves out. The arm that opens the view keeps it with the view.
@@ -70,6 +73,8 @@ type Reader struct {
 	Projection Projection
 	// TargetID is the label the records of the view carry. Empty lets the arm make one.
 	TargetID string
+	// Contributor is the plugin that the view is lent to ([OpenRequest.Contributor]). Empty for a view that is not lent.
+	Contributor string
 	// The preconditions of a reader that already resolved its target: the provider and authority it resolved it for. A reader that gives a TargetID gives both.
 	ExpectedProvider  *string
 	ExpectedAuthority *string
@@ -169,12 +174,20 @@ func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error)
 	if err = projection.CheckFor(binding); err != nil {
 		return Opened{}, err
 	}
+	if request.Contributor != "" {
+		if source := binding.Source(); source != SourceResources && source != SourceObject {
+			return Opened{}, refuseUnsupported(memberSource, "is not lent to a contributor")
+		}
+		if len(request.Contributor) > maxTokenBytes {
+			return Opened{}, refuse("contributor", reasonInvalid)
+		}
+	}
 	arm := s.armOf(binding.Source())
 	if arm == nil {
 		return Opened{}, refuseUnsupported(memberSource, "has no arm that reads it yet")
 	}
 	opened, err := arm.Open(ctx, binding, Reader{
-		Document: request.Document, Projection: projection, TargetID: request.TargetID,
+		Document: request.Document, Projection: projection, TargetID: request.TargetID, Contributor: request.Contributor,
 		ExpectedProvider: request.ExpectedProvider, ExpectedAuthority: request.ExpectedAuthority,
 	})
 	if err == nil {

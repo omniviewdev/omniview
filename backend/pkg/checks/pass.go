@@ -327,7 +327,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		}
 		count++
 		evals := w.evals[start:len(w.evals):len(w.evals)]
-		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals})
+		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
 		p.record(a, evals, spent)
 	}
 	return count, nil

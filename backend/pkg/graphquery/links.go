@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -16,7 +17,7 @@ import (
 // What the hub does with links, in one place.
 //
 // The history joins the keys of the resources it records, when it reads, by the rules in force (see [graphhistory.KeyLinkRule]); a resource that is only live, which no history holds, has its
-// keys in the host's live key index, and a link of a pair that has such an end is made here, from the index. A pair that both ends of are recorded is the history's: the hub never makes it, so
+// keys in the host's live key index, and a link of a pair that has such an end is made here, from the index and, for the host's own nodes, from what the host lists of them. A pair that both ends of are recorded is the history's: the hub never makes it, so
 // that a pair is one link and never two, and a type that is recorded from now on turns the pair over to the history without a second link.
 //
 // Reach comes before everything. A resource the caller may not read is not a link, a count, a cut, a mark that more exist or a place in an order: the hub filters what the index says by the
@@ -51,6 +52,9 @@ type LinkSource interface {
 	// Bearing says, of each connection that is open, which of its types declare keys, whether or not the index holds any of them yet: what is not listed here as bearing can be linked by no
 	// key.
 	Bearing() []KeyBearing
+	// HostNodes lists the nodes that the host records of itself and that carry keys, in no order. They are in the history and not in the index: the hub joins them with the ends that are live only,
+	// once the reach of the call says that the caller reads them.
+	HostNodes() []hostgraph.Node
 	// Indexing says what the index knows of the keys of one connection: each type that bears keys with how far it is listed, and what the host left out of the keys it read. When person is
 	// true, a person reads, and the host lists again, once and without waiting, the polled types of the connection that the index holds older than its bound; it never lists on a timer.
 	// It checks no reach of its own: the hub calls it for the connections the caller may read.
