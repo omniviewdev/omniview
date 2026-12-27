@@ -1,0 +1,114 @@
+package views_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/views"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+func viewOf(resourceType string, more ...string) []byte {
+	return []byte("format: omniview.view/v1\nkind: detail\ntype: " + resourceType + "\n" + strings.Join(more, "") +
+		"sections:\n  - id: machines\n    kind: facts\n    title: Machines\n    rows:\n" +
+		"      - {id: weight, label: Weight, value: /spec/weight, cell: number}\n")
+}
+
+func typesOf(set views.Set) []string {
+	types := make([]string, 0, len(set.Views))
+	for _, one := range set.Views {
+		types = append(types, one.Type)
+	}
+	return types
+}
+
+func TestABadFileCostsOnlyItself(t *testing.T) {
+	set := views.Admit("acme", []views.File{
+		{Name: "views/pump.yaml", Data: viewOf("acme:pumps")},
+		{Name: "views/bad.yaml", Data: []byte(strings.Replace(string(viewOf("acme:valves")), "label: Weight", "label: One two three four", 1))},
+		{Name: "views/gone.yaml", Unread: "The file could not be read."},
+		{Name: "views/other.yaml", Data: viewOf("acme:cogs", "provider: acme\n")},
+	})
+	require.Equal(t, []string{"acme:pumps", "acme:cogs"}, typesOf(set))
+	require.Equal(t, "acme", set.Views[1].Provider)
+	require.Len(t, set.Refused, 2)
+	require.Equal(t, "views/gone.yaml", set.Refused[0].File)
+	require.Equal(t, "views/bad.yaml", set.Refused[1].File)
+	require.Equal(t, "/sections/0/rows/0/label", set.Refused[1].Path)
+	require.Equal(t, 9, set.Refused[1].Line)
+	require.NotContains(t, set.Refused[1].Message+set.Refused[1].Hint, "three four")
+}
+
+// No catalog is asked: a type that nothing serves today waits, and is no fault of the file.
+func TestATypeThatNothingServesIsAdmitted(t *testing.T) {
+	set := views.Admit("acme", []views.File{{Name: "views/later.yaml", Data: viewOf("acme:not-yet", "representations: [v9]\n")}})
+	require.Empty(t, set.Refused)
+	require.Equal(t, []string{"v9"}, set.Views[0].Representations)
+}
+
+// A plugin that names another as the provider of the type is not drawn, whatever it names.
+func TestAViewOfAnotherPluginsTypeIsNotAdmitted(t *testing.T) {
+	set := views.Admit("acme", []views.File{{Name: "views/pod.yaml", Data: viewOf("other:things", "provider: other\n")}})
+	require.Empty(t, set.Views)
+	require.Len(t, set.Refused, 1)
+	require.Equal(t, "/provider", set.Refused[0].Path)
+}
+
+func TestTheSeventeenthFileIsRefused(t *testing.T) {
+	files := make([]views.File, 17)
+	for i := range files {
+		files[i] = views.File{Name: fmt.Sprintf("views/%02d.yaml", i), Data: viewOf(fmt.Sprintf("acme:t%d", i))}
+	}
+	set := views.Admit("acme", files)
+	require.Len(t, set.Views, 16)
+	require.Len(t, set.Refused, 1)
+	require.Equal(t, "views/16.yaml", set.Refused[0].File)
+}
+
+func TestTheStoreSaysOnlyWhatChanged(t *testing.T) {
+	store := new(views.Store)
+	require.Empty(t, store.List().Views)
+	_, changed := store.Remove("zeta")
+	require.False(t, changed)
+
+	revision, changed := store.Put("zeta", views.Admit("zeta", []views.File{{Name: "v.yaml", Data: viewOf("zeta:a")}}))
+	require.True(t, changed)
+	_, changed = store.Put("zeta", views.Admit("zeta", []views.File{{Name: "v.yaml", Data: viewOf("zeta:a")}}))
+	require.False(t, changed, "the same files again")
+	next, changed := store.Put("acme", views.Admit("acme", []views.File{{Name: "v.yaml", Data: viewOf("acme:b")}}))
+	require.True(t, changed)
+	require.Greater(t, next, revision)
+
+	listing := store.List()
+	require.Equal(t, next, listing.Revision)
+	require.Equal(t, []string{"acme", "zeta"}, []string{listing.Views[0].Provider, listing.Views[1].Provider})
+
+	_, changed = store.Remove("zeta")
+	require.True(t, changed)
+	require.Len(t, store.List().Views, 1)
+}
+
+type windows struct{ own bool }
+
+func (w windows) HostWindow(invocation.Principal) bool { return w.own }
+
+func (windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	var identity invocation.WindowIdentity
+	return identity, invocation.NewScope(invocation.KindWindow), nil
+}
+
+// A page of a plugin, a browser page and a remote window are no window that the host created.
+func TestOnlyTheHostsOwnWindowReadsTheViews(t *testing.T) {
+	store := new(views.Store)
+	_, err := views.NewService(store, windows{own: false}).List(t.Context())
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	listing, err := views.NewService(store, windows{own: true}).List(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, listing.Views)
+	require.NotNil(t, listing.Refused)
+}
