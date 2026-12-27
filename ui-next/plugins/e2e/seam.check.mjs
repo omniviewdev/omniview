@@ -30,8 +30,8 @@
 //      Open button cannot be used; the bundle is let through and nothing resumed, the link works, and a new press of Logs opens a NEW session beside them; closing the tabs frees every listener and closes each stream
 //      once (SEAM_SHOTS=<dir> writes WebKit's pictures: before the unload, after it, after the reload; SEAM_CONTROL=<name> runs k alone with one perturbation that its named assertion must see)
 //   l  the plugins' providers in the command palette (C1c), on the real host with two plugins loaded from bundles built outside the host's tree: each declares a `match` provider and three `search` providers in its
-//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name waits for all the participating providers and shows both
-//      plugins' rows in one result frame; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here, Command Shift Enter in a new
+//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name shows what the fast providers answered while the slow
+//      ones are out, and what answers later is drawn in groups under it, so that no row moves under the pointer; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here, Command Shift Enter in a new
 //      tab; a plugin's command runs with its argument and the panel handle the host gave it; a provider that rejects is said in the band with a Retry (the plugin's words are not on screen); a plugin whose interface is
 //      unloaded while the palette is open and its slow request in flight loses its rows, the request is told to stop, and the other plugin's rows appear when its response settles. When the
 //      plugin is loaded again its results come back with no key pressed. SHOTS=<dir> writes `host-<engine>-providers.png` and `host-<engine>-providers-error.png`
@@ -626,6 +626,12 @@ const ACTIVITY_CONTROLS = {
 const CONNECTION_SETTINGS_CONTROLS = {
   'connection-settings-heard': /a second window follows a write made in the first with no reload: its subscriber heard the new value/,
 };
+// The negative control of scenario l, the plugins' providers in the palette. As in n to z it is a perturbation made just before the assertion that must see it and undone right after. The fault is markup that is nothing of the product's (`data-decoy`), as tall as a row with its heading, put above the group of the row under the pointer:
+// what a group that answered late would do if it went where the rail has its plugin. One run (SEAM_CONTROL=providers); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out.
+const PROVIDERS_CONTROLS = {
+  'providers-late-above': /a late answer moved no row that was drawn, and the row under the pointer is the one it was/,
+};
+const PROVIDERS_GROUP = 'providers';
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -745,11 +751,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined && CONNECTION_SETTINGS_CONTROLS[CONTROL] === undefined && CONTROL !== CONNECTION_SETTINGS_GROUP) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), CONNECTION_SETTINGS_GROUP, ...Object.keys(CONNECTION_SETTINGS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PROVIDERS_GROUP && PROVIDERS_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined && CONNECTION_SETTINGS_CONTROLS[CONTROL] === undefined && CONTROL !== CONNECTION_SETTINGS_GROUP) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), PROVIDERS_GROUP, ...Object.keys(PROVIDERS_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), CONNECTION_SETTINGS_GROUP, ...Object.keys(CONNECTION_SETTINGS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && CONNECTION_SETTINGS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(CONNECTION_SETTINGS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROVIDERS_CONTROLS[REMOVE] === undefined && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && CONNECTION_SETTINGS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROVIDERS_CONTROLS), ...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(CONNECTION_SETTINGS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -762,6 +768,7 @@ for (const [table, names] of [
   ['PAGE_CONTROLS', Object.keys(PAGE_CONTROLS)],
   ['CONNECTIONS_CONTROLS', Object.keys(CONNECTIONS_CONTROLS)],
   ['PROFILE_CONTROLS', Object.keys(PROFILE_CONTROLS)],
+  ['PROVIDERS_CONTROLS', Object.keys(PROVIDERS_CONTROLS)],
   ['RECONNECT_CONTROLS', Object.keys(RECONNECT_CONTROLS)],
   ['WHERE_CONTROLS', Object.keys(WHERE_CONTROLS)],
   ['INTEGRATION_CONTROLS', Object.keys(INTEGRATION_CONTROLS)],
@@ -774,7 +781,7 @@ for (const [table, names] of [
   ['CONNECTION_SETTINGS_CONTROLS', Object.keys(CONNECTION_SETTINGS_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP, CONNECTION_SETTINGS_GROUP]],
+  ['the groups', ['process', PROVIDERS_GROUP, FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP, CONNECTION_SETTINGS_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -851,6 +858,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: RENAME_GROUP, proves: Object.keys(RENAME_CONTROLS) },
     { run: ACTIVITY_GROUP, proves: Object.keys(ACTIVITY_CONTROLS) },
     { run: CONNECTION_SETTINGS_GROUP, proves: Object.keys(CONNECTION_SETTINGS_CONTROLS) },
+    { run: PROVIDERS_GROUP, proves: Object.keys(PROVIDERS_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -2038,9 +2046,11 @@ async function reloadPlugin(page, id) {
 /**
  * l. The plugins' providers in the command palette (C1c), on the real host. Both fixture plugins that load (`fixture-a-ok` and its copy, built from one source and named alike inside their bundles) declare providers in
  * their `contributionV1`; the check makes the page's control (`window.__fixturePalette`) and the palette asks them. The two plugins' rows read alike, so each is told by the id its rows are
- * named with (`fixture-a-ok:quick|...`): the model names a row `<section>|<provider>|<id>` and a section `<plugin id>:<its own>`.
+ * named with (`fixture-a-ok:quick|...`): the model names a row `<section>|<provider>|<id>` and a section `<plugin id>:<its own>`. What a provider answers is drawn when it answers, in a group of its own under what is drawn already,
+ * so that no row moves under the pointer. SEAM_CONTROL=providers makes the one perturbation that this assertion must see (PROVIDERS_CONTROLS).
  */
 async function checkProviders(page, base, engine) {
+  const { asserting: control, verdict } = withControls(PROVIDERS_GROUP, PROVIDERS_CONTROLS);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await open(page, base);
@@ -2073,40 +2083,58 @@ async function checkProviders(page, base, engine) {
   await waitForPaletteResponse(dialog);
   assert.equal(await dialog.locator('[data-palette-row^="fixture-"]').count(), 0, `${engine}: the fixture plugins' providers are quiet until a check asks for them`);
   await close();
-  // The slow provider takes 800 ms here and not the probe's 300: a page call of the check takes tens of milliseconds on a loaded machine, and the order the rows arrive in must not depend on it.
+  // The slow provider takes 2.5 s here and not the probe's 300 ms: the pointer is put on a row while it is still out, and a page call of the check takes tens of milliseconds on a loaded machine.
   await page.evaluate(() => {
-    Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 800, size: 5 }, big: { delay: 0, size: 0 } });
+    Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 2500, size: 5 }, big: { delay: 0, size: 0 } });
   });
 
-  // The draft is visible while fast providers have answered, but their rows appear only with the full response.
+  // What the fast providers answered is drawn while the slow ones are out, and the band says that two plugins are still searched.
   await ask('orders');
-  const waiting = await page.waitForFunction(() => {
-    const { stats: live } = Reflect.get(window, '__fixturePalette');
-    if (live['Seam Fixture/quick']?.answered !== 1 || live['Seam Fixture Copy/quick']?.answered !== 1 || live['Seam Fixture/slow']?.active !== 1) return false;
-    return {
-      input: document.querySelector('dialog[open] [role="combobox"]')?.value,
-      rows: document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]').length,
-    };
-  }, null, { timeout: 15_000 });
-  assert.deepEqual(await waiting.jsonValue(), { input: 'orders', rows: 0 }, `${engine}: typing updated, but no plugin rows were drawn before the response settled`);
+  const drawn = () => page.evaluate(() => [...document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]')].map((row) => row.getAttribute('data-palette-row').split('|item:')[0].split('|')[0]));
   await rows('fixture-a-ok', 'quick|').first().waitFor();
-  for (const [plugin, provider] of [['fixture-a-ok', 'slow'], ['fixture-b-dup', 'quick'], ['fixture-b-dup', 'slow']]) {
-    assert.equal(await rows(plugin, `${provider}|`).count(), 1, `${engine}: all providers' rows arrived in one response`);
-  }
-  assert.equal(await dialog.locator('[data-palette-part="label"]').count(), 0, `${engine}: typed All results share one list without headings`);
+  await rows('fixture-b-dup', 'quick|').first().waitFor();
+  assert.deepEqual(await drawn(), ['fixture-a-ok:quick', 'fixture-b-dup:quick'], `${engine}: what has answered is drawn, in the rail's order, and nothing of what has not`);
+  await dialog.locator('[data-palette-part="band"]').getByText('Searching 2 plugins…').waitFor();
   const first = dialog.getByRole('option').first();
   assert.equal(await first.getAttribute('aria-label'), 'Resource: orders-api, Item · north-yard', `${engine}: a row says what it is, its words, and where it is`);
   assert.equal(await first.getAttribute('aria-selected'), 'true', `${engine}: the first plugin's row is the active one`);
-  // Equally ranked results keep the rail's order, whichever plugin loaded first, so one input does one thing on every run.
-  const leading = (await dialog.getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('data-palette-row')?.split('|')[0]))).filter((provider, index, all) => provider !== all[index - 1]);
-  assert.deepEqual(leading, ['fixture-a-ok:quick', 'fixture-a-ok:slow', 'fixture-b-dup:quick', 'fixture-b-dup:slow'], `${engine}: equally ranked rows keep the provider and rail order`);
+
+  // The pointer goes to the second row, and stays. What answers later is drawn under it.
+  const under = rows('fixture-b-dup', 'quick|').first();
+  await under.hover();
+  const box = await under.boundingBox();
+  const standing = () => page.evaluate(([x, y]) => {
+    const all = [...document.querySelectorAll('dialog[open] [role="option"]')];
+    return {
+      rows: all.slice(0, 2).map((row) => [row.getAttribute('data-palette-row'), Math.round(row.getBoundingClientRect().top)]),
+      underPointer: document.elementFromPoint(x, y)?.closest('[data-palette-row]')?.getAttribute('data-palette-row'),
+      active: all.find((row) => row.getAttribute('aria-selected') === 'true')?.getAttribute('data-palette-row'),
+    };
+  }, [box.x + box.width / 2, box.y + box.height / 2]);
+  const before = await standing();
+  assert.equal((await stats())['Seam Fixture/slow'].active, 1, `${engine}: the slow provider was still out when the pointer was put on the row`);
+  await rows('fixture-a-ok', 'slow|').first().waitFor({ timeout: 15_000 });
+  await rows('fixture-b-dup', 'slow|').first().waitFor({ timeout: 15_000 });
+  assert.deepEqual(await drawn(), ['fixture-a-ok:quick', 'fixture-b-dup:quick', 'fixture-a-ok:slow', 'fixture-b-dup:slow'], `${engine}: each provider has a group of its own, those that answered later under the others and in the rail's order among themselves`);
+  assert.deepEqual(await dialog.locator('[data-palette-part="label"]').allTextContents(), ['Seam Fixture · Items', 'Seam Fixture · Items', 'Seam Fixture · Slow items', 'Seam Fixture · Slow items'], `${engine}: and each group says whose it is`);
+  await control('providers-late-above', () => under.evaluate((row) => {
+    const decoy = document.createElement('div');
+    decoy.dataset.decoy = 'late';
+    decoy.style.height = '52px';
+    row.parentElement.before(decoy);
+  }), () => page.evaluate(() => document.querySelector('[data-decoy="late"]').remove()), async () => {
+    assert.deepEqual(await standing(), before, `${engine}: a late answer moved no row that was drawn, and the row under the pointer is the one it was`);
+  });
   await shot('providers');
+  await first.hover();
 
   // Enter opens the plugin's page in the tab on screen (the same plugin: smart open).
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached' });
   await page.getByRole('heading', { level: 1, name: 'orders-api' }).waitFor({ timeout: 15_000 });
   assert.equal(await strip().count(), 1, `${engine}: the plugin's page opened in the tab on screen`);
+  // Away from where the palette's rows are drawn, so that the row that is active next is the one the palette chose.
+  await page.mouse.move(1, 1);
 
   // Command Enter opens a background tab, and the tab on screen stays; Option Enter opens here: the tab on screen goes to the other plugin's page; Command Shift Enter opens a new tab and shows it.
   await ask('ledger');
@@ -2155,10 +2183,12 @@ async function checkProviders(page, base, engine) {
   await ask('orders');
   await rows('fixture-a-ok', 'quick|').first().waitFor();
   await rows('fixture-b-dup', 'quick|').first().waitFor();
+  await rows('fixture-a-ok', 'slow|').first().waitFor({ timeout: 15_000 });
+  await rows('fixture-b-dup', 'slow|').first().waitFor({ timeout: 15_000 });
   await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').slow, { delay: 4000 }));
   await dialog.getByRole('combobox').fill('order');
   await page.waitForFunction(() => Reflect.get(window, '__fixturePalette').stats['Seam Fixture/slow']?.active === 1 && Reflect.get(window, '__fixturePalette').stats['Seam Fixture Copy/slow']?.active === 1, null, { timeout: 15_000 });
-  assert.equal(await rows('fixture-a-ok', 'quick|').count(), 1, `${engine}: the previous result is still drawn while the new query waits`);
+  assert.deepEqual(await rows('fixture-a-ok', 'slow|').evaluateAll((all) => all.map((row) => row.getAttribute('aria-disabled'))), ['true'], `${engine}: what the slow provider showed of the query before is still drawn, greyed, while the new one waits`);
   const beforeLeaving = await stats();
   const held = [];
   let released = false;
@@ -2196,6 +2226,7 @@ async function checkProviders(page, base, engine) {
   // A reload, a plugin whose bundle was cut and a page that went away report errors of the kind a cut request makes: they are the check's own doing, and nothing else is excused.
   const cut = /access control checks|Load failed|Failed to fetch|NetworkError|network connection was lost/i;
   assert.deepEqual(errors.filter((message) => !cut.test(message)), [], `${engine}: the providers wrote no page error`);
+  verdict(engine);
 }
 
 /**
@@ -18017,6 +18048,18 @@ try {
         // Scenario y alone with the perturbations of the controls asked for, saying for each whether its own assertion saw it (`checkRename`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
         try {
           await phase(RENAME_GROUP, name, async () => checkRename(browser, name, await connectionsFixture(), work));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
+      if (CONTROL === PROVIDERS_GROUP || PROVIDERS_CONTROLS[CONTROL] !== undefined) {
+        // Scenario l alone with the perturbation of its control, saying whether its own assertion saw it (`checkProviders`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(PROVIDERS_GROUP, name, async () => checkProviders(await freshPage(browser, host.base), host.base, name));
         } catch (error) {
           console.error(String(error?.message ?? error));
           process.exitCode = 1;
