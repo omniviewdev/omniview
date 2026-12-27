@@ -571,9 +571,18 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   it('counts the types of a long list instead of leaving them out', async () => {
-    await open([borrower(given(...pairs(['update'], ...Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`)))), owner]);
+    const many = Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`);
+    await open([borrower(given(...pairs(['get'], ...many), ...pairs(['update'], ...many, 'acme:/*'))), owner]);
 
     expect(part('card')).toHaveTextContent('T11 and 3 more.');
+    expect(part('card')).toHaveTextContent('T13, T14, all of the core group.');
+  });
+
+  it('names a thirteenth owner that gives something, before those that give nothing', async () => {
+    const nothing = Array.from({ length: 12 }, (_, index) => ({ plugin: `dummy${String(index)}`, pairs: [] }));
+    await open([borrower({ connectionAccess: [...nothing, { plugin: 'gadgets', pairs: pairs(['update'], 'acme/widgets') }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Change Widgets.');
   });
 
   it('says that an export of every type holds back the sensitive ones', async () => {

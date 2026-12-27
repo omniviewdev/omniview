@@ -10,7 +10,8 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
 function typeWords(pattern: string): string {
   const type = pattern.slice(pattern.indexOf(':') + 1);
   if (type.endsWith('/*')) {
-    return `all of ${type.slice(0, -2)}`;
+    const group = type.slice(0, -2);
+    return `all of ${group === '' ? 'the core group' : group}`;
   }
 
   const kind = type.slice(type.lastIndexOf('/') + 1);
@@ -22,19 +23,19 @@ export const typesWords = (types: readonly string[]): string => types.map(typeWo
 /** One operation that a manifest asks on a type pattern. */
 export type TypePair = { readonly operation: string; readonly type: string; /** Of a group: the owner offers some of it. */ readonly partly?: boolean | undefined };
 
-/** How many types one list of a sentence names; the rest are counted, so that none is left out unsaid. */
+/** How many types that are read one sentence names; the rest are counted. A type that is changed is always named. */
 const NAMED = 12;
 
-function listed(pairs: readonly TypePair[]): string {
+function listed(pairs: readonly TypePair[], named = NAMED): string {
   const unique = [...new Set(pairs.map(({ type, partly }) => (partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]))))];
-  const more = unique.length - NAMED;
-  return more > 0 ? `${unique.slice(0, NAMED).join(', ')} and ${String(more)} more` : unique.join(', ');
+  const more = unique.length - named;
+  return more > 0 ? `${unique.slice(0, named).join(', ')} and ${String(more)} more` : unique.join(', ');
 }
 
 /** Pairs in few words: what is read and what is changed, each list of its own pairs alone. `update` changes; every other operation reads. */
 export function pairsWords(pairs: readonly TypePair[]): string {
   const read = listed(pairs.filter(({ operation }) => operation !== 'update'));
-  const change = listed(pairs.filter(({ operation }) => operation === 'update'));
+  const change = listed(pairs.filter(({ operation }) => operation === 'update'), Infinity);
   return [read === '' ? '' : `Read ${read}.`, change === '' ? '' : `Change ${change}.`].filter((part) => part !== '').join(' ');
 }
 

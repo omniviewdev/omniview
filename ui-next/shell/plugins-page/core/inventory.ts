@@ -6,7 +6,7 @@ import { readsSentence, sharesSentence, typesWords, type TypePair } from './word
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12, asked: 1000, path: 1024 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, capability: 24, capabilities: 12, type: 80, types: 12, asked: 1000, path: 1024 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -46,7 +46,8 @@ function pairsOf(pairs: ReadonlyArray<{ readonly operation: string; readonly typ
 
 /** What an entry reads through other plugins, each named as the inventory names it: what the host says is given, never worked out from the manifest. */
 function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
-  return (entry.connectionAccess ?? []).slice(0, BOUNDS.requires).map(({ plugin, pairs }) => {
+  // Every owner is said, those that give something first: none goes unnamed for standing late in a manifest.
+  return [...entry.connectionAccess ?? []].sort((a, b) => Number((b.pairs?.length ?? 0) > 0) - Number((a.pairs?.length ?? 0) > 0)).map(({ plugin, pairs }) => {
     const owner = bounded(plugin, BOUNDS.required);
     const refused = entry.refusedRequirements?.find((one) => one.plugin === plugin);
     return owner === '' ? '' : readsSentence(nameOf(plugin), pairsOf(pairs), refused === undefined ? undefined : { code: refused.code, missing: pairsOf(refused.missing) });
@@ -108,7 +109,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     repository: pluginWebAddress(metadata.repository),
     website: pluginWebAddress(metadata.website),
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
-    requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
+    requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.asked),
     ...(reads === '' ? {} : { reads }),
     ...(shares === '' ? {} : { shares }),
     ...(shares.startsWith(`${String(lent.length)} types`) ? { sharesTypes: typesWords(lent) } : {}),
