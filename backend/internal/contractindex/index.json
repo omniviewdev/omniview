@@ -6491,13 +6491,13 @@
     {
       "id": "host/kit-cells@0",
       "native": "@omniviewdev/kit/cells",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e6d56f7d7dfdc035a8ff075d03119906f6b2cfe54b8e6db42ec77c09fe683036",
+      "digest": "sha256:8e48cfa32f9deba76be0b9ed5bf913b66d66516b5f887e6d903ee1bd3876a5c3",
       "items": [
         {
           "key": "export:Aggregate",
@@ -6546,6 +6546,10 @@
         {
           "key": "export:LaneSpan",
           "since": 0
+        },
+        {
+          "key": "export:LaneTarget",
+          "since": 1
         },
         {
           "key": "export:OutcomeItem",
