@@ -21,6 +21,8 @@ export type ColumnChooserProps = {
    * that are not drawn until the person shows them. Showing one says a layout that names it, and the caller declares the column in answer; the ones `columns` declares already are not listed twice.
    */
   readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+  /** What to call a column the person has chosen that is not declared now (`ChooserPanel`). */
+  readonly missing?: ((id: string) => string | undefined) | undefined;
   /** Why the person cannot change the columns now ("Column choices are loading"). The trigger is a Tab stop and the panel opens, but every box, move and reset is unavailable with this as its description, nothing is said to `onLayoutChange`, and the panel prints it. */
   readonly disabledReason?: string | undefined;
   /** The trigger is the square icon command of a column of tools (a panel's vertical toolbar), named by `label`, where the default is the labelled button of a toolbar lane. Say what it is in a tooltip with the `data-*` the trigger takes. */
@@ -43,7 +45,7 @@ export type ColumnChooserProps = {
  * @category Tables & lists
  * @icon eye
  */
-export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, iconOnly, below, ...rest }: ColumnChooserProps) {
+export function ColumnChooser({ label, columns, layout, onLayoutChange, available, missing, disabledReason, iconOnly, below, ...rest }: ColumnChooserProps) {
   return (
     <Popover
       {...dataAttributes(rest)}
@@ -70,6 +72,7 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
           layout={layout}
           onLayoutChange={onLayoutChange}
           available={available}
+          missing={missing}
           disabledReason={disabledReason}
           noun="columns"
           hint="Drag a column, or press Alt with Up or Down, to move it."

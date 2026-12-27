@@ -15,3 +15,9 @@ export type LinkedColumns<TRow> = {
 };
 
 export const LINKED_COLUMN = 'linked:';
+
+/**
+ * A column that another plugin adds to the list's type (`offer:<plugin>/<offer>@<source>` in the person's layout): the kind of its source is part of the id, so that a person's tick is of that kind and no other. It is made with the linked columns' shape
+ * (`plugins/host/contributedColumns.tsx`).
+ */
+export const OFFERED_COLUMN = 'offer:';
