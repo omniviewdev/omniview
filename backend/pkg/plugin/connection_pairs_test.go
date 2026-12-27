@@ -141,7 +141,7 @@ func TestARequiredTypeThatIsNotExportedStopsThePluginAndIsNamed(t *testing.T) {
 	assert.Contains(t, err.Error(), "Acme does not offer acme/pools")
 	require.NoError(t, pm.validateDependencies(guestAsking(nodesAndClaimsOnly(true))), "an optional one loses the pools alone")
 
-	missing := []plugintypes.MissingPair{{Operation: "catalog", Type: "acme/pools"}, {Operation: "get", Type: "acme/pools"}}
+	missing := []plugintypes.AccessPair{{Operation: "catalog", Type: "acme/pools"}, {Operation: "get", Type: "acme/pools"}}
 	// The hint of what could not be read is of catalog pairs, as far as they are exported.
 	assert.Equal(t, []string{"acme/nodes", "acme/claims"},
 		narrowed(nodesAndClaimsOnly(true), []config.ConnectionPair{{Operation: "catalog", ResourceType: "acme/pools"}}, exportingAll("acme/nodes", "acme/claims"), "catalog"))
@@ -187,4 +187,54 @@ func TestOnlyTheExportedPartOfAGroupIsNamedAndNothingIsNotAsked(t *testing.T) {
 		exportingAll("acme/nodes"))
 	err := pm.MayBorrow("guest", sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"})
 	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "catalog alone reads nothing")
+}
+
+// What the page is told a plugin gets is what the grant allows, in both forms of a requirement.
+func TestWhatIsShownIsWhatIsGranted(t *testing.T) {
+	types := []string{"acme/nodes", "acme/claims", "acme/pools", "acme/secrets"}
+	owner := exportingAll(types...)
+	for name, requirement := range map[string]config.ConnectionRequirement{
+		"two lists": {Plugin: "owner", Operations: []string{"get", "update"}, ResourceTypes: []string{"acme/secrets"}},
+		"grants": {Plugin: "owner", Grants: []config.RequirementGrant{
+			{Operations: []string{"get", "update"}, ResourceTypes: []string{"acme/secrets"}},
+			{Operations: []string{"get"}, ResourceTypes: []string{"acme/pools"}},
+		}},
+		"a part": {Plugin: "owner", Optional: true, Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes", "acme/other"}},
+		"refused": {Plugin: "owner", Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes", "acme/other"}},
+	} {
+		pm := runningPair(t, guestAsking(requirement), owner)
+		installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\nexports:\n  connections:\n    operations: [catalog, get, enumerate, update]\n"+
+			"    resource_types: [acme/nodes, acme/claims, acme/pools, acme/secrets]\n")
+
+		shown := pm.connectionAccess(guestAsking(requirement))
+
+		require.Len(t, shown, 1, name)
+		said := map[string]bool{}
+		for _, pair := range shown[0].Pairs {
+			said[pair.Operation+" "+pair.Type] = true
+		}
+		grant, _ := grantConnections(guestAsking(requirement), owner)
+		// The question of a borrowed write names what is shown as changed, and no other type. The same refusal hides the action from agents.
+		writes := sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}
+		var changed []string
+		for _, pair := range shown[0].Pairs {
+			if pair.Operation == "update" {
+				changed = append(changed, pair.Type)
+			}
+		}
+		loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster", nil)
+		if len(changed) == 0 {
+			require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), name)
+			require.Error(t, pm.MayBorrow("guest", writes), name)
+		} else {
+			require.NoError(t, err, name)
+			assert.ElementsMatch(t, changed, loan.Reach, name)
+			require.NoError(t, pm.MayBorrow("guest", writes), name)
+		}
+		for _, operation := range []string{"catalog", "get", "enumerate", "update"} {
+			for _, typ := range append(types, "acme/other") {
+				assert.Equal(t, grant.Allows(operation, typ), said[operation+" "+typ], "%s: %s %s", name, operation, typ)
+			}
+		}
+	}
 }

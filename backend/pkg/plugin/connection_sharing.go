@@ -370,6 +370,36 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 	return visit(root)
 }
 
+// connectionAccess is what each requirement of meta gives by the manifests as they are: the pairs it asks, without
+// those that the owner does not export, a group that it exports in part said as a part, and none where no grant can be
+// made though the owner is there. An owner that is not there leaves the pairs as asked: refusedRequirements says so.
+func (pm *pluginManager) connectionAccess(meta config.PluginMeta) []plugintypes.ConnectionAccess {
+	if meta.Requires == nil {
+		return nil
+	}
+	var access []plugintypes.ConnectionAccess
+	for _, requirement := range meta.Requires.Connections {
+		one := plugintypes.ConnectionAccess{Plugin: requirement.Plugin, Pairs: []plugintypes.AccessPair{}}
+		var missing []config.ConnectionPair
+		var within config.PluginMeta
+		granted := true
+		if owner, err := pm.ownerManifest(requirement.Plugin); err == nil {
+			_, missing = offeredOf(meta, owner)
+			_, err = grantConnections(meta, owner)
+			granted, within = err == nil, owner
+		}
+		lacks := pairSet(missing)
+		for _, pair := range requirement.Pairs() {
+			partly := lacks[pair] && len(exportedWithin(within, pair)) != 0
+			if granted && (!lacks[pair] || partly) {
+				one.Pairs = append(one.Pairs, plugintypes.AccessPair{Operation: pair.Operation, Type: pair.ResourceType, Partly: partly})
+			}
+		}
+		access = append(access, one)
+	}
+	return access
+}
+
 // refusedRequirements says which requirements of meta give less than they ask as things are now, and why. It reads
 // manifests from disk: the caller holds no lock of the records.
 func (pm *pluginManager) refusedRequirements(meta config.PluginMeta) []plugintypes.RefusedRequirement {
@@ -388,8 +418,8 @@ func (pm *pluginManager) refusedRequirements(meta config.PluginMeta) []plugintyp
 // refusalOf is why a requirement of meta gives less than it asks, empty where it gives all, and the pairs that the
 // owner does not export. Of a required one only those are said: whatever else stops it stops the plugin, which its
 // own state says.
-func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.ConnectionRequirement) (string, []plugintypes.MissingPair) {
-	unless := func(code string) (string, []plugintypes.MissingPair) {
+func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.ConnectionRequirement) (string, []plugintypes.AccessPair) {
+	unless := func(code string) (string, []plugintypes.AccessPair) {
 		if requirement.Optional {
 			return code, nil
 		}
@@ -408,9 +438,9 @@ func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.Co
 		return unless(v2.ErrorCode(ownerUnavailable()))
 	}
 	_, pairs := offeredOf(meta, owner)
-	missing := make([]plugintypes.MissingPair, 0, len(pairs))
+	missing := make([]plugintypes.AccessPair, 0, len(pairs))
 	for _, pair := range pairs {
-		missing = append(missing, plugintypes.MissingPair{Operation: pair.Operation, Type: pair.ResourceType, Partly: len(exportedWithin(owner, pair)) != 0})
+		missing = append(missing, plugintypes.AccessPair{Operation: pair.Operation, Type: pair.ResourceType, Partly: len(exportedWithin(owner, pair)) != 0})
 	}
 	if _, err = grantConnections(meta, owner); err != nil {
 		return v2.ErrorCode(grantDenied()), missing

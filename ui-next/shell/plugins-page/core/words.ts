@@ -38,8 +38,8 @@ export function pairsWords(pairs: readonly TypePair[]): string {
   return [read === '' ? '' : `Read ${read}.`, change === '' ? '' : `Change ${change}.`].filter((part) => part !== '').join(' ');
 }
 
-/** What a plugin borrows through another, or why that gives less than it asks. `refused` is the host's own: its code, and the asked pairs that the owner does not offer. */
-export function readsSentence(owner: string, asked: readonly TypePair[], refused: { readonly code: string; readonly missing: readonly TypePair[] } | undefined): string {
+/** What a plugin borrows through another, or why that gives less than it asks. `given` is what the host says the grant gives; `refused` is the host's own: its code, and the asked pairs that the owner does not offer. */
+export function readsSentence(owner: string, given: readonly TypePair[], refused: { readonly code: string; readonly missing: readonly TypePair[] } | undefined): string {
   const code = refused?.code;
   const missing = refused?.missing ?? [];
   const unoffered = missing.length === 0 ? '' : `${owner} doesn't offer: ${pairsWords(missing)}`;
@@ -55,12 +55,7 @@ export function readsSentence(owner: string, asked: readonly TypePair[], refused
     return `${owner} isn't installed or didn't start.`;
   }
 
-  // A pair that is not offered is not said to be read. A group that is offered in part stays, as a part.
-  const given = asked.flatMap((pair) => {
-    const lacking = missing.find((one) => one.operation === pair.operation && one.type === pair.type);
-    return lacking === undefined ? [pair] : lacking.partly === true ? [lacking] : [];
-  });
-  return [`Through ${owner}: ${pairsWords(given)}`, unoffered].filter((part) => part !== '').join(' ');
+  return [given.length === 0 ? '' : `Through ${owner}: ${pairsWords(given)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */

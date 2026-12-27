@@ -509,8 +509,10 @@ describe('what a plugin reads of another and shares', () => {
   const owner = inventoryEntry('gadgets', {
     metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
   });
+  const pairs = (operations: readonly string[], ...types: readonly string[]) => operations.flatMap((operation) => types.map((type) => ({ operation, type })));
   const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
-    metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['catalog', 'get'], resource_types: ['core/v1/Widget', 'acme.example/*'] }] } },
+    metadata: { requires: { connections: [{ plugin: 'gadgets' }] } },
+    connectionAccess: [{ plugin: 'gadgets', pairs: pairs(['catalog', 'get'], 'core/v1/Widget', 'acme.example/*') }],
     ...over,
   });
 
@@ -532,47 +534,44 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Widget, all of acme.example.');
   });
 
-  it('says that a borrowed type can be changed where the requirement asks to update', async () => {
-    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Node'], operations: ['get', 'update'] }] } } }), owner]);
+  const given = (...of: ReturnType<typeof pairs>) => ({ connectionAccess: [{ plugin: 'gadgets', pairs: of }] });
+  const nodesAndClaims = [...pairs(['catalog', 'get', 'update'], 'acme:/nodes', 'acme:acme.example/claims')];
+  const pools = pairs(['catalog', 'get'], 'acme:acme.example/pools');
 
-    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Node. Change Node.');
-  });
-
-  const nodesAndClaims = { plugin: 'gadgets', grants: [
-    { operations: ['catalog', 'get', 'update'], resource_types: ['acme:/nodes', 'acme:acme.example/claims'] },
-    { operations: ['catalog', 'get'], resource_types: ['acme:acme.example/pools'] },
-  ] };
-  const pools = [{ operation: 'catalog', type: 'acme:acme.example/pools' }, { operation: 'get', type: 'acme:acme.example/pools' }];
-
-  it('says what is read and what is changed apart, each of its own grant', async () => {
-    await open([borrower({ metadata: { requires: { connections: [nodesAndClaims] } } }), owner]);
+  it('says what is read and what is changed apart, as the host says they are given', async () => {
+    await open([borrower(given(...nodesAndClaims, ...pools)), owner]);
 
     expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Read Nodes, Claims, Pools. Change Nodes, Claims.');
-    expect(part('card')).not.toHaveTextContent('Change Nodes, Claims, Pools');
   });
 
-  it('says which pairs the owner does not offer, and does not say that they are read', async () => {
-    await open([borrower({ metadata: { requires: { connections: [{ ...nodesAndClaims, optional: true }] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pools }] }), owner]);
+  it('says nothing that the host does not say is given, whatever the manifest asks', async () => {
+    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['update'], resource_types: ['acme/secrets'] }] } }, connectionAccess: [] }), owner]);
+
+    expect(part('card')).not.toHaveTextContent('Secrets');
+  });
+
+  it('says which pairs the owner does not offer, beside what is given', async () => {
+    await open([borrower({ ...given(...nodesAndClaims), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pools }] }), owner]);
 
     expect(part('card')).toHaveTextContent('Through Gadgets: Read Nodes, Claims. Change Nodes, Claims. Gadgets doesn\'t offer: Read Pools.');
   });
 
   it('names what a required connection misses, and says nothing of what it would read', async () => {
-    await open([borrower({ metadata: { requires: { connections: [nodesAndClaims] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED', missing: pools }] }), owner]);
+    await open([borrower({ ...given(), refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED', missing: pools }] }), owner]);
 
     expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer: Read Pools.');
     expect(part('card')).not.toHaveTextContent('Through Gadgets');
   });
 
   it('says part of a group that is offered in part, on both sides', async () => {
-    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', optional: true, operations: ['get'], resource_types: ['acme.example/*'] }] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: [{ operation: 'get', type: 'acme.example/*', partly: true }] }] }), owner]);
+    const part_ = [{ operation: 'get', type: 'acme.example/*', partly: true }];
+    await open([borrower({ ...given(...part_), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: part_ }] }), owner]);
 
     expect(part('card')).toHaveTextContent('Through Gadgets: Read part of acme.example. Gadgets doesn\'t offer: Read part of acme.example.');
   });
 
   it('counts the types of a long list instead of leaving them out', async () => {
-    const types = Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`);
-    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['update'], resource_types: types }] } } }), owner]);
+    await open([borrower(given(...pairs(['update'], ...Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`)))), owner]);
 
     expect(part('card')).toHaveTextContent('T11 and 3 more.');
   });

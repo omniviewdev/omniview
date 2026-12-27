@@ -43,6 +43,8 @@ export type InventoryEntry = {
   readonly capabilities?: readonly string[] | null | undefined;
   /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
+  /** What each connection requirement gives (`PluginInfo.connectionAccess`), made by the host's grant. */
+  readonly connectionAccess?: ReadonlyArray<{ readonly plugin: string; readonly pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null }> | null | undefined;
   /** The connection requirements that give less than they ask (`PluginInfo.refusedRequirements`): the owner's id, the host's own code, and the asked pairs that the owner does not offer. */
   readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string; readonly missing?: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined }> | null | undefined;
   readonly metadata: {

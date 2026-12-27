@@ -1,5 +1,4 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
-import { grantsOf, type RequiredConnection } from '../../../plugins/host/requirement';
 import type { Installed, InventoryEntry } from './types';
 import { readsSentence, sharesSentence, typesWords, type TypePair } from './words';
 
@@ -40,31 +39,17 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
-/** The pairs that a requirement asks, grant by grant: the operations of one are never paired with the types of another. */
-function pairsOf(connection: RequiredConnection): readonly TypePair[] {
-  return grantsOf(connection).flatMap((grant) => {
-    const types = wordsOf(grant.resource_types, BOUNDS.type, BOUNDS.asked);
-    return wordsOf(grant.operations, BOUNDS.type, BOUNDS.types).flatMap((operation) => types.map((type) => ({ operation, type })));
-  });
+/** The pairs as the host sends them, each type cut to what a row holds. */
+function pairsOf(pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined): readonly TypePair[] {
+  return (pairs ?? []).slice(0, BOUNDS.asked).map(({ operation, type, partly }) => ({ operation, type: bounded(type, BOUNDS.type), partly }));
 }
 
-/** What an entry reads through other plugins, each named as the inventory names it. */
+/** What an entry reads through other plugins, each named as the inventory names it: what the host says is given, never worked out from the manifest. */
 function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
-  const connections = entry.metadata.requires?.connections;
-  if (!Array.isArray(connections)) {
-    return '';
-  }
-
-  return (connections as readonly RequiredConnection[]).slice(0, BOUNDS.requires).map((connection) => {
-    const owner = bounded(connection.plugin, BOUNDS.required);
-    const asked = pairsOf(connection);
-    if (owner === '' || asked.length === 0) {
-      return '';
-    }
-
-    const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
-    const missing = (refused?.missing ?? []).slice(0, BOUNDS.asked).map(({ operation, type, partly }) => ({ operation, type: bounded(type, BOUNDS.type), partly }));
-    return readsSentence(nameOf(connection.plugin), asked, refused === undefined ? undefined : { code: refused.code, missing });
+  return (entry.connectionAccess ?? []).slice(0, BOUNDS.requires).map(({ plugin, pairs }) => {
+    const owner = bounded(plugin, BOUNDS.required);
+    const refused = entry.refusedRequirements?.find((one) => one.plugin === plugin);
+    return owner === '' ? '' : readsSentence(nameOf(plugin), pairsOf(pairs), refused === undefined ? undefined : { code: refused.code, missing: pairsOf(refused.missing) });
   }).filter((sentence) => sentence !== '').join(' ');
 }
 

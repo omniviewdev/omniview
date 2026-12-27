@@ -81,7 +81,7 @@ func TestWhyAnOptionalRequirementGivesNothingIsReadWithThePlugin(t *testing.T) {
 
 	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\n")
 	nothing := because("GRANT_DENIED")
-	nothing[0].Missing = []plugintypes.MissingPair{{Operation: "catalog", Type: "widgets"}}
+	nothing[0].Missing = []plugintypes.AccessPair{{Operation: "catalog", Type: "widgets"}}
 	require.Equal(t, nothing, refused(), "an owner that exports nothing")
 
 	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\nexports:\n  connections:\n    operations: [catalog]\n    resource_types: [widgets]\n")
