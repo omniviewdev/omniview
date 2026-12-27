@@ -36,10 +36,9 @@ export function directOpenerCalls(source: string, fileName = 'source.tsx'): stri
 }
 
 const ROOT = join(import.meta.dirname, '..', '..');
-/** Every root the page's code lives in: the app, the legacy app, and the packages a page or a plugin imports (the kit, the runtime, the providers: its `lib` and its `index.ts` that re-exports). A file or a directory. */
+/** Every root the page's code lives in: the app, and the packages a page or a plugin imports (the kit, the runtime, the providers: its `lib` and its `index.ts` that re-exports). A file or a directory. */
 export const SOURCES = [
   'ui-next',
-  'ui',
   join('packages', 'kit', 'src'),
   join('packages', 'kit-docs', 'src'),
   join('packages', 'omniviewdev-runtime', 'src'),
@@ -106,7 +105,7 @@ describe('the page opens addresses through the host\'s opener', () => {
       }
 
       const found = pageCallsUnder(tree, SOURCES).map((call) => call.split(':')[0]);
-      expect(found).toEqual(expect.arrayContaining(['packages/kit/src/planted.tsx', 'packages/kit-docs/src/planted.tsx', 'packages/omniviewdev-providers/index.ts', 'packages/omniviewdev-providers/lib/planted.tsx', 'packages/omniviewdev-runtime/src/planted.tsx', 'ui-next/planted.tsx', 'ui/planted.tsx']));
+      expect(found).toEqual(expect.arrayContaining(['packages/kit/src/planted.tsx', 'packages/kit-docs/src/planted.tsx', 'packages/omniviewdev-providers/index.ts', 'packages/omniviewdev-providers/lib/planted.tsx', 'packages/omniviewdev-runtime/src/planted.tsx', 'ui-next/planted.tsx']));
       expect(found).toHaveLength(SOURCES.length);
     } finally {
       rmSync(tree, { recursive: true, force: true });

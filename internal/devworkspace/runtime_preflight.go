@@ -17,6 +17,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
 
+// uiContractExit is the exit of a shared UI dependency that the host does not serve.
+const uiContractExit = 3
+
 // compatibilityPreflight reads the selected graph before installers, bindings or
 // compilers run. Source mode checks every Go consumer against the selected SDK
 // checkout. Published mode verifies every Go consumer's effective published SDK
@@ -127,7 +130,7 @@ func validateRuntimeUIContracts(w Workspace, plan linkPlan) error {
 			for dependency := range dependencies {
 				if dependency == "@omniviewdev/ui" || strings.HasPrefix(dependency, "@mui/") || strings.HasPrefix(dependency, "@emotion/") {
 					path, _ := filepath.Rel(w.Root, consumer.Path)
-					return devcontract.Fail(3, "ui_contract_mismatch", fmt.Sprintf("%s declares unsupported shared UI dependency %s; migrate to @omniviewdev/base-ui and select compatible plugin branches", path, dependency))
+					return devcontract.Fail(uiContractExit, "ui_contract_mismatch", fmt.Sprintf("%s declares unsupported shared UI dependency %s; migrate to @omniviewdev/runtime/ui/v2 and select compatible plugin branches", path, dependency))
 				}
 			}
 		}

@@ -450,3 +450,37 @@ func TestJournalDropsTheRetiredWorkerRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A workspace linked before the host's end-to-end suite went holds a record of
+// its dependency tree. The package is gone, so the record is dropped on reading.
+func TestJournalDropsTheRecordOfTheRemovedSuite(t *testing.T) {
+	ctx := context.Background()
+	w, repo := outputFixture(t)
+	stage, err := Prepare(ctx, w, repo, Distribution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOutput(t, filepath.Join(stage.Directory, "index.js"), "generated distribution")
+	if err = Publish(ctx, stage); err != nil {
+		t.Fatal(err)
+	}
+	s := stage.s
+	consumer := filepath.Join(s.repos["omniview"], "e2e")
+	target := filepath.Join(consumer, modulesDirectory)
+	err = locked(ctx, s, func(j *journal) error {
+		entry := *j.Entries[stage.key]
+		entry.Spec = specification{Kind: modules, Consumer: consumer, Target: target, Repository: repo, Relative: "e2e/node_modules", Mode: treeMode}
+		j.Entries[keyOf(entry.Spec)] = &entry
+		return save(s, j)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := readJournal(s)
+	if err != nil {
+		t.Fatal("journal with the removed package's record was refused", err)
+	}
+	if len(j.Entries) != 1 || j.Entries[stage.key] == nil {
+		t.Fatalf("entries after reading: %v", j.Entries)
+	}
+}

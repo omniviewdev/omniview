@@ -346,9 +346,6 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 		return "", err
 	}
 	fmt.Fprintf(hash, "omniview-build-inputs-v1\x00builder\x00%s\x00node\x00%s\x00%s\x00%s\x00%s\x00%s\x00", builder, n.ID, n.Kind, n.Directory, n.PNPMVersion, n.PluginID)
-	if n.ID == hostFrontendNode || n.Kind == bindingsNode || n.Kind == "host-backend" {
-		// Never embed a cached current frontend in a next host, or vice versa.
-	}
 	dependencies := append([]string(nil), n.Dependencies...)
 	sort.Strings(dependencies)
 	for _, dependency := range dependencies {
