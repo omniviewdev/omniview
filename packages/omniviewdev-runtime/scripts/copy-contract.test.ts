@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,8 +17,11 @@ const json = (file: string): Record<string, unknown> => JSON.parse(readFileSync(
 const baseline = /sourceCompatibilityVersion = "([^"]+)"/.exec(readFileSync(path.join(repository, 'internal/version/version.go'), 'utf8'))?.[1];
 const pinned = /github\.com\/omniviewdev\/plugin-sdk (\S+)/.exec(readFileSync(path.join(repository, 'go.mod'), 'utf8'))?.[1];
 
+// The build works without Go, so these do too; CI has it.
+const needsGo = spawnSync('go', ['version']).status !== 0 && !process.env.CI;
+
 describe('the contract in the runtime package', () => {
-  it('says which app it is, and holds the index of the SDK that the app is built with', { timeout: 300_000 }, () => {
+  it.skipIf(needsGo)('says which app it is, and holds the index of the SDK that the app is built with', { timeout: 300_000 }, () => {
     const to = path.join(work, 'nightly');
     const app = copyContract(to, '0.0.0-nightly.20261227.1.1');
     expect(app).toEqual({ version: '0.0.0-nightly.20261227.1.1', comparesAs: baseline, sdk: pinned });
@@ -38,6 +42,19 @@ describe('the contract in the runtime package', () => {
     expect(warned).toHaveBeenCalledWith(expect.stringContaining('left out'));
     expect(readdirSync(to).sort()).toEqual(['index.json', 'snapshots']);
     warned.mockRestore();
+  });
+
+  // The version of package.json is that of no release: an app built from the same source says it is the baseline.
+  it.skipIf(needsGo)('a build with no version given, as every build from a checkout is, names no release', { timeout: 300_000 }, () => {
+    const output = path.join(work, 'checkout');
+    const script = path.join(work, 'copy-contract.ts');
+    symlinkSync(path.join(import.meta.dirname, 'copy-contract.ts'), script);
+    for (const started of [path.join(import.meta.dirname, 'copy-contract.ts'), script]) {
+      rmSync(output, { recursive: true, force: true });
+      execFileSync(process.execPath, [started], { env: { ...process.env, OMNIVIEW_RUNTIME_VERSION: '', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: output } });
+      expect(json(path.join(output, 'contract/app.json'))).toEqual({ version: 'dev', comparesAs: baseline, sdk: pinned });
+      expect(json(path.join(output, 'contract/index.json')).build).toEqual({ owner: 'host', version: 'dev' });
+    }
   });
 
   it('takes no version that is not one', () => {

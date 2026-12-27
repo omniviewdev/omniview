@@ -508,8 +508,9 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 		trees = append(trees, hostSharedRegistry)
 	}
 	if n.ID == runtimeNode {
-		// copy-contract puts the host's contract index into the package.
-		trees = append(trees, "backend/internal/contractindex")
+		// copy-contract puts the host's contract index into the package, and what internal/version says of the app, which it
+		// asks by scripts/appinfo.
+		trees = append(trees, "backend/internal/contractindex", "internal/version", "scripts/appinfo")
 	}
 	raw, err := os.ReadFile(filepath.Join(n.Directory, packageManifestFile))
 	if err == nil {

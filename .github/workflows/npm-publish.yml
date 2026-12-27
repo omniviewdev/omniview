@@ -139,10 +139,13 @@ jobs:
           cache: false
 
       - name: Build runtime
+        env:
+          # Only a published package is of a release; a build from a checkout says `dev`.
+          OMNIVIEW_RUNTIME_VERSION: ${{ steps.version.outputs.version }}
         run: |
           pnpm --filter @omniviewdev/runtime run build
           # The build goes on where Go cannot answer. A package that does not say which app it is is not published.
-          test -s packages/omniviewdev-runtime/dist/contract/app.json
+          jq -e --arg v "$OMNIVIEW_RUNTIME_VERSION" '.version == $v' packages/omniviewdev-runtime/dist/contract/app.json
 
       - name: Build vite-plugin
         run: pnpm --filter @omniviewdev/vite-plugin run build
