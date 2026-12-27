@@ -140,7 +140,7 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
-import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
+import { couldNotRead, doesNotServe } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
@@ -2203,25 +2203,28 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
   const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
-  const why = binding !== undefined || row === undefined ? undefined : closed ? isNotConnected(row.name) : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
+  const why = binding !== undefined || row === undefined ? undefined : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
   const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
-    <ViewFrame label="View content">
-      <div hidden={entry?.phase !== 'ready'}>
-        {loading ? <LoadingRegion label={label ?? 'view'} /> : (
-          <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-            authority?.retryServed();
-          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-            tabs.back(tabId, { origin: visit });
-          } : undefined} />
-        )}
-      </div>
-      {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
-    </ViewFrame>
+    {/* A contributed view starts no connection: where its own is not connected the host offers Connect in its place, and the view draws once it is up. */}
+    <HeldPage connections={host.connections} plugin={route.plugin} connection={route.connection} unstarted={closed}>
+      <ViewFrame label="View content">
+        <div hidden={entry?.phase !== 'ready'}>
+          {loading ? <LoadingRegion label={label ?? 'view'} /> : (
+            <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+              authority?.retryServed();
+            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+              tabs.back(tabId, { origin: visit });
+            } : undefined} />
+          )}
+        </div>
+        {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
+      </ViewFrame>
+    </HeldPage>
   </>;
 }
 

@@ -47,7 +47,7 @@ export default function Held({ entry, store, header }: { readonly entry: HostCon
       {header === undefined ? null : <Header name={entry.name} header={header} />}
       {entry.state === 'connecting' ? <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} /> : (
         <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
-          <EmptyState icon="unplug" title="Disconnected" action={{ label: 'Connect', onSelect: () => {
+          <EmptyState icon="unplug" title="Disconnected" hint={entry.reason === '' ? undefined : entry.reason} action={{ label: 'Connect', onSelect: () => {
             // A start never rejects: why it failed is what the connection then says, on the page.
             store?.connect(entry.plugin, entry.key).catch(() => undefined);
           } }} />

@@ -1071,14 +1071,34 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('says that the connection of a saved view is not connected under the entry’s name, and connects and reads nothing', async () => {
+  it('offers Connect where a saved view’s connection is not connected, as the owner’s pages do, and draws the view by itself once it is up', async () => {
     catalog.closed = true;
-    const { start, tabs } = await serving({ west: 'DISCONNECTED' });
-    await told('West cluster is not connected.');
+    // What the host says of the connection, which is read again after the start.
+    const options: Options = { capable: true, contributor: servingPeer, documents: [saved('T', [list, view()])], west: 'DISCONNECTED' };
+    const { start, tabs } = await workspace(options);
+    const connect = await screen.findByRole('button', { name: 'Connect' });
+    expect(screen.getByText('Disconnected')).toBeVisible();
+    // The view waits where it cannot be seen, so that what was typed in it stays.
+    const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && title.closest('[style*="display: none"]') === null);
+    expect(seen()).toBe(false);
     expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
     expect(start).not.toHaveBeenCalled();
     expect(catalog.reads).toBe(0);
     expect(readRole).not.toHaveBeenCalled();
+
+    // Nothing of the way there says that the view is not available.
+    let said = false;
+    const watch = new MutationObserver(() => {
+      said ||= seen();
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    Object.assign(catalog, { closed: false });
+    Object.assign(options, { west: 'CONNECTED' });
+    await userEvent.click(connect);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    watch.disconnect();
+    expect(said).toBe(false);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {
