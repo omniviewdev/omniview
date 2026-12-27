@@ -46,7 +46,11 @@
     border: 0;
   }
 
+  /* The heading of a group, with its owner's mark before the word where it has one. */
   .legend {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
     margin-block-end: var(--ov-spacing-4);
     padding: 0;
     color: var(--ov-fg-muted);

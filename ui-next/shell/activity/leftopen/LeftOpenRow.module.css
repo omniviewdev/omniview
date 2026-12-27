@@ -1,0 +1,37 @@
+@layer ov.shell {
+  .row {
+    display: grid;
+    /* No track takes its width from what a row says, so the columns of one row stand under those of the row above. */
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr) 25ch 16ch auto;
+    align-items: center;
+    column-gap: var(--ov-spacing-8);
+    min-block-size: var(--ov-row-height);
+    padding-inline: var(--ov-spacing-12);
+  }
+
+  .cut,
+  .muted,
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--ov-fg-muted);
+  }
+
+  .name {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .run {
+    justify-self: end;
+  }
+}

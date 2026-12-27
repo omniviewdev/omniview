@@ -204,7 +204,7 @@ const maxBulkTargets = 50;
 const resultLimit = 8192;
 const activityTitleLimit = 512;
 
-class RunIssue extends Error {
+export class RunIssue extends Error {
   constructor(message: string, readonly show = true) {
     super(message);
   }

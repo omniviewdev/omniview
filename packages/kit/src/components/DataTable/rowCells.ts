@@ -26,6 +26,12 @@ function words(element: Element): string[] {
     return [];
   }
 
+  // What is drawn as a glyph alone and is still an answer (`MissingValue`: not known, not shared) says so in words, so that a copy never holds an empty value for it.
+  const said = element.getAttribute('data-ov-words');
+  if (said !== null) {
+    return [said];
+  }
+
   // Text of its own makes one run of an element, with the marks inside it.
   if (Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '')) {
     return [element.textContent.trim()];
@@ -36,7 +42,7 @@ function words(element: Element): string[] {
 
 /**
  * What the row of `trigger` (a `DataTable` row, or anything inside one) says, column by column as it is drawn: what a person reads there, whole where the screen cuts it. A column of the table's own (the selection, the row's menu), a
- * sensitive value, a missing value and a cell with no words say nothing. An age says its date, and a column whose words `textOf` answers says those
+ * sensitive value, a value there is none of and a cell with no words say nothing; a value that is not known or not shared says that. An age says its date, and a column whose words `textOf` answers says those
  * in place of what its cell draws (a name drawn as a button). Read when it is asked (a menu that opens), never while rows render.
  * @category Tables & lists
  */

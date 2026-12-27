@@ -749,6 +749,7 @@ export type ColumnChooserColumn = {
     readonly hideHeader?: boolean | undefined;
     readonly sortKey?: ((row: never) => unknown) | undefined;
     readonly group?: string | undefined;
+    readonly mark?: DataTableColumn<never>['mark'];
 };
 
 // @public (undocumented)
@@ -879,6 +880,8 @@ export type DataTableColumn<TRow> = {
     readonly header: string;
     readonly hideHeader?: boolean | undefined;
     readonly head?: ReactNode;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly note?: string | undefined;
     readonly fit: DataTableFit;
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
@@ -943,6 +946,7 @@ export type DataTableProps<TRow> = {
     readonly rowButtons?: DataTableRowButtons<TRow> | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
+    readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;
 
 // @public
@@ -1473,8 +1477,6 @@ export type FacetLabelProps = {
     readonly visual?: FacetVisual | undefined;
 } & DataAttributes;
 
-// Warning: (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
-//
 // @public
 export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
     readonly image?: string | undefined;
@@ -3694,7 +3696,11 @@ export function MissingValue(input: MissingValueProps): JSX.Element;
 export type MissingValueProps = {
     readonly name?: string | undefined;
     readonly reason?: string | undefined;
+    readonly state?: MissingValueState | undefined;
 } & DataAttributes;
+
+// @public
+export type MissingValueState = 'none' | 'unknown' | 'refused';
 
 // @public
 export function NavList(input: NavListProps): ReactElement | null;
@@ -4231,6 +4237,14 @@ export type PendingSource = {
     readonly getSnapshot: () => boolean;
     readonly subscribe: (listener: () => void) => () => void;
 };
+
+// @public
+export function PendingValue(input: PendingValueProps): JSX.Element;
+
+// @public (undocumented)
+export type PendingValueProps = {
+    readonly name?: string | undefined;
+} & DataAttributes;
 
 // @public (undocumented)
 export type PendingVisibleOptions = {
@@ -6642,6 +6656,7 @@ export type ZoneToggleProps = {
 
 // Warnings were encountered during analysis:
 //
+// dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:168:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
