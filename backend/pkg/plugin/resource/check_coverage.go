@@ -418,9 +418,11 @@ func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection
 	var on, off []checks.Target
 	document := h.store.For(key.pluginID, key.connection)
 	for _, target := range h.engine.Targets(key.pluginID) {
+		chosen := document.Check(target.Check, h.development)
+		target.Severity = chosen.Severity
 		switch {
 		case observed != nil && target.Provider != observed.Provider:
-		case document.Check(target.Check, h.development).Enabled:
+		case chosen.Enabled:
 			on = append(on, target)
 		default:
 			off = append(off, target)
@@ -507,6 +509,18 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 	}
 	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
 	return skips
+}
+
+// Readers are the checks that are on and read a type: a check's target that matches it. The type of an unread
+// connection is a target as a check writes it.
+func (c *CheckConnectionCoverage) Readers(typ string) []checks.Target {
+	var out []checks.Target
+	for i := range c.Reads {
+		if checkPatternMatches(c.Reads[i].Type, typ) {
+			out = append(out, c.Reads[i])
+		}
+	}
+	return out
 }
 
 // Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no

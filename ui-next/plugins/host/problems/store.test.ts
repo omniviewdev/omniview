@@ -12,7 +12,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
 });
 
 const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => ({
-  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, worst: rows[0]?.severity ?? '', leftOut: 0, revision: 1, reads: [], checking: false, ...over,
+  rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, notes: 0, worst: rows[0]?.severity ?? '', leftOut: 0, revision: 1, reads: [], checking: false, ...over,
 });
 
 function host() {
@@ -134,7 +134,7 @@ describe('the list the host keeps', () => {
     const of = host();
     const store = problems(of);
     store.attach();
-    expect(of.asked.map((read) => read.query)).toEqual(['-is:snoozed -is:suppressed']);
+    expect(of.asked.map((read) => read.query)).toEqual(['-is:snoozed -is:suppressed -is:note']);
 
     await of.asked[0].reply(answer([row('a'), row('u', { unknown: true })], { open: 1 }));
 
@@ -231,6 +231,14 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('counts the notes apart from the number of the tab', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a')], { open: 1, notes: 30 }));
+    expect([store.getSnapshot().open, store.getSnapshot().notes, store.badge()?.label]).toEqual([1, 30, '1 problem, worst: error']);
+  });
+
   it('counts what was not evaluated apart, says the same number on the tab, and says what was left out', async () => {
     const of = host();
     const store = problems(of);
@@ -574,7 +582,7 @@ describe('the problems of one owner, which the host folds into one row', () => {
     store.toggle('g1');
     expect(store.getSnapshot().rows[0].group?.open).toBe(true);
     await of.asked[1].reply(answer([head('web-a', 2), row('other')], { total: 3 }));
-    expect([of.asked[2].group, of.asked[2].query]).toEqual(['g1', '-is:snoozed -is:suppressed']);
+    expect([of.asked[2].group, of.asked[2].query]).toEqual(['g1', '-is:snoozed -is:suppressed -is:note']);
     await of.asked[2].reply(answer([row('web-a'), row('web-b')]));
     expect(store.getSnapshot().rows.map((one) => [one.key, one.member === true])).toEqual([['group:g1', false], ['web-a', true], ['web-b', true], ['other', false]]);
 

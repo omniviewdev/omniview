@@ -27,6 +27,12 @@ export const leftOutLabel = (count: number): string => `${String(count)} more ${
 
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
+/** What the foot counts where a search found notes alone, and where it found both. */
+export const NOTE_NOUNS = { one: 'note', other: 'notes' } as const;
+export const MIXED_NOUNS = { one: 'problem or note', other: 'problems and notes' } as const;
+
+/** The word of the chip of the notes, beside their number: their severity. */
+export const NOTES_CHIP = 'info';
 
 /** What the dash of an empty Connection cell is named by. */
 export const NO_CONNECTION = 'No connection';

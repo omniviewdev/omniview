@@ -111,6 +111,10 @@ func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
 	if it.stood != nil {
 		record = it.stood
 	}
+	// A note was no problem, so none resolved.
+	if record.Note() {
+		return
+	}
 	entry := &Resolved{
 		Record: record, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
 		Times: max(it.opens, it.shown.Count), Open: it.open, OpenUnknown: it.openUnknown,
