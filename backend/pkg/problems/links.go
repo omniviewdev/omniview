@@ -346,41 +346,19 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 	r.relinked()
 }
 
+// naming is what names one thing: whether two rows of the list do, whether one of them cools down, and whether two did
+// when they were last all said.
+type naming struct {
+	first                         identity
+	group                         string
+	named, several, cools, shared bool
+}
+
 // share marks the links to each thing that two rows or more of the list name. While one of what names a thing cools
 // down, what was so of it stays so. mu is held.
 func (r *Registry) share(was, merged []heldLink) {
-	type rows struct {
-		first                         identity
-		group                         string
-		named, several, cools, shared bool
-	}
-	var things map[string]*rows
-	for i := range merged {
-		link := &merged[i]
-		if !link.from.isThing() {
-			continue
-		}
-		if things == nil {
-			things = map[string]*rows{}
-		}
-		of := things[link.from.thing.Key]
-		if of == nil {
-			of = &rows{} //nolint:exhaustruct // Nothing names it yet.
-			things[link.from.thing.Key] = of
-		}
-		it := r.sources[link.to.source][link.to.key]
-		if it == nil {
-			continue
-		}
-		of.cools = of.cools || !it.coolUntil.IsZero()
-		switch group := it.said.Group; {
-		case !of.named:
-			of.first, of.group, of.named = link.to, group, true
-		case link.to != of.first && (group == "" || group != of.group):
-			of.several = true
-		}
-	}
-	if things == nil {
+	things := r.namings(merged)
+	if len(things) == 0 {
 		return
 	}
 	for i := range was {
@@ -395,6 +373,40 @@ func (r *Registry) share(was, merged []heldLink) {
 			of := things[link.from.thing.Key]
 			link.shared = of.several || of.cools && of.shared
 		}
+	}
+}
+
+// namings are what names each thing of the links, by its key. mu is held.
+func (r *Registry) namings(links []heldLink) map[string]*naming {
+	var things map[string]*naming
+	for i := range links {
+		link := &links[i]
+		if !link.from.isThing() {
+			continue
+		}
+		if things == nil {
+			things = map[string]*naming{}
+		}
+		of := things[link.from.thing.Key]
+		if of == nil {
+			of = &naming{} //nolint:exhaustruct // Nothing names it yet.
+			things[link.from.thing.Key] = of
+		}
+		if it := r.sources[link.to.source][link.to.key]; it != nil {
+			of.take(link.to, it)
+		}
+	}
+	return things
+}
+
+// take notes one record of the list that names a thing. The records of one owner are one row.
+func (n *naming) take(id identity, it *item) {
+	n.cools = n.cools || !it.coolUntil.IsZero()
+	switch group := it.said.Group; {
+	case !n.named:
+		n.first, n.group, n.named = id, group, true
+	case id != n.first && (group == "" || group != n.group):
+		n.several = true
 	}
 }
 
