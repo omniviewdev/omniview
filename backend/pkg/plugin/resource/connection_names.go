@@ -595,6 +595,7 @@ func (c *controller) shown(pluginID string, connection types.Connection) types.C
 // name and a role's ARN are, and what it was called before.
 func forWindow(connection *types.Connection) {
 	connection.SignIn, connection.Keys, connection.FormerIDs, connection.Target = nil, nil, nil, ""
+	connection.UnpromptedSignIn = ""
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.
