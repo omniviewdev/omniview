@@ -253,13 +253,25 @@
     white-space: nowrap;
   }
 
+  /* The strokes keep clear of the glyph. */
+  .tile[data-ov-cut] > .corner {
+    inset-inline-end: 22px;
+  }
+
   /* What is inside stands back and the edge pales: the ring of the focus is as strong as on any other. */
   .tile[data-ov-dim] {
     --_edge: var(--ov-border-subtle);
   }
 
-  .tile[data-ov-dim] > * {
+  .tile[data-ov-dim] > *,
+  .tile[data-ov-dim][data-ov-passing] > .taken,
+  .tile[data-ov-dim]::before,
+  .tile[data-ov-dim]::after {
     opacity: 0.3;
+  }
+
+  .tile[data-ov-dim][data-ov-unknown] {
+    background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--ov-border-subtle) 4px 5px);
   }
 
   button.tile {

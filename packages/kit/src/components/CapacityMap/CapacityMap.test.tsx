@@ -92,6 +92,8 @@ describe('CapacityMap', () => {
 
     tiles()[1]!.focus();
     expect([go('ArrowDown'), go('ArrowDown'), go('ArrowUp'), go('ArrowUp')]).toEqual([4, 4, 1, 1]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown', metaKey: true });
+    expect(tiles().indexOf(document.activeElement as HTMLElement)).toBe(1);
     rect.mockRestore();
   });
 

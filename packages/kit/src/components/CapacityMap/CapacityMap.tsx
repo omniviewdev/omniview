@@ -195,7 +195,8 @@ const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, card
 /** Up and Down: the nearest tile of the row above or below, in whichever group that row is. Left, Right, Home and End are the group's own. */
 function toRow(event: KeyboardEvent<HTMLElement>) {
   const from = event.target;
-  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !(from instanceof HTMLElement) || from.dataset.ovPart !== 'unit') {
+  // A chord is not the map's.
+  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(from instanceof HTMLElement) || from.dataset.ovPart !== 'unit') {
     return;
   }
 
