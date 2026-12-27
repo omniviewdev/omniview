@@ -1012,10 +1012,17 @@ func (c *controller) startConnection(
 		}
 	}()
 	defer call.end()
+	pressed := c.pressExpected(call.key)
+	if pressed && restart == nil && !startsByPress(ctx) && !c.connectionStarted(pluginID, connectionID) {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+		// A person's start follows, such as Start over once it ended the one before, and is for all that waited.
+		return types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: "", WaitsFor: "", ClientID: ""}, nil
+	}
 	// It is not cancelled when the start ends: what the provider made of it can live on.
 	ctx, cancel := context.WithCancel(ctx)
 	var standing *apperror.AppError
-	pressed := c.pressExpected(call.key)
 	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}

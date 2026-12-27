@@ -331,3 +331,94 @@ func TestAStartWhoseLoginWaitsForAPersonIsTold(t *testing.T) {
 		})
 	}
 }
+
+// Start over ends the start that runs. Whoever waited behind it, a window or an agent, begins no login before the person's own start.
+func TestStartOverIsTheNextStartForAllThatWait(t *testing.T) {
+	background := context.Background()
+	for name, waits := range map[string]func(*ServiceWrapper) error{
+		"another window": func(w *ServiceWrapper) error {
+			_, err := w.StartConnection(background, "p1", "a")
+			return err
+		},
+		"the host by itself": func(w *ServiceWrapper) error {
+			_, err := w.Ctrl.StartConnection(byItself(w.realmContext(background)), "p1", "a")
+			return err
+		},
+		"an agent": func(w *ServiceWrapper) error {
+			_, err := w.Ctrl.StartConnection(invocation.ForAgent("session").Context(background), "p1", "a")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 20 { // Who takes the turn is by chance.
+				synctest.Test(t, func(t *testing.T) {
+					ctrl, _, plugin := newClientNaming(t)
+					ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+					ctrl.connsMu.Lock()
+					ctrl.connections["p1"] = []types.Connection{{ID: "a"}}
+					ctrl.connsMu.Unlock()
+					wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+					plugin.running = types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}
+					signedIn := make(chan struct{})
+					var logins []string
+					plugin.StartConnectionFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+						who := "nobody's"
+						if startsByPress(ctx) {
+							who = "a person's"
+						}
+						logins = append(logins, who)
+						select {
+						case <-signedIn:
+							return answeredBy("1"), nil
+						case <-ctx.Done():
+							return types.ConnectionStatus{}, ctx.Err()
+						}
+					}
+					go func() { _, _ = wrapper.StartConnection(background, "p1", "a") }()
+					synctest.Wait()
+					waited, pressed := make(chan error, 1), make(chan error, 1)
+					go func() { waited <- waits(wrapper) }()
+					time.Sleep(loginAskedFirst + time.Second)
+					go func() {
+						_, err := wrapper.StartOverConnection(background, "p1", "a")
+						pressed <- err
+					}()
+					synctest.Wait()
+					require.Equal(t, []string{"nobody's", "a person's"}, logins)
+					close(signedIn)
+					require.NoError(t, <-pressed)
+					require.NoError(t, <-waited, "it heard that one is under way, or joined it")
+				})
+			}
+		})
+	}
+}
+
+// A start that comes beside one that runs is not taken for a Retry: it waits out the pause after that one failed.
+func TestAPagesStartBesideOneThatRunsKeepsThePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, plugin := newClientNaming(t)
+		ctrl.connsMu.Lock()
+		ctrl.connections["p1"] = []types.Connection{{ID: "a"}}
+		ctrl.connsMu.Unlock()
+		wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+		plugin.running = types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}
+		starts := 0
+		plugin.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+			starts++
+			time.Sleep(time.Minute)
+			return types.ConnectionStatus{}, resource.NewError("UNAVAILABLE", "")
+		}
+		ended := make(chan error, 2)
+		start := func() {
+			_, err := wrapper.StartConnection(context.Background(), "p1", "a")
+			ended <- err
+		}
+		go start()
+		time.Sleep(20 * time.Second)
+		go start()
+		require.Error(t, <-ended)
+		require.Error(t, <-ended)
+		require.Equal(t, 1, starts)
+	})
+}
