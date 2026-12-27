@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -33,11 +34,11 @@ type undo struct {
 
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
-	movedNote     = "Changed since the fix wrote it: "
-	notAsNote     = "Not as it was before the fix: "
-	unsureNote    = "It cannot be told whether this changed since the fix: "
+	movedNote     = "changed since the fix wrote it"
+	notAsNote     = "not as it was before the fix"
+	unsureNote    = "of which it cannot be told whether it changed since the fix"
 	shortNote     = "Preview of the fix: Some changes were omitted."
-	stayedNote    = "Not shown as put back by this rollback: "
+	stayedNote    = "not shown as put back by this rollback"
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
@@ -352,12 +353,30 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 	return notes
 }
 
-// naming is a note that names the first paths and counts the others.
-func naming(text string, paths []string) string {
+// naming is a note that says how many fields it is of, names the first of them whose paths fit it whole, and counts the
+// others: a path that was cut would read as the path of another field.
+func naming(said string, paths []string) string {
 	const named = 3
-	text += strings.Join(paths[:min(len(paths), named)], ", ")
-	if more := len(paths) - named; more > 0 {
+	fields := " fields "
+	if len(paths) == 1 {
+		fields = " field "
+	}
+	text := strconv.Itoa(len(paths)) + fields + said
+	room := actions.MaxRunNoteBytes - len(text) - len(": "+" and "+strconv.Itoa(len(paths))+" more")
+	var shown []string
+	for _, path := range paths {
+		path = agentout.Redact(path)
+		// The question spells a path, which makes it longer.
+		if size := max(len(path), len(apperror.SpelledName(path))) + len(", "); size <= room && len(shown) < named {
+			shown, room = append(shown, path), room-size
+		}
+	}
+	if len(shown) == 0 {
+		return text + "."
+	}
+	text += ": " + strings.Join(shown, ", ")
+	if more := len(paths) - len(shown); more > 0 {
 		text += " and " + strconv.Itoa(more) + " more"
 	}
-	return cut(agentout.Redact(text), actions.MaxRunNoteBytes)
+	return text
 }
