@@ -131,15 +131,20 @@ export function readsSentence(owner: string, given: readonly TypePair[], refused
 }
 
 /** What a plugin lends of its connections. The host never lends a sensitive type or a write-only value. */
-export function sharesSentence(types: readonly string[], changes: boolean): string {
+export function sharesSentence(types: readonly string[], changeable: readonly string[]): string {
+  // An export of every type never lends changing them: only what is named beside it can be changed.
+  const named = changeable.filter((type) => type !== '*');
   if (!types.includes('*')) {
     // More than three are counted, so that no list of long group names fills the fact; the card names them in its tooltip.
-    return `${types.length > 3 ? `${types.length} types` : typesWords(types)}, for ${changes ? 'reading and changing' : 'reading'}`;
+    const all = types.length > 3 ? `${types.length} types` : typesWords(types);
+    if (named.length === 0 || named.length === types.length) {
+      return `${all}, for ${named.length === 0 ? 'reading' : 'reading and changing'}`;
+    }
+
+    return `${all}, for reading; ${typesWords(named)} can be changed too`;
   }
 
-  // An export of every type never lends changing them: only what is named beside it can be changed.
-  const named = types.filter((type) => type !== '*');
-  const too = changes && named.length > 0 ? `; ${typesWords(named)} can be changed too` : '';
+  const too = named.length > 0 ? `; ${typesWords(named)} can be changed too` : '';
   return `Every type that is not sensitive, for reading${too}`;
 }
 

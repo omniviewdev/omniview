@@ -57,13 +57,6 @@ function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string 
   }).filter((sentence) => sentence !== '').join(' ');
 }
 
-/** What an entry lends of its connections. */
-function sharesOf(entry: InventoryEntry): string {
-  const lent = entry.metadata.exports?.connections;
-  const types = wordsOf(lent?.resource_types, BOUNDS.type, BOUNDS.types);
-  return types.length === 0 ? '' : sharesSentence(types, lent?.operations?.includes('update') === true);
-}
-
 /** A public web address from a manifest, or no link. Never turn a relative path or truncated value into a URL. */
 export function pluginWebAddress(text: unknown): string {
   if (typeof text !== 'string') {
@@ -92,8 +85,10 @@ export function pluginWebAddress(text: unknown): string {
 export function installedOf(entry: InventoryEntry, nameOf: (id: string) => string = (id) => bounded(id, BOUNDS.name)): Installed {
   const { metadata } = entry;
   const reads = readsOf(entry, nameOf);
-  const shares = sharesOf(entry);
-  const lent = wordsOf(entry.metadata.exports?.connections?.resource_types, BOUNDS.type, BOUNDS.types);
+  const lends = entry.lends ?? [];
+  const lent = wordsOf(lends.map(({ type }) => type), BOUNDS.type, BOUNDS.types);
+  const changeable = wordsOf(lends.filter(({ changes }) => changes === true).map(({ type }) => type), BOUNDS.type, BOUNDS.types);
+  const shares = lent.length === 0 ? '' : sharesSentence(lent, changeable);
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
   const incompatible = readIncompatibility(entry.incompatible, entry.unfit);

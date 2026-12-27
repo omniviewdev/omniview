@@ -155,13 +155,13 @@ func narrowed(requirement config.ConnectionRequirement, missing []config.Connect
 // exportedWithin are the patterns of the owner's exports that hold a part, and not all, of an asked pair that is missing. The export of every type covers
 // every pattern, so it is never a part of one.
 func exportedWithin(owner config.PluginMeta, pair config.ConnectionPair) []string {
-	if owner.Exports == nil || owner.Exports.Connections == nil || !slices.Contains(owner.Exports.Connections.Operations, pair.Operation) {
+	if owner.Exports == nil || owner.Exports.Connections == nil {
 		return nil
 	}
 	var within []string
-	for _, exported := range owner.Exports.Connections.ResourceTypes {
-		if exported != "*" && typeselect.Covers(pair.ResourceType, exported) {
-			within = append(within, exported)
+	for _, lent := range owner.Exports.Connections.Pairs() {
+		if lent.Operation == pair.Operation && lent.ResourceType != "*" && typeselect.Covers(pair.ResourceType, lent.ResourceType) {
+			within = append(within, lent.ResourceType)
 		}
 	}
 	return within

@@ -508,7 +508,8 @@ describe('the details card', () => {
 
 describe('what a plugin reads of another and shares', () => {
   const owner = inventoryEntry('gadgets', {
-    metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
+    metadata: { name: 'Gadgets' },
+    lends: [{ type: '*' }],
   });
   const pairs = (operations: readonly string[], ...types: readonly string[]) => operations.flatMap((operation) => types.map((type) => ({ operation, type })));
   const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
@@ -518,15 +519,20 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   it('counts many types, with the list behind the count, and words the credential capability as what there are many of', async () => {
-    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'], exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:a.example/*', 'acme:b.example/*', 'acme:c.example/*'] } } } })]);
+    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'] }, lends: [{ type: 'acme:/widgets' }, { type: 'acme:a.example/*' }, { type: 'acme:b.example/*' }, { type: 'acme:c.example/*' }] })]);
     expect(part('card')).toHaveTextContent('Shares4 types, for reading');
     expect(part('card')?.querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', 'Widgets, all of a.example, all of b.example, all of c.example');
     expect(part('card')).toHaveTextContent('Credentials, Resource icons');
   });
 
   it('names each type by its own word, not by the pattern that selects it', async () => {
-    await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:acme.example/gadgetclaims', 'acme:other.example/*'] } } } })]);
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:/widgets' }, { type: 'acme:acme.example/gadgetclaims' }, { type: 'acme:other.example/*' }] })]);
     expect(part('card')).toHaveTextContent('SharesWidgets, Gadgetclaims, all of other.example, for reading');
+  });
+
+  it('says which of the lent types can be changed where only some can', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:/widgets', changes: true }, { type: 'acme:/gadgets' }] })]);
+    expect(part('card')).toHaveTextContent('SharesWidgets, Gadgets, for reading; Widgets can be changed too');
   });
 
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
@@ -672,7 +678,7 @@ describe('what a plugin reads of another and shares', () => {
 
   it('does not say that every type can be changed where every type is only read', async () => {
     await open([inventoryEntry('alpha', {
-      metadata: { exports: { connections: { operations: ['catalog', 'get', 'update'], resource_types: ['*', 'acme.example/*'] } } },
+      lends: [{ type: '*' }, { type: 'acme.example/*', changes: true }],
     })]);
 
     expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading; all of acme.example can be changed too');
