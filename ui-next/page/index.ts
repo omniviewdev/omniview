@@ -19,7 +19,7 @@ export {
 } from './listFilters';
 export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
 export { DetailPage, PageLayer } from './DetailPage';
-export { SignInContext } from './signIn';
+export { ConnectedContext, SignInContext } from './signIn';
 export type { DetailPageProps } from './DetailPage';
 export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 export type { RouteParams } from './detailIdentity';

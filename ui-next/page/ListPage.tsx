@@ -660,7 +660,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
   const signIn = useContext(SignInContext);
-  useReadAfterLogin(signIn, source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? refresh);
+  useReadAfterLogin(signIn, source.state, refresh);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
