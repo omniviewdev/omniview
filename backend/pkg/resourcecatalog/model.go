@@ -63,6 +63,8 @@ type Node struct {
 	Required     []string   // sorted, unique
 	Additional   AdditionalKind
 	AdditionalOf NodeID // valid when Additional == AdditionalSchema
+	// Free says that the schema declares the object's keys free, with additionalProperties or by keeping unknown fields, which the absence of both does not say.
+	Free         bool   `json:"-"`
 	Items        NodeID // 0 = items unconstrained
 	pointerEdges *pointerEdges
 	AllOf        []NodeID

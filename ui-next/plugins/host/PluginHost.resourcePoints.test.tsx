@@ -1912,6 +1912,28 @@ describe('the host\'s panels on the page of a resource', () => {
     await shownCards('gears shows', 'pools shows', 'gears card');
   });
 
+  it('shows an open panel of a plugin that is starting as loading, and says so of one that is turned off', async () => {
+    const { authority } = await mount('detail', [paneled('pools')], { overview: true });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+    // The window lists it as on, and it has published nothing yet.
+    await act(async () => {
+      authority.setListed(['pools', 'owner']);
+      await authority.replaceSources([owner]);
+    });
+    expect(bodyOf('pools shows')!.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(bodyOf('pools shows')).not.toHaveTextContent('This plugin');
+    act(() => {
+      authority.setListed(['owner']);
+    });
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('This plugin is not installed, or is turned off.');
+    });
+  });
+
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
     const { authority } = await mount('detail', [paneled('pools')], { overview: true });
     await shownCards('pools shows');

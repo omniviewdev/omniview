@@ -1,4 +1,4 @@
-import { IconButton, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu } from '@omniviewdev/kit';
+import { IconButton, LoadingRegion, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu } from '@omniviewdev/kit';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, Fragment, type ReactNode } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -15,6 +15,7 @@ import { besides, contributorMark, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ViewStays } from './ViewStays';
 import { retried, starting, stuck } from './panelStarts';
+import { PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { Staying, type StayingPart } from '../../page/Staying';
 import styles from './DetailOutlets.module.css';
 import type { cardMark } from './DetailScalar';
@@ -220,6 +221,7 @@ function standing(page: Page, cards: readonly Card[], offers: readonly string[])
 function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
   readonly authority: DetailScope['authority']; readonly by: string; readonly stand: Stand; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
 }) {
+  const standing = useStanding(authority, stand.plugin);
   const framed = stand.framed.length > 0;
   const theirs = panels.filter(panel => stand.first.includes(panel.key));
   const hide = framed && theirs.length > 0 ? onHide : undefined;
@@ -237,7 +239,7 @@ function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
   const facts = (first: Card, line: boolean) => {
     const card = cards.find(candidate => candidate.offer === first.offer);
     return card === undefined
-      ? <div className={line ? styles.answerLine : styles.facts}><MissingValue state="unknown" reason="It is not available." />Not available</div>
+      ? <div className={line ? styles.answerLine : styles.facts}>{standing === 'starting' ? <span role="status">Loading…</span> : <><MissingValue state="unknown" reason="It is not available." />Not available</>}</div>
       : <ViewStays key={card.key} authority={authority}>{card.draw(line ? 'line' : 'padded')}</ViewStays>;
   };
 
@@ -281,8 +283,12 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
     onOpenChange(next);
   } } : undefined;
   const opens = binding && opening && <IconButton icon="external-link" label={`Open ${by}`} variant="ghost" size="row" {...tip(`Open ${by}`)} onClick={opening} />;
+  const standing = useStanding(scope.authority, plugin);
+  // A plugin on its way is loading and no failure; one that is off or did not start says so.
+  const away = standing === 'off' ? PLUGIN_OFF : standing === 'failed' ? PLUGIN_FAILED : 'It is not available.';
   const body = !shown ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
-    : <div className={styles.panelLine}><MissingValue state="unknown" reason="It is not available." /></div>;
+    : standing === 'starting' ? <LoadingRegion label={heading.label} />
+      : <div className={styles.panelLine}><MissingValue state="unknown" reason={away} />{standing === 'off' || standing === 'failed' ? away : null}</div>;
   if (part) {
     return <SectionPart title={heading.label} by={besides(heading.label, by)} rows={framed ? heading.rows : undefined} collapse={collapse} actions={opens}>{body}</SectionPart>;
   }
@@ -294,6 +300,12 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
     </>}>
     {body}
   </SectionCard>;
+}
+
+/** Where a plugin's extensions stand (`ExtensionAuthority.standing`). */
+function useStanding(authority: DetailScope['authority'], plugin: string) {
+  const subscribe = useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]);
+  return useSyncExternalStore(subscribe, () => authority.standing(plugin));
 }
 
 /** What a panel's heading opens: a tab the same plugin adds to the page, or its view in the sidebar of the page's plugin. Nothing while neither is there to open. */

@@ -1,5 +1,5 @@
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { failureWords, FIT_WORDS, incompatibleFailure, needsNewerOmniview, releaseName, unloadedFailure, type Fit, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
+import { failureWords, FIT_WORDS, incompatibleFailure, needsNewerOmniview, releaseName, unloadedFailure, type Fit, type GoneCause, type LoadFailure, type Unfit } from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';
 
@@ -56,6 +56,16 @@ const FIT_SENTENCES: Readonly<Record<Fit, string>> = {
   missing: 'Update Omniview, or install another version of this plugin.',
 };
 
+/** A manifest of a later Omniview is said with its first key, which is what its author would ask about. */
+function fitSentence(fit: Fit, unfit: Unfit | undefined): string {
+  const lack = unfit?.lacks[0];
+  if (fit === 'too-old' || lack?.surface !== 'plugin.yaml' || lack.item === undefined) {
+    return FIT_SENTENCES[fit];
+  }
+
+  return `plugin.yaml has "${lack.item.replace(/^key:/, '')}", which this Omniview does not know. ${FIT_SENTENCES[fit]}`;
+}
+
 const done = (facts: Facts, name: string): State => ({
   kind: facts.kind,
   word: facts.word,
@@ -81,7 +91,7 @@ function goneState(failure: LoadFailure, name: string): State {
     busy: !words.faulted,
     cause,
     title: fit !== undefined ? `${name} ${FIT_TITLES[fit]}` : needed === undefined || facts?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
-    sentence: fit !== undefined ? FIT_SENTENCES[fit] : failure.message,
+    sentence: fit !== undefined ? fitSentence(fit, facts?.unfit) : failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
     needsOmniview: needsNewerOmniview(facts) ? true : undefined,
     fit,
