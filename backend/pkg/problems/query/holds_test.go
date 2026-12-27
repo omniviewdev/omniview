@@ -628,3 +628,31 @@ func TestASecondCauseIsOnAPage(t *testing.T) {
 	got := everyPage(t, r, 2, func() { require.NoError(t, r.Snooze(connection(), one.Key, time.Time{})) })
 	assert.Contains(t, got, "node-2 +2")
 }
+
+// A cause that was missed and takes the last place of a page sends the next page back to none of the rows before it.
+func TestAMissedCauseAtTheEndOfAPageRepeatsNothing(t *testing.T) {
+	of := func(name string, level severity.Severity) problems.Record {
+		out := worker(name, "")
+		out.Severity, out.Stale = level, true
+		return out
+	}
+	var records []problems.Record
+	for i := range 7 {
+		records = append(records, of("s"+strconv.Itoa(i), severity.Fatal))
+	}
+	records = append(records, of("q1", severity.Info), of("q2", severity.Info), of("q3", severity.Info))
+	for limit := 2; limit < 8; limit++ {
+		r := listed(t, records...)
+		got := everyPage(t, r, limit, func() {
+			a, b := worker("late-a", ""), worker("late-b", "")
+			a.Severity, b.Severity = severity.Warning, severity.Warning
+			r.Publish(connection(), append(slices.Clone(records), a, b), nil)
+			r.Link(connection(), thing(under(a, a, b)), nil)
+		})
+		seen := map[string]bool{}
+		for _, row := range got {
+			assert.False(t, seen[row], "limit %d: %s twice in %v", limit, row, got)
+			seen[row] = true
+		}
+	}
+}
