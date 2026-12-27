@@ -19,7 +19,7 @@ func TestRegisterAddsTheNetworkerCapabilityWithTheFixturesForwarder(t *testing.T
 	require.True(t, ok, "the plugin serves the capability the host dispenses as %q", networker.PluginID)
 	targets, err := capability.Impl.GetSupportedPortForwardTargets(nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{ResourceKey}, targets)
+	require.ElementsMatch(t, []string{ResourceKey, ResourceType}, targets)
 }
 
 func TestRegisterRefusesNoPlugin(t *testing.T) {
