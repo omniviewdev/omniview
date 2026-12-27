@@ -26,8 +26,8 @@ func (q *Query) Within(dimension string, values []string) error {
 	return nil
 }
 
-// ChecksOf narrows the search to what the checks of plugin found on connection, whose ids begin with the plugin's: the checks of other plugins and of a person run there too. The count of what the list left out is then that of the checks on the
-// connection alone.
+// ChecksOf narrows the search to what the checks of plugin found on connection: those whose ids begin with the plugin's, which is not left to the host having run no other there. The count of what the list left out is then that of the checks on
+// the connection alone.
 func (q *Query) ChecksOf(plugin, connection string) {
 	source := problems.Source{Name: sourceChecks, Plugin: plugin, Connection: connection, Window: ""}
 	own := plugin + "/"

@@ -45,7 +45,7 @@ func TestSearchNarrowedToScopeValues(t *testing.T) {
 	require.Error(t, q.Within("zone", append(many, "one-too-many")))
 }
 
-// The engine runs the check of any plugin on a connection of the provider it targets, and a person's checks: none of those is one of the checks of the connection's plugin.
+// Only a check whose id begins with the plugin's is one of its checks: not another plugin's on the same connection, not a person's.
 // What the list left out is counted of the findings of checks on that connection alone.
 func TestSearchNarrowedToTheChecksOfAPluginLeavesOutAllOthers(t *testing.T) {
 	registry := problems.New(nil)
