@@ -710,7 +710,11 @@ func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, p
 		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
 	}
 	defer release()
-	outcome, err := s.controller.RunPlanned(run, pluginID, request)
+	// A stop that came before its press: nobody is asked anything, not even the plugin.
+	if errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
+	}
+	outcome, err := s.controller.RunPlanned(s.withPlanProgress(run, caller, token), pluginID, request)
 	if err != nil {
 		// A press that its person stopped and that sent nothing is over: there is no failure to tell of.
 		if len(outcome.Sent) == 0 && errors.Is(context.Cause(windowOf(run)), errPlanStopped) {

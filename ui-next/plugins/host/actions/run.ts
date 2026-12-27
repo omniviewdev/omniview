@@ -2,7 +2,7 @@ import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, PlanAction, StopPlan, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
@@ -113,7 +113,13 @@ export type ActionDialog = DialogBase & (
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
   /** The host has the plugin plan a run on chosen objects. Its question opens in its own window; dismissing this stops the run, and `stopping` says that it was. */
-  | { readonly kind: 'planning'; readonly stopping?: boolean | undefined; readonly dismiss: () => void }
+  | {
+    readonly kind: 'planning';
+    readonly stopping?: boolean | undefined;
+    /** The write that is under way, counted from 1, where the host has said the person's yes was followed by one. */
+    readonly writing?: { readonly at: number; readonly of: number } | undefined;
+    readonly dismiss: () => void;
+  }
   /** What the host asks before the run: nothing has run. */
   | {
     readonly kind: 'question'; readonly question: ActionQuestion;
@@ -939,6 +945,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }
   });
 
+  const planningShown = (id: number) => dialog?.kind === 'planning' && dialog.id === id;
+
   const dismiss = (id: number) => {
     if (dialog?.id === id && (dialog.kind === 'result' || dialog.kind === 'failure')) {
       show(null);
@@ -1508,8 +1516,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
           const token = crypto.randomUUID();
           // The host asks in its own window about what was planned: this window sends no yes, and can only stop. It hears
-          // neither of the yes nor of the writes: the call's own answer says what was written.
+          // of each write as it begins, and at the end the call's own answer says what was written.
           let stopping = false;
+          let writing: { readonly at: number; readonly of: number } | undefined;
           let overdue: ReturnType<typeof setTimeout> | undefined;
           const { promise: unanswered, reject: giveUp } = Promise.withResolvers<never>();
           const cancelPlan = () => {
@@ -1531,7 +1540,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           };
 
           const planningNow = () => {
-            show({ id, about, kind: 'planning', stopping, dismiss: cancelPlan });
+            show({ id, about, kind: 'planning', stopping, writing, dismiss: cancelPlan });
           };
 
           planningNow();
@@ -1544,6 +1553,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           };
 
           signal.addEventListener('abort', drop, { once: true });
+          const deaf = onPlanProgress(token, (at, of) => {
+            writing = of === 0 ? undefined : { at, of };
+            // A dialog of something else that took this one's place stays.
+            if (planningShown(id)) {
+              planningNow();
+            }
+          });
           let answer: { readonly record?: ActivityRecord; readonly message?: string; readonly sent?: readonly string[] };
           try {
             answer = await Promise.race([call, unanswered]);
@@ -1567,6 +1583,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           } finally {
             clearTimeout(overdue);
             signal.removeEventListener('abort', drop);
+            deaf();
           }
 
           // Nothing is checked again here: what was written is written, wherever the person stands now. A person who

@@ -42,9 +42,19 @@ vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadi
   },
 }));
 const byName = vi.hoisted(() => vi.fn());
+/** Who listens for what the host tells the window, by the event's name. */
+const listening = vi.hoisted(() => new Map<string, Set<(event: { readonly data: unknown }) => void>>());
 vi.mock('@wailsio/runtime', async original => {
-  const actual = await original<{ Call: Record<string, unknown> }>();
-  return { ...actual, Call: { ...actual.Call, ByName: byName } };
+  const actual = await original<{ Call: Record<string, unknown>; Events: Record<string, unknown> }>();
+  const On = (name: string, told: (event: { readonly data: unknown }) => void) => {
+    const listeners = listening.get(name) ?? new Set();
+    listening.set(name, listeners.add(told));
+    return () => {
+      listeners.delete(told);
+    };
+  };
+
+  return { ...actual, Call: { ...actual.Call, ByName: byName }, Events: { ...actual.Events, On } };
 });
 
 const empty: Value = { kind: 'null' };
@@ -2217,6 +2227,32 @@ describe('a Cancel of a run on chosen objects', () => {
     call.resolve({ sent: ['Item a: /spec/off: false -> true', 'Item b: not known whether it was written.'] });
     await run;
     expect(runner.getSnapshot()).toMatchObject({ kind: 'result', message: stopped, text: 'Item a: /spec/off: false -> true\nItem b: not known whether it was written.' });
+    runner.dispose();
+  });
+
+  it('says which write is under way, as the host tells the window that pressed, and listens no longer once the run ended', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    const token = native.PlanAction.mock.calls[0]?.[2] as string;
+    const tell = (data: unknown) => {
+      for (const told of listening.get('action/plan-progress') ?? []) {
+        told({ data });
+      }
+    };
+
+    tell({ token: 'another', writing: 9, of: 9 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: undefined });
+    tell({ token, writing: 4, of: 10 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: { at: 4, of: 10 } });
+    // Asked again about what is left.
+    tell({ token, writing: 0, of: 0 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: undefined });
+    dismiss();
+    tell({ token, writing: 5, of: 10 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', stopping: true });
+    call.resolve({});
+    await run;
+    expect(listening.get('action/plan-progress')?.size).toBe(0);
+    expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
   });
 

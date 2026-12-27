@@ -224,6 +224,10 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 			}
 			return outcome, nil
 		}
+		// The person is asked again: the window stops saying how far the writes before were.
+		if round != 0 {
+			planProgress(ctx, 0, 0)
+		}
 		record, written, sent, err := h.askAndWrite(ctx, asking, run, pass)
 		pass.release()
 		if record != nil {
@@ -396,7 +400,8 @@ func (h *Hub) readPlanned(
 		DryRun: false, Patch: nil,
 	}
 	// Before anything is read: the plugin is lent this type for what the action does, now.
-	if _, err := run.lent.object(reference.Address); err != nil {
+	kind, err := run.lent.object(reference.Address)
+	if err != nil {
 		return request, none, err
 	}
 	admitted, err := h.admitActionPolicy(ctx, applyAdmission, applyTarget(owner, request).Invocation(applyMutation))
@@ -406,7 +411,8 @@ func (h *Hub) readPlanned(
 	apply, err := run.prepare(admitted, owner, request)
 	if err != nil {
 		if code := resourcev2.ErrorCode(err); code == "NOT_FOUND" || code == "RESET_REQUIRED" {
-			err = resourcev2.NewError("CONFLICT", "An object is gone, or another one is in its place. Choose it again.")
+			err = resourcev2.NewError("CONFLICT",
+				plannedObject(consentText(kind, subjectLabelRunes), reference.Address.ID, plannedScope(reference.Address))+" is gone, or another one is in its place. Choose it again.")
 		}
 		return request, none, err
 	}
@@ -664,6 +670,7 @@ func (h *Hub) writePlanned(
 		}
 		target := &now.targets[i]
 		lines := plannedLines(target.shown.Changes)
+		planProgress(ctx, i+1, len(children))
 		sent, err := h.writeUnmoved(ctx, window, run, approval, now.plan.Warnings, target, child)
 		event := plannedEvent(sdkaction.EventComplete)
 		if err != nil {
@@ -707,6 +714,7 @@ func (h *Hub) writePlanned(
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
+	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	tally.finish(parent, parent.Current().Presentation.Title)
 	return written, wrote
 }
@@ -715,10 +723,7 @@ func (h *Hub) writePlanned(
 // as its record's are, or in the host's words that it was not written or that this is not known. Nothing is read back
 // from the record: a store that is full, or cannot save, keeps no text of it.
 func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
-	object := target.shown.Kind + " " + visibleText(target.shown.ID)
-	if len(target.shown.Scope) != 0 {
-		object += " (" + visibleText(strings.Join(target.shown.Scope, ", ")) + ")"
-	}
+	object := plannedObject(target.shown.Kind, target.shown.ID, target.shown.Scope)
 	switch ended {
 	case sdkaction.EventComplete:
 		var lines []string
@@ -734,6 +739,15 @@ func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
 	case sdkaction.EventError, sdkaction.EventCancelled, sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventAffected:
 	}
 	return []string{object + ": not written."}
+}
+
+// plannedObject names one object of a plan in a sentence of the host's.
+func plannedObject(kind, id string, scope []string) string {
+	object := kind + " " + visibleText(id)
+	if len(scope) != 0 {
+		object += " (" + visibleText(strings.Join(scope, ", ")) + ")"
+	}
+	return object
 }
 
 // nothingToWrite is what the window is told of a plan that writes nothing: that all is already so, only where the plan

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -44,7 +46,7 @@ func hostWindows(t *testing.T) *testWindows {
 		scopes: map[uint]*invocation.Scope{}, contexts: map[uint]context.Context{}, opened: map[uint]*commandTestWindow{}}
 	w.windows = invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) {
 		for _, id := range []uint{1, 2} {
-			w.opened[id] = &commandTestWindow{Window: nil, id: id, closing: nil}
+			w.opened[id] = &commandTestWindow{Window: nil, id: id, closing: nil, mu: sync.Mutex{}, events: nil}
 			register(w.opened[id])
 		}
 	})))
@@ -197,6 +199,43 @@ func TestAStopWhileWritingSendsNoMoreAndSaysWhatWasWritten(t *testing.T) {
 	require.NoError(t, end.err)
 	require.Len(t, r.store.writes(), 1)
 	require.Equal(t, []string{"Node a: /spec/unschedulable: false -> true"}, end.result.Sent)
+}
+
+// A run that its person stopped says how far it got, and not that it failed.
+func TestTheRecordOfARunThePersonStoppedWhileWritingSaysCancelled(t *testing.T) {
+	r, token := newStopRig(t, "a", "b", "c"), uuid.NewString()
+	records := newRecorderTestService(t)
+	r.hub.SetRecorder(NewRecorder(records, nil, nil))
+	r.store.sending = func(string) { r.stop(t, 1, token) }
+	done := r.call(r.windows.caller(1), t, token, "a", "b", "c")
+	reached(t, r.person.asked, done)
+	r.person.answer <- true
+	require.NoError(t, r.answered(t, done).err)
+	var parents []hostactivity.Record
+	for _, record := range records.Snapshot().Records {
+		if record.Task != nil && record.ParentID == "" {
+			parents = append(parents, record)
+		}
+	}
+	require.Len(t, parents, 1)
+	require.Equal(t, string(sdkaction.OutcomeCancelled), parents[0].Task.State)
+	require.Equal(t, "1 succeeded, 2 skipped.", parents[0].Presentation.Message)
+}
+
+// The window that pressed is told of each write as it begins.
+func TestTheWindowThatPressedIsToldHowFarTheWritesAre(t *testing.T) {
+	r, token := newStopRig(t, "a", "b", "c"), uuid.NewString()
+	done := r.call(r.windows.caller(1), t, token, "a", "b", "c")
+	reached(t, r.person.asked, done)
+	require.Empty(t, r.windows.opened[1].said(), "told before the yes")
+	r.person.answer <- true
+	require.NoError(t, r.answered(t, done).err)
+	want := make([]any, 3)
+	for i := range want {
+		want[i] = PlanProgress{Token: token, Writing: i + 1, Of: 3}
+	}
+	require.Equal(t, want, r.windows.opened[1].said())
+	require.Empty(t, r.windows.opened[2].said())
 }
 
 func TestAStopSaysAWriteWhoseAnswerWasLostAsNotKnown(t *testing.T) {
