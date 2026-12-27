@@ -1,8 +1,10 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -42,9 +44,27 @@ func (c *controller) ReleaseConnection(pluginID, connectionID string) {
 // CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
 func (c *controller) CancelStart(pluginID, connectionID string) {
 	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
-	if cancel, runs := running.(context.CancelFunc); runs {
-		cancel()
+	if start, runs := running.(runningStart); runs {
+		start.cancel()
 	}
+}
+
+// runningStart is one start that runs. failed is the failure that stands meanwhile: of the start before, where nobody pressed this one.
+type runningStart struct {
+	cancel context.CancelFunc
+	failed *apperror.AppError
+}
+
+// StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.
+// Nil: there is none, or a person's press is under way.
+func (c *controller) StandingFailure(pluginID, connectionID string) *apperror.AppError {
+	key := connectionCallKey{plugin: pluginID, connection: connectionID}
+	if c.pressExpected(key) {
+		return nil
+	}
+	running, _ := c.starting.Load(key)
+	start, _ := running.(runningStart)
+	return start.failed
 }
 
 // StartRuns says that a start of the connection runs now.
@@ -78,6 +98,13 @@ func (c *controller) expectStart(pluginID, connectionID string, pressed bool) *e
 	return expected
 }
 
+// pressExpected says that a start follows that a person pressed.
+func (c *controller) pressExpected(key connectionCallKey) bool {
+	expected, _ := c.expected.Load(key)
+	follows, ok := expected.(*expectedStart)
+	return ok && follows.pressed
+}
+
 // stands says that no start has begun since, and nobody else is about to make one.
 func (e *expectedStart) stands() bool {
 	now, _ := e.c.expected.Load(e.key)
@@ -93,7 +120,7 @@ func (e *expectedStart) end() {
 // tellStarting tells every window that a connection is being started, and what the start replaces is gone.
 func (c *controller) tellStarting(pluginID, connectionID string) {
 	c.emitConnectionStatus(ConnectionStatusPayload{
-		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: "", Error: nil, Since: nil,
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: cmp.Or(c.connectionNameOf(pluginID, connectionID), connectionID), Error: nil, Since: nil,
 	})
 }
 

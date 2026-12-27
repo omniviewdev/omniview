@@ -1250,6 +1250,23 @@ describe('a start that no person pressed for', () => {
     expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unauthorized' });
   });
 
+  it('leaves the failure that the host said on the row, until a person presses', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    void world.store.startUnasked('acme', 'main');
+    expect(plain).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
+    void world.store.connect('acme', 'main');
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+    plain[0]?.reject(wails(NOT_RESPONDING));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+    await flush();
+    expect(world.starts).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+  });
+
   it('starts nothing on a host that has no plain start', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });

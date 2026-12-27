@@ -351,6 +351,10 @@ export function ShownResource(pluginID: string, connectionID: string, page: stri
     });
 }
 
+/**
+ * StartConnection is what a page asks for, mostly by itself: when it opens, or finds the connection stopped. CheckConnection tells a page that a
+ * connection is stopped only while it may be started so. A page that asks all the same was pressed: a plugin has one word for both.
+ */
 export function StartConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
     return $Call.ByID(3276991559, pluginID, connectionID).then(($result: any) => {
         return $$createType1($result);

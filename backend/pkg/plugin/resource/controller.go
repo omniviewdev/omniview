@@ -118,6 +118,10 @@ type Controller interface {
 	StartRuns(pluginID, connectionID string) bool
 	// FirstStartRuns says that a start runs of a connection that is not up.
 	FirstStartRuns(pluginID, connectionID string) bool
+	// MayStartByItself says whether the connection may be started now that nobody pressed. An AppError is the failure that stands.
+	MayStartByItself(pluginID, connectionID string) error
+	// StandingFailure is the failure that stays while a start runs that nobody pressed.
+	StandingFailure(pluginID, connectionID string) *apperror.AppError
 	// ExpectStart says that a start of a connection follows, and answers what ends that.
 	ExpectStart(pluginID, connectionID string) func()
 	// LoginPending says that a connection waits for its login.
@@ -368,7 +372,7 @@ type controller struct {
 	held sync.Map
 	// expected holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
 	expected sync.Map
-	// starting holds the cancel of each start that runs, by its connectionCallKey (CancelStart).
+	// starting holds each start that runs (runningStart), by its connectionCallKey.
 	starting            sync.Map
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
@@ -984,9 +988,13 @@ func (c *controller) startConnection(
 	defer call.end()
 	// It is not cancelled when the start ends: what the provider made of it can live on.
 	ctx, cancel := context.WithCancel(ctx)
-	c.starting.Store(call.key, cancel)
+	var standing *apperror.AppError
+	pressed := c.pressExpected(call.key)
+	if _, isUnderWay = c.expected.LoadAndDelete(call.key); !pressed {
+		standing = c.lastStartFailure(pluginID, connectionID)
+	}
+	c.starting.Store(call.key, runningStart{cancel: cancel, failed: standing})
 	defer c.starting.Delete(call.key)
-	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
 		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
 		// again, and the caller is told so.
@@ -1017,7 +1025,7 @@ func (c *controller) startConnection(
 	// Whether the start makes a client or joins the one that the host takes to be running is asked here, once. A start
 	// that joins is no start to what is kept of a client: everything that a new client is owed asks joins.
 	joins := c.connectionStarted(pluginID, connectionID)
-	if !joins {
+	if !joins && standing == nil {
 		c.tellStarting(pluginID, connectionID)
 	}
 	// The hook fields are read here, under profilesMu (see credentialSources).
@@ -1460,7 +1468,7 @@ func (c *controller) stopNative(
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       string(status),
-		Name:         conn.Name,
+		Name:         cmp.Or(conn.Name, c.connectionNameOf(pluginID, connectionID), connectionID),
 		Error:        nil,
 	})
 
@@ -1680,6 +1688,9 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 			if isStarting() {
 				// The plugin may know nothing of the start yet, and why the last one failed is no word of this one.
 				state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
+				if failed := c.StandingFailure(pluginID, conn.ID); failed != nil {
+					state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failed
+				}
 			} else {
 				c.withStartFailure(pluginID, &state)
 				c.withHealth(pluginID, &state)

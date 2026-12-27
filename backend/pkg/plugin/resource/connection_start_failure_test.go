@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -86,6 +87,7 @@ type failureHarness struct {
 	startCalls atomic.Int32
 
 	mu        sync.Mutex
+	pending   []int // the places of the statuses in which a start answered PENDING
 	listed    []types.Connection
 	listErr   error
 	readiness types.ConnectionStatusCode
@@ -110,10 +112,16 @@ func newFailureHarness(t *testing.T, listed ...types.Connection) *failureHarness
 		h.mu.Lock()
 		start := h.start
 		h.mu.Unlock()
-		if start != nil {
-			return start(ctx, id)
+		if start == nil {
+			return h.connected(id), nil
 		}
-		return h.connected(id), nil
+		status, err := start(ctx, id)
+		if status.Status == types.ConnectionStatusPending {
+			h.mu.Lock()
+			h.pending = append(h.pending, len(emitter.EventsWithKey(EventConnectionStatus)))
+			h.mu.Unlock()
+		}
+		return status, err
 	}
 	h.base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) { return h.connection(id), nil }
 	h.provider = &readinessTestProvider{mockProvider: h.base, statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
@@ -209,11 +217,13 @@ func (h *failureHarness) stopErr(id string) error {
 func (h *failureHarness) statusEvents() []ConnectionStatusPayload {
 	h.t.Helper()
 	var payloads []ConnectionStatusPayload
-	for _, event := range h.emitter.EventsWithKey(EventConnectionStatus) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, event := range h.emitter.EventsWithKey(EventConnectionStatus) {
 		require.Len(h.t, event.Data, 1)
 		payload, ok := event.Data[0].(ConnectionStatusPayload)
 		require.True(h.t, ok, "the payload of %s is a ConnectionStatusPayload, not %T", event.Key, event.Data[0])
-		if payload.Status != string(types.ConnectionStatusPending) || payload.Name != "" { // That a start begins is not how it ended.
+		if payload.Status != string(types.ConnectionStatusPending) || slices.Contains(h.pending, i) { // That a start begins is not how it ended.
 			payloads = append(payloads, payload)
 		}
 	}

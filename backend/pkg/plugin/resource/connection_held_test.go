@@ -1024,6 +1024,7 @@ func TestAConnectionThatIsBeingStartedIsNeverDisconnected(t *testing.T) {
 				for _, event := range emitter.Events()[before:] {
 					if payload, isStatus := event.Data[0].(ConnectionStatusPayload); isStatus {
 						told = append(told, payload.Status)
+						require.NotEmpty(t, payload.Name, payload.Status)
 					} else if event.Key == "p1/connection/sync" {
 						told = append(told, "sync")
 					}
@@ -1055,4 +1056,170 @@ func TestAPressThatStartsNothingIsOver(t *testing.T) {
 	require.False(t, ctrl.FirstStartRuns("p1", "p1-native"))
 	told := emitter.Events()
 	require.Equal(t, "p1/connection/sync", told[len(told)-1].Key)
+}
+
+// A failure stands while the connection is tried again and nobody pressed anything: every try would take it away and bring it back. A press says at
+// once that it connects.
+func TestAFailureStandsWhileNobodyPressedTheTry(t *testing.T) {
+	for name, pressed := range map[string]bool{"a page or the host tries": false, "a person presses Connect": true} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, emitter, provider := lifecycleCallFixture(t)
+			wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+			comesUp := false
+			var during ConnectionState
+			var checked types.ConnectionStatus
+			var refused error
+			now := time.Now()
+			ctrl.health.now = func() time.Time { return now }
+			provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+				during = listedState(t, ctrl, "p1-native")
+				checked, refused = wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+				if comesUp {
+					return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+				}
+				return types.ConnectionStatus{}, sdkresource.NewError("UNAVAILABLE", "")
+			}
+			start := wrapper.StartConnection
+			if pressed {
+				start = wrapper.ConnectConnection
+			}
+			told := func(from int) []string {
+				var statuses []string
+				for _, event := range emitter.EventsWithKey(EventConnectionStatus)[from:] {
+					payload, isStatus := event.Data[0].(ConnectionStatusPayload)
+					require.True(t, isStatus)
+					statuses = append(statuses, payload.Status)
+				}
+				return statuses
+			}
+			_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			require.Error(t, err)
+			require.Equal(t, types.ConnectionStatusPending, during.Readiness, "the first try takes no failure away")
+			for range 2 {
+				now = now.Add(startPauseLongest)
+				before := len(emitter.EventsWithKey(EventConnectionStatus))
+				_, err = start(context.Background(), "p1", "p1-native")
+				require.Error(t, err)
+				if pressed {
+					require.Equal(t, types.ConnectionStatusPending, during.Readiness)
+					require.NoError(t, refused)
+					require.Equal(t, types.ConnectionStatusPending, checked.Status)
+					require.Equal(t, []string{"PENDING", "FAILED"}, told(before))
+					continue
+				}
+				require.Equal(t, types.ConnectionStatusFailed, during.Readiness)
+				require.NotNil(t, during.ReadinessError)
+				require.Equal(t, "UNAVAILABLE", during.ReadinessError.Code)
+				var said *apperror.AppError
+				require.ErrorAs(t, refused, &said)
+				require.Equal(t, "UNAVAILABLE", said.Code)
+				require.Equal(t, []string{"FAILED"}, told(before))
+			}
+			comesUp, now = true, now.Add(startPauseLongest)
+			before := len(emitter.EventsWithKey(EventConnectionStatus))
+			_, err = start(context.Background(), "p1", "p1-native")
+			require.NoError(t, err)
+			require.Equal(t, "CONNECTED", told(before)[len(told(before))-1])
+		})
+	}
+}
+
+// A press beside a try that nobody pressed counts from the press on.
+func TestAPressDuringATryIsShownAtOnce(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	fails := func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, sdkresource.NewError("UNAVAILABLE", "")
+	}
+	provider.StartConnectionFunc = fails
+	_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+	require.Error(t, err)
+	provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		require.Equal(t, types.ConnectionStatusFailed, listedState(t, ctrl, "p1-native").Readiness)
+		defer ctrl.ExpectStart("p1", "p1-native")()
+		require.Equal(t, types.ConnectionStatusPending, listedState(t, ctrl, "p1-native").Readiness)
+		return fails(ctx, id)
+	}
+	_, err = wrapper.StartConnection(context.Background(), "p1", "p1-native")
+	require.Error(t, err)
+}
+
+// A page starts what a check calls stopped. While nothing may be started by itself the check says why instead, so that a start that comes all the same
+// is a press, and goes past the pause. Two pages that ask at once are no press.
+func TestAPageStartsByItselfOnlyWhatACheckCallsStopped(t *testing.T) {
+	ctrl, _, provider := lifecycleCallFixture(t)
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+	now := time.Now()
+	ctrl.health.now = func() time.Time { return now }
+	provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+	}
+	starts, code := 0, "UNAVAILABLE"
+	provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		starts++
+		return types.ConnectionStatus{}, sdkresource.NewError(code, "")
+	}
+	page := func() error {
+		status, err := wrapper.CheckConnection(context.Background(), "p1", "p1-native")
+		if err == nil && status.Status == types.ConnectionStatusDisconnected {
+			_, err = wrapper.StartConnection(context.Background(), "p1", "p1-native")
+		}
+		return err
+	}
+	says := func(err error) string {
+		var said *apperror.AppError
+		if errors.As(err, &said) {
+			return said.Code
+		}
+		return sdkresource.ErrorCode(err)
+	}
+	for want, wait := range []time.Duration{0, startPauseFirst, startPauseGrowth * startPauseFirst} {
+		now = now.Add(wait - time.Second)
+		if wait > 0 {
+			err := page()
+			require.Equal(t, "UNAVAILABLE", says(err), "the failure stays on the page")
+			require.Equal(t, want, starts, "it is too soon")
+		}
+		now = now.Add(time.Second)
+		err := page()
+		require.Error(t, err)
+		require.Equal(t, want+1, starts)
+	}
+
+	_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+	require.Error(t, err)
+	require.Equal(t, 4, starts, "Retry of a plugin that has no other word")
+	now = now.Add(startPauseFirst)
+	code = applyConflictCode
+	err = page()
+	require.Error(t, err)
+	require.Equal(t, 5, starts, "a press sets the pause back")
+	now = now.Add(startPauseLongest)
+	err = page()
+	require.Equal(t, applyConflictCode, says(err))
+	require.Equal(t, 5, starts, "a login that is not done is no page's to begin again")
+}
+
+// Of two pages that open together the second finds the failure of the first, and makes no start of its own.
+func TestTwoPagesThatOpenTogetherAreOneTry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider := lifecycleCallFixture(t)
+		wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+		starts := 0
+		provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+			starts++
+			time.Sleep(time.Second)
+			return types.ConnectionStatus{}, sdkresource.NewError("UNAVAILABLE", "")
+		}
+		ended := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+				ended <- err
+			}()
+		}
+		require.Error(t, <-ended)
+		require.Error(t, <-ended)
+		require.Equal(t, 1, starts)
+	})
 }

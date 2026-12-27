@@ -150,6 +150,11 @@ func (c *controller) mayStartByItself(pluginID, connectionID string) error {
 	return nil
 }
 
+// MayStartByItself is mayStartByItself, for what a window asks.
+func (c *controller) MayStartByItself(pluginID, connectionID string) error {
+	return c.mayStartByItself(pluginID, connectionID)
+}
+
 const (
 	startPauseFirst   = 30 * time.Second
 	startPauseLongest = 10 * time.Minute
